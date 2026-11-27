@@ -522,10 +522,8 @@ pub(super) fn toggle_field(config: &mut Config, tab: SettingsTab, index: usize) 
                 config.terminal.shell_integration = !config.terminal.shell_integration;
             }
         }
-        SettingsTab::Ai => {
-            if index == AI_BELL_ON_ATTENTION_FIELD {
-                config.ai.bell_on_attention = !config.ai.bell_on_attention;
-            }
+        SettingsTab::Ai if index == AI_BELL_ON_ATTENTION_FIELD => {
+            config.ai.bell_on_attention = !config.ai.bell_on_attention;
         }
         _ => {}
     }

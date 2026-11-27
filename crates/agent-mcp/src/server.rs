@@ -273,7 +273,7 @@ impl McpServer {
                 elapsed: call.started.elapsed(),
             })
             .collect();
-        calls.sort_by(|a, b| b.elapsed.cmp(&a.elapsed));
+        calls.sort_by_key(|call| std::cmp::Reverse(call.elapsed));
         calls
     }
 
@@ -434,6 +434,8 @@ fn respond(stream: &mut TcpStream, status: &str, body: &str) -> std::io::Result<
 struct ConnectionSlot(Arc<AtomicUsize>);
 
 impl ConnectionSlot {
+    // `try_update`, its new name, is younger than the workspace's MSRV.
+    #[allow(deprecated)]
     fn take(open: &Arc<AtomicUsize>) -> Option<Self> {
         open.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
             (n < MAX_CONNECTIONS).then_some(n + 1)
@@ -739,7 +741,7 @@ impl termide_agent_core::CallsBeside for CallsBeside {
                 elapsed: call.started.elapsed(),
             })
             .collect();
-        calls.sort_by(|a, b| b.elapsed.cmp(&a.elapsed));
+        calls.sort_by_key(|call| std::cmp::Reverse(call.elapsed));
         calls
     }
 

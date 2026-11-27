@@ -377,10 +377,8 @@ impl App {
                     fm.switch_to_local_home();
                 }
             }
-            "close" => {
-                if self.layout_manager.focus_panel_where(asked) {
-                    self.close_panel_at_index();
-                }
+            "close" if self.layout_manager.focus_panel_where(asked) => {
+                self.close_panel_at_index();
             }
             _ => {}
         }

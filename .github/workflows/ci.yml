@@ -57,7 +57,7 @@ jobs:
       - name: Install Rust toolchain
         # Pinned to the same version release.yml uses; drift here
         # would let a PR pass and the release-on-tag job fail.
-        uses: dtolnay/rust-toolchain@1.91.1
+        uses: dtolnay/rust-toolchain@1.100.0
         with:
           components: rustfmt, clippy
 
@@ -110,7 +110,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.91.1
+        uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Install cargo-machete
         uses: taiki-e/install-action@v2
@@ -139,7 +139,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.91.1
+        uses: dtolnay/rust-toolchain@1.100.0
 
       - name: Install cargo-deny
         uses: taiki-e/install-action@v2

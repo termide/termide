@@ -7,7 +7,7 @@
 
 # The official Rust image through AWS's public mirror of Docker Hub, which
 # needs no Hub login or rate-limit budget. Override with --build-arg.
-ARG RUST_IMAGE=public.ecr.aws/docker/library/rust:1.91.1-slim-trixie
+ARG RUST_IMAGE=public.ecr.aws/docker/library/rust:1.100.0-slim-trixie
 FROM ${RUST_IMAGE} AS builder
 WORKDIR /src
 COPY . .
