@@ -26,7 +26,7 @@ Invoke this skill when you need to:
 
 ## Workflow Overview
 
-This skill follows a comprehensive 12-step workflow:
+This skill follows a comprehensive 13-step workflow:
 
 1. **Code Quality Checks** - Run formatters, linters, tests, and build
 2. **Change Analysis** - Analyze uncommitted changes, commits, and file states
@@ -40,12 +40,24 @@ This skill follows a comprehensive 12-step workflow:
 10. **Create Tag** - Create annotated git tag
 11. **Push** - Ask for confirmation before pushing to remote
 12. **Report** - Show release URL and CI/CD status link
+13. **Stack Follow-up** - Offer to move the Rust pin and the dependencies forward, after the release
 
 ## Step-by-Step Implementation
 
 ### Step 1: Pre-Release Code Quality Checks
 
 **CRITICAL: These checks must pass before proceeding with release**
+
+First note where the stack stands, for Step 13:
+
+```bash
+tools/release/rust-toolchain.sh   # exits 1 when a newer stable exists
+cargo update --dry-run            # the dependencies that would move
+```
+
+Do not bump either here: a release builds with what `main` has been tested
+on. A newer compiler, its clippy and newer crates go in after the release
+(Step 13), so they get a whole cycle on `main` before they build one.
 
 Run these commands in sequence. If ANY fail, stop immediately and report errors:
 
@@ -735,6 +747,60 @@ termide.github.io and rebuilds its pages; it fails without the
 show has changed, re-record them with `tools/screenshots/run.sh` and copy
 `out/site/` into the website repository.
 
+### Step 13: Stack Follow-up
+
+After the release is pushed and its workflow has started, offer to move the
+stack forward, at the start of the next release window: the Rust pin, when
+Step 1 found it behind, and the dependencies, when `cargo update --dry-run`
+lists any. Skip the step when neither has anything to move.
+
+```
+🦀 Rust 1.91.1 is pinned; 1.100.0 is the latest stable.
+📦 cargo update would move 42 crates.
+Move them now, at the start of the next release window?
+1. Yes (recommended) - a branch with one commit for each
+2. Not now
+```
+
+If yes, work in a worktree from local `main` (see AGENTS.md), not in the
+release checkout. Rust first, as its own commit:
+
+```bash
+tools/release/rust-toolchain.sh bump      # every copy of the pin, then version.sh --check
+cargo clippy --workspace --all-targets --keep-going --fix --allow-dirty -- -D warnings
+cargo clippy --workspace --all-targets -- -D warnings   # fix what is left by hand
+```
+
+Keep the MSRV (`rust-version` in `Cargo.toml`): packagers build with their own
+rustc. Clippy's `--fix` may move to an API younger than it (it once rewrote
+`fetch_update` as `try_update`, stable since 1.95); `incompatible_msrv` then
+fails, and the old call stays with `#[allow(deprecated)]` and a comment saying
+why. Commit as `chore: bump Rust to NEW_RUST`.
+
+Then the dependencies, within the versions `Cargo.toml` allows — new major
+versions need code changes and are a task of their own:
+
+```bash
+cargo update
+cargo deny check     # advisories and licenses of what came in
+```
+
+Commit as `chore(deps): update dependencies`. Before each commit run the full
+checks:
+
+```bash
+cargo fmt --all
+cargo nextest run --workspace
+cargo test --workspace --doc
+cargo machete
+```
+
+Neither commit takes a changelog fragment: the user sees no change.
+Integrate the branch as any other (see the integrate-worktree skill). A bump
+that turns out large — many clippy findings, a crate update that breaks a
+build or a test — is the user's to schedule: report what was found, keep
+what passed, and leave the rest rather than forcing it through.
+
 ## Error Handling
 
 ### Uncommitted Changes at Start
@@ -856,4 +922,6 @@ When updating this skill:
 - If new files need version updates, add to Step 5
 - If new quality checks needed, add to Steps 1 and 8
 - If changelog format changes, update Step 7
+- If a new file pins the Rust version, teach `tools/release/rust-toolchain.sh`
+  to bump it and `tools/release/version.sh` to check it
 - Keep file paths and line numbers accurate with project structure

@@ -82,6 +82,15 @@ check_toolchain() {
         fi
     done < <(git grep -n -o 'dtolnay/rust-toolchain@[^ ]*' -- .github/workflows \
         | sed 's/dtolnay\/rust-toolchain@//')
+    # The tools' Docker images build with the same compiler.
+    while IFS=: read -r file line pin; do
+        if [ "$pin" != "$channel" ]; then
+            printf 'version: %s:%s builds with Rust %s, rust-toolchain.toml %s\n' \
+                "$file" "$line" "$pin" "$channel" >&2
+            failed=1
+        fi
+    done < <(git grep -n -o -E 'rust:[0-9]+\.[0-9]+\.[0-9]+' -- tools/screenshots/Dockerfile tools/bench/build.sh \
+        | sed 's/rust://')
     return "$failed"
 }
 
