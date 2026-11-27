@@ -884,6 +884,9 @@ pub trait Translation: Send + Sync {
     fn agent_notice_goal_working(&self) -> &str;
     /// Agent panel state strip: the label of a message queued for the next turn.
     fn agent_state_queued(&self) -> &str;
+    /// Agent panel state strip: the label of a message the running turn of
+    /// an external agent already holds, logged once the turn takes it in.
+    fn agent_state_sent(&self) -> &str;
     /// Agent panel state strip: the label of a pause asked for, not reached yet.
     fn agent_strip_pause(&self) -> &str;
     /// Agent panel state strip: when a pause asked for takes effect.

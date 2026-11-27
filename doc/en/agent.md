@@ -941,7 +941,11 @@ added to — and leaves the strip then, showing up in the conversation as your
 message. Until the agent takes it, `↑` on the input's first line or the `✕`
 on a queued row takes the queue back into the input, ahead of anything typed,
 to edit before it goes; stopping the agent hands it back the same way, so
-nothing queued is sent or lost by a stop.
+nothing queued is sent or lost by a stop. An external agent that takes
+messages in the middle of its turn — Claude Code, Codex — is offered each one
+at once: its row then reads `› Sent  …`, without a `✕`, until the message
+shows in the conversation, and neither `↑` nor a stop takes it back, since the
+agent already has it.
 
 The system prompt in effect is shown as a folded `# ` block at the start of a
 session and again whenever it changes before your next message (switching agent

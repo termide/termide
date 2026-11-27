@@ -260,6 +260,13 @@ pub trait Backend: Send {
     fn take_queued(&self) -> Vec<UserMessage> {
         Vec::new()
     }
+    /// How many of the messages [`Self::queue_lens`] counts the running
+    /// turn already holds: offered to it or taken by it, not yet logged.
+    /// They are the oldest of those counted, and [`Self::take_queued`]
+    /// cannot take them back. The default hands nothing over early.
+    fn handed_over(&self) -> usize {
+        0
+    }
     /// Ask the active run to stop.
     fn abort(&self);
     /// Whether a run can pause at a step boundary: the built-in loop can; an

@@ -812,6 +812,7 @@ impl Translation for RuntimeTranslation {
         agent_notice_goal_usage,
         agent_notice_goal_working,
         agent_state_queued,
+        agent_state_sent,
         agent_notice_goal_checking,
         agent_notice_handoff_preparing,
         agent_notice_stopping,

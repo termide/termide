@@ -389,13 +389,21 @@ impl AgentPanel {
             rows.push(row);
         }
         let queued_label = capitalized(t.agent_state_queued());
-        for (text, since) in self.queued_texts.iter().take(STATE_QUEUED_ROWS) {
+        let sent_label = capitalized(t.agent_state_sent());
+        // The oldest ones an external agent may already hold, offered to its
+        // running turn: they show until the turn logs them, but nothing can
+        // take them back, so they have no `✕`.
+        let handed = self.runtime.handed_over();
+        for (i, (text, since)) in self.queued_texts.iter().enumerate().take(STATE_QUEUED_ROWS) {
             let first = text.trim().lines().next().unwrap_or("").to_string();
-            rows.push(
+            let row = if i < handed {
+                StripRow::new("›", sent_label.clone(), first, StripTarget::Queued).since(*since)
+            } else {
                 StripRow::new("›", queued_label.clone(), first, StripTarget::Queued)
                     .since(*since)
-                    .stoppable(),
-            );
+                    .stoppable()
+            };
+            rows.push(row);
         }
         if self.queued_texts.len() > STATE_QUEUED_ROWS {
             rows.push(StripRow::more(

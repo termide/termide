@@ -786,6 +786,10 @@ impl Backend for AcpRuntime {
         )
     }
 
+    fn handed_over(&self) -> usize {
+        self.shared.in_flight()
+    }
+
     fn abort(&self) {
         if !self.is_busy() {
             return;

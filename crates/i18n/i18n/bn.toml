@@ -656,6 +656,7 @@ agent_notice_goal_stopped = "লক্ষ্য থামানো হয়ে�
 agent_notice_goal_usage = "ব্যবহার: /goal <কী অর্জন করতে হবে>"
 agent_notice_goal_working = "লক্ষ্যের দিকে কাজ চলছে"
 agent_state_queued = "সারিতে"
+agent_state_sent = "পাঠানো হয়েছে"
 agent_strip_pause = "বিরতি"
 agent_strip_after_step = "বর্তমান ধাপের পরে"
 agent_strip_paused = "স্থগিত"

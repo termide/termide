@@ -46,6 +46,79 @@ fn the_state_strip_shows_queued_messages_until_the_agent_takes_them() {
     assert!(panel.state_lines(40).is_empty());
 }
 
+/// An external agent that steers: the oldest `handed` of its queue are
+/// already offered to the running turn and cannot be taken back.
+struct Steers {
+    queue: Mutex<Vec<UserMessage>>,
+    handed: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Backend for Steers {
+    fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
+        Err(PromptError::Busy)
+    }
+    fn steer(&self, message: UserMessage) {
+        self.queue.lock().unwrap().push(message);
+    }
+    fn queue_lens(&self) -> (usize, usize) {
+        (self.queue.lock().unwrap().len(), 0)
+    }
+    fn take_queued(&self) -> Vec<UserMessage> {
+        let handed = self.handed_over();
+        self.queue.lock().unwrap().split_off(handed)
+    }
+    fn handed_over(&self) -> usize {
+        self.handed.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn abort(&self) {}
+    fn is_busy(&self) -> bool {
+        true
+    }
+    fn drain(&self) -> Vec<AgentEvent> {
+        Vec::new()
+    }
+    fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
+        Err(PromptError::Unsupported)
+    }
+    fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
+        Err(PromptError::Unsupported)
+    }
+    fn into_agent(self: Box<Self>) -> Option<Agent> {
+        None
+    }
+}
+
+#[test]
+fn a_message_the_agent_already_holds_shows_as_sent_without_a_cross() {
+    let mut panel = AgentPanel::new(setup(vec![]));
+    let handed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    panel.runtime = Box::new(Steers {
+        queue: Mutex::default(),
+        handed: handed.clone(),
+    });
+    panel.apply(AgentEvent::AgentStart);
+    panel.send("fix the test".to_string());
+    panel.send("and the docs".to_string());
+    // The agent took the first into its running turn.
+    handed.store(1, std::sync::atomic::Ordering::SeqCst);
+    let rows = panel.strip_rows(60);
+    let queued: Vec<_> = rows
+        .iter()
+        .filter(|row| row.target == crate::strip::StripTarget::Queued)
+        .collect();
+    assert_eq!(queued.len(), 2);
+    assert!(queued[0].label.starts_with("Sent"), "{queued:?}");
+    assert!(!queued[0].stop, "what the agent holds has no ✕");
+    assert!(queued[1].label.starts_with("Queued"), "{queued:?}");
+    assert!(queued[1].stop);
+    // The ✕ takes back only what still waits; the sent one stays.
+    panel.click_strip(crate::strip::StripTarget::Queued, true);
+    assert_eq!(panel.input_text(), "and the docs");
+    let lines = strip_text(&panel.state_lines(60));
+    assert!(lines[1].starts_with("› Sent  fix the test"), "{lines:?}");
+    assert_eq!(lines.len(), 2, "{lines:?}");
+}
+
 #[test]
 fn the_state_strip_sits_between_the_transcript_and_the_input() {
     let mut panel = AgentPanel::new(setup(vec![]));
