@@ -8,10 +8,10 @@
 set -eu
 bench=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$bench/../.." && pwd)
-image=termide-bench-builder:1.91.1
+image=termide-bench-builder:1.100.0
 if ! docker image inspect "$image" >/dev/null 2>&1; then
   docker build --platform linux/amd64 -t "$image" - <<'EOF'
-FROM rust:1.91.1-alpine
+FROM rust:1.100.0-alpine
 RUN apk add --no-cache musl-dev g++ make perl cmake linux-headers
 EOF
 fi

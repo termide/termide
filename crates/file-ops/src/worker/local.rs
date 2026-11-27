@@ -1497,8 +1497,7 @@ mod tests {
         // `scanning_details` reports the running count in `files_completed`.
         let scanned = updates
             .iter()
-            .filter(|u| matches!(u.phase, OperationPhase::Scanning))
-            .next_back()
+            .rfind(|u| matches!(u.phase, OperationPhase::Scanning))
             .expect("copy reports scanned totals");
         assert_eq!(scanned.files_completed, 3, "3 files in the fixture");
         assert_eq!(scanned.total_bytes, 1 + 2 + 3);

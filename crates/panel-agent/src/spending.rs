@@ -280,7 +280,7 @@ pub(crate) fn context_rows(
     .filter(|(_, tokens)| *tokens > 0)
     .map(|(name, tokens)| (name.to_string(), tokens))
     .collect();
-    parts.sort_by(|a, b| b.1.cmp(&a.1));
+    parts.sort_by_key(|part| std::cmp::Reverse(part.1));
     let sum: u64 = parts.iter().map(|(_, tokens)| tokens).sum();
     if sum > 0 {
         #[allow(clippy::cast_precision_loss)]

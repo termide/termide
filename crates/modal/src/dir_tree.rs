@@ -317,7 +317,7 @@ impl DirTree {
             }
         }
 
-        dirs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        dirs.sort_by_key(|a| a.name.to_lowercase());
 
         // Insert children at position (after parent)
         for (i, d) in dirs.into_iter().enumerate() {

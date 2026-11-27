@@ -9,7 +9,7 @@ use std::path::Path;
 use csv::{ReaderBuilder, StringRecord};
 
 /// Delimiters the viewer recognises, in the order the switch cycles them.
-pub const DELIMITERS: [u8; 4] = [b',', b';', b'\t', b'|'];
+pub const DELIMITERS: [u8; 4] = *b",;\t|";
 
 /// Records read from the sample when guessing the delimiter.
 const SNIFF_RECORDS: usize = 50;
