@@ -446,7 +446,7 @@ fn a_permission_wait_is_timed_apart_from_the_call() {
     panel.permission_wait = Some((Instant::now() - Duration::from_secs(5), 0));
     panel.tick();
     // While the question is up, the call's wait ticks as a pause.
-    let rows = strip_text(panel.transcript.lines(60, &panel.colors, false));
+    let rows = strip_text(panel.transcript.lines(60));
     assert!(rows.iter().any(|r| r.contains("‖ 5s")), "{rows:?}");
     assert!(matches!(
         panel.transcript.items().last(),
@@ -469,11 +469,11 @@ fn a_permission_wait_is_timed_apart_from_the_call() {
     assert!((5000..6000).contains(&waited), "{waited}");
     assert!((1500..2500).contains(&duration), "{duration}");
     // Folded, the finished call hides both; unfolded, they show together.
-    let rows = strip_text(panel.transcript.lines(60, &panel.colors, false));
+    let rows = strip_text(panel.transcript.lines(60));
     assert!(rows.iter().all(|r| !r.contains('‖')), "{rows:?}");
     let last = panel.transcript.items().len() - 1;
     assert!(panel.transcript.toggle_expanded(last));
-    let rows = strip_text(panel.transcript.lines(60, &panel.colors, false));
+    let rows = strip_text(panel.transcript.lines(60));
     assert!(rows.iter().any(|r| r.contains("‖ 5s 🕒 2s")), "{rows:?}");
 }
 

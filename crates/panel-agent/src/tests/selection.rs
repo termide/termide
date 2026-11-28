@@ -294,6 +294,62 @@ fn a_paste_of_more_than_five_lines_is_masked() {
     assert_eq!(panel.input_text(), "[#1 pasted 6 lines]");
 }
 
+/// A dark theme turning light lays nothing of the transcript out again — a
+/// long session would freeze for it — yet the rows drawn take the new
+/// theme's colors.
+#[test]
+fn a_theme_change_recolors_the_transcript_without_laying_it_out() {
+    let mut panel = panel(vec![]);
+    let call = ToolCall {
+        id: "e1".into(),
+        name: "edit".into(),
+        arguments: serde_json::json!({ "path": "a.rs" }),
+        extra_content: None,
+    };
+    panel.transcript.push(Item::Tool {
+        call: call.clone(),
+        result: Some(ToolResultMessage::text(
+            &call,
+            "Edited a.rs.\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-old\n+new",
+        )),
+        live: None,
+        at: "12:00:00".into(),
+        duration_ms: Some(100),
+        waited_ms: None,
+        waiting: false,
+    });
+    assert!(panel.transcript.toggle_expanded(0));
+    let (width, height) = (40, 16);
+    let config = Arc::new(Config::default());
+    let fg_of = |panel: &mut AgentPanel, needle: &str| {
+        let buf = render_buf_focused(panel, width, height, false);
+        (0..height)
+            .find_map(|y| {
+                let row: String = (0..width).map(|x| buf[(x, y)].symbol()).collect();
+                let x = row.find(needle)?;
+                Some(buf[(row[..x].chars().count() as u16, y)].fg)
+            })
+            .unwrap_or_else(|| panic!("no {needle:?} on screen"))
+    };
+
+    let dark = Theme::get_by_name("dracula");
+    panel.prepare_render(dark, &config);
+    assert_eq!(fg_of(&mut panel, "+new"), dark.success);
+    let laid_out = panel.transcript.rendered().to_vec();
+
+    let light = Theme::get_by_name("github-light");
+    assert!(light.is_light_theme() && !dark.is_light_theme());
+    assert_ne!(light.success, dark.success);
+    panel.prepare_render(light, &config);
+    assert_eq!(fg_of(&mut panel, "+new"), light.success);
+    assert_eq!(fg_of(&mut panel, "-old"), light.error);
+    assert_eq!(
+        panel.transcript.rendered(),
+        &laid_out[..],
+        "the lines laid out are the same in either theme"
+    );
+}
+
 #[test]
 fn a_selected_diff_keeps_its_colors() {
     let mut panel = panel(vec![]);

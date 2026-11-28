@@ -9,11 +9,13 @@
 //! do not touch layout state directly.
 
 use ratatui::{
-    style::{Modifier, Style},
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Modifier, Style},
     text::{Line, Span},
 };
 use termide_core::ThemeColors;
-use termide_highlight::{global_highlighter, HighlightCache};
+use termide_highlight::{global_highlighter, resolve_syntax_slot, HighlightCache};
 use unicode_width::UnicodeWidthStr;
 
 /// One styled word (no internal spaces), with an optional link id.
@@ -702,7 +704,13 @@ impl<'c> Builder<'c> {
             }
         }
 
-        let mut cache = HighlightCache::new(global_highlighter(), self.is_light, self.colors.fg);
+        // Laid out with the slot palette, the code takes slots too: nothing
+        // of the block then depends on the theme (see `resolve_slots`).
+        let mut cache = if *self.colors == ThemeColors::SLOTS {
+            HighlightCache::with_slots(global_highlighter(), self.colors.fg)
+        } else {
+            HighlightCache::new(global_highlighter(), self.is_light, self.colors.fg)
+        };
         if !lang.is_empty() {
             cache.set_syntax(&lang);
             if !cache.has_syntax() {
@@ -1259,9 +1267,93 @@ fn inline_clean(text: &str) -> String {
         .collect()
 }
 
+/// The color `color` stands for in a theme with `colors`, light or dark:
+/// the real color of a slot that text laid out with [`ThemeColors::SLOTS`]
+/// carries, its code included (which then highlights with
+/// `HighlightCache::with_slots`); any other color as it is.
+#[must_use]
+pub fn resolve_slot(color: Color, colors: &ThemeColors, is_light: bool) -> Color {
+    colors
+        .resolve_slot(color)
+        .or_else(|| resolve_syntax_slot(color, is_light))
+        .unwrap_or(color)
+}
+
+/// [`resolve_slot`] over the cells of `area` in `buf`, once lines laid out
+/// with the slot palette are drawn there.
+pub fn resolve_slots_in(buf: &mut Buffer, area: Rect, colors: &ThemeColors, is_light: bool) {
+    let area = area.intersection(buf.area);
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            let cell = &mut buf[(x, y)];
+            cell.fg = resolve_slot(cell.fg, colors, is_light);
+            cell.bg = resolve_slot(cell.bg, colors, is_light);
+        }
+    }
+}
+
+/// [`resolve_slot`] over the styles of `line`.
+pub fn resolve_line_slots(line: &mut Line<'_>, colors: &ThemeColors, is_light: bool) {
+    let resolve = |style: &mut Style| {
+        style.fg = style.fg.map(|c| resolve_slot(c, colors, is_light));
+        style.bg = style.bg.map(|c| resolve_slot(c, colors, is_light));
+    };
+    resolve(&mut line.style);
+    for span in &mut line.spans {
+        resolve(&mut span.style);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Code laid out with the slot palette shows in either theme's colors:
+    /// a change of theme needs no new layout.
+    #[test]
+    fn slot_lines_resolve_to_the_theme_and_its_syntax_palette() {
+        let mut b = Builder::new(40, &ThemeColors::SLOTS, false);
+        b.start_code_block("rust");
+        b.text("fn main() {}\n");
+        b.end_code_block();
+        let line = b
+            .finish()
+            .lines
+            .into_iter()
+            .find(|line| line.spans.iter().any(|s| s.content == "fn"))
+            .expect("the code row");
+        let theme = ThemeColors {
+            disabled: Color::Rgb(9, 9, 9),
+            ..ThemeColors::default()
+        };
+        let keyword = termide_highlight::HIGHLIGHT_NAMES
+            .iter()
+            .position(|n| *n == "keyword")
+            .unwrap();
+        let fg_of = |line: &Line<'_>, text: &str| {
+            line.spans
+                .iter()
+                .find(|s| s.content == text)
+                .and_then(|s| s.style.fg)
+        };
+        for light in [false, true] {
+            let mut shown = line.clone();
+            resolve_line_slots(&mut shown, &theme, light);
+            assert_eq!(fg_of(&shown, "┊ "), Some(theme.disabled));
+            assert_eq!(
+                fg_of(&shown, "fn"),
+                termide_highlight::global_highlighter()
+                    .style_for_highlight(keyword, light)
+                    .fg
+            );
+        }
+        // Drawn into a buffer, the same.
+        let area = Rect::new(0, 0, 40, 1);
+        let mut buf = Buffer::empty(area);
+        buf.set_line(0, 0, &line, 40);
+        resolve_slots_in(&mut buf, area, &theme, false);
+        assert_eq!(buf[(0, 0)].fg, theme.disabled);
+    }
 
     fn text_of(r: &Rendered) -> Vec<String> {
         r.lines

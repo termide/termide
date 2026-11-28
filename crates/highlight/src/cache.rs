@@ -75,6 +75,9 @@ pub struct HighlightCache {
     syntax_highlighter: &'static TreeSitterHighlighter,
     /// Light or dark theme
     is_light_theme: bool,
+    /// Whether highlights take [`crate::syntax_slot`] colors, the same in
+    /// every theme, in place of the light or dark palette.
+    slots: bool,
     /// Access counter for LRU
     access_counter: u64,
     /// Default foreground color for unstyled text (from theme.fg)
@@ -103,11 +106,27 @@ impl HighlightCache {
             language: None,
             syntax_highlighter,
             is_light_theme,
+            slots: false,
             access_counter: 0,
             default_fg,
             document: DocumentHighlight::new(),
-            highlight_styles: highlight_styles(syntax_highlighter, is_light_theme),
+            highlight_styles: highlight_styles(syntax_highlighter, is_light_theme, false),
             custom: None,
+        }
+    }
+
+    /// A cache whose highlights take [`crate::syntax_slot`] colors: what it
+    /// highlights is the same in every theme, and
+    /// [`crate::resolve_syntax_slot`] gives the real colors on output.
+    /// `default_fg` is usually a slot of its own too.
+    pub fn with_slots(
+        syntax_highlighter: &'static TreeSitterHighlighter,
+        default_fg: Color,
+    ) -> Self {
+        Self {
+            slots: true,
+            highlight_styles: highlight_styles(syntax_highlighter, false, true),
+            ..Self::new(syntax_highlighter, false, default_fg)
         }
     }
 
@@ -347,10 +366,17 @@ impl HighlightCache {
         if let Some(ref syntax) = self.custom {
             let default_fg = self.default_fg;
             let is_light = self.is_light_theme;
+            let slots = self.slots;
             let hl = self.syntax_highlighter;
             let style = |name: &str| {
                 if name.is_empty() {
                     Style::default().fg(default_fg)
+                } else if slots {
+                    let style = hl.style_for_name(name, false);
+                    match HIGHLIGHT_NAMES.iter().position(|known| *known == name) {
+                        Some(index) => style.fg(crate::syntax_slot(index)),
+                        None => style.fg(default_fg),
+                    }
                 } else {
                     hl.style_for_name(name, is_light)
                 }
@@ -484,7 +510,7 @@ impl HighlightCache {
     pub fn set_light_theme(&mut self, is_light: bool) {
         if self.is_light_theme != is_light {
             self.is_light_theme = is_light;
-            self.highlight_styles = highlight_styles(self.syntax_highlighter, is_light);
+            self.highlight_styles = highlight_styles(self.syntax_highlighter, is_light, self.slots);
             self.invalidate_all();
         }
     }
@@ -543,10 +569,23 @@ impl LineHighlighter for HighlightCache {
     }
 }
 
-/// Style per highlight index, for `is_light_theme`.
-fn highlight_styles(highlighter: &TreeSitterHighlighter, is_light_theme: bool) -> Vec<Style> {
+/// Style per highlight index, for `is_light_theme`, or with
+/// [`crate::syntax_slot`] colors for `slots` (the modifiers are the same in
+/// both palettes).
+fn highlight_styles(
+    highlighter: &TreeSitterHighlighter,
+    is_light_theme: bool,
+    slots: bool,
+) -> Vec<Style> {
     (0..HIGHLIGHT_NAMES.len())
-        .map(|i| highlighter.style_for_highlight(i, is_light_theme))
+        .map(|i| {
+            let style = highlighter.style_for_highlight(i, is_light_theme);
+            if slots {
+                style.fg(crate::syntax_slot(i))
+            } else {
+                style
+            }
+        })
         .collect()
 }
 

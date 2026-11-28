@@ -1,0 +1,31 @@
+# A finished agent session through a change of theme (doc/en/ui.md): the
+# Themes menu previews each theme as the cursor moves, light and dark ones
+# alike, and Enter keeps one. The transcript is laid out once, in theme-free
+# colors, and only recolored, so it stays whole on screen through all of it.
+mock-llm
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+type "flag critical low-stock items in the reorder report"
+key Enter
+wait "Let me look at how the reorder report is built." 20
+wait "Agent wants to run shell" 20
+type "1"
+wait "Want me to highlight critical rows" 30
+wait-gone "[■]" 15
+
+key F9 Right Right Right
+wait "Themes"
+key Down Right
+wait "windows-xp"
+# Previewed one after another: light, dark, light again.
+key Down Down Down Down Down Down
+sleep 0.3
+key Enter
+wait-gone "windows-xp"
+expect "Let me look at how the reorder report is built."
+expect "Want me to highlight critical rows"
+snapshot after
+quit

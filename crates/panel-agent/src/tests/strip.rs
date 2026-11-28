@@ -203,7 +203,7 @@ fn a_pause_ticks_its_own_length_and_the_run_clock_resumes_from_the_request() {
     assert_eq!(panel.run_start, Some(start));
     panel.pause_start = Some(Instant::now() - Duration::from_secs(3));
     panel.tick();
-    let lines = strip_text(panel.transcript.lines(40, &panel.colors, false));
+    let lines = strip_text(panel.transcript.lines(40));
     // The duration alone, no time of day.
     assert_eq!(lines.last().map(|l| l.trim()), Some("‖ 3s"));
     // Resumed: the pause's length stays on its line, the run's clock goes

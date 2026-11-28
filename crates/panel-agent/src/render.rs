@@ -12,6 +12,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use termide_core::{RenderContext, SegmentKind, StatusSegment, ThemeColors};
 use termide_panel_image::inline::Graphics;
+use termide_richtext::{resolve_line_slots, resolve_slots_in};
 use termide_ui::ScrollBar;
 
 use crate::pan::{pan_line, DiagramSpot};
@@ -1034,7 +1035,7 @@ impl AgentPanel {
             max_rows: picture_max_rows(area, graphics.cell_px()),
         });
         self.transcript.set_picture_layout(layout);
-        let total = self.transcript.lines(text_width, &colors, is_light).len();
+        let total = self.transcript.lines(text_width).len();
         let max_top = total.saturating_sub(transcript_height as usize);
         if self.follow {
             self.top = max_top;
@@ -1073,7 +1074,7 @@ impl AgentPanel {
             .map(|spot| (*spot, self.transcript.pan_of(spot)))
             .collect();
         self.diagram_bars.clear();
-        let lines = self.transcript.lines(text_width, &colors, is_light);
+        let lines = self.transcript.lines(text_width);
         // The block under the chat cursor is shown inverted (text and
         // background swapped), so the selection reads as one solid block.
         let selected_style = Style::default().fg(colors.bg).bg(colors.fg);
@@ -1084,7 +1085,10 @@ impl AgentPanel {
             // A fresh session shows a welcome banner in place of the
             // transcript, with what the panel reports before the first
             // request inside it.
-            let notices: Vec<Line<'static>> = lines.to_vec();
+            let mut notices: Vec<Line<'static>> = lines.to_vec();
+            for line in &mut notices {
+                resolve_line_slots(line, &colors, is_light);
+            }
             let welcome = Rect {
                 height: transcript_height,
                 ..area
@@ -1127,6 +1131,10 @@ impl AgentPanel {
                         buf.set_line(area.x, y, line, text_width);
                     }
                 }
+                // The transcript is laid out in slot colors; the row drawn
+                // takes the theme's (see `Transcript::lines`).
+                let row_area = Rect::new(area.x, y, text_width, 1);
+                resolve_slots_in(buf, row_area, &colors, is_light);
                 if selected_range.is_some_and(|(f, l)| self.top + row >= f && self.top + row <= l) {
                     for dx in 0..text_width {
                         let cell = &mut buf[(area.x + dx, area.y + row as u16)];

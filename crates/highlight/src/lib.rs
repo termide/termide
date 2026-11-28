@@ -30,6 +30,43 @@ pub fn global_highlighter() -> &'static TreeSitterHighlighter {
     GLOBAL_HIGHLIGHTER.get_or_init(TreeSitterHighlighter::new)
 }
 
+/// The color that stands for highlight `index` (into [`HIGHLIGHT_NAMES`]) in
+/// a [`HighlightCache::with_slots`]: code highlighted with it does not depend
+/// on the theme, and [`resolve_syntax_slot`] gives the real color on output.
+#[must_use]
+pub const fn syntax_slot(index: usize) -> Color {
+    // HIGHLIGHT_NAMES is far shorter than 256 (checked in the tests).
+    Color::Rgb(0x01, 0x03, index as u8)
+}
+
+/// The light or dark palette's color for `color` when it is a
+/// [`syntax_slot`].
+#[must_use]
+pub fn resolve_syntax_slot(color: Color, is_light_theme: bool) -> Option<Color> {
+    static PALETTES: OnceLock<[Vec<Color>; 2]> = OnceLock::new();
+    let Color::Rgb(0x01, 0x03, index) = color else {
+        return None;
+    };
+    let palettes = PALETTES.get_or_init(|| {
+        let palette = |light: bool| {
+            HIGHLIGHT_NAMES
+                .iter()
+                .map(|name| {
+                    if light {
+                        TreeSitterHighlighter::color_for_highlight_light(name).0
+                    } else {
+                        TreeSitterHighlighter::color_for_highlight_dark(name).0
+                    }
+                })
+                .collect()
+        };
+        [palette(false), palette(true)]
+    });
+    palettes[usize::from(is_light_theme)]
+        .get(usize::from(index))
+        .copied()
+}
+
 /// Syntax highlighter manager based on tree-sitter
 pub struct TreeSitterHighlighter {
     /// Configurations for each supported language
@@ -377,9 +414,9 @@ impl TreeSitterHighlighter {
 
         // Map highlight names to colors
         let (fg, modifiers) = if is_light_theme {
-            self.color_for_highlight_light(highlight_name)
+            Self::color_for_highlight_light(highlight_name)
         } else {
-            self.color_for_highlight_dark(highlight_name)
+            Self::color_for_highlight_dark(highlight_name)
         };
 
         let mut style = Style::default().fg(fg);
@@ -394,9 +431,9 @@ impl TreeSitterHighlighter {
     /// palette / theme.
     pub fn style_for_name(&self, name: &str, is_light_theme: bool) -> Style {
         let (fg, modifiers) = if is_light_theme {
-            self.color_for_highlight_light(name)
+            Self::color_for_highlight_light(name)
         } else {
-            self.color_for_highlight_dark(name)
+            Self::color_for_highlight_dark(name)
         };
         let mut style = Style::default().fg(fg);
         for modifier in modifiers {
@@ -406,7 +443,7 @@ impl TreeSitterHighlighter {
     }
 
     /// Color scheme for dark theme (One Dark inspired)
-    fn color_for_highlight_dark(&self, name: &str) -> (Color, Vec<Modifier>) {
+    fn color_for_highlight_dark(name: &str) -> (Color, Vec<Modifier>) {
         match name {
             "comment" => (Color::Rgb(105, 112, 125), vec![Modifier::ITALIC]),
             "keyword" => (Color::Rgb(199, 146, 234), vec![Modifier::BOLD]),
@@ -436,7 +473,7 @@ impl TreeSitterHighlighter {
     }
 
     /// Color scheme for light theme (GitHub Light inspired)
-    fn color_for_highlight_light(&self, name: &str) -> (Color, Vec<Modifier>) {
+    fn color_for_highlight_light(name: &str) -> (Color, Vec<Modifier>) {
         match name {
             "comment" => (Color::Rgb(106, 115, 125), vec![Modifier::ITALIC]),
             "keyword" => (Color::Rgb(215, 58, 73), vec![Modifier::BOLD]),
@@ -612,5 +649,42 @@ mod tests {
                 "{sample} detected as {lang} but no config is loaded"
             );
         }
+    }
+
+    #[test]
+    fn syntax_slots_resolve_to_either_palette() {
+        // Every highlight has a slot of its own, which a u8 must hold.
+        assert!(HIGHLIGHT_NAMES.len() <= usize::from(u8::MAX));
+        let h = global_highlighter();
+        for (index, name) in HIGHLIGHT_NAMES.iter().enumerate() {
+            for light in [false, true] {
+                assert_eq!(
+                    resolve_syntax_slot(syntax_slot(index), light),
+                    h.style_for_highlight(index, light).fg,
+                    "{name} (light: {light})"
+                );
+            }
+        }
+        assert_eq!(resolve_syntax_slot(Color::Rgb(1, 2, 0), false), None);
+    }
+
+    #[test]
+    fn a_slot_cache_highlights_with_slots() {
+        let fg = Color::Rgb(0x01, 0x02, 0);
+        let mut cache = HighlightCache::with_slots(global_highlighter(), fg);
+        cache.set_syntax("rust");
+        cache.set_document("fn main() {}");
+        let segments = cache.get_line_segments(0, "fn main() {}");
+        let keyword = HIGHLIGHT_NAMES
+            .iter()
+            .position(|n| *n == "keyword")
+            .unwrap();
+        let fn_style = segments
+            .iter()
+            .find(|(text, _)| text.as_ref() == "fn")
+            .map(|(_, style)| *style)
+            .expect("`fn` is a segment");
+        assert_eq!(fn_style.fg, Some(syntax_slot(keyword)));
+        assert!(fn_style.add_modifier.contains(Modifier::BOLD));
     }
 }

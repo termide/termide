@@ -79,7 +79,7 @@ pub struct RenderContext<'a> {
 ///
 /// This is a subset of the full Theme, containing only
 /// the colors needed for panel rendering.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThemeColors {
     pub fg: Color,
     pub bg: Color,
@@ -118,6 +118,62 @@ impl Default for ThemeColors {
             error: Color::Red,
             info: Color::Cyan,
         }
+    }
+}
+
+/// The color that stands for field `index` of [`ThemeColors::SLOTS`]. No
+/// theme draws with these: lines rendered with the slot palette carry them
+/// until [`ThemeColors::resolve_slot`] puts in the real colors.
+const fn theme_slot(index: u8) -> Color {
+    Color::Rgb(0x01, 0x02, index)
+}
+
+impl ThemeColors {
+    /// A palette of stand-ins, one per field. Text laid out with it does not
+    /// depend on the theme, so a change of theme only resolves the colors on
+    /// output rather than laying the text out again.
+    pub const SLOTS: Self = Self {
+        fg: theme_slot(0),
+        bg: theme_slot(1),
+        selection_bg: theme_slot(2),
+        selection_fg: theme_slot(3),
+        border: theme_slot(4),
+        border_focused: theme_slot(5),
+        line_numbers: theme_slot(6),
+        cursor: theme_slot(7),
+        status_bar_bg: theme_slot(8),
+        status_bar_fg: theme_slot(9),
+        disabled: theme_slot(10),
+        success: theme_slot(11),
+        warning: theme_slot(12),
+        error: theme_slot(13),
+        info: theme_slot(14),
+    };
+
+    /// This palette's color for `color` when it is one of [`Self::SLOTS`].
+    #[must_use]
+    pub fn resolve_slot(&self, color: Color) -> Option<Color> {
+        let Color::Rgb(0x01, 0x02, index) = color else {
+            return None;
+        };
+        Some(match index {
+            0 => self.fg,
+            1 => self.bg,
+            2 => self.selection_bg,
+            3 => self.selection_fg,
+            4 => self.border,
+            5 => self.border_focused,
+            6 => self.line_numbers,
+            7 => self.cursor,
+            8 => self.status_bar_bg,
+            9 => self.status_bar_fg,
+            10 => self.disabled,
+            11 => self.success,
+            12 => self.warning,
+            13 => self.error,
+            14 => self.info,
+            _ => return None,
+        })
     }
 }
 

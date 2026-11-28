@@ -24,7 +24,7 @@ fn text_of(lines: &[Line<'_>]) -> Vec<String> {
 
 #[test]
 fn skill_task_and_mcp_calls_open_with_a_glyph_and_an_action() {
-    let colors = ThemeColors::default();
+    let colors = ThemeColors::SLOTS;
     let headline = |name: &str, args: Value| -> String {
         tool_headline(&call(name, args), None, 80, colors.info, &colors)
             .iter()
@@ -125,7 +125,6 @@ fn skill_task_and_mcp_calls_open_with_a_glyph_and_an_action() {
 
 #[test]
 fn a_typed_command_heads_the_user_block_over_its_folded_expansion() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.push(Item::User {
         text: "Review a.rs.\nQuote the lines.".into(),
@@ -133,13 +132,13 @@ fn a_typed_command_heads_the_user_block_over_its_folded_expansion() {
         command: Some("/review a.rs".into()),
         images: Vec::new(),
     });
-    let folded = text_of(transcript.lines(40, &colors, false)).join("\n");
+    let folded = text_of(transcript.lines(40)).join("\n");
     assert!(folded.contains("› /review a.rs"), "{folded}");
     assert!(folded.contains("… 2 more lines"), "{folded}");
     assert!(!folded.contains("Quote the lines."), "{folded}");
 
     transcript.toggle_expanded(0);
-    let unfolded = text_of(transcript.lines(40, &colors, false)).join("\n");
+    let unfolded = text_of(transcript.lines(40)).join("\n");
     assert!(unfolded.contains("› /review a.rs"), "{unfolded}");
     assert!(unfolded.contains("  Review a.rs."), "{unfolded}");
     assert!(unfolded.contains("  Quote the lines."), "{unfolded}");
@@ -147,7 +146,6 @@ fn a_typed_command_heads_the_user_block_over_its_folded_expansion() {
 
 #[test]
 fn another_agents_message_is_a_step_not_the_users_plate() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     let message = UserMessage::text("Found the loader in app.rs.\nIt reads the config twice.")
         .with_origin(termide_agent_core::MessageOrigin {
@@ -159,7 +157,7 @@ fn another_agents_message_is_a_step_not_the_users_plate() {
         });
     transcript.push(user_item(&message, "12:00:00".into(), None));
     transcript.set_expanded(0, false);
-    let folded = text_of(transcript.lines(80, &colors, false)).join("\n");
+    let folded = text_of(transcript.lines(80)).join("\n");
     assert!(
         folded.contains("& Receiving reply from ▸ default (panel 3) · Found the loader in app.rs."),
         "{folded}"
@@ -168,7 +166,7 @@ fn another_agents_message_is_a_step_not_the_users_plate() {
     assert!(!folded.contains("twice"), "{folded}");
 
     transcript.set_expanded(0, true);
-    let unfolded = text_of(transcript.lines(80, &colors, false)).join("\n");
+    let unfolded = text_of(transcript.lines(80)).join("\n");
     assert!(
         unfolded.contains("It reads the config twice."),
         "{unfolded}"
@@ -177,7 +175,6 @@ fn another_agents_message_is_a_step_not_the_users_plate() {
 
 #[test]
 fn a_prompt_keeps_its_line_breaks_in_the_user_block() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.push(Item::User {
         text: "first line\n\n- one\n- two and a much longer tail".into(),
@@ -185,7 +182,7 @@ fn a_prompt_keeps_its_line_breaks_in_the_user_block() {
         command: None,
         images: Vec::new(),
     });
-    let rows: Vec<String> = text_of(transcript.lines(20, &colors, false))
+    let rows: Vec<String> = text_of(transcript.lines(20))
         .into_iter()
         .map(|row| row.trim_end().to_string())
         .collect();
@@ -263,11 +260,10 @@ fn layout_of(transcript: &Transcript) -> Layout {
 /// Lay `transcript` out after a change, and check that only rebuilding
 /// from the changed block gives what laying everything out again does.
 fn check_incremental(transcript: &mut Transcript, width: u16) {
-    let colors = ThemeColors::default();
-    transcript.lines(width, &colors, false);
+    transcript.lines(width);
     let incremental = layout_of(transcript);
     transcript.mark_dirty(0);
-    transcript.lines(width, &colors, false);
+    transcript.lines(width);
     assert_eq!(incremental, layout_of(transcript));
 }
 
@@ -328,7 +324,6 @@ fn a_layout_rebuilt_from_a_change_matches_one_rebuilt_whole() {
 
 #[test]
 fn a_streamed_answer_shows_as_the_same_text_laid_out_at_once() {
-    let colors = ThemeColors::default();
     let answer = "Here is the plan, with a [link](https://example.com).\n\n\
                       ## Steps\n\n1. read\n\n2. edit\n\n```rust\nfn f() {}\n\n```\n\n\
                       Then a paragraph long enough to wrap in a narrow panel, twice over.\n\n\
@@ -341,8 +336,8 @@ fn a_streamed_answer_shows_as_the_same_text_laid_out_at_once() {
         end = next;
         let mut whole = long_session(1);
         whole.stream_answer(&answer[..end]);
-        let a = text_of(streamed.lines(40, &colors, false));
-        let b = text_of(whole.lines(40, &colors, false));
+        let a = text_of(streamed.lines(40));
+        let b = text_of(whole.lines(40));
         assert_eq!(a, b, "after {:?}", &answer[..end]);
         assert_eq!(layout_of(&streamed), layout_of(&whole));
     }
@@ -353,13 +348,12 @@ fn a_streamed_answer_shows_as_the_same_text_laid_out_at_once() {
 
 #[test]
 fn a_spinner_frame_lays_out_only_the_footer() {
-    let colors = ThemeColors::default();
     let mut transcript = long_session(3);
-    transcript.lines(60, &colors, false);
+    transcript.lines(60);
     let items_end = transcript.line_count();
     transcript.set_live_footer(vec![Line::from("🕒 1s ⠙")]);
     assert_eq!(transcript.dirty_from, Some(transcript.items().len()));
-    transcript.lines(60, &colors, false);
+    transcript.lines(60);
     assert_eq!(transcript.line_count(), items_end + 1);
     // The same frame again changes nothing.
     transcript.set_live_footer(vec![Line::from("🕒 1s ⠙")]);
@@ -371,17 +365,16 @@ fn a_spinner_frame_lays_out_only_the_footer() {
 #[ignore = "timing, not a check"]
 fn time_frames_of_a_long_session() {
     use std::time::Instant;
-    let colors = ThemeColors::default();
     let mut transcript = long_session(700);
     let start = Instant::now();
-    let total = transcript.lines(100, &colors, false).len();
+    let total = transcript.lines(100).len();
     eprintln!("first layout: {:?}, {total} lines", start.elapsed());
 
     let frames = 100;
     let start = Instant::now();
     for frame in 0..frames {
         transcript.set_live_footer(vec![Line::from(format!("🕒 {frame}s ⠙"))]);
-        transcript.lines(100, &colors, false);
+        transcript.lines(100);
     }
     eprintln!("spinner frame: {:?}", start.elapsed() / frames);
 
@@ -392,7 +385,7 @@ fn time_frames_of_a_long_session() {
             transcript.stream_answer("\n\n");
         }
         transcript.set_live_footer(vec![Line::from(format!("🕒 {frame}s ⠙"))]);
-        transcript.lines(100, &colors, false);
+        transcript.lines(100);
     }
     eprintln!("streaming frame: {:?}", start.elapsed() / frames);
 
@@ -403,12 +396,12 @@ fn time_frames_of_a_long_session() {
                  ```rust\nlet x = {n};\n```\n\n- item one\n- item two\n\n"
         ));
     }
-    transcript.lines(100, &colors, false);
+    transcript.lines(100);
     let start = Instant::now();
     for frame in 0..frames {
         transcript.stream_answer("more words of the tail ");
         transcript.set_live_footer(vec![Line::from(format!("🕒 {frame}s ⠙"))]);
-        transcript.lines(100, &colors, false);
+        transcript.lines(100);
     }
     eprintln!(
         "streaming frame, 40 KB answer: {:?}",
@@ -424,7 +417,6 @@ fn time_frames_of_a_long_session() {
 
 #[test]
 fn the_live_footer_appears_after_the_last_line_and_clears() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.push(Item::User {
         text: "hi".into(),
@@ -432,23 +424,22 @@ fn the_live_footer_appears_after_the_last_line_and_clears() {
         command: None,
         images: Vec::new(),
     });
-    let base = transcript.lines(40, &colors, false).len();
+    let base = transcript.lines(40).len();
 
     transcript.set_live_footer(vec![
         Line::from("✍️ 3m39s (↓3215, 15 tok/s)"),
         Line::from("🕒 3m41s ⠙"),
     ]);
-    let with = transcript.lines(40, &colors, false);
+    let with = transcript.lines(40);
     assert_eq!(with.len(), base + 2);
     assert_eq!(text_of(with).last().map(String::as_str), Some("🕒 3m41s ⠙"));
 
     transcript.set_live_footer(Vec::new());
-    assert_eq!(transcript.lines(40, &colors, false).len(), base);
+    assert_eq!(transcript.lines(40).len(), base);
 }
 
 #[test]
 fn a_finished_block_shows_its_byline_and_cost() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.push(Item::Assistant {
         text: "Done.".into(),
@@ -463,7 +454,7 @@ fn a_finished_block_shows_its_byline_and_cost() {
         }),
         run_ms: None,
     });
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     // The answer (no reasoning here) carries the wall-clock time + status,
     // then the prefill / generation indicators.
     assert!(
@@ -493,7 +484,7 @@ fn a_finished_block_shows_its_byline_and_cost() {
         waited_ms: None,
         waiting: false,
     });
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     assert!(
         lines
             .last()
@@ -501,13 +492,13 @@ fn a_finished_block_shows_its_byline_and_cost() {
         "tool meta: {lines:?}"
     );
     assert!(transcript.toggle_expanded(transcript.items().len() - 1));
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     assert!(
         lines.iter().any(|l| l.contains("🕒 1s") && l.contains('✓')),
         "tool meta: {lines:?}"
     );
     assert!(transcript.toggle_expanded(transcript.items().len() - 1));
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     // The shell headline uses the `$` prefix and the command.
     assert!(
         lines
@@ -519,7 +510,6 @@ fn a_finished_block_shows_its_byline_and_cost() {
 
 #[test]
 fn items_render_and_cache_per_width() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.set_fold(FoldMode::OnFinish);
     transcript.push(Item::User {
@@ -544,7 +534,7 @@ fn items_render_and_cache_per_width() {
     // user(0), thinking(1), assistant(2), tool(3)
     assert_eq!(transcript.items().len(), 4);
 
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     // A plain gap, then the plate's top padding row, then the message: the
     // text is on the third line.
     assert_eq!(lines[0].trim_end(), "");
@@ -559,7 +549,7 @@ fn items_render_and_cache_per_width() {
     // Once it finishes, the thinking folds to its first line behind the
     // `▸ @` marker; the answer shows behind its own accent mark.
     assert!(transcript.finish_thinking("12:00:00", None));
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     assert!(lines
         .iter()
         .any(|l| l.starts_with("@ Thinking ▸ mulling this")));
@@ -582,23 +572,23 @@ fn items_render_and_cache_per_width() {
             *result = Some(ToolResultMessage::text(&call("read", json!({})), &body));
         }
     }));
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     assert!(lines.iter().any(|l| l.starts_with("< Reading ▸ main.rs")));
     assert!(!lines.iter().any(|l| l.contains("line ")));
     assert!(transcript.toggle_expanded(3));
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     assert!(lines.iter().any(|l| l.contains("line 1")));
     assert!(lines.iter().any(|l| l.contains("line 8")));
     assert!(transcript.any_expanded());
     // Expanding the thinking block shows the full reasoning text.
     assert!(transcript.toggle_expanded(1));
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     assert!(lines.iter().any(|l| l.contains("mulling this")));
 
     // A different width re-wraps the prose without losing items. Tool
     // summary lines are one-liners clipped at draw time, so only the
     // markdown-rendered ones are checked against the width.
-    let narrow = text_of(transcript.lines(14, &colors, false));
+    let narrow = text_of(transcript.lines(14));
     assert!(narrow
         .iter()
         .filter(|l| l.contains("Looking"))
@@ -609,7 +599,6 @@ fn items_render_and_cache_per_width() {
 
 #[test]
 fn unfolded_tool_output_wraps_to_the_width() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.set_fold(FoldMode::Never);
     let long = format!("start {} end", "x".repeat(60));
@@ -622,7 +611,7 @@ fn unfolded_tool_output_wraps_to_the_width() {
         waited_ms: None,
         waiting: false,
     });
-    let lines = text_of(transcript.lines(30, &colors, false));
+    let lines = text_of(transcript.lines(30));
     assert!(lines.iter().all(|l| width_of(l) <= 30), "{lines:#?}");
     assert!(lines.iter().any(|l| l.trim() == "start"));
     assert!(lines.iter().any(|l| l.trim_end().ends_with("end")));
@@ -630,7 +619,6 @@ fn unfolded_tool_output_wraps_to_the_width() {
 
 #[test]
 fn an_unfolded_call_says_who_decided_it_unless_the_rules_did() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.set_fold(FoldMode::Never);
     let finished = |note: Option<PermissionNote>| {
@@ -655,7 +643,7 @@ fn an_unfolded_call_says_who_decided_it_unless_the_rules_did() {
         ..PermissionNote::new(DecidedBy::Reviewer, false)
     })));
     transcript.push(finished(Some(PermissionNote::new(DecidedBy::Rules, true))));
-    let lines = text_of(transcript.lines(80, &colors, false));
+    let lines = text_of(transcript.lines(80));
     let t = termide_i18n::t();
     assert!(lines
         .iter()
@@ -701,7 +689,6 @@ fn autofold_off_leaves_every_block_expanded() {
 
 #[test]
 fn short_blocks_are_not_foldable() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     // A call with no output and a one-line command has nothing to hide.
     transcript.push(Item::Tool {
@@ -721,7 +708,7 @@ fn short_blocks_are_not_foldable() {
         cost: None,
         run_ms: None,
     });
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     assert!(lines.iter().all(|l| !l.contains('▸') && !l.contains('▾')));
     // Its meta shares the headline row.
     assert!(lines
@@ -736,7 +723,6 @@ fn short_blocks_are_not_foldable() {
 
 #[test]
 fn a_long_command_wraps_under_its_prompt() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     let command = "cargo test --workspace --all-features -- --nocapture";
     transcript.push(Item::Tool {
@@ -748,7 +734,7 @@ fn a_long_command_wraps_under_its_prompt() {
         waited_ms: None,
         waiting: false,
     });
-    let lines = text_of(transcript.lines(30, &colors, false));
+    let lines = text_of(transcript.lines(30));
     // No row is clipped: every one fits, continuation rows indent under
     // the command, past `$ Running `, and the rows read back as it.
     assert!(lines.iter().all(|l| width_of(l) <= 30), "{lines:?}");
@@ -769,7 +755,6 @@ fn a_long_command_wraps_under_its_prompt() {
 
 #[test]
 fn a_long_command_folds_to_its_first_line() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     let script = (1..=9)
         .map(|n| format!("echo {n}"))
@@ -785,11 +770,11 @@ fn a_long_command_folds_to_its_first_line() {
         waiting: false,
     });
     // Collapsed: the first command line behind the marker, nothing else.
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].starts_with("$ Running ▸ echo 1"), "{lines:?}");
     assert!(transcript.toggle_expanded(0));
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     assert!(lines.iter().any(|l| l.trim() == "echo 9"));
     assert!(lines[0].starts_with("$ Running ▾ echo 1"));
     // Continuation lines align under the command, past `$ Running ▾ `.
@@ -805,7 +790,6 @@ fn a_suggested_command_reads_as_a_shell_call_with_its_own_action() {
     // `[Run]` sends an offered command through the shell, so its block is
     // a shell call's — the `$`, the command wrapped under itself — and
     // only the action says the user, not the agent, runs it.
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     let offer = call(
         "suggest_command",
@@ -820,11 +804,11 @@ fn a_suggested_command_reads_as_a_shell_call_with_its_own_action() {
         waited_ms: None,
         waiting: false,
     });
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].starts_with("$ Suggesting ▸ cd x"), "{lines:?}");
     assert!(transcript.toggle_expanded(0));
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     assert!(lines[0].starts_with("$ Suggesting ▾ cd x"), "{lines:?}");
     let indent = " ".repeat(width_of("$ Suggesting ▾ "));
     assert!(
@@ -835,11 +819,10 @@ fn a_suggested_command_reads_as_a_shell_call_with_its_own_action() {
 
 #[test]
 fn finished_reasoning_folds_to_one_line_without_a_rule() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.set_fold(FoldMode::OnFinish);
     transcript.stream_thinking("a quick thought\nand a second one");
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     // Streaming: all of it, no marker, no dividing rule.
     assert!(
         lines[0].starts_with("@ Thinking a quick thought"),
@@ -855,7 +838,7 @@ fn finished_reasoning_folds_to_one_line_without_a_rule() {
     };
     assert!(transcript.finish_thinking("12:00:00", Some(cost)));
     // Finished: the first line alone; the timing is one unfold away.
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(
         lines[0].starts_with("@ Thinking ▸ a quick thought"),
@@ -867,7 +850,7 @@ fn finished_reasoning_folds_to_one_line_without_a_rule() {
     );
     // Unfolded: the whole text and the full cost lines.
     assert!(transcript.toggle_expanded(0));
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     assert!(
         lines[0].starts_with("@ Thinking ▾ a quick thought"),
         "{lines:?}"
@@ -881,11 +864,10 @@ fn finished_reasoning_folds_to_one_line_without_a_rule() {
 /// line as it is.
 #[test]
 fn a_thoughts_bold_subject_shows_without_its_marks() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.set_fold(FoldMode::OnFinish);
     transcript.stream_thinking("**Reading the report**\nIt has **four** columns.");
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     let lines: Vec<&str> = lines.iter().map(|l| l.trim_end()).collect();
     assert_eq!(
         lines,
@@ -895,7 +877,7 @@ fn a_thoughts_bold_subject_shows_without_its_marks() {
         ]
     );
     assert!(transcript.finish_thinking("12:00:00", None));
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     assert!(
         lines[0].starts_with("@ Thinking ▸ Reading the report"),
         "{lines:?}"
@@ -904,11 +886,10 @@ fn a_thoughts_bold_subject_shows_without_its_marks() {
 
 #[test]
 fn unfolded_reasoning_keeps_its_line_breaks() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.set_fold(FoldMode::OnFinish);
     transcript.stream_thinking("first step\nsecond step\n\nafter a gap");
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     let lines: Vec<&str> = lines.iter().map(|l| l.trim_end()).collect();
     assert_eq!(
         lines,
@@ -923,7 +904,6 @@ fn unfolded_reasoning_keeps_its_line_breaks() {
 
 #[test]
 fn a_highlight_covers_the_content_rows_of_a_block() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.push(Item::User {
         text: "go".into(),
@@ -944,7 +924,7 @@ fn a_highlight_covers_the_content_rows_of_a_block() {
     });
     transcript.stream_answer("done");
     transcript.finish_assistant("done".into(), None, None, "12:00:02".into(), false);
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     let rows = |index: usize| {
         let (first, last) = transcript.content_lines_of(index).unwrap();
         lines[first..=last].to_vec()
@@ -962,7 +942,7 @@ fn a_highlight_covers_the_content_rows_of_a_block() {
     assert!(rows(2)[0].starts_with("$ Running ▸ ls"));
     // Unfolded, the headline row is part of it too.
     assert!(transcript.toggle_expanded(2));
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     let (first, _) = transcript.content_lines_of(2).unwrap();
     assert!(lines[first].starts_with("$ Running ▾ ls"), "{lines:?}");
     // The answer without the blank line above it.
@@ -972,9 +952,9 @@ fn a_highlight_covers_the_content_rows_of_a_block() {
 
 #[test]
 fn a_resting_clock_is_dim_and_a_live_pause_stands_out() {
-    let colors = ThemeColors::default();
+    let colors = ThemeColors::SLOTS;
     let glyph_fg = |transcript: &mut Transcript, glyph: &str| {
-        let lines = transcript.lines(40, &colors, false).to_vec();
+        let lines = transcript.lines(40).to_vec();
         lines
             .iter()
             .rev()
@@ -1004,7 +984,6 @@ fn a_resting_clock_is_dim_and_a_live_pause_stands_out() {
 
 #[test]
 fn a_clean_run_puts_its_total_on_the_answer() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.push(Item::User {
         text: "go".into(),
@@ -1016,7 +995,7 @@ fn a_clean_run_puts_its_total_on_the_answer() {
     transcript.finish_assistant("done".into(), None, None, "21:03:41".into(), false);
     transcript.end_run(221_000, "21:03:41", true, false);
     assert_eq!(transcript.items().len(), 2, "no closing line");
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     // The times share their text's row when it fits; the total is `✻`.
     assert!(lines
         .iter()
@@ -1026,7 +1005,7 @@ fn a_clean_run_puts_its_total_on_the_answer() {
         .any(|l| l.starts_with("› done") && l.contains("21:03:41 ✓")));
     assert!(lines.iter().any(|l| l.trim() == "✻ 3m41s"), "{lines:?}");
     // Too narrow to share, the time takes its own row.
-    let lines = text_of(transcript.lines(14, &colors, false));
+    let lines = text_of(transcript.lines(14));
     assert!(lines.iter().any(|l| l.trim() == "21:03:41 ✓"), "{lines:?}");
     // A paused or failed run, or one ending on a tool call, still closes
     // with a line that says how it ended.
@@ -1039,7 +1018,6 @@ fn a_clean_run_puts_its_total_on_the_answer() {
 
 #[test]
 fn a_failed_run_puts_its_total_on_the_failed_answer() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.finish_assistant(
         String::new(),
@@ -1051,7 +1029,7 @@ fn a_failed_run_puts_its_total_on_the_failed_answer() {
     transcript.end_run(3_000, "11:35:56", false, false);
     // No separate closing line: the answer already has the time and `✗`.
     assert_eq!(transcript.items().len(), 1);
-    let lines = text_of(transcript.lines(50, &colors, false));
+    let lines = text_of(transcript.lines(50));
     assert_eq!(
         lines.iter().filter(|l| l.contains("11:35:56")).count(),
         1,
@@ -1071,7 +1049,7 @@ fn a_failed_run_puts_its_total_on_the_failed_answer() {
 
 #[test]
 fn a_call_prefix_is_accent_while_running_then_success() {
-    let colors = ThemeColors::default();
+    let colors = ThemeColors::SLOTS;
     let mut transcript = Transcript::default();
     transcript.push(Item::Tool {
         call: call("shell", json!({ "command": "true" })),
@@ -1089,7 +1067,7 @@ fn a_call_prefix_is_accent_while_running_then_success() {
             .find(|s| s.content == content)
             .and_then(|s| s.style.fg)
     };
-    let lines = transcript.lines(40, &colors, false).to_vec();
+    let lines = transcript.lines(40).to_vec();
     assert_eq!(fg_of(&lines, "$ "), Some(colors.info));
     let mut transcript = Transcript::default();
     transcript.push(Item::Tool {
@@ -1101,19 +1079,19 @@ fn a_call_prefix_is_accent_while_running_then_success() {
         waited_ms: None,
         waiting: false,
     });
-    let lines = transcript.lines(40, &colors, false).to_vec();
+    let lines = transcript.lines(40).to_vec();
     assert_eq!(fg_of(&lines, "$ "), Some(colors.success));
     assert_ne!(fg_of(&lines, "true"), Some(colors.success));
 }
 
 #[test]
 fn a_thinking_marker_is_accent_while_streaming_then_dim() {
-    let colors = ThemeColors::default();
+    let colors = ThemeColors::SLOTS;
     let mut transcript = Transcript::default();
     transcript.stream_thinking("Weighing the options.");
     let at_fg = |transcript: &mut Transcript| {
         transcript
-            .lines(60, &colors, false)
+            .lines(60)
             .iter()
             .flat_map(|l| l.spans.iter())
             .find(|s| s.content == "@ ")
@@ -1126,7 +1104,7 @@ fn a_thinking_marker_is_accent_while_streaming_then_dim() {
 
 #[test]
 fn a_failed_one_row_call_is_painted_instead_of_marked() {
-    let colors = ThemeColors::default();
+    let colors = ThemeColors::SLOTS;
     let mut transcript = Transcript::default();
     transcript.push(Item::Tool {
         call: call("shell", json!({ "command": "exit 1" })),
@@ -1140,7 +1118,7 @@ fn a_failed_one_row_call_is_painted_instead_of_marked() {
         waited_ms: None,
         waiting: false,
     });
-    let lines = transcript.lines(40, &colors, false).to_vec();
+    let lines = transcript.lines(40).to_vec();
     assert_eq!(lines.len(), 1);
     let text = text_of(&lines)[0].clone();
     assert!(
@@ -1161,23 +1139,22 @@ fn a_failed_one_row_call_is_painted_instead_of_marked() {
     assert_eq!(fg_of("exit 1"), Some(colors.disabled));
     // Unfolded, the output is there and the meta row keeps the `✗`.
     assert!(transcript.toggle_expanded(0));
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     assert!(lines.iter().any(|l| l.contains("🕒") && l.contains('✗')));
 }
 
 #[test]
 fn a_one_row_block_carries_no_fold_marker() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.stream_thinking("a quick thought");
     assert!(transcript.finish_thinking("12:00:00", None));
     // Unfolded it is a single row, so there is nothing to fold.
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     assert_eq!(lines, vec!["@ Thinking a quick thought".to_string()]);
     assert!(!transcript.toggle_expanded(0));
     assert!(!transcript.any_expanded());
     // Narrow enough to wrap, the same thought folds to its first row.
-    let lines = text_of(transcript.lines(20, &colors, false));
+    let lines = text_of(transcript.lines(20));
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].starts_with("@ Thinking ▸ "), "{lines:?}");
     assert!(transcript.toggle_expanded(0));
@@ -1185,11 +1162,10 @@ fn a_one_row_block_carries_no_fold_marker() {
 
 #[test]
 fn folding_immediately_keeps_running_blocks_to_one_line() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     assert_eq!(transcript.fold, FoldMode::Immediately);
     transcript.stream_thinking("a first thought\nthe latest one");
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     // Streaming reasoning is one row, following its latest line.
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].contains("▸ the latest one"), "{lines:?}");
@@ -1202,7 +1178,7 @@ fn folding_immediately_keeps_running_blocks_to_one_line() {
         waited_ms: None,
         waiting: false,
     });
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     // The running call is its headline alone, its output folded away.
     assert!(lines.iter().any(|l| l.contains("cargo build")), "{lines:?}");
     assert!(!lines.iter().any(|l| l.contains("Compiling")), "{lines:?}");
@@ -1210,7 +1186,6 @@ fn folding_immediately_keeps_running_blocks_to_one_line() {
 
 #[test]
 fn a_running_tool_shows_in_full_then_folds_to_one_line() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.set_fold(FoldMode::OnFinish);
     transcript.push(Item::Tool {
@@ -1234,7 +1209,7 @@ fn a_running_tool_shows_in_full_then_folds_to_one_line() {
             *live = Some(live_output);
         }
     });
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     assert_eq!(lines.len(), 9, "{lines:?}");
     assert_eq!(lines[0].trim_end(), "$ Running cargo build");
     assert!(lines.iter().any(|l| l.trim() == "step 1"));
@@ -1255,13 +1230,13 @@ fn a_running_tool_shows_in_full_then_folds_to_one_line() {
             *duration_ms = Some(3000);
         }
     });
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].starts_with("$ Running ▸ cargo build"), "{lines:?}");
     assert!(!lines[0].contains("🕒") && !lines[0].contains('✓'));
     assert!(width_of(&lines[0]) <= 40);
     // Too long for the row, the headline is clipped.
-    let lines = text_of(transcript.lines(20, &colors, false));
+    let lines = text_of(transcript.lines(20));
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].contains('…'), "{lines:?}");
     assert!(width_of(&lines[0]) <= 20, "{lines:?}");
@@ -1269,7 +1244,6 @@ fn a_running_tool_shows_in_full_then_folds_to_one_line() {
 
 #[test]
 fn a_blank_line_sets_an_answer_apart_from_the_next_step() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.push(Item::Assistant {
         text: "Let me look.".into(),
@@ -1280,7 +1254,7 @@ fn a_blank_line_sets_an_answer_apart_from_the_next_step() {
         streaming: false,
     });
     // Last in the chat, the answer ends at its meta row.
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     assert!(!lines.last().is_some_and(String::is_empty), "{lines:?}");
     transcript.push(Item::Tool {
         call: call("shell", json!({ "command": "ls" })),
@@ -1291,7 +1265,7 @@ fn a_blank_line_sets_an_answer_apart_from_the_next_step() {
         waited_ms: None,
         waiting: false,
     });
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     let tool = lines.iter().position(|l| l.starts_with("$ ")).unwrap();
     assert_eq!(lines[tool - 1], "", "{lines:?}");
     assert!(!lines[tool - 2].is_empty(), "{lines:?}");
@@ -1302,7 +1276,6 @@ fn a_blank_line_sets_an_answer_apart_from_the_next_step() {
 
 #[test]
 fn question_answers_wrap_under_their_item() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.set_fold(FoldMode::Never);
     let body = "The user answered:\n- Which approach? → keep the channel open between turns";
@@ -1319,7 +1292,7 @@ fn question_answers_wrap_under_their_item() {
         waited_ms: None,
         waiting: false,
     });
-    let lines = text_of(transcript.lines(30, &colors, false));
+    let lines = text_of(transcript.lines(30));
     let first = lines
         .iter()
         .position(|l| l.starts_with("  - Which"))
@@ -1338,7 +1311,7 @@ fn question_answers_wrap_under_their_item() {
 
 #[test]
 fn an_edit_result_is_colored_like_a_diff() {
-    let colors = ThemeColors::default();
+    let colors = ThemeColors::SLOTS;
     let mut transcript = Transcript::default();
     transcript.set_fold(FoldMode::Never);
     let body = "Edited a.rs (1 replacement).\n\n--- a/a.rs\n+++ b/a.rs\n\
@@ -1352,7 +1325,7 @@ fn an_edit_result_is_colored_like_a_diff() {
         waited_ms: None,
         waiting: false,
     });
-    let lines = transcript.lines(30, &colors, false).to_vec();
+    let lines = transcript.lines(30).to_vec();
     let style_of = |needle: &str| {
         let line = lines
             .iter()
@@ -1402,7 +1375,6 @@ fn push_edit(transcript: &mut Transcript, path: &str, result: ToolResultMessage)
 
 #[test]
 fn an_edit_shows_its_hunks_and_counts_from_the_details() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.set_fold(FoldMode::Never);
     // The model was told the diff is too large; the user still sees it.
@@ -1414,7 +1386,7 @@ fn an_edit_shows_its_hunks_and_counts_from_the_details() {
             "",
         ),
     );
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     assert!(
         lines[0].contains("a.rs") && lines[0].ends_with("+1 −2"),
         "{lines:?}"
@@ -1430,7 +1402,6 @@ fn an_edit_shows_its_hunks_and_counts_from_the_details() {
 
 #[test]
 fn an_edit_wraps_a_long_path_and_keeps_its_counts() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     let path = "/a/very/long/path/that/does/not/fit/the/row/at/all/a.rs";
     push_edit(
@@ -1439,7 +1410,7 @@ fn an_edit_wraps_a_long_path_and_keeps_its_counts() {
         edit_result("Edited a.rs (1 replacement).", ""),
     );
     // Folded, and unfolded, the path wraps whole and the counts follow it.
-    let folded = text_of(transcript.lines(40, &colors, false));
+    let folded = text_of(transcript.lines(40));
     assert!(folded.len() > 1, "{folded:?}");
     assert!(folded.iter().all(|row| width_of(row) <= 40), "{folded:?}");
     assert!(!folded.concat().contains('…'), "{folded:?}");
@@ -1447,7 +1418,7 @@ fn an_edit_wraps_a_long_path_and_keeps_its_counts() {
     assert!(joined.contains(path), "{folded:?}");
     assert!(folded.last().unwrap().ends_with("+1 −2"), "{folded:?}");
     assert!(transcript.toggle_expanded(0));
-    let unfolded = text_of(transcript.lines(40, &colors, false));
+    let unfolded = text_of(transcript.lines(40));
     assert!(
         unfolded.iter().any(|row| row.ends_with("+1 −2")),
         "{unfolded:?}"
@@ -1456,7 +1427,6 @@ fn an_edit_wraps_a_long_path_and_keeps_its_counts() {
 
 #[test]
 fn a_folded_task_wraps_its_subject_under_the_action() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.push(Item::Tool {
             call: call(
@@ -1470,7 +1440,7 @@ fn a_folded_task_wraps_its_subject_under_the_action() {
             waited_ms: None,
             waiting: false,
         });
-    let rows = text_of(transcript.lines(40, &colors, false));
+    let rows = text_of(transcript.lines(40));
     assert!(rows.len() > 1, "{rows:?}");
     assert!(rows.iter().all(|row| width_of(row) <= 40), "{rows:?}");
     assert!(!rows.concat().contains('…'), "{rows:?}");
@@ -1488,7 +1458,6 @@ fn a_folded_task_wraps_its_subject_under_the_action() {
 
 #[test]
 fn a_wrapped_fetch_headline_links_every_row_to_its_url() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     let url = "https://docs.rs/termide/latest/termide/links/index.html";
     transcript.push(Item::Tool {
@@ -1500,7 +1469,7 @@ fn a_wrapped_fetch_headline_links_every_row_to_its_url() {
         waited_ms: None,
         waiting: false,
     });
-    let rows = text_of(transcript.lines(40, &colors, false));
+    let rows = text_of(transcript.lines(40));
     assert!(rows.len() > 1, "{rows:?}");
     // The second row's piece of the address opens the whole of it, and
     // lights the rows above and below with it.
@@ -1514,7 +1483,6 @@ fn a_wrapped_fetch_headline_links_every_row_to_its_url() {
 
 #[test]
 fn an_answer_link_sits_past_the_mark_and_the_gap() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.push(Item::Assistant {
         text: "see [x](a.md)".into(),
@@ -1524,7 +1492,7 @@ fn an_answer_link_sits_past_the_mark_and_the_gap() {
         run_ms: None,
         streaming: false,
     });
-    let rows = text_of(transcript.lines(40, &colors, false));
+    let rows = text_of(transcript.lines(40));
     let line = rows.iter().position(|r| r.contains("see x")).unwrap();
     let row = &rows[line];
     let col = row[..row.find(" x").unwrap()].chars().count() + 1;
@@ -1540,7 +1508,6 @@ fn an_answer_link_sits_past_the_mark_and_the_gap() {
 
 #[test]
 fn folded_reasoning_still_clips_to_one_row() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.push(Item::Thinking {
         text: "a long first line of reasoning that goes well past the row\nmore".into(),
@@ -1548,14 +1515,13 @@ fn folded_reasoning_still_clips_to_one_row() {
         at: "12:00:00".into(),
         cost: None,
     });
-    let rows = text_of(transcript.lines(40, &colors, false));
+    let rows = text_of(transcript.lines(40));
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert!(rows[0].ends_with('…'), "{rows:?}");
 }
 
 #[test]
 fn a_loose_edit_match_is_noted() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.set_fold(FoldMode::Never);
     push_edit(
@@ -1566,13 +1532,12 @@ fn a_loose_edit_match_is_noted() {
             "ignoring indentation",
         ),
     );
-    let joined = text_of(transcript.lines(60, &colors, false)).join("\n");
+    let joined = text_of(transcript.lines(60)).join("\n");
     assert!(joined.contains("whitespace"), "{joined}");
 }
 
 #[test]
 fn a_failed_edit_wraps_its_error() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.set_fold(FoldMode::Never);
     push_edit(
@@ -1583,13 +1548,12 @@ fn a_failed_edit_wraps_its_error() {
             "old_string not found in /a/long/path/to/a.rs; read the file again.",
         ),
     );
-    let joined = text_of(transcript.lines(30, &colors, false)).join(" ");
+    let joined = text_of(transcript.lines(30)).join(" ");
     assert!(joined.contains("again."), "{joined}");
 }
 
 #[test]
 fn a_run_closes_with_its_total_time() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.push(Item::User {
         text: "go".into(),
@@ -1605,7 +1569,7 @@ fn a_run_closes_with_its_total_time() {
         live: false,
         cut: false,
     });
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     // The frozen run clock, right-aligned with no rule above it.
     let last = lines.last().unwrap();
     assert_eq!(last.trim(), "✻ 3m41s · 21:03:41 ✓", "{lines:?}");
@@ -1619,7 +1583,7 @@ fn a_run_closes_with_its_total_time() {
         live: true,
         cut: false,
     });
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     assert_eq!(lines.last().unwrap().trim(), "‖ 1m12s");
     // It is a closing line, not a block: never folded, never selected.
     assert!(!transcript.toggle_expanded(1));
@@ -1629,7 +1593,6 @@ fn a_run_closes_with_its_total_time() {
 
 #[test]
 fn notices_carry_no_rule() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.push(Item::Assistant {
         text: "done".into(),
@@ -1656,7 +1619,7 @@ fn notices_carry_no_rule() {
         kind: NoticeKind::Info,
     });
     let rule = |lines: &[String]| lines.iter().filter(|l| l.starts_with('╌')).count();
-    let lines = text_of(transcript.lines(40, &colors, false));
+    let lines = text_of(transcript.lines(40));
     // The answer opens with a blank line; neither the run's closing line
     // nor the notices draw a rule: each notice is its glyph and text.
     assert_eq!(lines[0], "", "{lines:?}");
@@ -1676,7 +1639,7 @@ fn notices_carry_no_rule() {
         text: "a long notice that has to wrap onto a second row".into(),
         kind: NoticeKind::Info,
     });
-    let lines = text_of(transcript.lines(20, &colors, false));
+    let lines = text_of(transcript.lines(20));
     let at = lines
         .iter()
         .position(|l| l.starts_with("· a long"))
@@ -1688,7 +1651,6 @@ fn notices_carry_no_rule() {
 
 #[test]
 fn errors_and_notices_are_visible() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     transcript.finish_assistant(
         String::new(),
@@ -1713,7 +1675,7 @@ fn errors_and_notices_are_visible() {
         waited_ms: None,
         waiting: false,
     });
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     assert!(lines.iter().any(|l| l.contains("✗ HTTP 500")));
     assert!(lines.iter().any(|l| l.contains("· compacted 1200 tokens")));
     // A notice can be selected, so an error can be copied.
@@ -1727,7 +1689,6 @@ fn errors_and_notices_are_visible() {
 
 #[test]
 fn a_turn_error_after_reasoning_shows_on_the_answer() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     // Reasoning streams, then the turn fails with no answer text.
     transcript.stream_thinking("weighing it\nl2\nl3\nl4\nl5\nl6");
@@ -1741,7 +1702,7 @@ fn a_turn_error_after_reasoning_shows_on_the_answer() {
     );
     // The error and its failed status land on an answer block, even though
     // the answer text is empty; the reasoning block carries no status.
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     assert!(lines.iter().any(|l| l.contains("✗ HTTP 500")));
     assert!(lines
         .iter()
@@ -1750,14 +1711,13 @@ fn a_turn_error_after_reasoning_shows_on_the_answer() {
 
 #[test]
 fn a_long_error_wraps_to_the_width() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     let error = "the request failed because the endpoint is unreachable and \
              the retries were exhausted after several attempts"
         .to_string();
     transcript.finish_assistant(String::new(), Some(error), None, "12:00:01".into(), true);
     let width = 30;
-    let lines = text_of(transcript.lines(width, &colors, false));
+    let lines = text_of(transcript.lines(width));
     // The error is marked with `✗` and reflows instead of spilling past the
     // width; every wrapped row stays within it.
     assert!(lines.iter().any(|l| l.contains('✗')));
@@ -1771,7 +1731,7 @@ fn a_long_error_wraps_to_the_width() {
 
 #[test]
 fn the_system_prompt_folds_with_a_marker() {
-    let colors = ThemeColors::default();
+    let colors = ThemeColors::SLOTS;
     let mut transcript = Transcript::default();
     let prompt = (1..=8)
         .map(|n| format!("rule {n}"))
@@ -1780,7 +1740,7 @@ fn the_system_prompt_folds_with_a_marker() {
     transcript.push(Item::System { text: prompt });
     // Collapsed: a `▸` marker after the `#`, the first line, a note, then
     // the last few — the ellipsis sits between the first and the last few.
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     assert!(lines.iter().any(|l| l.contains("# ▸ rule 1")));
     assert!(lines.iter().any(|l| l.contains("… 3 more lines")));
     assert!(lines.iter().any(|l| l.contains("rule 5")));
@@ -1790,13 +1750,13 @@ fn the_system_prompt_folds_with_a_marker() {
     assert!(!lines.iter().any(|l| l.contains("rule 4")));
     // Expanded: a `▾` marker and the whole prompt.
     assert!(transcript.toggle_expanded(0));
-    let lines = text_of(transcript.lines(60, &colors, false));
+    let lines = text_of(transcript.lines(60));
     assert!(lines.iter().any(|l| l.contains("# ▾ rule 1")));
     assert!(lines.iter().any(|l| l.contains("rule 4")));
     assert!(lines.iter().any(|l| l.contains("rule 8")));
     // The `#` is dim like the prompt itself, not an accent.
     let hash_fg = transcript
-        .lines(60, &colors, false)
+        .lines(60)
         .iter()
         .flat_map(|l| l.spans.iter())
         .find(|s| s.content == "# ")
@@ -1806,7 +1766,7 @@ fn the_system_prompt_folds_with_a_marker() {
 
 #[test]
 fn web_tools_head_with_their_glyph_and_subject() {
-    let colors = ThemeColors::default();
+    let colors = ThemeColors::SLOTS;
     let text = |call: &ToolCall| -> String {
         tool_headline(call, None, 80, colors.info, &colors)
             .iter()
@@ -1853,7 +1813,7 @@ fn web_tools_head_with_their_glyph_and_subject() {
 /// arguments, and links the file a breakpoint names.
 #[test]
 fn debug_calls_head_with_their_action() {
-    let colors = ThemeColors::default();
+    let colors = ThemeColors::SLOTS;
     let text = |args: Value| -> String {
         tool_headline(&call("debug", args), None, 80, colors.info, &colors)
             .iter()
@@ -1913,7 +1873,7 @@ fn debug_calls_head_with_their_action() {
 /// its raw arguments.
 #[test]
 fn terminal_calls_head_with_their_action() {
-    let colors = ThemeColors::default();
+    let colors = ThemeColors::SLOTS;
     let text = |args: Value| -> String {
         tool_headline(&call("terminals", args), None, 80, colors.info, &colors)
             .iter()
@@ -1989,7 +1949,6 @@ fn call_summaries_truncate_and_flatten() {
 /// the session's totals show tokens, beside how long it took.
 #[test]
 fn a_subagents_block_shows_what_it_spent() {
-    let colors = ThemeColors::default();
     let mut transcript = Transcript::default();
     let task = call(
         "start_session",
@@ -2012,7 +1971,7 @@ fn a_subagents_block_shows_what_it_spent() {
         waiting: false,
     });
     assert!(transcript.toggle_expanded(0));
-    let lines = text_of(transcript.lines(80, &colors, false));
+    let lines = text_of(transcript.lines(80));
     assert!(
         lines.iter().any(|l| l.contains("↑1k ↻2k ↓300 🕒 4s")),
         "{lines:?}"

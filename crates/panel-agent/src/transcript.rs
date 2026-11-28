@@ -373,7 +373,6 @@ pub enum Item {
 
 struct Cached {
     width: u16,
-    is_light: bool,
     /// Whether the item folds at this width (see [`render_item`]).
     foldable: bool,
     /// Whether a diagram shows as a card only for being too tall: the item
@@ -1200,11 +1199,17 @@ impl Transcript {
 
     /// Lay out every item at `width` (re-rendering only what changed) and
     /// return the flattened lines.
-    pub fn lines(&mut self, width: u16, colors: &ThemeColors, is_light: bool) -> &[Line<'static>] {
+    ///
+    /// The items are laid out with [`ThemeColors::SLOTS`], so nothing cached
+    /// depends on the theme: a change of theme re-renders no item, and the
+    /// lines drawn take the theme's colors through
+    /// [`termide_richtext::resolve_slots_in`]. A long session would otherwise
+    /// lay out its whole history again when the theme turns light or dark.
+    pub fn lines(&mut self, width: u16) -> &[Line<'static>] {
         let width = width.max(1);
         for index in 0..self.items.len() {
             let stale = match &self.cache[index] {
-                Some(cached) => cached.width != width || cached.is_light != is_light,
+                Some(cached) => cached.width != width,
                 None => true,
             };
             if stale {
@@ -1220,8 +1225,8 @@ impl Transcript {
                     &self.items[index],
                     view,
                     width,
-                    colors,
-                    is_light,
+                    &ThemeColors::SLOTS,
+                    false,
                     &mut self.stream_head,
                 );
                 self.any_pictures |= !item_pictures(&self.items[index]).is_empty();
@@ -2568,7 +2573,6 @@ fn render_item(
     lines.splice(at..at, rows);
     Cached {
         width,
-        is_light,
         foldable,
         capped,
         lines,
