@@ -111,12 +111,9 @@ pub fn has_sessions(dir: &Path) -> bool {
 
 /// Delete the sessions filed in the session directory `dir` — its files and
 /// their checkpoints — keeping those of the directories nested in it, and
-/// `dir` itself when they leave it non-empty.
-///
-/// # Errors
-///
-/// When an entry cannot be deleted.
-pub fn delete_sessions(dir: &Path) -> io::Result<()> {
+/// `dir` itself when they leave it non-empty. Those open in a panel go too,
+/// so callers go through [`delete_closed_sessions`].
+fn delete_sessions(dir: &Path) -> io::Result<()> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),

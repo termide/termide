@@ -442,11 +442,19 @@ impl App {
         }
         log::info!("Deleted the stored state of project {:?}", path);
         if sessions {
+            // A session belongs to the directory, not the project: one may be
+            // open in a panel of another project working there, and stays.
             if let Some(dir) = super::agent_panel::session_dir_of(path) {
-                if let Err(e) = termide_agent_core::relocate::delete_sessions(&dir) {
-                    log::error!("Failed to delete the sessions of {:?}: {}", path, e);
-                    self.show_error_modal(i18n::t().projects_delete_failed_fmt(&e.to_string()));
-                    return Ok(());
+                match termide_agent_core::relocate::delete_closed_sessions(&dir) {
+                    Ok(0) => {}
+                    Ok(kept) => self
+                        .state
+                        .set_info(i18n::t().ai_sessions_kept_open_fmt(kept)),
+                    Err(e) => {
+                        log::error!("Failed to delete the sessions of {:?}: {}", path, e);
+                        self.show_error_modal(i18n::t().projects_delete_failed_fmt(&e.to_string()));
+                        return Ok(());
+                    }
                 }
             }
         }

@@ -2,13 +2,14 @@
 # left in the old tree under projects/ are folded into one flat directory per
 # project at startup; a project whose root is gone is marked ✗; Delete/F8 on
 # a project that is not open deletes its directory and, when asked to, its
-# agent sessions, keeping those of a directory nested in it.
+# agent sessions, keeping those of a directory nested in it and those open
+# in a panel, here or in another instance.
 size 140x30
 project empty
 # Two projects in the old tree: `other`, with agent sessions of its own and
 # of `other/sub`, and `gone`, whose directory no longer exists.
 setup "mkdir -p other && P=$(pwd -P) && for p in other gone; do mkdir -p \"$TERMIDE_DATA/projects$P/$p\" && printf 'focused_group = 0\npanel_groups = []\n' > \"$TERMIDE_DATA/projects$P/$p/session.toml\"; done"
-setup "S=\"$TERMIDE_CONFIG/ai/sessions$(pwd -P)/other\" && mkdir -p \"$S/sub\" \"$S/checkpoints/abcd1234\" && echo '{}' > \"$S/2026-11-01T10-00-00_abcd1234.jsonl\" && echo '{}' > \"$S/sub/2026-11-01T11-00-00_ef567890.jsonl\""
+setup "S=\"$TERMIDE_CONFIG/ai/sessions$(pwd -P)/other\" && mkdir -p \"$S/sub\" \"$S/checkpoints/abcd1234\" && echo '{}' > \"$S/2026-11-01T10-00-00_abcd1234.jsonl\" && echo '{}' > \"$S/sub/2026-11-01T11-00-00_ef567890.jsonl\" && echo '{}' > \"$S/2026-11-01T12-00-00_99990000.jsonl\""
 start
 wait-re "Projects  project "
 
@@ -23,6 +24,8 @@ expect-not "✗ .*project/other"
 snapshot switcher
 
 # Delete `other`: it has agent sessions, so the question offers them too.
+# One of them is open in another instance, which holds its lock meanwhile.
+run "L=\"$TERMIDE_CONFIG/ai/sessions$(pwd -P)/other/2026-11-01T12-00-00_99990000.jsonl.lock\" && (python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],\"a\"); fcntl.flock(f,fcntl.LOCK_EX); time.sleep(60)' \"$L\" >/dev/null 2>&1 &) && sleep 0.5"
 type "other"
 key F8
 wait "Delete the project?"
@@ -31,7 +34,9 @@ snapshot delete-choice
 key Enter
 wait-gone "Delete the project?"
 run "! ls -d \"$TERMIDE_DATA\"/projects/other-* 2>/dev/null"
-run "S=\"$TERMIDE_CONFIG/ai/sessions$(pwd -P)/other\" && test ! -e \"$S/2026-11-01T10-00-00_abcd1234.jsonl\" && test ! -e \"$S/checkpoints\" && test -f \"$S/sub/2026-11-01T11-00-00_ef567890.jsonl\""
+# Reported as kept, in the status line and the log.
+run "grep -rqs 'Open in a panel, kept: 1' \"$TERMIDE_DATA\"/projects/*/logs"
+run "S=\"$TERMIDE_CONFIG/ai/sessions$(pwd -P)/other\" && test ! -e \"$S/2026-11-01T10-00-00_abcd1234.jsonl\" && test ! -e \"$S/checkpoints/abcd1234\" && test -f \"$S/sub/2026-11-01T11-00-00_ef567890.jsonl\" && test -f \"$S/2026-11-01T12-00-00_99990000.jsonl\""
 
 # `gone` has no sessions: a plain confirmation.
 key Esc
