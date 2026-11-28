@@ -19,6 +19,8 @@ use serde_json::Value;
 
 use crate::session::{new_id, Session};
 
+pub mod claude_code;
+
 /// The directory a session's checkpoints live under, beside its log.
 const CHECKPOINTS_DIR: &str = "checkpoints";
 
@@ -322,8 +324,47 @@ fn rewrite_header(
     }
     let mut out = serde_json::to_string(&header)?;
     out.push('\n');
-    out.push_str(rest);
+    if relocation.copy {
+        out.push_str(rest);
+    } else {
+        push_with_external_sessions_moved(&mut out, rest, relocation, ids);
+    }
     termide_fsutil::write_atomic(path, out.as_bytes())
+}
+
+/// Append the entries `rest` to `out`, the external agents' sessions among
+/// them pointed at the place they moved to with the log: the agent's own
+/// store follows a move (see [`claude_code`]), and a session recorded for
+/// another directory is not resumed. A copy leaves them be: its logs have
+/// new ids, which leave those sessions behind anyway.
+fn push_with_external_sessions_moved(
+    out: &mut String,
+    rest: &str,
+    relocation: SessionsRelocation,
+    ids: &HashMap<String, String>,
+) {
+    for line in rest.split_inclusive('\n') {
+        let moved = line
+            .contains("\"external_session\"")
+            .then(|| serde_json::from_str::<Value>(line.trim_end()).ok())
+            .flatten()
+            .filter(|entry| entry["type"] == "external_session")
+            .and_then(|mut entry| {
+                let old = entry.get("cwd")?.as_str()?.to_string();
+                entry["cwd"] =
+                    Value::from(relocated(Path::new(&old), relocation, ids).to_string_lossy());
+                serde_json::to_string(&entry).ok()
+            });
+        match moved {
+            Some(entry) => {
+                out.push_str(&entry);
+                if line.ends_with('\n') {
+                    out.push('\n');
+                }
+            }
+            None => out.push_str(line),
+        }
+    }
 }
 
 /// Rename the checkpoint directories of copied sessions, in `dir` and the
@@ -582,6 +623,31 @@ mod tests {
         // The moved log opens as a session.
         let reopened = Session::open(&new_root_log).unwrap();
         assert_eq!(reopened.header().cwd, PathBuf::from("/b/new"));
+    }
+
+    /// A moved log's external agent session follows it, so it is resumed
+    /// at the new place; a copy's stays behind, with the old directory.
+    #[test]
+    fn an_external_session_follows_a_move_but_not_a_copy() {
+        let fx = Fixture::new();
+        let mut session = Session::create(&fx.from_dir, &fx.from_root).unwrap();
+        session.append_external_session("claude", "ext-1").unwrap();
+        let path = session.path().to_path_buf();
+        drop(session);
+
+        let copied = relocate_sessions(fx.relocation(true)).unwrap();
+        let copy = Session::open(&copied[&path]).unwrap();
+        assert!(copy.external_session().is_none());
+
+        let moved = relocate_sessions(SessionsRelocation {
+            to_dir: &fx.to_dir.join("moved"),
+            to_root: &fx.to_root.join("moved"),
+            ..fx.relocation(false)
+        })
+        .unwrap();
+        let reopened = Session::open(&moved[&path]).unwrap();
+        let external = reopened.external_session().expect("resumable");
+        assert_eq!(external.session_id, "ext-1");
     }
 
     /// A copy leaves the original logs alone and gives each copied log a

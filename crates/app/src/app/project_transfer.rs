@@ -502,7 +502,8 @@ impl App {
 }
 
 /// Carry what termide keeps of the project at `from` to `to`: its agent
-/// sessions, filed in `sessions_dir`, then the saved layouts naming them.
+/// sessions, filed in `sessions_dir`, for a move Claude Code's sessions of
+/// it, then the saved layouts naming them.
 fn relocate_project_data(
     from: &Path,
     to: &Path,
@@ -521,6 +522,13 @@ fn relocate_project_data(
                     copy,
                 },
             )?;
+        }
+    }
+    // What an external agent keeps of the place moves with it, for its
+    // sessions to be resumed there; a copy's sessions start anew.
+    if !copy {
+        if let Err(e) = termide_agent_core::relocate::claude_code::carry_sessions(from, to) {
+            log::warn!("Could not move Claude Code's sessions of {from:?} to {to:?}: {e}");
         }
     }
     termide_project::relocate_project_state(from, to, copy, &sessions)

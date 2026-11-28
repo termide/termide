@@ -2214,7 +2214,8 @@ session was last worked on and how many sessions it has
   (`F8`). On a directory that is gone it asks where the directory is now,
   and files its sessions there, with those of its subdirectories, rewriting
   the paths they name, as moving a project carries its sessions along: agent
-  panels in saved layouts follow their sessions. Refused while one of them
+  panels in saved layouts follow their sessions, and so do Claude Code's own
+  sessions of the directory. Refused while one of them
   is open.
 - `Delete` deletes all the directory's sessions after a confirmation giving
   their number. Sessions open in a panel stay and are reported; the

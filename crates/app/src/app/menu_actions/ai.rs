@@ -258,6 +258,13 @@ impl App {
                     return Ok(());
                 }
             };
+            if let Err(e) = termide_agent_core::relocate::claude_code::carry_sessions(&cwd, &target)
+            {
+                log::warn!(
+                    "cannot move Claude Code's sessions of {}: {e}",
+                    cwd.display()
+                );
+            }
             // Agent panels of saved layouts follow their logs, as after a
             // project move.
             if let Err(e) = termide_project::relocate_session_paths(&cwd, &target, &moved) {

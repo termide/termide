@@ -152,6 +152,12 @@ fn an_unsent_session_saves_its_setup_and_a_used_one_does_not() {
     // The connection's own model is not pinned.
     assert!(panel.switch_model("claude-x", None));
     assert_eq!(state(&panel).model, None);
+    // Its log goes as the panel closes, so the layout does not name it.
+    assert!(panel.session_path().is_some());
+    assert!(matches!(
+        panel.to_state(Path::new("/unused")),
+        Some(termide_core::PanelState::Agent { session: None, .. })
+    ));
 
     // Once the log holds a conversation, it is what a restore reads.
     let mut used = AgentPanel::new(AgentPanelSetup {

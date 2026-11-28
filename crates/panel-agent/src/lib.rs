@@ -2539,12 +2539,17 @@ impl Panel for AgentPanel {
 
     /// The working directory and the session log, which is all a restore
     /// needs: the model is in the log and the rest comes from the config.
-    /// A log nothing was sent in is deleted as the panel closes, so what was
-    /// set up on it is saved beside it.
+    /// A log nothing was sent in is deleted as the panel closes, so it is not
+    /// named — a restore would find it gone — and what was set up on it is
+    /// saved instead.
     fn to_state(&self, _session_dir: &std::path::Path) -> Option<termide_core::PanelState> {
         Some(termide_core::PanelState::Agent {
             cwd: self.cwd.clone(),
-            session: self.session_path().map(std::path::Path::to_path_buf),
+            session: self
+                .session
+                .as_ref()
+                .filter(|session| !session.is_empty())
+                .map(|session| session.path().to_path_buf()),
             agent: (self.agent != DEFAULT_AGENT).then(|| self.agent.clone()),
             setup: self.unsent_setup(),
         })

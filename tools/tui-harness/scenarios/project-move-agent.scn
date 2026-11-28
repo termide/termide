@@ -15,6 +15,10 @@ wait "Agent wants to run shell" 20
 type "1"
 wait "Want me to highlight critical rows" 30
 wait-gone "[■]" 15
+# Claude Code's own store of the project, which moves along with it.
+# (Commands run in the project's directory, after the move in the one
+# holding it.)
+run "d=\"$HOME/.claude/projects/$(pwd -P | tr -c 'A-Za-z0-9\n' -)\"; mkdir -p \"$d\" && printf '{\"type\":\"user\",\"cwd\":\"%s\"}\n' \"$(pwd -P)\" > \"$d/cc-1.jsonl\""
 
 key F9 Right Right Right Right Right
 wait "New project"
@@ -28,6 +32,9 @@ snapshot moved
 # The log went along and names the new directory; none is left at the old.
 run "f=$(find \"$HOME\" -path '*sessions*/inventory2/*.jsonl'); test -n \"$f\" && head -1 \"$f\" | grep -q '/inventory2\"'"
 run "test -z \"$(find \"$HOME\" -path '*sessions*/inventory/*.jsonl')\""
+# So did Claude Code's, naming the new directory.
+run "grep -q \"\\\"cwd\\\":\\\"$(pwd -P)/inventory2\\\"\" \"$HOME/.claude/projects/$(pwd -P | tr -c 'A-Za-z0-9\n' -)-inventory2/cc-1.jsonl\""
+run "test \"$(ls \"$HOME/.claude/projects\")\" = \"$(pwd -P | tr -c 'A-Za-z0-9\n' -)-inventory2\""
 # The repository and its worktree still find each other.
 run "git -C inventory-csv-export status --short"
 run "! git -C inventory2 worktree list | grep -q prunable"
