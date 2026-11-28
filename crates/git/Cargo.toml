@@ -13,6 +13,7 @@ publish = false
 anyhow.workspace = true
 dunce.workspace = true
 log.workspace = true
+regex.workspace = true
 similar.workspace = true
 
 # Workspace crates

@@ -1,0 +1,40 @@
+# The git log's find bar (Ctrl+F): typing filters the commits by message,
+# body and author; the files toggle adds the paths they change; Enter moves
+# to the found commits and Esc brings the whole history back, the commit
+# found still selected.
+project empty
+setup "git init -q -b main && echo a > README.md && git add . && git commit -qm 'docs: readme' && mkdir src && echo p > src/parse.rs && git add . && git commit -qm 'Fix parser' -m 'The Lexer dropped the last token.' && echo b > src/bloom.rs && git add . && git commit -qm 'Add the bloom filter'"
+start
+key Alt+C
+wait "Git Log: project"
+# The wide first column at full height: whole subjects fit.
+key Alt+Home Alt+F11
+wait "Add the bloom filter"
+key Ctrl+F
+wait "Find"
+type "lexer"
+wait "1 found"
+expect "Fix parser"
+expect-not "Add the bloom filter"
+expect-not "docs: readme"
+snapshot body-found
+# A path alone finds nothing until the files toggle is on.
+key Backspace Backspace Backspace Backspace Backspace
+type "bloom.rs"
+wait "0 found"
+expect-not "Add the bloom filter"
+snapshot path-without-files
+# Down goes to the toggles, Right twice to files, Space turns it on.
+key Down Right Right Space
+wait "1 found"
+expect "Add the bloom filter"
+expect "[✓] files"
+snapshot path-with-files
+# Enter on the field moves to the found commits; Esc shows them all again.
+key Up Enter
+key Esc
+wait "docs: readme"
+expect-not "Find"
+expect-re "● \w+ \(HEAD -> main\)"
+snapshot closed
+quit

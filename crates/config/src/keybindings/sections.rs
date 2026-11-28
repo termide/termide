@@ -326,6 +326,8 @@ pub struct GitLogKeybindings {
     pub view_diff: Option<KeyBinding>,
     /// Reload the log
     pub refresh: Option<KeyBinding>,
+    /// Open the find bar that filters the commits
+    pub search: Option<KeyBinding>,
 }
 
 impl GitLogKeybindings {
@@ -342,6 +344,7 @@ impl GitLogKeybindings {
         set_default!(info, "Space");
         set_default!(view_diff, "D");
         set_default!(refresh, "Ctrl+R");
+        set_default!(search, "Ctrl+F");
     }
 }
 

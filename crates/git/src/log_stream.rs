@@ -11,7 +11,7 @@
 
 use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::process::{Child, Stdio};
+use std::process::{Child, ChildStdout, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -35,7 +35,85 @@ pub enum LogChunk {
     /// `git log` failed (a branch that is gone, say): git's own words.
     /// The last `Rows`, with `done`, follows it.
     Failed(String),
+    /// A search only: commits it found while still reading toward the
+    /// `Rows` that ends the request, so a rare match shows before the
+    /// request is filled. They count toward that request.
+    Found { rows: Vec<CommitInfo> },
+    /// A search only: how many commits of the history it has looked at so
+    /// far, sent as it goes and before each `Rows`.
+    Scanned(usize),
 }
+
+/// What a search of the history looks for: commits whose message (subject
+/// and body), author (name or e-mail) or hash holds the query, and with
+/// `files`, those that change a file whose path holds it.
+///
+/// The query is matched as typed, or as a regular expression; either way
+/// case-insensitively unless `case_sensitive`.
+#[derive(Debug, Clone)]
+pub struct LogSearch {
+    query: String,
+    regex: bool,
+    case_sensitive: bool,
+    files: bool,
+    matcher: regex::Regex,
+}
+
+impl PartialEq for LogSearch {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.query, self.regex, self.case_sensitive, self.files)
+            == (&other.query, other.regex, other.case_sensitive, other.files)
+    }
+}
+
+impl Eq for LogSearch {}
+
+impl LogSearch {
+    /// The search for `query`; `None` when there is nothing to look for: an
+    /// empty query, or a regular expression that does not compile.
+    #[must_use]
+    pub fn new(query: &str, regex: bool, case_sensitive: bool, files: bool) -> Option<Self> {
+        if query.is_empty() {
+            return None;
+        }
+        let pattern = if regex {
+            query.to_string()
+        } else {
+            regex::escape(query)
+        };
+        let matcher = regex::RegexBuilder::new(&pattern)
+            .case_insensitive(!case_sensitive)
+            .build()
+            .ok()?;
+        Some(Self {
+            query: query.to_string(),
+            regex,
+            case_sensitive,
+            files,
+            matcher,
+        })
+    }
+
+    /// Whether `fields` of one commit record match: `%h %an %ar %d %s %H %ae
+    /// %B`, then the changed paths, one a line, when the record has them.
+    fn matches(&self, fields: &[&str]) -> bool {
+        let [_, author, _, _, _, hash, email, message, ..] = fields else {
+            return false;
+        };
+        let paths = fields.get(8).filter(|_| self.files);
+        [message, author, email, hash]
+            .iter()
+            .any(|text| self.matcher.is_match(text))
+            || paths.is_some_and(|paths| paths.lines().any(|path| self.matcher.is_match(path)))
+    }
+}
+
+/// Starts each commit record of a search's `git log` output.
+const RECORD: u8 = 0x1e;
+/// Parts the fields of a record.
+const FIELD: char = '\x1f';
+/// How often a search reports what it found and how far it got.
+const SEARCH_REPORT: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// A running `git log` and the thread reading it.
 pub struct LogStream {
@@ -50,10 +128,6 @@ impl LogStream {
     /// `--graph`. Nothing is read until [`LogStream::request`].
     #[must_use]
     pub fn start(repo: &Path, branch: Option<&str>, unicode_graph: bool) -> Self {
-        let (requests, wanted) = mpsc::channel::<usize>();
-        let (sender, chunks) = mpsc::channel();
-        let child = Arc::new(Mutex::new(None));
-
         let format = if unicode_graph {
             // Trailing %p adds the space-separated parent hashes for the layout engine.
             "--format=%h\t%an\t%ar\t%d\t%s\t%p"
@@ -70,7 +144,62 @@ impl LogStream {
         // A branch named like a file or folder (`docs`) is a revision, not
         // a path to filter by.
         args.push("--");
-        let spawned = hardened_git(repo, &args)
+        let mut parser = Parser::new(unicode_graph);
+        Self::spawn(repo, branch, &args, true, move |reader, wanted, _| {
+            parser.read(reader, wanted)
+        })
+    }
+
+    /// Start searching the history of `branch` (`None` = HEAD) in `repo` for
+    /// the commits `search` looks for, newest first and without a graph.
+    /// [`LogStream::request`] asks for that many more matches; while they are
+    /// looked for, [`LogChunk::Found`] and [`LogChunk::Scanned`] tell how it
+    /// goes. The history is not counted: its total is the same as the
+    /// unsearched log's.
+    #[must_use]
+    pub fn search(repo: &Path, branch: Option<&str>, search: &LogSearch) -> Self {
+        let mut args = vec![
+            // Paths as they are, not quoted and escaped.
+            "-c",
+            "core.quotePath=false",
+            "log",
+            "--format=%x1e%h%x1f%an%x1f%ar%x1f%d%x1f%s%x1f%H%x1f%ae%x1f%B%x1f",
+        ];
+        if search.files {
+            // Rename detection would read blobs; the paths need only trees.
+            args.extend(["--name-only", "--no-renames"]);
+        }
+        if let Some(branch) = branch {
+            args.push(branch);
+        }
+        args.push("--");
+        let mut searcher = Searcher {
+            search: search.clone(),
+            scanned: 0,
+        };
+        Self::spawn(repo, branch, &args, false, move |reader, wanted, sender| {
+            searcher.read(reader, wanted, sender)
+        })
+    }
+
+    /// Run `git log` with `args` and the thread that answers requests with
+    /// `read`, which takes `wanted` commits from the output and gives back
+    /// the rows, how many commits they hold and whether the output ended.
+    /// `count` counts the history of `branch` apart.
+    fn spawn<R>(repo: &Path, branch: Option<&str>, args: &[&str], count: bool, mut read: R) -> Self
+    where
+        R: FnMut(
+                &mut BufReader<ChildStdout>,
+                usize,
+                &Sender<LogChunk>,
+            ) -> (Vec<CommitInfo>, usize, bool)
+            + Send
+            + 'static,
+    {
+        let (requests, wanted) = mpsc::channel::<usize>();
+        let (sender, chunks) = mpsc::channel();
+        let child = Arc::new(Mutex::new(None));
+        let spawned = hardened_git(repo, args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn();
@@ -95,26 +224,28 @@ impl LogStream {
             String::from_utf8_lossy(&text).trim().to_string()
         });
 
-        let revision = branch.unwrap_or("HEAD").to_string();
-        let count_repo = repo.to_path_buf();
-        let count_sender = sender.clone();
-        std::thread::spawn(move || {
-            let total = git_command_stdout(&count_repo, &["rev-list", "--count", &revision, "--"])
-                .and_then(|out| out.trim().parse().ok());
-            if let Some(total) = total {
-                let _ = count_sender.send(LogChunk::Total(total));
-            }
-        });
+        if count {
+            let revision = branch.unwrap_or("HEAD").to_string();
+            let count_repo = repo.to_path_buf();
+            let count_sender = sender.clone();
+            std::thread::spawn(move || {
+                let total =
+                    git_command_stdout(&count_repo, &["rev-list", "--count", &revision, "--"])
+                        .and_then(|out| out.trim().parse().ok());
+                if let Some(total) = total {
+                    let _ = count_sender.send(LogChunk::Total(total));
+                }
+            });
+        }
 
         let reaper = Arc::clone(&child);
         let head_repo = (branch.is_none()).then(|| repo.to_path_buf());
         std::thread::spawn(move || {
             let mut reader = stdout.map(BufReader::new);
-            let mut parser = Parser::new(unicode_graph);
             // A request ends when the stream is dropped: the sender goes away.
             while let Ok(wanted) = wanted.recv() {
                 let (rows, commits, done) = match reader.as_mut() {
-                    Some(reader) => parser.read(reader, wanted),
+                    Some(reader) => read(reader, wanted, &sender),
                     None => (Vec::new(), 0, true),
                 };
                 if done {
@@ -267,6 +398,67 @@ impl Parser {
     }
 }
 
+/// Reads a search's commit records and keeps those that match.
+struct Searcher {
+    search: LogSearch,
+    /// Commits looked at so far, over every request.
+    scanned: usize,
+}
+
+impl Searcher {
+    /// Read records until `wanted` of them matched, or the output ends,
+    /// sending what was found and how far it got every [`SEARCH_REPORT`];
+    /// the matches not sent yet, how many matched in all, and whether the
+    /// output ended.
+    fn read(
+        &mut self,
+        reader: &mut impl BufRead,
+        wanted: usize,
+        sender: &Sender<LogChunk>,
+    ) -> (Vec<CommitInfo>, usize, bool) {
+        let mut rows = Vec::new();
+        let mut matched = 0;
+        let mut record = Vec::new();
+        let mut reported = std::time::Instant::now();
+        let done = loop {
+            if matched >= wanted {
+                break false;
+            }
+            // A record ends where the next one starts, or with the output.
+            record.clear();
+            match reader.read_until(RECORD, &mut record) {
+                Ok(0) | Err(_) => break true,
+                Ok(_) => {}
+            }
+            if record.last() == Some(&RECORD) {
+                record.pop();
+            }
+            // The output starts with a separator: an empty record before it.
+            if record.is_empty() {
+                continue;
+            }
+            self.scanned += 1;
+            let text = String::from_utf8_lossy(&record);
+            let fields: Vec<&str> = text.splitn(9, FIELD).collect();
+            if self.search.matches(&fields) {
+                rows.push(commit_info(&fields, None));
+                matched += 1;
+            }
+            if reported.elapsed() >= SEARCH_REPORT {
+                reported = std::time::Instant::now();
+                let _ = sender.send(LogChunk::Scanned(self.scanned));
+                if !rows.is_empty() {
+                    let _ = sender.send(LogChunk::Found {
+                        rows: std::mem::take(&mut rows),
+                    });
+                }
+            }
+        };
+        let _ = sender.send(LogChunk::Scanned(self.scanned));
+        (rows, matched, done)
+    }
+}
+
 /// Parse one line of `git log --graph` in ASCII; how many commits it added.
 /// A line with no commit on it is a graph-only row (a merge's diagonals).
 fn push_ascii(line: &str, rows: &mut Vec<CommitInfo>) -> usize {
@@ -329,6 +521,12 @@ mod tests {
                 "commit.gpgsign=false",
             ])
             .args(args)
+            // Under a commit's hook git exports the committer's identity,
+            // which would win over the names set above.
+            .env_remove("GIT_AUTHOR_NAME")
+            .env_remove("GIT_AUTHOR_EMAIL")
+            .env_remove("GIT_COMMITTER_NAME")
+            .env_remove("GIT_COMMITTER_EMAIL")
             .current_dir(dir)
             .output()
             .unwrap();
@@ -460,11 +658,218 @@ mod tests {
                     LogChunk::Rows { commits, done, .. } => rows = Some((commits, done)),
                     LogChunk::Total(count) => total = Some(count),
                     LogChunk::Failed(error) => panic!("{error}"),
+                    chunk @ (LogChunk::Found { .. } | LogChunk::Scanned(_)) => {
+                        panic!("a search chunk from the log: {chunk:?}")
+                    }
                 }
             }
             assert_eq!(rows, Some((4, true)), "unicode: {unicode}");
             assert_eq!(total, Some(4));
         }
+    }
+
+    /// A repository whose `main` holds, newest first:
+    /// - "Add the bloom filter" by bob, adding `src/bloom.rs`;
+    /// - "Fix parser" by alice, whose body names the Lexer, in `src/parse.rs`;
+    /// - "Merge branch 'side'", merging "side work" by carol (`side.txt`);
+    /// - "docs: readme" by bob, adding `README.md`.
+    fn search_repo() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        let commit = |author: &str, file: &str, message: &[&str]| {
+            std::fs::create_dir_all(path.join(file).parent().unwrap()).unwrap();
+            std::fs::write(path.join(file), message[0]).unwrap();
+            git(path, &["add", file]);
+            let mut args = vec![
+                "-c".to_string(),
+                format!("user.name={author}"),
+                "commit".to_string(),
+                "-q".to_string(),
+            ];
+            for paragraph in message {
+                args.push("-m".into());
+                args.push((*paragraph).to_string());
+            }
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            git(path, &args);
+        };
+        git(path, &["init", "-q", "-b", "main"]);
+        commit("bob", "README.md", &["docs: readme"]);
+        git(path, &["checkout", "-q", "-b", "side"]);
+        commit("carol", "side.txt", &["side work"]);
+        git(path, &["checkout", "-q", "main"]);
+        git(
+            path,
+            &[
+                "merge",
+                "-q",
+                "--no-ff",
+                "-m",
+                "Merge branch 'side'",
+                "side",
+            ],
+        );
+        commit(
+            "alice",
+            "src/parse.rs",
+            &["Fix parser", "The Lexer dropped the last token."],
+        );
+        commit("bob", "src/bloom.rs", &["Add the bloom filter"]);
+        dir
+    }
+
+    /// The subjects of the commits a search finds, read all at once.
+    fn found(
+        dir: &Path,
+        query: &str,
+        regex: bool,
+        case_sensitive: bool,
+        files: bool,
+    ) -> Vec<String> {
+        let search = LogSearch::new(query, regex, case_sensitive, files).expect("a valid query");
+        let stream = LogStream::search(dir, None, &search);
+        stream.request(1000);
+        let mut subjects = Vec::new();
+        loop {
+            match next(&stream) {
+                LogChunk::Rows { rows, done, .. } => {
+                    subjects.extend(rows.into_iter().map(|row| row.message));
+                    assert!(done);
+                    return subjects;
+                }
+                LogChunk::Found { rows, .. } => {
+                    subjects.extend(rows.into_iter().map(|row| row.message))
+                }
+                LogChunk::Failed(error) => panic!("{error}"),
+                LogChunk::Total(_) | LogChunk::Scanned(_) => {}
+            }
+        }
+    }
+
+    #[test]
+    fn a_search_finds_commits_by_subject_and_body() {
+        let dir = search_repo();
+        assert_eq!(
+            found(dir.path(), "parser", false, false, false),
+            ["Fix parser"]
+        );
+        // The body counts, the subject alone is not all.
+        assert_eq!(
+            found(dir.path(), "lexer", false, false, false),
+            ["Fix parser"]
+        );
+        assert_eq!(
+            found(dir.path(), "side", false, false, false),
+            ["Merge branch 'side'", "side work"]
+        );
+        assert!(found(dir.path(), "nothing like it", false, false, false).is_empty());
+    }
+
+    #[test]
+    fn a_search_finds_commits_by_author_and_hash() {
+        let dir = search_repo();
+        assert_eq!(
+            found(dir.path(), "alice", false, false, false),
+            ["Fix parser"]
+        );
+        // The e-mail too: every commit here is t@t.
+        assert_eq!(found(dir.path(), "t@t", false, false, false).len(), 5);
+        let out = Command::new("git")
+            .args(["rev-parse", "HEAD~1"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        let hash = String::from_utf8(out.stdout).unwrap();
+        // A prefix longer than the abbreviated hash shown still finds it.
+        assert_eq!(
+            found(dir.path(), &hash[..16], false, false, false),
+            ["Fix parser"]
+        );
+    }
+
+    #[test]
+    fn paths_are_searched_only_when_asked() {
+        let dir = search_repo();
+        assert!(found(dir.path(), "src/parse", false, false, false).is_empty());
+        assert_eq!(
+            found(dir.path(), "src/parse", false, false, true),
+            ["Fix parser"]
+        );
+        // A path does not lose what the message finds.
+        assert_eq!(
+            found(dir.path(), "bloom", false, false, true),
+            ["Add the bloom filter"]
+        );
+        assert_eq!(
+            found(dir.path(), "side.txt", false, false, true),
+            ["side work"]
+        );
+    }
+
+    #[test]
+    fn a_search_minds_case_and_patterns_when_asked() {
+        let dir = search_repo();
+        assert_eq!(
+            found(dir.path(), "Lexer", false, true, false),
+            ["Fix parser"]
+        );
+        assert!(found(dir.path(), "lexer", false, true, false).is_empty());
+        // As typed, a pattern's characters are themselves.
+        assert!(found(dir.path(), "fix.*parser", false, false, false).is_empty());
+        assert_eq!(
+            found(dir.path(), "fix.*parser", true, false, false),
+            ["Fix parser"]
+        );
+        // Made in the same second, the two come in either order.
+        let mut anchored = found(dir.path(), "^(docs|side)", true, false, false);
+        anchored.sort();
+        assert_eq!(anchored, ["docs: readme", "side work"]);
+        // Nothing to search for: an empty query, a pattern that is not one.
+        assert!(LogSearch::new("", false, false, false).is_none());
+        assert!(LogSearch::new("(", true, false, false).is_none());
+        assert!(LogSearch::new("(", false, false, false).is_some());
+    }
+
+    #[test]
+    fn a_search_read_in_pieces_finds_what_it_finds_at_once() {
+        let dir = repo(12);
+        // c0 … c11, the side commit and the merge: every one has a "c" or an "e".
+        let search = LogSearch::new("[ce]", true, false, false).unwrap();
+        let whole = found(dir.path(), "[ce]", true, false, false);
+        assert_eq!(whole.len(), 14);
+
+        let stream = LogStream::search(dir.path(), Some("main"), &search);
+        let (mut joined, mut scanned) = (Vec::new(), 0);
+        loop {
+            stream.request(3);
+            let mut piece = 0;
+            let done = loop {
+                match next(&stream) {
+                    LogChunk::Found { rows } => {
+                        piece += rows.len();
+                        joined.extend(rows.into_iter().map(|row| row.message));
+                    }
+                    LogChunk::Rows {
+                        rows,
+                        commits,
+                        done,
+                    } => {
+                        piece += rows.len();
+                        assert_eq!(commits, piece, "the request counts its found rows");
+                        joined.extend(rows.into_iter().map(|row| row.message));
+                        break done;
+                    }
+                    LogChunk::Scanned(count) => scanned = count,
+                    chunk => panic!("{chunk:?}"),
+                }
+            };
+            assert!(piece <= 3);
+            if done {
+                break;
+            }
+        }
+        assert_eq!(joined, whole);
+        assert_eq!(scanned, 14, "it looked at the whole history");
     }
 
     #[test]
@@ -476,7 +881,7 @@ mod tests {
             match next(&stream) {
                 LogChunk::Failed(error) => break error,
                 LogChunk::Rows { .. } => panic!("rows came without the failure"),
-                LogChunk::Total(_) => {}
+                LogChunk::Total(_) | LogChunk::Found { .. } | LogChunk::Scanned(_) => {}
             }
         };
         assert!(!error.is_empty());

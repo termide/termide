@@ -582,6 +582,7 @@ Every action each section accepts, with its keys out of the box. Settings → Ke
 | `info` | `Space` |
 | `view_diff` | `D` |
 | `refresh` | `Ctrl+R` |
+| `search` | `Ctrl+F` |
 
 #### `[terminal.keybindings]`
 

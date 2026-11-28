@@ -311,6 +311,7 @@ pub fn enumerate_bindings(config: &Config) -> Vec<(BindingLocation, ParsedKeyBin
     push(&mut out, "git_log", "info", &gl.info);
     push(&mut out, "git_log", "view_diff", &gl.view_diff);
     push(&mut out, "git_log", "refresh", &gl.refresh);
+    push(&mut out, "git_log", "search", &gl.search);
 
     let db = &config.database.keybindings;
     push(&mut out, "database", "sort", &db.sort);

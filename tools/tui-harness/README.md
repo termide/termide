@@ -145,7 +145,9 @@ read in the interface language), `agent-checklist` (the `checklist`
 tool's headline, the list under its rule in the state strip, and the
 reminder of the unfinished list in the next request), `agent-debug-approval`
 (an agent's `debug start` of a project command waiting for the user's
-approval, the command shown as their own launch shows it), `git-commit`
+approval, the command shown as their own launch shows it), `git-log-search` (the git log's
+`Ctrl+F` bar filtering the commits by body, a path found only with `[files]`
+on, `Esc` bringing the whole history and its graph back), `git-commit`
 (a commit from the commit window running behind a slow hook and reporting
 the new commit's hash), `headless-acp` (`--prompt` on a `claude_code`
 connection, reported as stream-json), `headless-plan` (`--prompt` in plan

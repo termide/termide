@@ -5638,6 +5638,7 @@ dependencies = [
  "anyhow",
  "dunce",
  "log",
+ "regex",
  "similar",
  "tempfile",
  "termide-fsutil",

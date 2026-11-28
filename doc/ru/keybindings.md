@@ -598,6 +598,7 @@ goto_project_1 = "Shift+F1"
 | `info` | `Space` |
 | `view_diff` | `D` |
 | `refresh` | `Ctrl+R` |
+| `search` | `Ctrl+F` |
 
 #### `[terminal.keybindings]`
 

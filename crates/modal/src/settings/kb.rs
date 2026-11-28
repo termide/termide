@@ -192,7 +192,7 @@ pub(super) fn kb_binding_names(section: usize) -> &'static [&'static str] {
             "keep_all",
             "reject_all",
         ],
-        5 => &["info", "view_diff", "refresh"],
+        5 => &["info", "view_diff", "refresh", "search"],
         6 => &[
             "scroll_up",
             "scroll_down",
@@ -381,7 +381,14 @@ pub(super) fn get_kb_value(config: &Config, section: usize, name: &str) -> Strin
             keep_all,
             reject_all
         ),
-        5 => kb_get!(config.git_log.keybindings, name, info, view_diff, refresh),
+        5 => kb_get!(
+            config.git_log.keybindings,
+            name,
+            info,
+            view_diff,
+            refresh,
+            search
+        ),
         6 => kb_get!(
             config.terminal.keybindings,
             name,
@@ -640,7 +647,8 @@ pub(super) fn set_kb_value(config: &mut Config, section: usize, name: &str, valu
             value,
             info,
             view_diff,
-            refresh
+            refresh,
+            search
         ),
         6 => kb_set!(
             config.terminal.keybindings,

@@ -73,11 +73,16 @@ pub enum Btn {
     Case,
     /// Interpret the query as a hex byte sequence (binary viewer search).
     Hex,
+    /// Search the paths of changed files too (git log search).
+    Files,
 }
 
 impl Btn {
     fn is_toggle(self) -> bool {
-        matches!(self, Btn::Regex | Btn::Case | Btn::Hex | Btn::SelectAll)
+        matches!(
+            self,
+            Btn::Regex | Btn::Case | Btn::Hex | Btn::Files | Btn::SelectAll
+        )
     }
 
     /// The generic control this button maps to in the [`InputBar`].
@@ -92,6 +97,7 @@ impl Btn {
             Btn::Regex => ".*",
             Btn::Case => "Aa",
             Btn::Hex => "hex",
+            Btn::Files => t.find_bar_files(),
         };
         if self.is_toggle() {
             Control::Toggle {
@@ -294,6 +300,11 @@ impl FindBar {
         self.toggle_on(Btn::Hex)
     }
 
+    /// Whether the files toggle is on (changed paths are searched too).
+    pub fn files_mode(&self) -> bool {
+        self.toggle_on(Btn::Files)
+    }
+
     /// Seed a field's text (e.g. restoring the previous query).
     pub fn set_text(&mut self, field: FindField, text: String) {
         if let Some(i) = self.field_index(field) {
@@ -317,6 +328,11 @@ impl FindBar {
     pub fn set_info_text(&mut self, text: Option<String>) {
         self.info_text = text;
         self.sync_status();
+    }
+
+    /// The free-form status text set with [`FindBar::set_info_text`].
+    pub fn info_text(&self) -> Option<&str> {
+        self.info_text.as_deref()
     }
 
     /// Set the state of the "select all" checkbox button.
@@ -419,7 +435,9 @@ impl FindBar {
                 Some(Btn::Next) => FindBarAction::Next,
                 Some(Btn::SelectAll) => FindBarAction::SelectAll,
                 // A toggle already flipped its own state; the host re-runs.
-                Some(Btn::Regex | Btn::Case | Btn::Hex) | None => FindBarAction::QueryChanged,
+                Some(Btn::Regex | Btn::Case | Btn::Hex | Btn::Files) | None => {
+                    FindBarAction::QueryChanged
+                }
             },
         }
     }

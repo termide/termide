@@ -2066,6 +2066,10 @@ pub trait Translation: Send + Sync {
     fn git_branch_not_checked_out_fmt(&self, ahead: usize, behind: usize, base: &str) -> String;
     fn git_init_failed_fmt(&self, error: &str) -> String;
     fn git_log_title_fmt(&self, repo: &str, branch: &str) -> String;
+    /// Git log find bar: the commits a finished search found
+    fn git_log_search_found_fmt(&self, found: usize) -> String;
+    /// Git log find bar: a search under way, how far it got in the history
+    fn git_log_search_progress_fmt(&self, found: usize, scanned: usize, total: usize) -> String;
     fn git_diff_title_commit_fmt(
         &self,
         repo: &str,
@@ -2239,6 +2243,8 @@ pub trait Translation: Send + Sync {
     fn find_bar_prev(&self) -> &str;
     fn find_bar_next(&self) -> &str;
     fn find_bar_select_all(&self) -> &str;
+    /// Find bar: the toggle that searches changed files' paths too (git log)
+    fn find_bar_files(&self) -> &str;
     fn rename_pattern_new_name(&self) -> &str;
     fn rename_pattern_title(&self) -> &str;
     fn editor_goto_line_title(&self) -> &str;

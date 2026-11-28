@@ -46,7 +46,7 @@ pub use files::{get_staged_files, get_unstaged_files, StagedFile, UnstagedFile};
 pub use lines::{
     index_file_content, index_version, revert_lines, stage_lines, unstage_lines, LineRevert,
 };
-pub use log_stream::{LogChunk, LogStream};
+pub use log_stream::{LogChunk, LogSearch, LogStream};
 pub use operations::{
     commit, init_repo, revert_all, revert_file, revert_staged_file, stage_all, stage_file,
     stage_files, unstage_all, unstage_file, unstage_files,

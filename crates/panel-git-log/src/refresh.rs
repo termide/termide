@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use termide_git::{self as git, CommitInfo, LogChunk, LogStream};
+use termide_git::{self as git, CommitInfo, LogChunk, LogSearch, LogStream};
 
 use crate::GitLogPanel;
 
@@ -15,9 +15,10 @@ const END_PAGE: usize = 5000;
 /// Read ahead while fewer than this many screens are left below the view.
 const AHEAD_SCREENS: usize = 2;
 
-/// What a log stream shows: the repository, the branch (`None` = HEAD) and
-/// the graph style. A refresh of the same view keeps the reader's place.
-pub(crate) type LogView = (PathBuf, Option<String>, bool);
+/// What a log stream shows: the repository, the branch (`None` = HEAD), the
+/// graph style and the search the commits are filtered by. A refresh of the
+/// same view keeps the reader's place.
+pub(crate) type LogView = (PathBuf, Option<String>, bool, Option<LogSearch>);
 
 /// A restarted stream of the view already shown: the old rows stay up until
 /// the new ones arrive, then the selected commit is found again.
@@ -64,6 +65,7 @@ impl GitLogPanel {
         self.scroll = 0;
         self.follow_end = false;
         self.scroll_target = None;
+        self.scanned = 0;
     }
 
     pub fn refresh(&mut self) {
@@ -142,8 +144,21 @@ impl GitLogPanel {
             repo.to_path_buf(),
             self.selected_branch.clone(),
             self.unicode_graph,
+            self.search.clone(),
         );
-        let stream = LogStream::start(&view.0, view.1.as_deref(), view.2);
+        let stream = match &view.3 {
+            Some(search) => LogStream::search(&view.0, view.1.as_deref(), search),
+            None => LogStream::start(&view.0, view.1.as_deref(), view.2),
+        };
+        // A search does not count the history: it is the one already counted.
+        let same_history = self
+            .log_view
+            .as_ref()
+            .is_some_and(|shown| (&shown.0, &shown.1) == (&view.0, &view.1));
+        if view.3.is_none() || !same_history {
+            self.total_commits = None;
+        }
+        self.seek = None;
         if self.log_view.as_ref() == Some(&view) {
             stream.request(self.loaded_commits.max(PAGE));
             self.reload = Some(Reload {
@@ -162,7 +177,6 @@ impl GitLogPanel {
         self.log_view = Some(view);
         self.log_waiting = true;
         self.log_done = false;
-        self.total_commits = None;
     }
 
     /// Fold in what the log stream sent, then ask for more if the view is
@@ -174,6 +188,11 @@ impl GitLogPanel {
             match chunk {
                 LogChunk::Total(total) => self.total_commits = Some(total),
                 LogChunk::Failed(error) => self.status_message = Some(error),
+                LogChunk::Scanned(scanned) => self.scanned = scanned,
+                LogChunk::Found { rows } => {
+                    let commits = rows.len();
+                    self.take_rows(rows, commits);
+                }
                 LogChunk::Rows {
                     rows,
                     commits,
@@ -219,6 +238,16 @@ impl GitLogPanel {
             self.commits.extend(rows);
             self.loaded_commits += commits;
         }
+        if let Some(hash) = self.seek.as_deref() {
+            if let Some(index) = self.commits.iter().position(|c| c.hash == hash) {
+                self.selected = index;
+                // Ahead of it, a third of the view for context.
+                self.scroll = index.saturating_sub(self.visible_rows() / 3);
+                self.seek = None;
+            } else if self.log_done {
+                self.seek = None;
+            }
+        }
         let last = self.commits.len().saturating_sub(1);
         if self.follow_end {
             self.selected = last;
@@ -250,7 +279,7 @@ impl GitLogPanel {
             .max(self.selected + 1)
             .max(self.scroll_target.map_or(0, |t| t + visible));
         let wanted = bottom + AHEAD_SCREENS * visible;
-        let request = if self.follow_end {
+        let request = if self.follow_end || self.seek.is_some() {
             END_PAGE
         } else if self.commits.len() < wanted {
             PAGE.max(wanted - self.commits.len())
@@ -263,8 +292,9 @@ impl GitLogPanel {
 
     /// Rows the scrollbar spans: those read, and while more remain, one per
     /// commit not read yet (a graph's connector rows are not known ahead).
+    /// How many commits a search will find is not known: it spans its rows.
     pub(crate) fn content_rows(&self) -> usize {
-        let rest = if self.log_done {
+        let rest = if self.log_done || self.search.is_some() {
             0
         } else {
             self.total_commits
@@ -289,7 +319,7 @@ impl GitLogPanel {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Write;
     use std::path::Path;
     use std::process::{Command, Stdio};
@@ -305,7 +335,7 @@ mod tests {
 
     /// A repository whose `main` holds `n` commits, written in one
     /// `git fast-import` so a long history costs no time.
-    fn repo(n: usize) -> tempfile::TempDir {
+    pub(crate) fn repo(n: usize) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let git = |args: &[&str]| {
             Command::new("git")
@@ -346,14 +376,14 @@ mod tests {
         dir
     }
 
-    fn panel(repo: &Path) -> GitLogPanel {
+    pub(crate) fn panel(repo: &Path) -> GitLogPanel {
         let mut panel = GitLogPanel::new_for_repo(repo.to_path_buf(), None);
         panel.last_area = Rect::new(0, 0, 80, 22);
         panel
     }
 
     /// Tick until `done` holds.
-    fn settle(panel: &mut GitLogPanel, done: impl Fn(&GitLogPanel) -> bool) {
+    pub(crate) fn settle(panel: &mut GitLogPanel, done: impl Fn(&GitLogPanel) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(20);
         while !done(panel) {
             crate::Panel::tick(panel);
@@ -362,7 +392,7 @@ mod tests {
         }
     }
 
-    fn idle(panel: &GitLogPanel) -> bool {
+    pub(crate) fn idle(panel: &GitLogPanel) -> bool {
         panel.refresh_rx.is_none() && !panel.log_waiting && panel.reload.is_none()
     }
 

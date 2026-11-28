@@ -5,6 +5,7 @@
 mod actions;
 mod refresh;
 mod rendering;
+mod search;
 mod selection;
 
 use refresh::{GitLogRefreshResult, LogView, Reload};
@@ -20,8 +21,8 @@ use termide_core::{
     CommandResult, HotkeyTable, Panel, PanelCommand, PanelEvent, PanelState, RenderContext,
     ThemeColors, WidthPreference,
 };
-use termide_git::{self as git, CommitInfo, LogStream, RepoManager};
-use termide_modal::ActiveModal;
+use termide_git::{self as git, CommitInfo, LogSearch, LogStream, RepoManager};
+use termide_modal::{ActiveModal, FindBar};
 use termide_state::PendingAction;
 use termide_theme::Theme;
 
@@ -126,6 +127,19 @@ pub struct GitLogPanel {
     /// single follow-up pass runs once it lands instead of stacking threads
     /// (and git subprocesses) per watcher event during a `.git` storm.
     refresh_pending: bool,
+    /// The find bar (`search` key), filtering the commits, while open
+    find_bar: Option<FindBar>,
+    /// Keys go to the find bar's input rather than to the commit list
+    find_input: bool,
+    /// What the commits are filtered by; `None` shows the whole history
+    search: Option<LogSearch>,
+    /// Commits of the history the search has looked at so far
+    scanned: usize,
+    /// A commit to select once the log has read that far: the one selected
+    /// when a search ended
+    seek: Option<String>,
+    /// The theme the find bar draws with, from the last `prepare_render`
+    theme: Option<Theme>,
 }
 
 /// Build HotkeyTable for the git log panel from config.
@@ -144,6 +158,7 @@ fn build_git_log_hotkey_table(config: &Config) -> HotkeyTable {
     );
 
     t.insert("refresh", &kb.refresh);
+    t.insert("search", &kb.search);
     t
 }
 
@@ -191,6 +206,12 @@ impl GitLogPanel {
             last_config: termide_core::SeenArc::default(),
             refresh_rx: None,
             refresh_pending: false,
+            find_bar: None,
+            find_input: false,
+            search: None,
+            scanned: 0,
+            seek: None,
+            theme: None,
         };
         panel.refresh();
         panel
@@ -279,6 +300,7 @@ impl Panel for GitLogPanel {
 
     fn prepare_render(&mut self, theme: &Theme, config: &std::sync::Arc<Config>) {
         self.cached_theme = ThemeColors::from(theme);
+        self.theme = Some(*theme);
         self.vim_mode = config.general.vim_mode;
         // The rows are parsed for one graph style: another one, switched in
         // the settings, reads the log again.
@@ -294,8 +316,25 @@ impl Panel for GitLogPanel {
     }
 
     fn render(&mut self, area: Rect, buf: &mut Buffer, ctx: &RenderContext) {
-        self.last_area = area;
-        self.render_content(area, buf, ctx.is_focused, ctx.border_right_x);
+        // The find bar docks at the bottom, where every input in termide
+        // lives; the commits take the rows above it.
+        let mut list = area;
+        if let (Some(bar), Some(theme)) = (self.find_bar.as_mut(), self.theme.as_ref()) {
+            let bar_h = bar.height().min(area.height);
+            list.height = area.height - bar_h;
+            let bar_area = Rect {
+                y: area.y + list.height,
+                height: bar_h,
+                ..area
+            };
+            bar.render(bar_area, buf, theme, ctx.is_focused && self.find_input);
+        }
+        self.last_area = list;
+        self.render_content(list, buf, ctx.is_focused, ctx.border_right_x);
+    }
+
+    fn captures_escape(&self) -> bool {
+        self.find_bar.is_some()
     }
 
     fn close_popups(&mut self) {
@@ -307,6 +346,9 @@ impl Panel for GitLogPanel {
     }
 
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
+        if let Some(result) = self.find_clipboard(&cmd) {
+            return result;
+        }
         match cmd {
             PanelCommand::Reload => {
                 self.is_stale = false;
@@ -414,26 +456,48 @@ impl Panel for GitLogPanel {
             events.push(PanelEvent::NeedsRedraw);
         }
         if self.poll_log() {
+            self.sync_find_status();
             events.push(PanelEvent::NeedsRedraw);
         }
         events
     }
 
     fn handle_key(&mut self, chord: termide_core::KeyChord) -> Vec<PanelEvent> {
-        // No text input here: every key is a shortcut, matched on the
-        // layout-normalized form so it works on a Cyrillic layout too.
-        let key = chord.canonical;
         // Clear status message on any key
         self.status_message = None;
-        // Any key but `End` itself stops reading to the end.
+        // Any key but `End` itself stops reading to the end, and the user
+        // moving on stops the wait for the commit a search ended on.
         self.follow_end = false;
-        let events = self.handle_key_inner(key);
+        self.seek = None;
+        // The find bar's input takes typed text; everything else is a
+        // shortcut, matched on the layout-normalized form so it works on a
+        // Cyrillic layout too.
+        let events = match self.find_key(chord) {
+            Some(events) => events,
+            None => self.handle_key_inner(chord.canonical),
+        };
         self.ensure_loaded();
+        self.sync_find_status();
         events
     }
 
     fn handle_mouse(&mut self, event: MouseEvent, panel_area: Rect) -> Vec<PanelEvent> {
         self.follow_end = false;
+        self.seek = None;
+        // What the find bar owns goes to it: a press on it, and a drag
+        // started there, which keeps selecting past its edges.
+        if let Some(bar) = self.find_bar.as_mut() {
+            if bar.mouse_hits(event) {
+                self.find_input = true;
+                let events = match bar.handle_mouse(event) {
+                    Some(action) => self.find_action(action),
+                    None => vec![PanelEvent::NeedsRedraw],
+                };
+                self.ensure_loaded();
+                self.sync_find_status();
+                return events;
+            }
+        }
         let events = self.handle_mouse_inner(event, panel_area);
         self.ensure_loaded();
         events
@@ -441,6 +505,7 @@ impl Panel for GitLogPanel {
 
     fn handle_scroll(&mut self, delta: i32, panel_area: Rect) -> Vec<PanelEvent> {
         self.follow_end = false;
+        self.seek = None;
         let events = self.handle_scroll_inner(delta, panel_area);
         self.ensure_loaded();
         events
@@ -740,6 +805,7 @@ impl GitLogPanel {
                     if clicked_idx < self.commits.len() {
                         self.current_section = Section::Commits;
                         self.selected = clicked_idx;
+                        self.find_input = false;
                     }
                 }
             }

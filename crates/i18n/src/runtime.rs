@@ -1437,6 +1437,7 @@ impl Translation for RuntimeTranslation {
         find_bar_prev,
         find_bar_next,
         find_bar_select_all,
+        find_bar_files,
         rename_pattern_new_name,
         rename_pattern_title,
         editor_goto_line_title,
@@ -3001,6 +3002,21 @@ impl Translation for RuntimeTranslation {
 
     fn git_log_title_fmt(&self, repo: &str, branch: &str) -> String {
         self.format("git_log_title_fmt", &[("repo", repo), ("branch", branch)])
+    }
+
+    fn git_log_search_found_fmt(&self, found: usize) -> String {
+        self.format("git_log_search_found_fmt", &[("found", &found.to_string())])
+    }
+
+    fn git_log_search_progress_fmt(&self, found: usize, scanned: usize, total: usize) -> String {
+        self.format(
+            "git_log_search_progress_fmt",
+            &[
+                ("found", &found.to_string()),
+                ("scanned", &scanned.to_string()),
+                ("total", &total.to_string()),
+            ],
+        )
     }
 
     fn git_diff_title_commit_fmt(

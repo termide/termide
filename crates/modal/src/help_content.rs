@@ -818,6 +818,10 @@ impl HelpGenerator {
                 description: t.help_desc_refresh().to_string(),
             },
             HelpEntry {
+                keys: Self::format_keys(&kb.search),
+                description: t.help_desc_search().to_string(),
+            },
+            HelpEntry {
                 keys: Self::format_keys(&fm_kb.open_external),
                 description: t.help_desc_open_external().to_string(),
             },

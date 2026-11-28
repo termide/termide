@@ -263,6 +263,20 @@ reloads the log. All three but `Enter` are `info`, `view_diff` and `refresh`
 under `[git_log.keybindings]`. Checking a branch out is done from the git
 status panel.
 
+`Ctrl+F` (`search` under `[git_log.keybindings]`) opens a find bar at the
+bottom of the log that filters it: as you type, the list keeps only the
+commits whose message — subject or body — author name, e-mail or hash
+holds the text. `[Aa]` makes the match case-sensitive and `[.*]` takes the
+text as a regular expression; with `[files]` on, a commit also matches when
+the path of a file it changes holds the text. The search reads the history
+as the log does, as far as the view needs, so the first matches show at
+once even in a long history; the bar counts the commits found and, while
+the search goes on, how many of the history's commits it has looked at.
+The graph is left out while the list is filtered. `Enter` or `Tab` moves
+from the bar to the found commits, where the keys act as on the whole log,
+and `Tab` or `Ctrl+F` moves back. `Esc` closes the bar and shows the whole
+history again, on the commit that was selected among the found ones.
+
 The **git diff** panel (`[Diff]` in git status) shows the working tree's
 changes, unstaged first, then staged ones marked `[staged]`, and stages or
 discards them a hunk or a line at a time. The cursor walks the rows as drawn:
