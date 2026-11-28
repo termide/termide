@@ -36,6 +36,8 @@ next_group = "Alt+U"
 move_first = "Alt+V"
 toggle_fullscreen_panel = "Alt+Z"
 toggle_stack = "Ctrl+B"
+resize_smaller = "Alt+R"
+resize_larger = "Alt+S"
 
 # Ctrl+F8 is out of VHS's reach too; Alt+Y is free in the editor.
 [editor.keybindings]
