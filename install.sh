@@ -74,7 +74,7 @@ detect_distro() {
 # Get the version to install: TERMIDE_VERSION, or the latest from GitHub
 get_latest_version() {
     if [ -n "$TERMIDE_VERSION" ]; then
-        # Tags carry no `v`: TERMIDE_VERSION=v0.51.0 means 0.51.0.
+        # Tags carry no `v`: TERMIDE_VERSION=v1.2.3 means 1.2.3.
         VERSION="${TERMIDE_VERSION#v}"
         return
     fi

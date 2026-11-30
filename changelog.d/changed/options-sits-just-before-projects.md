@@ -1,1 +1,0 @@
-- **Options sits just before Projects.** The menu bar now reads Bookmarks, Commands, Windows, AI, Options, Projects: the menu of settings, themes, help and quit is on the right of the titles, next to the projects, where the eye looks for it.

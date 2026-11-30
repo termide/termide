@@ -1,1 +1,0 @@
-- **The Always detachable setting says it takes effect after a restart.** Like the Option as Alt setting, it is read only when termide starts.

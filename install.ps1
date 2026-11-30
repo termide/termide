@@ -74,7 +74,7 @@ Write-Info 'Fetching latest version...'
 $RequestVersion = if ($env:TERMIDE_VERSION) { $env:TERMIDE_VERSION } else { $null }
 
 if ($RequestVersion) {
-    # Tags carry no `v`: TERMIDE_VERSION=v0.51.0 means 0.51.0.
+    # Tags carry no `v`: TERMIDE_VERSION=v1.2.3 means 1.2.3.
     $Version = $RequestVersion -replace '^v', ''
 } else {
     try {
