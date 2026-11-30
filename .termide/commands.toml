@@ -3,6 +3,7 @@ command = "cargo build --release"
 name = "Build release"
 mode = "report"
 key = "Ctrl+Alt+B"
+cwd = "project"
 
 # Terminal-Bench runs (tools/bench/README.md). A job runs detached from
 # termide; these start, follow and stop it.
