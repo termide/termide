@@ -330,7 +330,17 @@ impl App {
             return Ok(());
         }
         // A modal moves no focus, so the panel that asked is the focused one;
-        // checked all the same, as nothing else may be replaced.
+        // checked all the same, as nothing else may be replaced. The log is
+        // compared with the panel's own: its saved state leaves out a log
+        // nothing was sent in, which is every log a panel that may move holds.
+        let same_session = self
+            .layout_manager
+            .active_panel()
+            .and_then(|panel| panel.downcast_ref::<AgentPanel>())
+            .is_some_and(|panel| panel.session_path() == session);
+        if !same_session {
+            return Ok(());
+        }
         let (agent, setup) = match self
             .layout_manager
             .active_panel_mut()
@@ -338,10 +348,10 @@ impl App {
         {
             Some(termide_core::PanelState::Agent {
                 cwd: active_cwd,
-                session: active_session,
                 agent,
                 setup,
-            }) if active_cwd == cwd && active_session.as_deref() == session => (agent, setup),
+                ..
+            }) if active_cwd == cwd => (agent, setup),
             _ => return Ok(()),
         };
         let settings = self.state.config.ai.clone();

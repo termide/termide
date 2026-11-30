@@ -1,0 +1,1 @@
+- **A new agent panel changes its directory again.** Picking another directory from the banner of a new agent panel did nothing: the panel stayed where it was. It now moves to the picked directory, as before.
