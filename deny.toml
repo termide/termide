@@ -56,18 +56,11 @@ ignore = [
     # clients) depend on it, so dropping our own uses would not take it
     # out of the tree. Re-evaluate when they move to `jiff` or `time`.
     "RUSTSEC-2026-0543",
-    # RUSTSEC-2017-0008 — `serial` crate unmaintained.
-    # Path: `serial` ← `portable-pty 0.8` ← termide-panel-terminal.
-    # serial is used by portable-pty's optional UART backend for
-    # interactive embedded shells; we don't exercise that code
-    # path. Re-evaluate when portable-pty drops the dep or moves
-    # to a maintained alternative.
-    "RUSTSEC-2017-0008",
-    # RUSTSEC-2026-0441 — `pin-utils` unmaintained (repository archived),
-    # no vulnerability. Path: `pin-utils` ← `nix 0.25` ← `portable-pty 0.8`
-    # ← termide-panel-terminal and termide-detach. It only provides pinning
-    # macros. Re-evaluate when portable-pty moves to a `nix` without it.
-    "RUSTSEC-2026-0441",
+    # An unmaintained notice is reported only for a crate the workspace
+    # depends on itself (`unmaintained = "workspace"`, cargo-deny's default):
+    # `serial` (RUSTSEC-2017-0008) and `pin-utils` (RUSTSEC-2026-0441), both
+    # under `portable-pty 0.8`, need no entry, and one would only warn
+    # `advisory-not-detected`.
     # RUSTSEC-2026-0459 — the SQLite bundled before 3.54 can return stale
     # page-cache memory when it opens a database with a `-wal` file of another
     # page size. Path: `libsqlite3-sys 0.30` ← `sqlx-sqlite` ← termide-db ←
@@ -105,7 +98,6 @@ allow = [
     # burden beyond the upstream notice, safe for binary distribution.
     # Path: `webpki-roots` ← `sqlx-core` (rustls TLS) ← termide-db.
     "CDLA-Permissive-2.0",
-    "Unicode-DFS-2016",
     "Unicode-3.0",
     "Zlib",
     # `libbz2-rs-sys` (pure-Rust bzip2, behind `bzip2` ← termide-vfs
