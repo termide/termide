@@ -131,6 +131,7 @@ A dropdown opens with no item chosen — a menu item's, a project button's, a pa
   - [Operations](operations.md) — background operations panel
   - Outline — structural code navigation panel
   - [Agent](agent.md) — coding agent panel
+- `AI` — the coding agent's agents, sessions, skills and prompts, and a switch for the agents' browser window; see [The AI menu](agent.md#the-ai-menu)
 - `Options` — settings submenu:
   - Themes — theme selection with live preview
   - Language — UI language with live preview
@@ -138,7 +139,6 @@ A dropdown opens with no item chosen — a menu item's, a project button's, a pa
   - Help — open the help window
   - Detach instance — leave this instance running in the background (shown only when it can detach; see [Detached Instances](detached-instances.md))
   - Quit — exit application
-- `AI` — the coding agent's agents, sessions, skills and prompts, and a switch for the agents' browser window; see [The AI menu](agent.md#the-ai-menu)
 - `Projects` — project management submenu:
   - New project — start a project in another directory
 

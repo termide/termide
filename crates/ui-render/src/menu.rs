@@ -53,8 +53,9 @@ fn compute_menu_items() -> Vec<String> {
         t.menu_bookmarks().to_string(),
         t.menu_commands().to_string(),
         t.menu_windows().to_string(),
-        t.menu_options().to_string(),
         t.menu_ai().to_string(),
+        // Next to Projects, on the right where the eye looks for it.
+        t.menu_options().to_string(),
         // Last, so that the open projects' buttons follow it.
         t.menu_projects().to_string(),
     ]
@@ -126,11 +127,11 @@ pub const COMMANDS_MENU_INDEX: usize = 1;
 /// Index of Windows menu item
 pub const WINDOWS_MENU_INDEX: usize = 2;
 
-/// Index of Options menu item
-pub const OPTIONS_MENU_INDEX: usize = 3;
-
 /// Index of the AI menu item
-pub const AI_MENU_INDEX: usize = 4;
+pub const AI_MENU_INDEX: usize = 3;
+
+/// Index of Options menu item: just before Projects.
+pub const OPTIONS_MENU_INDEX: usize = 4;
 
 /// Index of Projects menu item: the last title, just before the open
 /// projects' buttons.

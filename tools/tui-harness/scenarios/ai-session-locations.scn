@@ -13,7 +13,7 @@ wait "README.md"
 
 key Alt+M
 wait "Projects"
-key Right Right Right Right
+key Right Right Right
 wait "Prompts"
 key Down Down Right
 wait "/demo/inventory"
