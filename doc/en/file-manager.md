@@ -38,7 +38,8 @@ to go to, so `..` and `Backspace` open the switcher there instead.
 | Shortcut           | Action                                     |
 |-------------------|--------------------------------------------|
 | `Insert`          | Toggle selection of current file           |
-| `Shift + ↑ / ↓`   | Select multiple consecutive files          |
+| `Shift + ↑ / ↓`, `Shift + PgUp / PgDn` | Select files as the cursor moves |
+| `Ctrl + ↑ / ↓`, `Ctrl + PgUp / PgDn`   | Toggle the selection of files as the cursor moves, so going back over selected files unselects them |
 | `Ctrl+A`          | Select all files and directories in panel  |
 | `+` / `-`         | Select / unselect by mask                  |
 | `*`               | Invert selection                           |
@@ -48,6 +49,12 @@ to go to, so `..` and `Backspace` open the switcher there instead.
 separated by spaces, commas or semicolons, matched against names without
 regard to case (`*.rs *.md`). A pattern matches files; end it with `/` to
 match directories instead (`*/` for all of them, `target/` for one).
+
+A Mac keyboard has no `Insert`: toggle files with `Ctrl + ↑ / ↓`, or bind
+`toggle_selection` to another key (see [keybindings.md](keybindings.md)).
+macOS takes `Ctrl + ↑ / ↓` for Mission Control and App Exposé by default, so
+they reach termide only once those are turned off or moved in **System
+Settings → Keyboard → Keyboard Shortcuts → Mission Control**.
 
 In tree view, selecting a directory with `Insert` cascades the selection to all files within it. Collapsing a selected directory keeps the selection on its children.
 
