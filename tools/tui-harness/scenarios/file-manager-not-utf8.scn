@@ -1,0 +1,34 @@
+# Text that is not valid UTF-8 (doc/en/editor.md, doc/en/file-manager.md):
+# a build log with raw gzip bytes past its first 8 KiB, so it is no binary
+# file. F3 shows it read-only with the bytes as U+FFFD and "Encoding: not
+# UTF-8"; Ctrl+E keeps it read-only and says why; F4 opens the hex editor.
+project empty
+start
+run "{ for i in $(seq 400); do echo \"building step $i of the system\"; done; printf 'man page \\037\\213\\010\\000\\000 done\\n'; echo 'build finished'; } > nixos-build.log"
+wait "nixos-build.log"
+sleep 1
+
+key End F3
+wait "Encoding: not UTF-8"
+expect "Edit: No"
+key Ctrl+End
+wait "build finished"
+expect "man page"
+expect "�"
+snapshot viewed
+
+# Editing stays off, and says why.
+key Ctrl+E
+wait "Not valid UTF-8"
+expect "Edit: No"
+snapshot ctrl-e
+key Esc
+wait-gone "Not valid UTF-8"
+
+# F4 on the same file opens the hex editor instead.
+key Alt+X
+wait-gone "build finished"
+key End F4
+wait "View: Hex"
+snapshot hex
+quit

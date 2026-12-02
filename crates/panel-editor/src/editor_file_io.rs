@@ -159,7 +159,15 @@ impl Editor {
             } else {
                 self.sync_breakpoints();
             }
-            self.buffer = TextBuffer::from_file(&path)?;
+            let (buffer, not_utf8) = TextBuffer::from_file_lossy(&path)?;
+            self.buffer = buffer;
+            if not_utf8 {
+                // Rewritten with bytes that are not UTF-8: shown, no
+                // longer edited.
+                self.not_utf8 = true;
+                self.config.read_only = true;
+                self.file_state.disk_read_only = None;
+            }
             self.reload_breakpoints();
             // The new buffer has no folds; ranges asked of the old one are stale.
             self.folding = Default::default();

@@ -45,9 +45,65 @@ pub fn is_binary_file(path: &Path) -> bool {
     buffer[..bytes_read].contains(&0)
 }
 
+/// Whether the whole file is valid UTF-8, read in pieces so a large file
+/// costs no more memory than a small one. A file that cannot be read counts
+/// as valid: whoever opens it then reports why.
+pub fn is_utf8_file(path: &Path) -> bool {
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return true;
+    };
+    let mut buffer = vec![0u8; 64 * 1024];
+    // Bytes of a character cut by the end of the previous piece.
+    let mut carried = 0;
+    loop {
+        let read = match file.read(&mut buffer[carried..]) {
+            Ok(0) => return carried == 0,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return true,
+        };
+        let filled = carried + read;
+        match std::str::from_utf8(&buffer[..filled]) {
+            Ok(_) => carried = 0,
+            // An invalid sequence, not one the next piece may complete.
+            Err(e) if e.error_len().is_some() => return false,
+            Err(e) => {
+                let valid = e.valid_up_to();
+                buffer.copy_within(valid..filled, 0);
+                carried = filled - valid;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_is_utf8_whole_even_where_a_piece_cuts_a_character() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, bytes: &[u8]| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        // A two-byte character straddling the first 64 KiB piece.
+        let mut straddling = vec![b'a'; 64 * 1024 - 1];
+        straddling.extend("é and more".as_bytes());
+        assert!(is_utf8_file(&write("straddling.txt", &straddling)));
+        assert!(is_utf8_file(&write("empty.txt", b"")));
+
+        // Raw gzip bytes past the first piece, as in a build log.
+        let mut log = vec![b'a'; 100 * 1024];
+        log.extend(b"\x1f\x8b\x08\0 text again\n");
+        assert!(!is_utf8_file(&write("build.log", &log)));
+        // A character cut by the end of the file.
+        assert!(!is_utf8_file(&write(
+            "cut.txt",
+            "é".as_bytes().split_at(1).0
+        )));
+    }
 
     #[test]
     fn only_the_home_directory_and_what_lies_under_it_become_tilde() {

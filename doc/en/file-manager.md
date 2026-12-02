@@ -334,6 +334,7 @@ The file manager can preview images and videos using console image viewers.
 | Videos (MP4, MKV, AVI, MOV, WebM, FLV, WMV, M4V) | xdg-open (system player) |
 | Binary files | xdg-open (system default) |
 | Text files | Editor panel |
+| Text that is not valid UTF-8 | Editor panel, read-only, invalid bytes shown as `�`; `F4` opens a local one in the hex editor |
 | Executable files | Run in terminal |
 
 **Shortcuts:**

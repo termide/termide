@@ -577,6 +577,8 @@ impl Translation for RuntimeTranslation {
         panel_close_unsaved_question,
         editor_force_saved,
         editor_nothing_to_copy,
+        editor_not_utf8,
+        editor_encoding_not_utf8,
         mermaid_flowchart_not_laid_out,
         mermaid_kind_not_rendered,
         mermaid_not_recognized,

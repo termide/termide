@@ -466,6 +466,8 @@ pub trait Translation: Send + Sync {
     fn panel_close_unsaved_question(&self) -> &str;
     fn editor_force_saved(&self) -> &str;
     fn editor_nothing_to_copy(&self) -> &str;
+    fn editor_not_utf8(&self) -> &str;
+    fn editor_encoding_not_utf8(&self) -> &str;
     fn mermaid_flowchart_not_laid_out(&self) -> &str;
     fn mermaid_kind_not_rendered(&self) -> &str;
     fn mermaid_not_recognized(&self) -> &str;

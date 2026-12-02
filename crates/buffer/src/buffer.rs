@@ -138,7 +138,25 @@ impl TextBuffer {
         let path = path.as_ref();
         let contents = std::fs::read_to_string(path)
             .with_context(|| format!("Failed to read file: {}", path.display()))?;
+        Ok(Self::loaded(path, contents))
+    }
 
+    /// Load a file that may not be valid UTF-8: each invalid sequence
+    /// becomes `U+FFFD`. Also returns whether any was replaced, in which
+    /// case the buffer no longer holds the file's bytes and saving it would
+    /// destroy them.
+    pub fn from_file_lossy<P: AsRef<Path>>(path: P) -> Result<(Self, bool)> {
+        let path = path.as_ref();
+        let bytes = std::fs::read(path)
+            .with_context(|| format!("Failed to read file: {}", path.display()))?;
+        let (contents, replaced) = match String::from_utf8(bytes) {
+            Ok(text) => (text, false),
+            Err(e) => (String::from_utf8_lossy(e.as_bytes()).into_owned(), true),
+        };
+        Ok((Self::loaded(path, contents), replaced))
+    }
+
+    fn loaded(path: &Path, contents: String) -> Self {
         let line_ending = dominant_line_ending(&contents);
 
         // Normalize CRLF to LF for internal storage. The dominant line ending
@@ -152,7 +170,7 @@ impl TextBuffer {
 
         let rope = Rope::from_str(&contents);
 
-        Ok(Self {
+        Self {
             saved: Some(rope.clone()),
             rope,
             file_path: Some(path.to_path_buf()),
@@ -167,7 +185,7 @@ impl TextBuffer {
             folds: Folds::default(),
             folds_version: 0,
             edit_log: EditLog::new(),
-        })
+        }
     }
 
     /// Save file

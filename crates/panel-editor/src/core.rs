@@ -144,6 +144,9 @@ pub struct Editor {
     pub(crate) edit_gate: bool,
     /// Editing was asked on (`true`) or off behind the gate.
     pub(crate) gated_edit: Option<bool>,
+    /// The file is not valid UTF-8: the buffer shows its invalid bytes as
+    /// `U+FFFD`, so it stays read-only, since a save would destroy them.
+    pub(crate) not_utf8: bool,
     /// Updated config after save (for applying in AppState)
     config_update: Option<Config>,
     /// Status message to display to user
@@ -367,7 +370,11 @@ impl Editor {
             line: self.cursor.line + 1,     // 1-based
             column: self.cursor.column + 1, // 1-based
             tab_size: self.config.tab_size,
-            encoding: "UTF-8".to_string(),
+            encoding: if self.not_utf8 {
+                termide_i18n::t().editor_encoding_not_utf8().to_string()
+            } else {
+                "UTF-8".to_string()
+            },
             line_ending: match self.buffer.line_ending() {
                 LineEnding::LF => "LF".to_string(),
                 LineEnding::CRLF => "CRLF".to_string(),
@@ -740,7 +747,13 @@ impl Editor {
     /// Turn editing on or off, whatever the file's permission: what
     /// `Ctrl+E` does when no plugin dealt with it.
     pub fn set_editable(&mut self, editable: bool) {
-        self.config.read_only = !editable;
+        self.config.read_only = !editable || self.not_utf8;
+    }
+
+    /// Whether the file is not valid UTF-8, shown with its invalid bytes
+    /// replaced and never made editable.
+    pub fn is_not_utf8(&self) -> bool {
+        self.not_utf8
     }
 
     /// Whether the file lives on a remote file system, saved by an upload.
@@ -753,9 +766,14 @@ impl Editor {
     /// read-only on disk, or off for one that is writable, goes to the app
     /// instead. Turning it off over unsaved work in a file is left to the
     /// app as well, which asks what to do with the work: `true` then.
+    /// A file that is not UTF-8 stays read-only, and says why.
     #[must_use]
     pub(crate) fn toggle_read_only(&mut self) -> bool {
         let editable = self.config.read_only;
+        if editable && self.not_utf8 {
+            self.status_message = Some(termide_i18n::t().editor_not_utf8().to_string());
+            return false;
+        }
         let gated = self.edit_gate
             && !self.file_state.is_remote()
             && self

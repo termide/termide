@@ -236,10 +236,10 @@ impl App {
                                             );
                                         }
                                         Err(e) => {
-                                            log::error!("Failed to open downloaded file: {}", e);
+                                            log::error!("Failed to open downloaded file: {:#}", e);
                                             self.show_error_modal(
                                                 termide_i18n::t()
-                                                    .binary_open_failed_fmt(&e.to_string()),
+                                                    .binary_open_failed_fmt(&format!("{e:#}")),
                                             );
                                             if let Err(e) =
                                                 std::fs::remove_file(&pending_download.temp_path)

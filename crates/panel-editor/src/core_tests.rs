@@ -1220,3 +1220,39 @@ fn undo_clears_the_selection() {
     editor.insert_char('!').unwrap();
     assert_eq!(editor.buffer.text(), "hello world!");
 }
+
+/// A file that is not UTF-8 opens with its invalid bytes shown as U+FFFD,
+/// read-only whatever the config asked, and stays so: Ctrl+E says why, the
+/// app cannot turn editing on, and a writable permission is not followed.
+#[test]
+fn a_file_that_is_not_utf8_is_shown_and_never_edited() {
+    let mut file = NamedTempFile::new().unwrap();
+    std::io::Write::write_all(&mut file, b"before\n\x1f\x8b\x08\0\nafter\n").unwrap();
+    let mut editor =
+        Editor::open_file_with_config(file.path().to_path_buf(), EditorConfig::default()).unwrap();
+
+    assert!(editor.is_not_utf8());
+    assert!(editor.is_read_only());
+    let text = editor.buffer.to_string();
+    assert!(text.starts_with("before\n\u{1f}\u{FFFD}\u{8}"), "{text:?}");
+    assert!(text.ends_with("after\n"), "{text:?}");
+
+    assert!(!editor.toggle_read_only());
+    assert!(editor.is_read_only());
+    assert!(editor.status_message.take().is_some(), "Ctrl+E says why");
+
+    editor.set_editable(true);
+    assert!(editor.is_read_only());
+
+    set_read_only(&file, false);
+    assert!(!editor.follow_disk_permissions());
+    assert!(editor.is_read_only());
+
+    // A valid file is untouched by all this.
+    let plain = NamedTempFile::new().unwrap();
+    std::fs::write(plain.path(), "plain\n").unwrap();
+    let plain_editor =
+        Editor::open_file_with_config(plain.path().to_path_buf(), EditorConfig::default()).unwrap();
+    assert!(!plain_editor.is_not_utf8());
+    assert!(!plain_editor.is_read_only());
+}

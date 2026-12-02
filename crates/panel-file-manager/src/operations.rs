@@ -2,7 +2,10 @@ use anyhow::{bail, Result};
 use std::fs;
 use std::path::Component;
 
-use termide_core::{util::is_binary_file, PanelEvent};
+use termide_core::{
+    util::{is_binary_file, is_utf8_file},
+    PanelEvent,
+};
 use termide_git::GitStatus;
 
 use super::{FileEntry, FileManager};
@@ -55,8 +58,9 @@ pub(super) fn determine_file_open_event(
         }
         FileOpenMode::ForceEdit => {
             // Binary files open in the hex editor (the text editor can't load
-            // them); everything else opens in the text editor.
-            if is_binary_file(file_path) {
+            // them), and so does text that is not UTF-8, which the text
+            // editor only shows; everything else opens in the text editor.
+            if is_binary_file(file_path) || !is_utf8_file(file_path) {
                 return Some(PanelEvent::EditBinary(file_path.to_path_buf()));
             }
             Some(PanelEvent::OpenFile(file_path.to_path_buf()))
@@ -688,6 +692,34 @@ mod tests {
                 "Enter on {name} should open the DB viewer"
             );
         }
+    }
+
+    /// Text that is not UTF-8 is shown by F3 in the text editor, which
+    /// opens it read-only, and edited by F4 in the hex editor, so a save
+    /// cannot destroy its invalid bytes.
+    #[test]
+    fn text_that_is_not_utf8_is_viewed_as_text_and_edited_as_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("build.log");
+        let mut bytes = vec![b'a'; 16 * 1024];
+        bytes.extend(b"\x1f\x8b\x08\0 text again\n");
+        fs::write(&log, bytes).unwrap();
+        let e = entry("build.log");
+        assert!(matches!(
+            determine_file_open_event(&e, &log, FileOpenMode::View),
+            Some(PanelEvent::ViewFile(_))
+        ));
+        assert!(matches!(
+            determine_file_open_event(&e, &log, FileOpenMode::ForceEdit),
+            Some(PanelEvent::EditBinary(_))
+        ));
+
+        let notes = dir.path().join("notes.txt");
+        fs::write(&notes, "plain text\n").unwrap();
+        assert!(matches!(
+            determine_file_open_event(&entry("notes.txt"), &notes, FileOpenMode::ForceEdit),
+            Some(PanelEvent::OpenFile(_))
+        ));
     }
 
     /// "New file" on a taken name must refuse, never truncate what is there

@@ -38,6 +38,15 @@ impl Editor {
                 return vec![PanelEvent::StopEditingUnsaved(path.to_path_buf())];
             }
         }
+        if let Some(message) = self.status_message.take() {
+            return vec![
+                PanelEvent::SetStatusMessage {
+                    message,
+                    is_error: true,
+                },
+                PanelEvent::NeedsRedraw,
+            ];
+        }
         vec![PanelEvent::NeedsRedraw]
     }
 

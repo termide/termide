@@ -193,7 +193,10 @@ right, shared info follows, and the variable-width position sits last:
 - **`Edit: Yes`/`Edit: No`** — toggles read-only, also bound to `Ctrl+E`
   (`[viewer.keybindings] toggle_view`). Turning editing off over unsaved
   changes first asks whether to save them, discard them (the file is read
-  again) or keep editing.
+  again) or keep editing. A file that is not valid UTF-8 — a build log with
+  raw compressed bytes in it, a file in another encoding — opens read-only
+  with each invalid byte sequence shown as `�`, and stays so: a save would
+  destroy those bytes. Edit it in the hex editor (`Ctrl+L`).
 - **`Highlight: <lang>`** — opens the language picker (below).
 - **`Tab: <n>`** — sets the tab size. A tab character is drawn as blank
   space up to the next multiple of it; with word wrap, tab stops start over

@@ -85,8 +85,8 @@ impl App {
                 self.state.set_info(t.editor_file_opened(filename));
             }
             Err(e) => {
-                let error_msg = t.status_error_open_file(filename, &e.to_string());
-                log::error!("Error opening '{}': {}", filename, e);
+                let error_msg = t.status_error_open_file(filename, &format!("{e:#}"));
+                log::error!("Error opening '{}': {:#}", filename, e);
                 self.show_error_modal(error_msg);
             }
         }

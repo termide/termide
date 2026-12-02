@@ -590,7 +590,7 @@ impl App {
             }
             Err(e) => {
                 let t = i18n::t();
-                let error_msg = t.status_error_open_file(&filename, &e.to_string());
+                let error_msg = t.status_error_open_file(&filename, &format!("{e:#}"));
                 self.show_error_modal(error_msg.clone());
                 anyhow::bail!(error_msg)
             }
@@ -629,7 +629,7 @@ impl App {
             }
             Err(e) => {
                 let t = i18n::t();
-                let error_msg = t.status_error_open_file(&filename, &e.to_string());
+                let error_msg = t.status_error_open_file(&filename, &format!("{e:#}"));
                 self.show_error_modal(error_msg.clone());
                 anyhow::bail!(error_msg)
             }
