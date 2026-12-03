@@ -207,6 +207,32 @@ impl InfoActionModal {
         }
     }
 
+    /// Replace the line `key` showing `placeholder` with `rows`. Answers
+    /// whether there was such a line.
+    pub fn replace_placeholder(
+        &mut self,
+        key: &str,
+        placeholder: &str,
+        rows: Vec<(String, String)>,
+    ) -> bool {
+        let Some(at) = self
+            .lines
+            .iter()
+            .position(|(k, v)| k == key && v == placeholder)
+        else {
+            return false;
+        };
+        self.lines.splice(at..=at, rows);
+        true
+    }
+
+    /// Offer `buttons` instead, `selected` the selected one.
+    pub fn set_buttons(&mut self, buttons: Vec<ActionButton>, selected: usize) {
+        self.buttons = buttons;
+        self.last_button_areas.clear();
+        self.selected_button = selected.min(self.buttons.len().saturating_sub(1));
+    }
+
     /// Set operation in progress (for animated button)
     pub fn set_operation_in_progress(&mut self, action: Option<String>) {
         self.operation_in_progress = action;
@@ -834,5 +860,32 @@ mod tests {
             text.contains("Size  4 KB") && !text.contains("Size:"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_placeholder_line_gives_way_to_its_rows_and_buttons_can_change() {
+        let mut modal = InfoActionModal::new(
+            "Info",
+            vec![("Size".into(), "4 KB".into()), ("Git".into(), "…".into())],
+            vec![ActionButton::new("Close", "close")],
+        );
+        assert!(!modal.replace_placeholder("Size", "…", vec![]));
+        let rows = vec![
+            ("Git".into(), "1 change".into()),
+            (String::new(), "↑0".into()),
+        ];
+        assert!(modal.replace_placeholder("Git", "…", rows));
+        assert_eq!(modal.message_text(), "4 KB\n1 change\n↑0");
+        assert!(!modal.replace_placeholder("Git", "…", vec![]), "only once");
+
+        modal.set_buttons(
+            vec![
+                ActionButton::new("Edit", "edit"),
+                ActionButton::new("Close", "close"),
+            ],
+            5,
+        );
+        assert_eq!(modal.buttons.len(), 2);
+        assert_eq!(modal.selected_button, 1);
     }
 }

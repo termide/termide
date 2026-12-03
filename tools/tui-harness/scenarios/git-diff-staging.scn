@@ -27,6 +27,8 @@ wait "Discard the selected changes"
 run "grep -qx two nums.txt"
 key y
 wait-gone "Discard the selected changes"
+# The discard runs in the background; the hunk goes once it lands.
+wait-gone "+two"
 run "grep -qx 2 nums.txt"
 # u brings the discarded hunk back.
 key u
@@ -35,7 +37,7 @@ run "grep -qx two nums.txt"
 
 # v selects from the removed line 2 to its replacement; Space stages them.
 key Home Down Down Down v Down Space
-run "git diff --cached | grep -qx +two"
+run "for i in $(seq 50); do git diff --cached | grep -qx +two && exit; sleep 0.1; done; exit 1"
 snapshot staged
 
 # Ctrl+O folds every file to its header, and again unfolds them all.

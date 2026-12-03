@@ -140,6 +140,8 @@ pub struct GitLogPanel {
     seek: Option<String>,
     /// The theme the find bar draws with, from the last `prepare_render`
     theme: Option<Theme>,
+    /// A commit's details or web URL being read on a worker
+    fetch: Option<actions::CommitFetch>,
 }
 
 /// Build HotkeyTable for the git log panel from config.
@@ -212,6 +214,7 @@ impl GitLogPanel {
             scanned: 0,
             seek: None,
             theme: None,
+            fetch: None,
         };
         panel.refresh();
         panel
@@ -459,7 +462,16 @@ impl Panel for GitLogPanel {
             self.sync_find_status();
             events.push(PanelEvent::NeedsRedraw);
         }
+        if let Some(fetched) = self.poll_fetch() {
+            events.extend(fetched);
+        }
         events
+    }
+
+    fn busy(&self) -> Option<(&str, std::time::Instant)> {
+        self.fetch
+            .as_ref()
+            .map(|fetch| (fetch.label, fetch.started))
     }
 
     fn handle_key(&mut self, chord: termide_core::KeyChord) -> Vec<PanelEvent> {

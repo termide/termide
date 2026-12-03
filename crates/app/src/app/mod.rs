@@ -1350,6 +1350,7 @@ impl App {
 
             // Check channel for directory size calculation results
             self.check_dir_size_update();
+            self.check_file_git_update();
 
             // The usage window's counting of the session logs.
             self.poll_usage();

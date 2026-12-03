@@ -482,6 +482,9 @@ impl App {
                 if let Some(rx) = fm.dir_size_receiver.take() {
                     self.state.dir_size_receiver = Some(rx);
                 }
+                if let Some(rx) = fm.git_info_receiver.take() {
+                    self.state.file_git_receiver = Some(rx);
+                }
             }
         }
 

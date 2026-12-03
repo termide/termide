@@ -296,7 +296,15 @@ impl Panel for Editor {
         vec![]
     }
 
+    fn busy(&self) -> Option<(&str, std::time::Instant)> {
+        self.git.line_op.as_ref().map(|op| (op.label, op.started))
+    }
+
     fn tick(&mut self) -> Vec<PanelEvent> {
+        // A line action the user started lands even in a collapsed panel.
+        if let Some(events) = self.poll_line_op() {
+            return events;
+        }
         // Skip background work when panel is collapsed (stale)
         if self.is_stale {
             return vec![];

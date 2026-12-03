@@ -266,17 +266,20 @@ impl GitDiffPanel {
         } else {
             PatchAction::Stage
         };
-        self.act(&target, action)
+        self.act(target, action)
     }
 
     /// Ask before discarding what the cursor stands for; on the staged side
     /// there is nothing to discard, so it unstages.
     pub(crate) fn ask_discard(&mut self) -> Vec<PanelEvent> {
+        if self.op_running() {
+            return vec![];
+        }
         let Some(target) = self.target() else {
             return vec![];
         };
         if target.staged {
-            return self.act(&target, PatchAction::Unstage);
+            return self.act(target, PatchAction::Unstage);
         }
         let t = termide_i18n::t();
         let path = target.path.to_string_lossy();
@@ -295,53 +298,84 @@ impl GitDiffPanel {
     /// The discard the user confirmed.
     pub(crate) fn confirmed_discard(&mut self) {
         if let Some(target) = self.pending_discard.take() {
-            self.act(&target, PatchAction::Discard);
+            self.act(target, PatchAction::Discard);
         }
     }
 
-    /// Bring back what the last discard took.
+    /// Bring back what the last discard took, on a worker.
     pub(crate) fn undo_discard(&mut self) -> Vec<PanelEvent> {
+        if self.op_running() {
+            return vec![];
+        }
         let Some(discarded) = self.last_discard.take() else {
             self.status_message = Some(termide_i18n::t().git_diff_nothing_to_undo().to_string());
             return vec![];
         };
-        let result = match &discarded.blob {
-            Some(blob) => git::restore_blob(&self.repo_path, &discarded.path, blob),
-            None => std::fs::remove_file(self.repo_path.join(&discarded.path))
-                .map_err(|e| e.to_string()),
-        };
-        self.status_message = Some(match result {
-            Ok(()) => termide_i18n::t().git_diff_restored_fmt(&discarded.path.to_string_lossy()),
-            Err(error) => first_line(&error),
+        let repo = self.repo_path.clone();
+        self.start_op(termide_i18n::t().busy_restoring(), move || {
+            let result = match &discarded.blob {
+                Some(blob) => git::restore_blob(&repo, &discarded.path, blob),
+                None => std::fs::remove_file(repo.join(&discarded.path)).map_err(|e| e.to_string()),
+            };
+            let message = match result {
+                Ok(()) => {
+                    termide_i18n::t().git_diff_restored_fmt(&discarded.path.to_string_lossy())
+                }
+                Err(error) => first_line(&error),
+            };
+            Box::new(move |panel: &mut GitDiffPanel| panel.status_message = Some(message))
         });
-        self.refresh();
         vec![PanelEvent::NeedsRedraw]
     }
 
-    /// Run `action` on `target`, keeping the file first when it discards.
-    fn act(&mut self, target: &Target, action: PatchAction) -> Vec<PanelEvent> {
-        let repo = self.repo_path.clone();
-        if action == PatchAction::Discard {
-            match keep(&repo, &target.path) {
-                Ok(discarded) => self.last_discard = Some(discarded),
-                Err(error) => {
-                    self.status_message = Some(first_line(&error));
-                    return vec![];
-                }
-            }
-        }
-        let result = match &target.part {
-            Some(part) => git::apply_part(&repo, &target.path, action, part),
-            None => whole_file(&repo, target, action).map_err(PatchError::Git),
+    /// Run `action` on `target` on a worker, keeping the file first when it
+    /// discards. Dropped while another operation runs.
+    fn act(&mut self, target: Target, action: PatchAction) -> Vec<PanelEvent> {
+        let t = termide_i18n::t();
+        let label = match action {
+            PatchAction::Stage => t.busy_staging(),
+            PatchAction::Unstage => t.busy_unstaging(),
+            PatchAction::Discard => t.busy_discarding(),
         };
-        self.status_message = result.as_ref().err().map(error_text);
-        if result.is_err() && action == PatchAction::Discard {
-            self.last_discard = None;
+        let repo = self.repo_path.clone();
+        let started = self.start_op(label, move || {
+            let result = run(&repo, &target, action);
+            Box::new(move |panel: &mut GitDiffPanel| match result {
+                Ok(discarded) => {
+                    panel.status_message = None;
+                    if discarded.is_some() {
+                        panel.last_discard = discarded;
+                    }
+                }
+                Err(message) => {
+                    panel.status_message = Some(message);
+                    if action == PatchAction::Discard {
+                        panel.last_discard = None;
+                    }
+                }
+            })
+        });
+        if started {
+            self.anchor = None;
         }
-        self.anchor = None;
-        self.refresh();
         vec![PanelEvent::NeedsRedraw]
     }
+}
+
+/// `action` on `target`, on the worker: with a discard, what it took, to
+/// bring it back; on failure, what the status line says.
+fn run(repo: &Path, target: &Target, action: PatchAction) -> Result<Option<Discarded>, String> {
+    let discarded = if action == PatchAction::Discard {
+        Some(keep(repo, &target.path).map_err(|e| first_line(&e))?)
+    } else {
+        None
+    };
+    match &target.part {
+        Some(part) => git::apply_part(repo, &target.path, action, part),
+        None => whole_file(repo, target, action).map_err(PatchError::Git),
+    }
+    .map_err(|e| error_text(&e))?;
+    Ok(discarded)
 }
 
 /// Keep `path` as it is now, before a discard changes it.

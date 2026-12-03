@@ -8,6 +8,7 @@ mod actions;
 mod filter;
 mod keyboard;
 mod mouse;
+mod props;
 mod refresh;
 mod rendering;
 mod selection;
@@ -164,6 +165,8 @@ pub struct GitStatusPanel {
     refresh_pending_loud: bool,
     /// The git command started from the panel still running, if any.
     git_op: Option<types::GitOp>,
+    /// A file's properties being read for their modal.
+    props: Option<props::PropsFetch>,
 }
 
 /// Build HotkeyTable for the git status panel.
@@ -263,6 +266,7 @@ impl GitStatusPanel {
             refresh_pending: false,
             refresh_pending_loud: false,
             git_op: None,
+            props: None,
         };
 
         panel.refresh();
@@ -616,13 +620,20 @@ impl Panel for GitStatusPanel {
     }
 
     fn busy(&self) -> Option<(&str, std::time::Instant)> {
-        self.git_op.as_ref().map(|op| (op.label, op.started))
+        let props = self
+            .props
+            .as_ref()
+            .map(|props| (props.label, props.started));
+        self.git_op
+            .as_ref()
+            .map(|op| (op.label, op.started))
+            .or(props)
     }
 
     fn tick(&mut self) -> Vec<PanelEvent> {
         let mut events = Vec::new();
 
-        if self.poll_git_op() {
+        if self.poll_git_op() | self.poll_props() {
             events.push(PanelEvent::NeedsRedraw);
         }
 

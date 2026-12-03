@@ -1,0 +1,19 @@
+# F12's file info reads the git status in the background
+# (doc/en/file-manager.md): the modal opens with its other lines, then the
+# git lines come in, and a file with changes gains the Edit button, which
+# opens it.
+project empty
+setup "git init -q && echo one > notes.txt && git add notes.txt && git commit -qm one && echo two >> notes.txt"
+start
+wait "notes.txt"
+key End F12
+wait "File info 'notes.txt'"
+wait "1 uncommitted changes"
+expect "0 commits to push"
+expect "Edit"
+snapshot info
+# Edit answers as the git file action: the file opens in the editor.
+key Left Enter
+wait-gone "File info"
+wait-re "^.*2 +two"
+quit --force
