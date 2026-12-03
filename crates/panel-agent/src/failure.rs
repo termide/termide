@@ -13,7 +13,7 @@ use termide_core::PanelEvent;
 use termide_ui::ChoiceForm;
 
 use crate::pending::Pending;
-use crate::{transcript, AgentPanel, NoticeKind};
+use crate::{provider_label, transcript, AgentPanel, NoticeKind};
 
 /// The state strip's mark for a request waiting to be tried again.
 pub(crate) const WAIT_GLYPH: &str = "↻";
@@ -234,10 +234,32 @@ impl AgentPanel {
             );
         }
         if failure.kind == FailureKind::Auth {
-            line(&mut detail, t.agent_failure_auth_hint());
+            line(&mut detail, &self.auth_hint());
         }
         let (labels, choices): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
         (labels, choices, detail)
+    }
+
+    /// What the sign-in card says to do, for what refused: a CLI agent of a
+    /// connection signs in with its own command, another external agent in
+    /// its own way, and the built-in loop's endpoint takes an API key.
+    fn auth_hint(&self) -> String {
+        let t = termide_i18n::t();
+        // The connection's CLI runs over an agent's own `command`.
+        let command = match self.provider_kind.as_str() {
+            _ if self.provider_backend.is_none() => None,
+            "claude_code" => Some("claude /login"),
+            "codex" => Some("npx @openai/codex login"),
+            "gemini_cli" => Some("npx @google/gemini-cli"),
+            _ => None,
+        };
+        match command {
+            Some(command) if self.external => {
+                t.agent_failure_auth_cli_fmt(provider_label(&self.provider_kind), command)
+            }
+            _ if self.external => t.agent_failure_auth_hint().to_string(),
+            _ => t.agent_failure_auth_key_hint().to_string(),
+        }
     }
 
     /// Whether the card after a failure of `kind` offers another connection:

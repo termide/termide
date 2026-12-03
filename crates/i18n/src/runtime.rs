@@ -841,6 +841,7 @@ impl Translation for RuntimeTranslation {
         agent_failure_compact,
         agent_failure_stop,
         agent_failure_auth_hint,
+        agent_failure_auth_key_hint,
         agent_parked_strip,
         agent_parked_title,
         agent_parked_give_up,
@@ -1710,6 +1711,13 @@ impl Translation for RuntimeTranslation {
     fn agent_notice_connection_after_run_fmt(&self, name: &str) -> String {
         self.format("agent_notice_connection_after_run_fmt", &[("name", name)])
     }
+    fn agent_failure_auth_cli_fmt(&self, agent: &str, command: &str) -> String {
+        self.format(
+            "agent_failure_auth_cli_fmt",
+            &[("agent", agent), ("command", command)],
+        )
+    }
+
     fn agent_connection_when_title_fmt(&self, name: &str) -> String {
         self.format("agent_connection_when_title_fmt", &[("name", name)])
     }

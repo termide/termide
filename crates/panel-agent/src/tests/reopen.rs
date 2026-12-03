@@ -1235,3 +1235,40 @@ fn a_reopened_card_past_its_reset_tries_again_after_a_grace() {
     settle(&mut panel);
     assert!(answered_done(&panel));
 }
+
+/// The sign-in card says what to sign in to: the built-in loop's endpoint
+/// takes an API key, a connection's CLI agent signs in with its own command,
+/// and another external agent in its own way.
+#[test]
+fn the_sign_in_card_fits_what_refused() {
+    let detail = |panel: &mut AgentPanel| {
+        panel.offer_failure(termide_agent_core::Failure::new(
+            termide_agent_core::FailureKind::Auth,
+        ));
+        let detail = panel
+            .pending
+            .take()
+            .unwrap()
+            .form()
+            .detail()
+            .unwrap_or_default()
+            .to_string();
+        detail
+    };
+    let mut panel = panel(vec![]);
+    let built_in = detail(&mut panel);
+    assert!(built_in.contains("API key"), "{built_in}");
+    assert!(!built_in.contains("/login"), "{built_in}");
+
+    panel.external = true;
+    let other = detail(&mut panel);
+    assert_eq!(other, "Sign in to the agent's account, then try again.");
+
+    panel.provider_kind = "codex".into();
+    panel.provider_backend = Some(Arc::new(|_| Err("not started".to_string())));
+    let codex = detail(&mut panel);
+    assert!(
+        codex.contains("Codex: run `npx @openai/codex login`"),
+        "{codex}"
+    );
+}

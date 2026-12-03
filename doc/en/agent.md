@@ -862,6 +862,11 @@ up too: a session moved from there to another agent or endpoint keeps the
 card, still open, to be answered with **Try again now**. The request is tried
 there with the backoff its earlier tries have grown.
 
+A sign-in card says what to sign in to: on the built-in agent, the
+connection's API key, in the settings or its variable; on a connection's CLI
+agent, the command that signs it in (`claude /login`, `npx @openai/codex
+login`, `npx @google/gemini-cli`); on another external agent, its account.
+
 Under `ask_else_wait` the detail names one more moment: when the request is
 tried again unanswered. Any answer, `Esc` included, takes it back.
 

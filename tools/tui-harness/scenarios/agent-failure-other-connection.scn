@@ -12,6 +12,9 @@ key Alt+Home Alt+F11
 type "flag critical low-stock items in the reorder report"
 key Enter
 wait "Another connection…" 20
+# The built-in agent's sign-in card points to the API key, not to a CLI.
+expect "Check the connection's API key"
+expect-not "claude /login"
 snapshot card
 type "2"
 wait "local — OpenAI Compatible · qwen3-coder-30b-a3b" 10

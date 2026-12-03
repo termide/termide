@@ -1,0 +1,1 @@
+- **The sign-in card says what to sign in to.** It always told you to run Claude Code's `claude /login`. Now the built-in agent's card points to the connection's API key, in the settings or its variable; a Codex or Gemini CLI connection's names that agent's own sign-in command; another external agent's asks you to sign in to its account.

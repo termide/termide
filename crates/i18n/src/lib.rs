@@ -1161,6 +1161,8 @@ pub trait Translation: Send + Sync {
     fn agent_failure_compact(&self) -> &str;
     fn agent_failure_stop(&self) -> &str;
     fn agent_failure_auth_hint(&self) -> &str;
+    /// Sign-in card of the built-in loop: the endpoint refused the API key.
+    fn agent_failure_auth_key_hint(&self) -> &str;
     /// A delegated task stopped by a limit that passes: it waits, it does not
     /// answer. The state strip's label for one.
     fn agent_parked_strip(&self) -> &str;
@@ -1296,6 +1298,8 @@ pub trait Translation: Send + Sync {
     fn agent_notice_connection_after_run_fmt(&self, name: &str) -> String;
     /// Agent card asking when a connection takes over a run: its title.
     fn agent_connection_when_title_fmt(&self, name: &str) -> String;
+    /// Sign-in card of a CLI agent: the command that signs it in.
+    fn agent_failure_auth_cli_fmt(&self, agent: &str, command: &str) -> String;
     /// The card asking before a switch that loses the prompt cache.
     fn agent_cache_loss_fmt(&self, name: &str) -> String;
     fn agent_cache_loss_switch_tokens_fmt(&self, tokens: &str) -> String;
