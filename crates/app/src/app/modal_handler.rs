@@ -718,29 +718,7 @@ impl App {
                 PendingAction::ReplaceInContent { replace_with } => {
                     // User confirmed replacing all content-search matches.
                     if value.get::<bool>().copied().unwrap_or(false) {
-                        if let Some(fm) = self.active_file_manager_mut() {
-                            let outcome = fm.replace_all_in_content_results(&replace_with);
-                            fm.close_file_search();
-                            let t = termide_i18n::t();
-                            let mut lines = vec![(
-                                String::new(),
-                                t.replace_done_fmt(outcome.occurrences, outcome.files),
-                            )];
-                            if let Some((path, error)) = outcome.failed.first() {
-                                lines.push((
-                                    String::new(),
-                                    t.replace_failed_fmt(
-                                        outcome.failed.len(),
-                                        &path.display().to_string(),
-                                        error,
-                                    ),
-                                ));
-                            }
-                            let modal =
-                                termide_modal::InfoModal::new(t.replace_done_title(), lines);
-                            self.state.active_modal =
-                                Some(termide_modal::ActiveModal::Info(Box::new(modal)));
-                        }
+                        self.start_content_replace(&replace_with);
                     }
                 }
                 PendingAction::SwitchProject => {
@@ -1254,6 +1232,60 @@ impl App {
             }
         }
         Ok(())
+    }
+}
+
+/// The task key of a content-search replace: one runs at a time.
+const CONTENT_REPLACE_TASK: &str = "content-replace";
+
+impl App {
+    /// Replace `replace_with` in the files selected in the active file
+    /// manager's content search, on a worker: thousands of files rewritten
+    /// froze the window. The search closes at once, its results about to be
+    /// stale; a report says what was done when the worker is. A second
+    /// replace while one runs is refused, not queued.
+    fn start_content_replace(&mut self, replace_with: &str) {
+        let t = termide_i18n::t();
+        if self.task_running(CONTENT_REPLACE_TASK) {
+            let lines = vec![(String::new(), t.replace_already_running().to_string())];
+            let modal = termide_modal::InfoModal::new(t.find_bar_replace(), lines);
+            self.state
+                .show_message_modal(termide_modal::ActiveModal::Info(Box::new(modal)));
+            return;
+        }
+        let Some(fm) = self.active_file_manager_mut() else {
+            return;
+        };
+        let plan = fm.content_replace_plan(replace_with);
+        fm.close_file_search();
+        let Some(plan) = plan else {
+            return;
+        };
+        self.spawn_task(
+            Some(CONTENT_REPLACE_TASK),
+            t.busy_replacing(),
+            move || plan.run(),
+            |app, outcome| app.report_content_replace(outcome),
+        );
+    }
+
+    /// What a content-search replace did, in a report that waits behind an
+    /// open question.
+    fn report_content_replace(&mut self, outcome: termide_panel_file_manager::ReplaceOutcome) {
+        let t = termide_i18n::t();
+        let mut lines = vec![(
+            String::new(),
+            t.replace_done_fmt(outcome.occurrences, outcome.files),
+        )];
+        if let Some((path, error)) = outcome.failed.first() {
+            lines.push((
+                String::new(),
+                t.replace_failed_fmt(outcome.failed.len(), &path.display().to_string(), error),
+            ));
+        }
+        let modal = termide_modal::InfoModal::new(t.replace_done_title(), lines);
+        self.state
+            .show_message_modal(termide_modal::ActiveModal::Info(Box::new(modal)));
     }
 }
 

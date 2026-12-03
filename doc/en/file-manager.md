@@ -222,7 +222,10 @@ Press `Enter` in the `Repl:` field (or activate the **Replace** button) to
 replace every match in the **selected** files — after a confirmation showing how
 many occurrences in how many files (nothing selected shows a hint instead). With
 `[.*] Regex` on, the replacement supports `$1` / `${name}` capture groups;
-otherwise it is inserted verbatim. Replacements are written to disk.
+otherwise it is inserted verbatim. Replacements are written to disk in the
+background — the status bar shows `✻ Replacing…` meanwhile — and a window
+reports how many files changed and which failed. A second replace started
+before the first ends is refused with a note.
 
 ## Clipboard
 

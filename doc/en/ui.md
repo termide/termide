@@ -413,12 +413,12 @@ flush right; on a narrow terminal the panel's own text is cut, ending in `…`,
 so these stay visible.
 
 Work you started that takes a moment — a commit, a branch switch, staging,
-working out a debug launch — runs in the background while the interface
-stays live, and the status bar names it before those indicators:
-`| ✻ Switching branch… 3s`. It appears once the work has run for 150 ms
-(quicker work would only flicker), shows a clock after a second, and counts
-any other work running beside it as `+N`. Pressing the same action again
-while it runs does nothing.
+working out a debug launch, a content replace in the file manager — runs in
+the background while the interface stays live, and the status bar names it
+before those indicators: `| ✻ Switching branch… 3s`. It appears once the work
+has run for 150 ms (quicker work would only flicker), shows a clock after a
+second, and counts any other work running beside it as `+N`. Pressing the same
+action again while it runs does nothing.
 
 The resource windows (network, CPU/RAM, disks) gather their figures in the
 background: a window opened before the first reading shows a loading line

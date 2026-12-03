@@ -2070,6 +2070,7 @@ pub trait Translation: Send + Sync {
     fn busy_switching_branch(&self) -> &str;
     fn busy_preparing_debug(&self) -> &str;
     fn busy_listing_sessions(&self) -> &str;
+    fn busy_replacing(&self) -> &str;
     fn git_pulling(&self) -> &str;
     fn git_action_files_fmt(&self, action: &str, count: usize) -> String;
     fn git_action_error_fmt(&self, action: &str, error: &str) -> String;
@@ -2139,6 +2140,7 @@ pub trait Translation: Send + Sync {
     fn replace_confirm_fmt(&self, count: usize, files: usize) -> String;
     fn replace_failed_fmt(&self, failed: usize, path: &str, error: &str) -> String;
     fn replace_no_files_selected(&self) -> &str;
+    fn replace_already_running(&self) -> &str;
     fn replace_selection_fmt(&self, selected: usize, total: usize, matches: usize) -> String;
 
     // Image panel

@@ -1,0 +1,1 @@
+- **Replacing in file contents no longer freezes the screen.** Replace in the file manager's content search (`Ctrl+Shift+H`) used to rewrite every selected file before the interface answered again. It now runs in the background with `✻ Replacing…` in the status bar, a window reports the outcome, and a second replace started meanwhile is refused with a note.

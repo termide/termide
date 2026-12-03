@@ -77,15 +77,10 @@ impl FileManager {
         }
     }
 
-    /// Apply `replace_with` to every matched file of the active content search.
-    pub fn replace_all_in_content_results(
-        &mut self,
-        replace_with: &str,
-    ) -> file_search::ReplaceOutcome {
-        match self.file_search.as_ref() {
-            Some(state) => state.replace_all(replace_with),
-            None => Default::default(),
-        }
+    /// What applying `replace_with` to every selected file of the active
+    /// content search takes, to run on a worker.
+    pub fn content_replace_plan(&self, replace_with: &str) -> Option<file_search::ReplacePlan> {
+        self.file_search.as_ref()?.replace_plan(replace_with)
     }
 
     /// Close search and apply the selected result.

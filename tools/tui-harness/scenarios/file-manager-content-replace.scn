@@ -1,0 +1,35 @@
+# Replace in file contents (doc/en/file-manager.md, Content Replace): the
+# replace runs in the background, a window reports what it did, and the
+# files hold the replacement afterwards.
+project empty
+config file-manager-content-replace.toml
+setup "printf 'alpha needle\n' > one.txt && printf 'needle beta needle\n' > two.txt"
+start
+wait "two.txt"
+
+key Alt+Y
+wait "Repl:"
+snapshot bar
+type "needle"
+wait "two.txt"
+snapshot searched
+
+# `a` in the results checks both files; back in the bar, the arrows reach
+# the Repl: field, and Enter there asks before replacing.
+key Tab a
+wait "2/2 files"
+key Tab Down Down
+type "pin"
+wait "Repl: pin"
+snapshot selected
+key Enter
+wait-re "Replace \\d+ occurrence\\(s\\) across 2 file\\(s\\)\\?"
+key Enter
+wait "Replace complete"
+expect-re "Replaced \\d+ occurrence\\(s\\) across 2 file\\(s\\)\\."
+snapshot done
+file-contains one.txt "alpha pin"
+file-contains two.txt "pin beta pin"
+key Enter
+wait-gone "Replace complete"
+quit

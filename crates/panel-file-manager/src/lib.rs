@@ -25,7 +25,7 @@ use command_dispatch::build_fm_hotkey_table;
 use dir_load::{AsyncDirReloadResult, PendingDirLoad};
 use expansion::PendingExpand;
 pub use file_info::FileInfo;
-pub use file_search::ReplaceOutcome;
+pub use file_search::{ReplaceOutcome, ReplacePlan};
 use navigation::NavigationState;
 pub use operations::{is_database_file, is_raster_image, CreateOutcome};
 use search_bar::{BarFocus, SearchBarKind};
