@@ -14,6 +14,7 @@ pub mod layout_store;
 pub mod open_projects;
 pub mod panel_ext;
 pub mod projects_menu;
+mod remote_stats;
 pub mod state;
 mod state_operations;
 mod state_types;

@@ -199,6 +199,9 @@ pub struct AppState {
     /// Remote editors' saves being uploaded, each settled when its own
     /// operation ends
     pub editor_uploads: Vec<EditorUpload>,
+    /// Remote editors' files being looked up on their servers around a
+    /// save: the check before its upload, the new time after it
+    pub(crate) remote_stats: crate::remote_stats::RemoteStats,
     /// Unified watcher for filesystem and git changes
     pub watcher: Option<UnifiedWatcher>,
     /// Watches the app holds on `watcher`: one per panel wanting the target.
@@ -389,6 +392,7 @@ impl AppState {
                 ..Default::default()
             },
             editor_uploads: Vec::new(),
+            remote_stats: Default::default(),
             watcher: None,
             held_watches: HashMap::new(),
             theme,
