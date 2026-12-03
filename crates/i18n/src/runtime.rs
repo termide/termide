@@ -1256,6 +1256,8 @@ impl Translation for RuntimeTranslation {
         busy_preparing_debug,
         busy_listing_sessions,
         busy_replacing,
+        busy_stopping_plugins,
+        busy_opening_vault,
         git_pulling,
         git_commit_author,
         git_commit_date,

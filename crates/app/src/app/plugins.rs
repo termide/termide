@@ -999,6 +999,11 @@ impl App {
     }
 
     /// Stop every plugin, waiting briefly for each to finish.
+    /// Whether any plugin runs, which quitting waits for.
+    pub(super) fn plugins_running(&self) -> bool {
+        !self.plugins.host.states().is_empty()
+    }
+
     pub(super) fn shutdown_plugins(&mut self) {
         self.plugins.host.shutdown();
     }

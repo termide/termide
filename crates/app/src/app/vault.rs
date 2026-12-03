@@ -217,6 +217,10 @@ pub(crate) struct VaultState {
     /// is answered — from the vault or by asking — once the screen is free,
     /// so its panel or git operation is never left waiting.
     waiting: VecDeque<(Request, CredentialAttempt)>,
+    /// An answer to the prompt that derives the master key, held until a
+    /// frame saying so is on screen; the prompt stays set meanwhile, so
+    /// logins and key changes wait for it as they would for the prompt.
+    slow_answer: Option<termide_modal::ModalOutput>,
 }
 
 impl Default for VaultState {
@@ -240,6 +244,7 @@ impl VaultState {
             key_changes: VecDeque::new(),
             parked_settings: None,
             waiting: VecDeque::new(),
+            slow_answer: None,
         }
     }
 
@@ -826,9 +831,51 @@ impl App {
     }
 
     /// A vault prompt was confirmed with `value`.
-    pub(super) fn vault_prompt_confirmed(&mut self, value: &termide_modal::ModalOutput) {
-        self.answer_vault_prompt(value);
+    pub(super) fn vault_prompt_confirmed(&mut self, value: termide_modal::ModalOutput) {
+        if self.derives_master_key(&value) {
+            // The key derivation holds the UI thread for a moment, too short
+            // for a worker to pay off but long enough to look frozen: answer
+            // once a frame naming it is drawn.
+            let now = Instant::now();
+            let since = now
+                .checked_sub(crate::state::BUSY_SHOW_AFTER)
+                .unwrap_or(now);
+            let label = termide_i18n::t().busy_opening_vault();
+            self.state.busy_shown = crate::state::busy_text([(label, since)], now);
+            self.state.needs_redraw = true;
+            self.vault.slow_answer = Some(value);
+            return;
+        }
+        self.answer_vault_prompt(&value);
         self.continue_key_changes();
+    }
+
+    /// Whether answering the open prompt with `value` derives the master
+    /// key: unlocking with a password, or creating the vault with one typed
+    /// the same twice.
+    fn derives_master_key(&self, value: &termide_modal::ModalOutput) -> bool {
+        let Some(typed) = secret(value) else {
+            return false;
+        };
+        match &self.vault.prompt {
+            Some(Prompt::Unlock { .. }) => self.vault.vault.is_some(),
+            Some(Prompt::RepeatMaster { first, .. }) => {
+                typed.expose() == first.expose() && self.vault.path.is_some()
+            }
+            _ => false,
+        }
+    }
+
+    /// Answer the prompt held by [`Self::vault_prompt_confirmed`], once its
+    /// frame is on screen.
+    pub(super) fn answer_slow_vault_prompt(&mut self) {
+        let Some(value) = self.vault.slow_answer.take() else {
+            return;
+        };
+        self.answer_vault_prompt(&value);
+        self.continue_key_changes();
+        self.state.busy_shown = self.busy_indicator();
+        self.state.needs_redraw = true;
     }
 
     fn answer_vault_prompt(&mut self, value: &termide_modal::ModalOutput) {

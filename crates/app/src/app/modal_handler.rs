@@ -488,7 +488,7 @@ impl App {
                     self.handle_view_path(base_dir, value)?;
                 }
                 PendingAction::Vault => {
-                    self.vault_prompt_confirmed(&value);
+                    self.vault_prompt_confirmed(value);
                 }
                 PendingAction::CreateDirectory { directory } => {
                     self.handle_create_directory(directory, value)?;
