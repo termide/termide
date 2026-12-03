@@ -77,17 +77,21 @@ fn panel(repo: &Path) -> GitDiffPanel {
     panel
 }
 
+/// Press a key and wait for the git command it started, if any.
 fn key(panel: &mut GitDiffPanel, c: char) -> Vec<PanelEvent> {
-    panel.handle_key(KeyChord::identity(KeyEvent::new(
+    let events = panel.handle_key(KeyChord::identity(KeyEvent::new(
         KeyCode::Char(c),
         KeyModifiers::NONE,
-    )))
+    )));
+    crate::op::finish(panel);
+    events
 }
 
 fn confirm(panel: &mut GitDiffPanel, action: &str) {
     panel.handle_command(PanelCommand::Confirmed {
         action: action.to_string(),
     });
+    crate::op::finish(panel);
 }
 
 fn paths(panel: &GitDiffPanel) -> Vec<&str> {
