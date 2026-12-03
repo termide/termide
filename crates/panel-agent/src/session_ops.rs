@@ -283,6 +283,12 @@ impl AgentPanel {
             self.notice(termide_i18n::t().agent_notice_busy(), NoticeKind::Warn);
             return true;
         }
+        self.delegates_refuse_rebuild()
+    }
+
+    /// Whether tasks handed over in the background hold back a rebuild,
+    /// saying so in a notice; their sessions run on the runtime it ends.
+    pub(crate) fn delegates_refuse_rebuild(&mut self) -> bool {
         let delegates = crate::live::background_of(self.panel_id).len();
         if delegates > 0 {
             self.notice(
@@ -446,7 +452,7 @@ impl AgentPanel {
                 self.notice(termide_i18n::t().agent_notice_busy(), NoticeKind::Warn)
             }
             Err(error) => self.notice(
-                termide_i18n::t().agent_notice_cannot_handoff_fmt(&error.to_string()),
+                termide_i18n::t().agent_notice_cannot_handoff_fmt(&Self::prompt_error_text(error)),
                 NoticeKind::Warn,
             ),
         }
@@ -818,7 +824,7 @@ impl AgentPanel {
                 false
             }
             Err(error) => {
-                self.notice(error.to_string(), NoticeKind::Warn);
+                self.notice(Self::prompt_error_text(error), NoticeKind::Warn);
                 false
             }
         }

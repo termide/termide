@@ -334,7 +334,8 @@ impl AgentPanel {
                         self.retry_now();
                     }
                     Err(error) => self.notice(
-                        termide_i18n::t().agent_notice_cannot_retry_fmt(&error.to_string()),
+                        termide_i18n::t()
+                            .agent_notice_cannot_retry_fmt(&Self::prompt_error_text(error)),
                         NoticeKind::Warn,
                     ),
                 }
@@ -431,7 +432,8 @@ impl AgentPanel {
             }
             Err(error) => {
                 self.notice(
-                    termide_i18n::t().agent_notice_cannot_retry_fmt(&error.to_string()),
+                    termide_i18n::t()
+                        .agent_notice_cannot_retry_fmt(&Self::prompt_error_text(error)),
                     NoticeKind::Warn,
                 );
                 false

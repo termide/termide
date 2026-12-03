@@ -178,7 +178,10 @@ impl AgentPanel {
             Some((PAUSE_COMMAND, _)) => {
                 self.clear_input();
                 if !self.runtime.can_pause() {
-                    self.notice(PromptError::Unsupported.to_string(), NoticeKind::Info);
+                    self.notice(
+                        Self::prompt_error_text(PromptError::Unsupported),
+                        NoticeKind::Info,
+                    );
                 } else if !self.request_pause() {
                     self.notice(
                         termide_i18n::t().agent_notice_nothing_to_pause(),
@@ -464,7 +467,8 @@ impl AgentPanel {
                     }
                 }
                 Err(error) => self.notice(
-                    termide_i18n::t().agent_notice_cannot_start_fmt(&error.to_string()),
+                    termide_i18n::t()
+                        .agent_notice_cannot_start_fmt(&Self::prompt_error_text(error)),
                     NoticeKind::Error,
                 ),
             }
@@ -691,7 +695,7 @@ impl AgentPanel {
                     task.judge_at = Some(Instant::now() + GOAL_JUDGE_BUSY_DELAY);
                 }
             }
-            Err(error) => self.on_loop_judge_failed(&error.to_string()),
+            Err(error) => self.on_loop_judge_failed(&Self::prompt_error_text(error)),
         }
         vec![PanelEvent::NeedsRedraw]
     }
@@ -937,12 +941,13 @@ impl AgentPanel {
             // The agent is gone: a failed check, retried and then paused
             // like one, so the goal is not dropped over it.
             Err(PromptError::Stopped) => {
-                self.on_goal_judge_failed(&PromptError::Stopped.to_string());
+                self.on_goal_judge_failed(&Self::prompt_error_text(PromptError::Stopped));
             }
             Err(error) => {
                 self.goal_task = None;
                 self.notice(
-                    termide_i18n::t().agent_notice_cannot_check_goal_fmt(&error.to_string()),
+                    termide_i18n::t()
+                        .agent_notice_cannot_check_goal_fmt(&Self::prompt_error_text(error)),
                     NoticeKind::Warn,
                 );
                 self.raise_attention(true);
@@ -1186,7 +1191,7 @@ impl AgentPanel {
                 self.end_pause();
             }
             Err(error) => self.notice(
-                termide_i18n::t().agent_notice_cannot_continue_fmt(&error.to_string()),
+                termide_i18n::t().agent_notice_cannot_continue_fmt(&Self::prompt_error_text(error)),
                 NoticeKind::Warn,
             ),
         }

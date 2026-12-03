@@ -522,7 +522,8 @@ impl AgentPanel {
         if in_run && model.id != self.model.id {
             if let Err(error) = self.runtime.set_model(model.clone()) {
                 self.notice(
-                    termide_i18n::t().agent_notice_cannot_switch_agent_fmt(&error.to_string()),
+                    termide_i18n::t()
+                        .agent_notice_cannot_switch_agent_fmt(&Self::prompt_error_text(error)),
                     NoticeKind::Warn,
                 );
                 return false;
@@ -530,7 +531,8 @@ impl AgentPanel {
         }
         if let Err(error) = update.or_else(|error| if in_run { Ok(()) } else { Err(error) }) {
             self.notice(
-                termide_i18n::t().agent_notice_cannot_switch_agent_fmt(&error.to_string()),
+                termide_i18n::t()
+                    .agent_notice_cannot_switch_agent_fmt(&Self::prompt_error_text(error)),
                 NoticeKind::Warn,
             );
             return false;
@@ -703,6 +705,15 @@ impl AgentPanel {
     /// The connection picker: each connection with its protocol and model,
     /// the one in use marked.
     pub(crate) fn connection_picker(&mut self) -> Vec<PanelEvent> {
+        if self.connections.is_none() {
+            return Vec::new();
+        }
+        // An external agent is restarted on any switch, which its tasks in
+        // the background hold back: refused before the list rather than
+        // after the pick. A run in flight is asked about after it instead.
+        if self.external && !self.is_busy() && self.delegates_refuse_rebuild() {
+            return vec![PanelEvent::NeedsRedraw];
+        }
         let Some(connections) = &self.connections else {
             return Vec::new();
         };
@@ -930,7 +941,8 @@ impl AgentPanel {
         let in_run = self.runtime.is_busy();
         if let Err(error) = self.runtime.set_model(model.clone()) {
             self.notice(
-                termide_i18n::t().agent_notice_cannot_switch_model_fmt(&error.to_string()),
+                termide_i18n::t()
+                    .agent_notice_cannot_switch_model_fmt(&Self::prompt_error_text(error)),
                 NoticeKind::Warn,
             );
             return false;
@@ -1070,7 +1082,8 @@ impl AgentPanel {
         let in_run = self.runtime.is_busy();
         if let Err(error) = self.runtime.set_model(model.clone()) {
             self.notice(
-                termide_i18n::t().agent_notice_cannot_change_reasoning_fmt(&error.to_string()),
+                termide_i18n::t()
+                    .agent_notice_cannot_change_reasoning_fmt(&Self::prompt_error_text(error)),
                 NoticeKind::Warn,
             );
             return false;

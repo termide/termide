@@ -673,6 +673,9 @@ agent_notice_trust_none = "Ничто из проекта не ждёт одоб
 agent_mcp_status_signing_in = "ждёт входа в браузере"
 # Agent panel — transient notices
 agent_notice_busy = "сначала завершите или остановите текущую задачу"
+agent_error_busy = "агент занят"
+agent_error_stopped = "агент остановился"
+agent_error_unsupported = "недоступно для внешнего агента"
 agent_notice_no_log_to_name = "у этой сессии нет журнала для названия"
 agent_notice_nothing_to_pause = "нечего приостанавливать"
 agent_notice_already_running = "уже выполняется"

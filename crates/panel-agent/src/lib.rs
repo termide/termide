@@ -1801,6 +1801,18 @@ impl AgentPanel {
         }
     }
 
+    /// What a refusal of the runtime's says, in the user's language: its
+    /// `Display` is English, for the logs.
+    pub(crate) fn prompt_error_text(error: PromptError) -> String {
+        let t = termide_i18n::t();
+        match error {
+            PromptError::Busy => t.agent_error_busy(),
+            PromptError::Stopped => t.agent_error_stopped(),
+            PromptError::Unsupported => t.agent_error_unsupported(),
+        }
+        .to_string()
+    }
+
     pub fn notice(&mut self, text: impl Into<String>, kind: NoticeKind) {
         self.transcript.push(Item::Notice {
             text: text.into(),
@@ -2185,11 +2197,19 @@ impl Panel for AgentPanel {
             PROMPTS_ACTION => self.prompt_picker(),
             UNDO_ACTION => self.ask_undo(),
             REVIEW_ACTION => self.open_review(),
+            // An external agent is restarted on any switch: refused before
+            // the list rather than after the pick.
+            AGENT_ACTION if self.external && self.rebuild_refused() => {
+                vec![PanelEvent::NeedsRedraw]
+            }
             AGENT_ACTION => vec![self.agent_picker()],
             CWD_ACTION => self.ask_change_cwd(),
             MODEL_ACTION if self.external => self.acp_model_picker(),
             MODE_ACTION if self.external && !self.runtime.follows_mode() => {
-                self.notice(PromptError::Unsupported.to_string(), NoticeKind::Warn);
+                self.notice(
+                    Self::prompt_error_text(PromptError::Unsupported),
+                    NoticeKind::Warn,
+                );
                 vec![PanelEvent::NeedsRedraw]
             }
             MODEL_ACTION => self.request_model_list(),

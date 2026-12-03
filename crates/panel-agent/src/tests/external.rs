@@ -861,3 +861,31 @@ fn a_fork_told_the_conversation_anew_stays_whole() {
         .iter()
         .any(|item| matches!(item, Item::Notice { .. })));
 }
+
+/// An external agent is restarted on any agent switch, which a run in
+/// flight holds back: the Agent chip says so instead of opening a list
+/// whose every pick would be refused.
+#[test]
+fn a_busy_external_agent_refuses_the_agent_list_before_it_opens() {
+    let mut panel = panel(vec![]);
+    assert!(panel.switch_agent("outside"));
+    panel.apply(AgentEvent::AgentStart);
+    let events = panel.handle_status_action(AGENT_ACTION);
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, PanelEvent::ShowSelect { .. })),
+        "{events:?}"
+    );
+    let said = notices(&panel);
+    assert_eq!(
+        said.last().map(String::as_str),
+        Some("finish or stop the current task first")
+    );
+    // Over, the list opens.
+    panel.apply(AgentEvent::AgentEnd);
+    let events = panel.handle_status_action(AGENT_ACTION);
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, PanelEvent::ShowSelect { .. })));
+}
