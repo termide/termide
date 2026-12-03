@@ -830,6 +830,7 @@ impl Translation for RuntimeTranslation {
         agent_failure_agent_died,
         agent_failure_unknown,
         agent_failure_retry_now,
+        agent_failure_other_connection,
         agent_failure_keep_trying,
         agent_failure_restart,
         agent_failure_compact,

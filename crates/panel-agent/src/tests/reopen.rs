@@ -997,6 +997,74 @@ fn a_connection_switch_keeps_the_failure_card_up() {
     );
 }
 
+/// The card itself offers another connection: its picker opens over the
+/// card, which a cancel leaves up, and a pick tries the request again there
+/// at once.
+#[test]
+fn the_failure_card_offers_another_connection_and_tries_again_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut panel = on_endpoint(dir.path(), vec![limited(), reply("done")]);
+    panel.send("do it".to_string());
+    settle(&mut panel);
+    let rows = failure_rows(&panel);
+    let other = rows
+        .iter()
+        .position(|row| row == "Another connection…")
+        .unwrap_or_else(|| panic!("{rows:?}"));
+    panel.apply_form_action(ChoiceAction::Chosen(other));
+    assert!(
+        matches!(panel.pending, Some(Pending::Failure { .. })),
+        "the card stays up under the picker"
+    );
+    let events = std::mem::take(&mut panel.pending_events);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        PanelEvent::ShowSelect { on_select: SelectAction::Custom(action), .. }
+            if action == CONNECTION_ACTION
+    )));
+    let cloud = panel
+        .connection_choices
+        .iter()
+        .position(|entry| entry.name == "cloud")
+        .unwrap();
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_ACTION.to_string(),
+        index: cloud,
+    });
+    assert_eq!(panel.connection, "cloud");
+    assert!(panel.pending.is_none(), "the request went again");
+    settle(&mut panel);
+    assert!(answered_done(&panel), "on the new endpoint");
+}
+
+/// A connection picked from the status bar while the card is up switches
+/// only: the card waits to be answered.
+#[test]
+fn a_connection_picked_from_the_status_bar_leaves_the_card_to_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut panel = on_endpoint(dir.path(), vec![limited(), reply("done")]);
+    panel.send("do it".to_string());
+    settle(&mut panel);
+    let other = failure_rows(&panel)
+        .iter()
+        .position(|row| row == "Another connection…")
+        .unwrap();
+    // The card's picker cancelled, then the status bar's.
+    panel.apply_form_action(ChoiceAction::Chosen(other));
+    panel.handle_status_action(CONNECTION_ACTION);
+    let cloud = panel
+        .connection_choices
+        .iter()
+        .position(|entry| entry.name == "cloud")
+        .unwrap();
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_ACTION.to_string(),
+        index: cloud,
+    });
+    assert_eq!(panel.connection, "cloud");
+    assert!(matches!(panel.pending, Some(Pending::Failure { .. })));
+}
+
 /// The same across a switch onto a CLI agent, whose runtime is rebuilt whole.
 #[test]
 fn a_switch_to_a_cli_agent_keeps_the_failure_card_up() {

@@ -127,6 +127,8 @@ DELEGATE = "delegate the stock scan"
 SUBTASK = "SUBTASK: list the items under their reorder point"
 SUBREPORT = "SUBREPORT: 3 items under their reorder point, checked on "
 SUBAGENT_DELAY = 4
+# A model id answered with a refused key (401), whatever the request.
+LOCKED_MODEL = "locked-model"
 DELEGATE_SCRIPT = [
     {
         "reasoning": "",
@@ -405,6 +407,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"error": {"message": "not found"}}, 404)
             return
         messages = request.get("messages", [])
+        if request.get("model") == LOCKED_MODEL:
+            # A connection whose key is refused: the TUI harness's
+            # agent-failure-other-connection scenario moves off it.
+            self.send_json({"error": {"message": "Incorrect API key provided"}}, 401)
+            return
         if not request.get("tools"):
             # A service call (title, compaction, judge): a short plain answer.
             # The /goal judge is told it is one in its system prompt

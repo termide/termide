@@ -1,0 +1,34 @@
+# The configuration of agent-failure-other-connection: the shared config.toml
+# with the session on a connection whose key the mock model refuses
+# (`locked-model`, answered 401) and a working one to move to.
+# `{mock_llm_port}` is the port of the mock model.
+[general]
+language = "en"
+icon_mode = "unicode"
+# The status bar's resource figures change on their own; keep them still.
+resource_monitor_interval = 60000
+
+[editor]
+show_blame = false
+
+[ai]
+connection = "locked"
+
+[ai.connections.local]
+provider = "openai_compatible"
+base_url = "http://127.0.0.1:{mock_llm_port}/v1"
+model = "qwen3-coder-30b-a3b"
+
+[ai.connections.locked]
+provider = "openai_compatible"
+base_url = "http://127.0.0.1:{mock_llm_port}/v1"
+model = "locked-model"
+
+[ai.permissions]
+mode = "configured"
+
+[ai.permissions.edit]
+"inventory/**" = "allow"
+
+[ai.permissions.shell]
+"python3 *" = "ask"

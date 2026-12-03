@@ -32,12 +32,16 @@ pub(crate) struct RetryWait {
     pub(crate) restart: bool,
 }
 
-/// A row of the card shown after a failure. Switching the agent or the
-/// connection is not among them: the status strip does that, and the card is
-/// still up afterwards to be answered with [`RetryNow`](Self::RetryNow).
+/// A row of the card shown after a failure. Switching the agent is not among
+/// them: the status strip does that, and the card is still up afterwards to
+/// be answered with [`RetryNow`](Self::RetryNow).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FailureChoice {
     RetryNow,
+    /// Pick another connection, then try again on it: the way past a limit
+    /// or an outage of the endpoint in use. The card stays up under the
+    /// picker, for a pick that is cancelled.
+    Connection,
     /// Wait for the reset, or back off, then try again.
     Wait,
     /// Start the external agent anew, then try again.
@@ -194,6 +198,12 @@ impl AgentPanel {
                 FailureChoice::Wait,
             ));
         }
+        if self.offers_other_connection(failure.kind) {
+            rows.push((
+                t.agent_failure_other_connection().to_string(),
+                FailureChoice::Connection,
+            ));
+        }
         if failure.kind == FailureKind::ContextExhausted && !self.external {
             rows.push((
                 t.agent_failure_compact().to_string(),
@@ -228,6 +238,19 @@ impl AgentPanel {
         }
         let (labels, choices): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
         (labels, choices, detail)
+    }
+
+    /// Whether the card after a failure of `kind` offers another connection:
+    /// one of the endpoint, not of the request — a limit, an outage, a key —
+    /// when there is another to go to, and the panel's own to choose (not a
+    /// delegate's, whose connection its parent picks).
+    fn offers_other_connection(&self, kind: FailureKind) -> bool {
+        (kind.passes() || kind == FailureKind::Auth)
+            && !self.is_delegate()
+            && self
+                .connections
+                .as_ref()
+                .is_some_and(|connections| connections.list().len() > 1)
     }
 
     /// Keep an open failure card true as time goes by: its countdown moves,
@@ -296,6 +319,8 @@ impl AgentPanel {
             FailureChoice::RetryNow => {
                 self.retry_now();
             }
+            // Taken where the card is answered, which keeps it up.
+            FailureChoice::Connection => {}
             FailureChoice::Wait => {
                 self.schedule_retry(failure);
             }

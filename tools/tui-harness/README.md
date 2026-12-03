@@ -97,7 +97,9 @@ as `→ other-model` until the next step asks for it),
 the run not refused, its next step asking that connection's model),
 `agent-switch-connection-after-run` (the Codex stand-in's connection picked
 then: the card asking when, the session going on in Codex once the task is
-over),
+over), `agent-failure-other-connection` (a connection whose key the mock
+model refuses: the failure card's **Another connection…** opening the list,
+`Esc` there keeping the card, the connection picked taking the request),
 `agent-theme-switch` (the same task's finished
 transcript staying whole through the Themes menu's previews of light and
 dark themes and the one kept), `agent-rule-scopes` (the same task's edit card

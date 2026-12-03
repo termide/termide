@@ -11,9 +11,9 @@ use termide_core::{InputAction, PanelEvent, SelectAction};
 
 use crate::runtime::spawn_model_list;
 use crate::{
-    AgentPanel, ConnectionChoice, NoticeKind, AGENT_ACTION, CONNECTION_WHEN_ACTION, MODEL_ACTION,
-    MODEL_INPUT_ACTION, MODE_ACTION, OPTIONS_ACTION, OPTION_VALUE_ACTION, PROMPTS_ACTION,
-    REASONING_ACTION,
+    provider_label, AgentPanel, ConnectionChoice, NoticeKind, AGENT_ACTION, CONNECTION_ACTION,
+    CONNECTION_WHEN_ACTION, MODEL_ACTION, MODEL_INPUT_ACTION, MODE_ACTION, OPTIONS_ACTION,
+    OPTION_VALUE_ACTION, PROMPTS_ACTION, REASONING_ACTION,
 };
 
 /// Picker prefix: `●` on the current entry, blank otherwise.
@@ -673,6 +673,37 @@ impl AgentPanel {
             self.notice(t.agent_notice_connection_fmt(name), NoticeKind::Info);
         }
         true
+    }
+
+    /// The connection picker: each connection with its protocol and model,
+    /// the one in use marked.
+    pub(crate) fn connection_picker(&mut self) -> Vec<PanelEvent> {
+        let Some(connections) = &self.connections else {
+            return Vec::new();
+        };
+        self.connection_choices = connections.list();
+        let options = self
+            .connection_choices
+            .iter()
+            .map(|entry| {
+                let mark = current_mark(entry.name == self.connection);
+                let model = if entry.model.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {}", entry.model)
+                };
+                format!(
+                    "{mark}{} — {}{model}",
+                    entry.name,
+                    provider_label(&entry.kind)
+                )
+            })
+            .collect();
+        vec![PanelEvent::ShowSelect {
+            title: termide_i18n::t().agent_pick_connection().to_string(),
+            options,
+            on_select: SelectAction::Custom(CONNECTION_ACTION.to_string()),
+        }]
     }
 
     /// Ask when connection `name`, which restarts the session, takes over

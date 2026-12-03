@@ -1149,6 +1149,8 @@ pub trait Translation: Send + Sync {
     fn agent_failure_agent_died(&self) -> &str;
     fn agent_failure_unknown(&self) -> &str;
     fn agent_failure_retry_now(&self) -> &str;
+    /// Agent failure card: pick another connection and try again there.
+    fn agent_failure_other_connection(&self) -> &str;
     fn agent_failure_keep_trying(&self) -> &str;
     fn agent_failure_restart(&self) -> &str;
     fn agent_failure_compact(&self) -> &str;

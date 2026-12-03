@@ -1,0 +1,1 @@
+- **The card after a limit offers another connection.** A run stopped by a rate or usage limit, an outage or a rejected key shows **Another connection…** on its card when there is one to go to: the list opens over the card, and the connection picked takes the request at once. `Esc` on the list leaves the card as it was.

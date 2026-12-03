@@ -847,15 +847,18 @@ again unanswered:
 - **Keep trying until it goes through** — a network outage or a limit without
   a stated reset: the waits grow from 15 seconds (a minute for a limit) up to
   5 minutes (30 for a limit).
+- **Another connection…** — a limit, an outage or a rejected key, when there
+  is another connection: picks one and tries the request again there at once,
+  which is how a subscription limit is got past. `Esc` on the list leaves the
+  card up.
 - **Compact the context and try again** — a full context, built-in agent only.
 - **Restart the agent and try again** — an external agent that stopped.
 - **Stop** (`Esc`) — gives the request up, and a `/loop` or `/goal` with it.
 
-The card switches nothing itself: the status strip's agent and connection
-chips stay clickable while it is up, so you can move the session to another
-endpoint — past a subscription limit, which only another endpoint gets round —
-and then answer the card, still open, with **Try again now**. The request is
-tried there with the backoff its earlier tries have grown.
+The status strip's agent and connection chips stay clickable while the card is
+up too: a session moved from there to another agent or endpoint keeps the
+card, still open, to be answered with **Try again now**. The request is tried
+there with the backoff its earlier tries have grown.
 
 Under `ask_else_wait` the detail names one more moment: when the request is
 tried again unanswered. Any answer, `Esc` included, takes it back.

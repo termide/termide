@@ -1184,6 +1184,15 @@ impl AgentPanel {
                     let _ = envelope.reply.send(SuggestionReply::Declined);
                 }
             }
+            (Some(Pending::Failure { choices, .. }), ChoiceAction::Chosen(index))
+                if choices.get(index) == Some(&FailureChoice::Connection) =>
+            {
+                // The card stays up under the picker: a pick tries the
+                // request again on that connection, a cancel leaves it be.
+                self.retry_after_switch = true;
+                let events = self.connection_picker();
+                self.pending_events.extend(events);
+            }
             (Some(Pending::Failure { .. }), ChoiceAction::Chosen(index)) => {
                 let Some(Pending::Failure {
                     choices, failure, ..

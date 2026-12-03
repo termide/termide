@@ -1,0 +1,33 @@
+# A connection whose key is refused: the failure card offers another
+# connection, the list opens over the card, `Esc` there leaves the card up,
+# and the connection picked takes the request at once.
+size 200x36
+config agent-failure-other-connection.toml
+mock-llm
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+type "flag critical low-stock items in the reorder report"
+key Enter
+wait "Another connection…" 20
+snapshot card
+type "2"
+wait "local — OpenAI Compatible · qwen3-coder-30b-a3b" 10
+key Esc
+wait-gone "local — OpenAI Compatible" 10
+expect "Another connection…"
+type "2"
+wait "local — OpenAI Compatible · qwen3-coder-30b-a3b" 10
+# local, locked: the cursor starts on the first.
+key Enter
+wait-gone "Another connection…" 10
+mock-llm-asked qwen3-coder-30b-a3b 20
+wait "Connection: local" 20
+wait "Agent wants to run shell" 30
+snapshot moved
+# Esc on the permission card denies and stops the run.
+key Esc
+wait-gone "[■]" 15
+quit

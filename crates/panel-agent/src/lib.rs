@@ -65,7 +65,6 @@ use termide_ui::{ClickTracker, CompletionList, InputBar};
 
 use crate::input::MentionSpan;
 use crate::pending::Pending;
-use crate::pickers::current_mark;
 use crate::runtime::{
     acp_choices, checkpoint_store, preferred_acp_model, session_agent, session_model,
     spawn_model_list, spawn_runtime, start_session, Spawned,
@@ -1022,6 +1021,9 @@ pub struct AgentPanel {
     deferred_connection: Option<String>,
     /// The connection the card asking when to switch is about.
     connection_ask: Option<String>,
+    /// The connection picker open was raised from a failure card: the pick
+    /// tries the failed request again on it.
+    retry_after_switch: bool,
     /// The model from the configuration: the base every session's model is
     /// built on, since the log records only an id and a context window.
     configured_model: ModelSpec,
@@ -1560,6 +1562,7 @@ impl AgentPanel {
             reconnect_seq: 0,
             deferred_connection: None,
             connection_ask: None,
+            retry_after_switch: false,
             configured_model: setup.model,
             agent,
             agent_entry: None,
@@ -2121,32 +2124,9 @@ impl Panel for AgentPanel {
             FORK_SESSION_ACTION => self.ask_fork_session(None),
             SAVE_CHAT_ACTION => self.save_chat(),
             CONNECTION_ACTION => {
-                let Some(connections) = &self.connections else {
-                    return Vec::new();
-                };
-                self.connection_choices = connections.list();
-                let options = self
-                    .connection_choices
-                    .iter()
-                    .map(|entry| {
-                        let mark = current_mark(entry.name == self.connection);
-                        let model = if entry.model.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" · {}", entry.model)
-                        };
-                        format!(
-                            "{mark}{} — {}{model}",
-                            entry.name,
-                            provider_label(&entry.kind)
-                        )
-                    })
-                    .collect();
-                vec![PanelEvent::ShowSelect {
-                    title: t.agent_pick_connection().to_string(),
-                    options,
-                    on_select: SelectAction::Custom(CONNECTION_ACTION.to_string()),
-                }]
+                // Picked from the status bar, a connection only switches.
+                self.retry_after_switch = false;
+                self.connection_picker()
             }
             // An external agent on its own tools: nothing of ours to list.
             TOOLSET_ACTION if !self.has_toolset() => Vec::new(),
@@ -2474,8 +2454,15 @@ impl Panel for AgentPanel {
                 CommandResult::Handled(true)
             }
             PanelCommand::SelectionMade { action, index } if action == CONNECTION_ACTION => {
+                let retry = std::mem::take(&mut self.retry_after_switch);
                 if let Some(entry) = self.connection_choices.get(index).cloned() {
-                    self.switch_connection(&entry.name);
+                    let switched = self.switch_connection(&entry.name);
+                    // Picked from a failure card, the request goes again on
+                    // the connection picked.
+                    if retry && switched && matches!(self.pending, Some(Pending::Failure { .. })) {
+                        self.pending = None;
+                        self.retry_now();
+                    }
                 }
                 self.connection_choices.clear();
                 self.pending_events.push(PanelEvent::NeedsRedraw);

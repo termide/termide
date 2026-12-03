@@ -690,6 +690,7 @@ agent_failure_context = "कॉन्टेक्स्ट भर गया ह�
 agent_failure_agent_died = "एजेंट रुक गया"
 agent_failure_unknown = "अनुरोध विफल हुआ"
 agent_failure_retry_now = "अभी फिर कोशिश करें"
+agent_failure_other_connection = "दूसरा कनेक्शन…"
 agent_failure_keep_trying = "सफल होने तक कोशिश करते रहें"
 agent_failure_restart = "एजेंट फिर शुरू करके कोशिश करें"
 agent_failure_compact = "कॉन्टेक्स्ट संक्षिप्त करके कोशिश करें"
