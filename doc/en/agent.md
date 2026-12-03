@@ -1355,8 +1355,10 @@ something. How many delegated tasks think at once is the
   Errors only, 20 at most; warnings and hints are left out. A file no
   editor has open is opened in its server for the check and closed again,
   the server started first if it is not running yet, as opening the file
-  in an editor would. The result waits for the server at most 5 seconds,
-  and says nothing when the server has not answered by then, when there is
+  in an editor would. The result waits for the server at most 5 seconds —
+  past its first report while it still has work in progress, such as the
+  `cargo check` rust-analyzer runs on save for rustc's errors — and says
+  nothing when the server has not answered by then, when there is
   no server for the language, or when an editor holds unsaved changes to
   the file. Claude Code on termide's tools gets the same; without language
   servers (`--no-lsp`, `lsp.enabled = false`) the results carry no errors.

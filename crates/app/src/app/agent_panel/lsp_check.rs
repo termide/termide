@@ -5,8 +5,8 @@
 //! editor that has the file follows it from disk and sends the change, and
 //! a file no editor has is opened in its server for the check alone (the
 //! server started first if need be) and closed once answered. The answer
-//! goes out once the server's reports stop coming for a moment, or when the
-//! time runs out.
+//! goes out once the server's reports stop coming for a moment with no work
+//! of its in progress, or when the time runs out.
 //!
 //! The errors a server last reported for a file while it was open are kept,
 //! so the answer can say which errors the change brought.
@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString};
 use termide_agent_core::CancelToken;
 use termide_agent_tools::{set_lsp_check, FileError, LspReport};
-use termide_lsp::LspManager;
+use termide_lsp::{LspManager, ServerStatus};
 
 use crate::app::App;
 use crate::PanelExt;
@@ -272,9 +272,19 @@ impl App {
         let waiting = std::mem::take(&mut self.lsp_checks.waiting);
         let mut done = HashSet::new();
         for waiter in waiting {
-            let settled = waiter
-                .reported
-                .is_some_and(|at| now.duration_since(at) >= SETTLE);
+            // A server with work in progress has more to say: rust-analyzer
+            // reports its own pass at once, often empty, and rustc's errors
+            // once the `cargo check` it runs on save is over.
+            let working = self.state.lsp_manager.as_ref().is_some_and(|manager| {
+                matches!(
+                    manager.server_status(&waiter.lang, &waiter.path),
+                    Some(ServerStatus::Starting | ServerStatus::Indexing)
+                )
+            });
+            let settled = !working
+                && waiter
+                    .reported
+                    .is_some_and(|at| now.duration_since(at) >= SETTLE);
             if !settled && now < waiter.deadline {
                 self.lsp_checks.waiting.push(waiter);
                 continue;

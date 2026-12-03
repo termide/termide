@@ -16,6 +16,13 @@ key Down F4
 wait "Start the language server?" 30
 key y
 wait-gone "Start the language server?"
+# The agent's check waits a few seconds, which a cold rust-analyzer loading
+# the sysroot can outlast: the editor shows it indexing until it is ready.
+# It goes through several steps, so the end is checked again after a pause.
+wait "(indexing)" 30
+wait-gone "(indexing)" 60
+sleep 1
+wait-gone "(indexing)" 60
 key Alt+X
 wait-gone "fn main()"
 key Alt+Left
@@ -30,8 +37,11 @@ key Enter
 wait "Agent wants to run edit" 20
 type "1"
 file-contains src/main.rs "\"three\"" 20
-wait "LSP: The language server reports 1 error" 30
-wait "2:22 mismatched" 10
+# The editor had the file reported clean: the error is the edit's.
+wait "LSP: The language server reports 1 new error" 30
+# The place and the code: rust-analyzer words the message by version.
+wait "E0308)" 10
+expect "2:22 "
 wait-gone "[■]" 15
 snapshot reported
 quit
