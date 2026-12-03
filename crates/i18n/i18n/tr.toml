@@ -1303,6 +1303,7 @@ editor_save_before_hex = "Onaltılık görünüme geçmeden önce dosyayı kayde
 editor_nothing_to_cut = "Kesilecek seçim yok"
 binary_search_too_large = "dosya aramak için çok büyük"
 image_no_graphics_reply = "terminal grafik sorgusunu yanıtlamadı"
+image_loading = "Yükleniyor…"
 op_cancelled = "İşlem iptal edildi"
 op_file_uploaded = "Dosya yüklendi"
 op_partial_deleted = "Yarım dosya silindi"

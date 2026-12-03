@@ -1303,6 +1303,7 @@ editor_save_before_hex = "บันทึกไฟล์ก่อนสลับ
 editor_nothing_to_cut = "ไม่มีสิ่งที่เลือกไว้ให้ตัด"
 binary_search_too_large = "ไฟล์ใหญ่เกินกว่าจะค้นหา"
 image_no_graphics_reply = "เทอร์มินัลไม่ตอบคำขอกราฟิก"
+image_loading = "กำลังโหลด…"
 op_cancelled = "ยกเลิกการดำเนินการแล้ว"
 op_file_uploaded = "อัปโหลดไฟล์แล้ว"
 op_partial_deleted = "ลบไฟล์ที่ไม่สมบูรณ์แล้ว"

@@ -1303,6 +1303,7 @@ editor_save_before_hex = "হেক্স ভিউতে যাওয়ার 
 editor_nothing_to_cut = "কাটার জন্য কিছু নির্বাচিত নেই"
 binary_search_too_large = "অনুসন্ধানের জন্য ফাইলটি খুব বড়"
 image_no_graphics_reply = "টার্মিনাল গ্রাফিক্স অনুসন্ধানের উত্তর দেয়নি"
+image_loading = "লোড হচ্ছে…"
 op_cancelled = "অপারেশন বাতিল হয়েছে"
 op_file_uploaded = "ফাইল আপলোড হয়েছে"
 op_partial_deleted = "আংশিক ফাইল মোছা হয়েছে"

@@ -2275,6 +2275,7 @@ pub trait Translation: Send + Sync {
     fn editor_modified_on_disk_fmt(&self, reload: &str, save_as: &str) -> String;
     fn binary_search_too_large(&self) -> &str;
     fn image_no_graphics_reply(&self) -> &str;
+    fn image_loading(&self) -> &str;
     fn op_cancelled(&self) -> &str;
     fn op_file_uploaded(&self) -> &str;
     fn op_partial_deleted(&self) -> &str;

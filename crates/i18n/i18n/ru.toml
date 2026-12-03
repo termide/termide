@@ -1335,6 +1335,7 @@ editor_save_before_hex = "Сохраните файл перед переход�
 editor_nothing_to_cut = "Нечего вырезать: ничего не выделено"
 binary_search_too_large = "файл слишком велик для поиска"
 image_no_graphics_reply = "терминал не ответил на запрос графики"
+image_loading = "Загрузка…"
 op_cancelled = "Операция отменена"
 op_file_uploaded = "Файл загружен"
 op_partial_deleted = "Недокопированный файл удалён"

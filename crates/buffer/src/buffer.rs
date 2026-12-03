@@ -710,6 +710,41 @@ impl TextBuffer {
         Ok(())
     }
 
+    /// Replace the text from `start` to `end` with `text` as one change:
+    /// one edit for the language server and the syntax tree, one undo step.
+    /// Returns the cursor after the inserted text.
+    pub fn replace_range(&mut self, start: &Cursor, end: &Cursor, text: &str) -> Result<Cursor> {
+        let start_idx = self.cursor_to_char_idx(start)?;
+        let end_idx = self.cursor_to_char_idx(end)?.max(start_idx);
+        if start_idx == end_idx && text.is_empty() {
+            return Ok(*start);
+        }
+        let deleted: String = self.rope.slice(start_idx..end_idx).to_string();
+
+        self.record_change(start_idx..end_idx, text);
+        self.rope.remove(start_idx..end_idx);
+        self.rope.insert(start_idx, text);
+        self.modified = true;
+        self.edit_version += 1;
+
+        self.history.begin_group();
+        if !deleted.is_empty() {
+            self.history.push(Action::Delete {
+                position: *start,
+                text: deleted,
+            });
+        }
+        if !text.is_empty() {
+            self.history.push(Action::Insert {
+                position: *start,
+                text: text.to_string(),
+            });
+        }
+        self.history.end_group();
+
+        Ok(self.advance_cursor(start, text))
+    }
+
     /// Convert cursor position to character index in Rope
     fn cursor_to_char_idx(&self, cursor: &Cursor) -> Result<usize> {
         if cursor.line >= self.line_count() {
@@ -998,7 +1033,7 @@ mod tests {
     #[test]
     fn syntax_edits_describe_every_mutation() {
         let mut buf = TextBuffer::from_text("fn main() {\n    let ц = 1;\n}\n");
-        let steps: [fn(&mut TextBuffer); 9] = [
+        let steps: [fn(&mut TextBuffer); 10] = [
             |b| {
                 b.insert(&Cursor::at(1, 8), "дё").unwrap();
             },
@@ -1025,6 +1060,10 @@ mod tests {
                 b.redo().unwrap();
             },
             |b| b.append("tail\n"),
+            |b| {
+                b.replace_range(&Cursor::at(0, 1), &Cursor::at(2, 3), "ж\nq")
+                    .unwrap();
+            },
         ];
         for step in steps {
             let before = buf.text();
@@ -1309,6 +1348,30 @@ mod lsp_change_tests {
         buffer
             .take_lsp_changes()
             .expect("changes should be describable as ranges")
+    }
+
+    /// A replacement across lines is one change for the server, one undo
+    /// step, and redone as it was.
+    #[test]
+    fn a_replaced_range_is_one_change_and_one_undo_step() {
+        let original = "ab ц\ncd 👍🏽 ef\ngh";
+        let mut buf = TextBuffer::from_text(original);
+        let end = buf
+            .replace_range(&Cursor::at(0, 1), &Cursor::at(1, 4), "X\nY")
+            .unwrap();
+        assert_eq!(buf.text(), "aX\nY ef\ngh");
+        assert_eq!(end, Cursor::at(1, 1));
+        let changes = drained(&mut buf);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(replay(original, &changes), buf.text());
+
+        buf.undo().unwrap();
+        assert_eq!(buf.text(), original);
+        assert!(!buf.is_modified());
+        buf.redo().unwrap();
+        assert_eq!(buf.text(), "aX\nY ef\ngh");
+        buf.undo().unwrap();
+        assert!(buf.undo().unwrap().is_none(), "one step");
     }
 
     #[test]

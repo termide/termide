@@ -1,0 +1,1 @@
+- **Images open without freezing the window.** A large photo was decoded before its panel appeared, and every redraw of the whole-image view resampled it at full size. The image now decodes in the background while the panel shows a spinner, and a large one also gets a copy scaled down to 4096 pixels that the fitted view is drawn from; zooming in still shows the full resolution.
