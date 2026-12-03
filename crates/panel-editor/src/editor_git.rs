@@ -6,8 +6,12 @@
 //! `crate::git`; this module is the Editor-level glue.
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::TryRecvError;
+use std::time::{Duration, Instant};
 
-use crate::{file_io, git};
+use termide_git::AsyncApplied;
+
+use crate::file_io;
 
 use super::Editor;
 
@@ -33,47 +37,98 @@ impl Editor {
 
     /// Update git diff cache for this file (async - non-blocking)
     ///
-    /// Spawns a background thread to load original content from HEAD.
-    /// The result will be applied on next tick via check_git_diff_receiver().
+    /// Spawns a background thread to load original content from HEAD and
+    /// to diff the buffer, as it stands now, against it. The result is
+    /// applied on a later tick by check_git_diff_receiver().
     pub fn update_git_diff(&mut self) {
-        // Clone file path to avoid borrow conflict with git_diff_cache
-        let file_path = self.file_path().map(|p| p.to_path_buf());
-        if let Some(rx) = git::update_git_diff_async(&mut self.git.diff_cache, file_path.as_deref())
-        {
-            self.git.diff_receiver = Some(rx);
-        }
+        let Some(file_path) = self.file_path().map(Path::to_path_buf) else {
+            return;
+        };
+        self.git
+            .diff_cache
+            .get_or_insert_with(termide_git::GitDiffCache::new);
+        // The load diffs the text as it stands: a diff of it in flight, or
+        // one waiting for a pause in typing, has nothing to add.
+        self.git.diff_job = None;
+        self.git.update_pending = None;
+        let rope = self.buffer.rope().clone();
+        let rx = termide_git::load_original_async(file_path, move || rope.to_string());
+        self.git.diff_receiver = Some((self.buffer.edit_version(), rx));
+    }
+
+    /// Diff the buffer against the loaded original on a worker; the result
+    /// lands through check_git_diff_receiver(). Nothing to do while there is
+    /// no original: the file is outside a repository, or git has not
+    /// answered yet.
+    fn start_buffer_diff(&mut self) {
+        let Some(cache) = self.git.diff_cache.as_ref().filter(|c| c.has_original()) else {
+            return;
+        };
+        // A rope clone shares its nodes: the text is turned into a string
+        // on the worker, not here.
+        let rope = self.buffer.rope().clone();
+        let rx = termide_git::diff_async(cache.diff_base(), move || rope.to_string());
+        self.git.diff_job = Some((self.buffer.edit_version(), rx));
     }
 
     /// Mark the lines changed against `base` — the file as another version
     /// control system has it — while git has no original for the file;
     /// `None` takes it back. Git's markers, where git has the file, win.
     pub fn set_base_text(&mut self, base: Option<String>) {
-        let Some(path) = self.file_path().map(Path::to_path_buf) else {
+        if self.file_path().is_none() {
             return;
-        };
+        }
         let cache = self
             .git
             .diff_cache
-            .get_or_insert_with(|| termide_git::GitDiffCache::new(path));
+            .get_or_insert_with(termide_git::GitDiffCache::new);
         cache.set_fallback_original(base);
         if let Err(e) = cache.update_from_buffer(&self.buffer.to_string()) {
             log::warn!("diff against the base failed: {e}");
         }
     }
 
-    /// Check and apply async git diff result if ready (called on each tick)
+    /// Take in what the git workers finished (called on each tick): git's
+    /// original with the markers against it, or a diff of the buffer after
+    /// a pause in typing.
     ///
     /// Returns true if result was applied and needs_redraw should be set.
     pub fn check_git_diff_receiver(&mut self) -> bool {
-        let applied =
-            git::check_git_diff_receiver(&mut self.git.diff_receiver, &mut self.git.diff_cache);
-        // The result is diffed against the file on disk; unsaved text, such
-        // as a change just staged from it, is what the gutter has to show.
-        if applied && self.buffer.is_modified() {
-            if let Some(cache) = self.git.diff_cache.as_mut() {
-                if let Err(e) = cache.update_from_buffer(&self.buffer.to_string()) {
-                    log::warn!("git diff against the buffer failed: {e}");
+        let mut applied = false;
+        if let Some((version, rx)) = &self.git.diff_receiver {
+            match rx.try_recv() {
+                Ok(result) => {
+                    let version = *version;
+                    self.git.diff_receiver = None;
+                    if let Some(cache) = self.git.diff_cache.as_mut() {
+                        let outcome = cache.apply_async_result(result);
+                        // Text typed while git was read, or a fallback
+                        // original git leaves in place: diff it again.
+                        if outcome == AsyncApplied::NeedsDiff
+                            || version != self.buffer.edit_version()
+                        {
+                            self.start_buffer_diff();
+                        }
+                    }
+                    applied = true;
                 }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.git.diff_receiver = None,
+            }
+        }
+        if let Some((version, rx)) = &self.git.diff_job {
+            match rx.try_recv() {
+                Ok(diff) => {
+                    // A diff of text edited since is moot: the edit asked
+                    // for another one.
+                    let current = *version == self.buffer.edit_version();
+                    self.git.diff_job = None;
+                    if let Some(cache) = self.git.diff_cache.as_mut().filter(|_| current) {
+                        applied |= cache.apply_line_diff(diff);
+                    }
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.git.diff_job = None,
             }
         }
         applied
@@ -81,20 +136,25 @@ impl Editor {
 
     /// Schedule git diff update with debounce (300ms delay)
     pub fn schedule_git_diff_update(&mut self) {
-        if let Some(instant) = git::schedule_git_diff_update(&self.git.diff_cache) {
-            self.git.update_pending = Some(instant);
+        if self.git.diff_cache.is_some() {
+            self.git.update_pending = Some(Instant::now());
         }
     }
 
-    /// Check and apply pending git diff update if debounce time has passed
+    /// Start the diff of the buffer once typing has paused for the debounce
+    /// time; the diff itself runs on a worker.
     pub fn check_pending_git_diff_update(&mut self) {
-        let (updated, new_pending) = git::check_pending_git_diff_update(
-            self.git.update_pending,
-            &mut self.git.diff_cache,
-            &self.buffer,
-        );
-        if updated {
-            self.git.update_pending = new_pending;
+        const DEBOUNCE: Duration = Duration::from_millis(300);
+        let Some(pending) = self.git.update_pending else {
+            return;
+        };
+        if pending.elapsed() < DEBOUNCE {
+            return;
+        }
+        self.git.update_pending = None;
+        // A load from git in flight diffs the text again when it lands.
+        if self.git.diff_receiver.is_none() {
+            self.start_buffer_diff();
         }
     }
 

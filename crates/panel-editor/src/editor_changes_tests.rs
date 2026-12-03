@@ -182,7 +182,7 @@ fn a_file_committed_with_crlf_marks_only_the_edited_line() {
 
 #[test]
 fn a_freshly_opened_file_offers_nothing_on_an_unchanged_line() {
-    // Before the background load: the git markers the editor opens with.
+    // The markers the load started by opening brings, nothing else asked.
     let dir = tempfile::tempdir().unwrap();
     let repo = dir.path();
     git(repo, &["init", "-q", "-b", "main"]);
@@ -191,7 +191,48 @@ fn a_freshly_opened_file_offers_nothing_on_an_unchanged_line() {
     git(repo, &["commit", "-q", "-m", "one"]);
     std::fs::write(repo.join("f"), "a\nB\nc\nd\ne\nf\ng\nh\n").unwrap();
     let mut e = Editor::open_file_with_config(repo.join("f"), EditorConfig::default()).unwrap();
+    // Opening does not wait for git: no markers until the load lands.
+    assert!(!e.git.diff_cache.as_ref().unwrap().has_original());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !e.check_git_diff_receiver() {
+        assert!(std::time::Instant::now() < deadline, "no git diff");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     assert!(actions(&e).is_empty(), "line 1 is as committed");
     e.cursor.line = 1;
     assert_eq!(actions(&e), [STAGE_CHANGE_ACTION, REVERT_CHANGE_ACTION]);
+}
+
+/// Wait for the git workers until `done` holds.
+fn poll_until(e: &mut Editor, done: impl Fn(&Editor) -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !done(e) {
+        assert!(std::time::Instant::now() < deadline, "no git diff");
+        e.check_git_diff_receiver();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_pause_in_typing_diffs_the_text_on_a_worker() {
+    use termide_git::LineStatus;
+    let (_dir, _repo, mut e) = editor();
+    let status = |e: &Editor, line| e.git.diff_cache.as_ref().unwrap().get_line_status(line);
+
+    type_over(&mut e, 1, "B");
+    e.schedule_git_diff_update();
+    e.git.update_pending = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+    e.check_pending_git_diff_update();
+    assert!(e.git.diff_job.is_some(), "the diff runs on a worker");
+    assert_eq!(status(&e, 1), LineStatus::Unchanged, "not diffed here");
+    poll_until(&mut e, |e| e.git.diff_job.is_none());
+    assert_eq!(status(&e, 1), LineStatus::Modified);
+
+    // A diff of text edited since it started is dropped.
+    type_over(&mut e, 3, "D");
+    e.git.update_pending = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+    e.check_pending_git_diff_update();
+    type_over(&mut e, 5, "F");
+    poll_until(&mut e, |e| e.git.diff_job.is_none());
+    assert_eq!(status(&e, 3), LineStatus::Unchanged, "stale result dropped");
 }

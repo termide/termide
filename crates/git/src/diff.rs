@@ -3,7 +3,13 @@ use similar::TextDiff;
 use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
+
+/// How long one line diff may run before `similar` settles for a coarser
+/// result: a huge rewrite then marks more lines than it strictly has to,
+/// instead of keeping a core busy for seconds.
+const DIFF_DEADLINE: Duration = Duration::from_millis(500);
 
 /// Result of async git diff load operation
 #[derive(Debug)]
@@ -14,32 +20,63 @@ pub struct GitDiffAsyncResult {
     pub original_content: Option<String>,
     /// The index's version of the file (None when the index has none)
     pub index_content: Option<String>,
+    /// The text diffed against git's original, already diffed on the
+    /// worker; `None` when git has no original for the file.
+    pub line_diff: Option<LineDiff>,
 }
 
-/// Load original content from HEAD in a background thread
-/// Returns a receiver that will receive the result
-pub fn load_original_async(file_path: PathBuf) -> mpsc::Receiver<GitDiffAsyncResult> {
-    let (tx, rx) = mpsc::channel();
-
-    std::thread::spawn(move || {
-        let original_content = load_original_from_head_sync(&file_path);
-        let index_content = original_content
-            .as_ref()
-            .and_then(|_| crate::lines::index_file_content(&file_path));
-        let _ = tx.send(GitDiffAsyncResult {
+impl GitDiffAsyncResult {
+    /// The result for `current` against git's `original` and `index`,
+    /// diffed here: the background load calls it on its thread.
+    pub fn new(
+        file_path: PathBuf,
+        original_content: Option<String>,
+        index_content: Option<String>,
+        current: &str,
+    ) -> Self {
+        let original_content = original_content.map(lf_line_breaks);
+        let index_content = index_content.map(lf_line_breaks);
+        let line_diff = original_content
+            .as_deref()
+            .map(|original| LineDiff::compute(original, index_content.as_deref(), current));
+        Self {
             file_path,
             original_content,
             index_content,
-        });
+            line_diff,
+        }
+    }
+}
+
+/// Load original content from HEAD in a background thread and diff the text
+/// `current` gives against it there too; `current` is called on the thread,
+/// so a snapshot of a rope turns into a string off the UI thread.
+/// Returns a receiver that will receive the result.
+pub fn load_original_async(
+    file_path: PathBuf,
+    current: impl FnOnce() -> String + Send + 'static,
+) -> mpsc::Receiver<GitDiffAsyncResult> {
+    let (tx, rx) = mpsc::channel();
+
+    std::thread::spawn(move || {
+        let original_content = crate::command::head_file_content(&file_path);
+        let index_content = original_content
+            .as_ref()
+            .and_then(|_| crate::lines::index_file_content(&file_path));
+        let current = if original_content.is_some() {
+            current()
+        } else {
+            String::new()
+        };
+        let _ = tx.send(GitDiffAsyncResult::new(
+            file_path,
+            original_content,
+            index_content,
+            &current,
+        ));
     });
 
     rx
-}
-
-/// Synchronous function to load original content from HEAD
-/// Extracted for use in background thread
-fn load_original_from_head_sync(file_path: &std::path::Path) -> Option<String> {
-    crate::command::head_file_content(file_path)
 }
 
 /// `content` with its CRLF line breaks made LF, as the editor's buffer holds
@@ -51,6 +88,89 @@ fn lf_line_breaks(content: String) -> String {
     } else {
         content
     }
+}
+
+/// A line diff of `old` against `new`, cut short at [`DIFF_DEADLINE`].
+fn diff_lines<'a>(old: &'a str, new: &'a str) -> TextDiff<'a, 'a, 'a, str> {
+    TextDiff::configure()
+        .deadline(Instant::now() + DIFF_DEADLINE)
+        .diff_lines(old, new)
+}
+
+/// The markers one text gets against an original and an index: what
+/// [`GitDiffCache`] shows, computed apart from it so a worker can do it.
+#[derive(Debug, Clone, Default)]
+pub struct LineDiff {
+    statuses: HashMap<usize, LineStatus>,
+    deleted_after: HashMap<usize, usize>,
+    modified_mapping: HashMap<usize, usize>,
+    unstaged_lines: HashSet<usize>,
+    unstaged_deletions: HashSet<usize>,
+    /// The [`GitDiffCache`] base this was diffed against, to drop a result
+    /// whose base has changed since; see [`DiffBase`].
+    generation: u64,
+}
+
+impl LineDiff {
+    /// Diff `current` against `original`, and against `index` (`None`
+    /// reading as empty) to tell staged changes from the rest.
+    fn compute(original: &str, index: Option<&str>, current: &str) -> Self {
+        let result = compute_line_statuses_from_textdiff(&diff_lines(original, current));
+        let staged =
+            compute_line_statuses_from_textdiff(&diff_lines(index.unwrap_or_default(), current));
+        Self {
+            statuses: result.statuses,
+            deleted_after: result.deleted_after,
+            modified_mapping: result.modified_mapping,
+            unstaged_lines: staged.statuses.into_keys().collect(),
+            unstaged_deletions: staged.deleted_after.into_keys().collect(),
+            generation: 0,
+        }
+    }
+}
+
+/// What a [`GitDiffCache`] diffs a text against, taken out of it to diff on
+/// another thread: shares the cache's strings, so taking it is cheap.
+#[derive(Debug, Clone)]
+pub struct DiffBase {
+    original: Option<Arc<str>>,
+    index: Option<Arc<str>>,
+    generation: u64,
+}
+
+impl DiffBase {
+    /// Diff `current` against this base; apply the result with
+    /// [`GitDiffCache::apply_line_diff`].
+    pub fn diff(&self, current: &str) -> LineDiff {
+        let mut diff = match self.original.as_deref() {
+            Some(original) => LineDiff::compute(original, self.index.as_deref(), current),
+            None => LineDiff::default(),
+        };
+        diff.generation = self.generation;
+        diff
+    }
+}
+
+/// Diff the text `current` gives against `base` on a background thread.
+pub fn diff_async(
+    base: DiffBase,
+    current: impl FnOnce() -> String + Send + 'static,
+) -> mpsc::Receiver<LineDiff> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(base.diff(&current()));
+    });
+    rx
+}
+
+/// What [`GitDiffCache::apply_async_result`] did with the markers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AsyncApplied {
+    /// They are the result's, or cleared for a file with no original.
+    Markers,
+    /// Git has no original but a fallback is there: the text has to be
+    /// diffed against it again.
+    NeedsDiff,
 }
 
 /// Git diff status for a line in a file
@@ -139,8 +259,6 @@ pub fn compute_inline_diff(original: &str, current: &str) -> Vec<InlineChange> {
 /// Cache for git diff results for a single file
 #[derive(Debug, Clone)]
 pub struct GitDiffCache {
-    /// File path this diff is for
-    file_path: PathBuf,
     /// Map of line number (0-based) to status
     line_statuses: HashMap<usize, LineStatus>,
     /// Map of line numbers to count of deleted lines after them (line_idx -> deletion_count)
@@ -150,31 +268,37 @@ pub struct GitDiffCache {
     /// Timestamp when diff was last fetched
     last_updated: std::time::Instant,
     /// Original content from HEAD (for in-memory diff)
-    original_content: Option<String>,
+    original_content: Option<Arc<str>>,
     /// What to diff against when git has no original for the file — it is
     /// outside a repository, or ignored: a base another version control
     /// system gave. Git's own original always comes first.
-    fallback_original: Option<String>,
+    fallback_original: Option<Arc<str>>,
     /// Whether `original_content` came from git.
     original_from_git: bool,
     /// The index's version of the file, to tell staged changes from the
     /// rest; `None` reads as an empty index version, so nothing is staged.
-    index_content: Option<String>,
+    index_content: Option<Arc<str>>,
     /// Lines that differ from the index's version: a change against HEAD on
     /// any other line is staged.
     unstaged_lines: HashSet<usize>,
     /// Lines with a removal after them against the index's version.
     unstaged_deletions: HashSet<usize>,
+    /// Bumped whenever the original or the index changes, so a diff made on
+    /// another thread against the earlier ones is dropped.
+    generation: u64,
+}
+
+impl Default for GitDiffCache {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl GitDiffCache {
-    /// Create new git diff cache for a file
-    pub fn new(file_path: PathBuf) -> Self {
-        // Canonicalize to resolve symlinks — git rev-parse returns canonical paths,
-        // so file_path must match for strip_prefix to work.
-        let file_path = dunce::canonicalize(&file_path).unwrap_or(file_path);
+    /// Create new git diff cache for a file; its original comes from
+    /// [`load_original_async`] or the setters.
+    pub fn new() -> Self {
         Self {
-            file_path,
             line_statuses: HashMap::new(),
             deleted_after_lines: HashMap::new(),
             modified_line_mapping: HashMap::new(),
@@ -185,6 +309,7 @@ impl GitDiffCache {
             index_content: None,
             unstaged_lines: HashSet::new(),
             unstaged_deletions: HashSet::new(),
+            generation: 0,
         }
     }
 
@@ -192,17 +317,19 @@ impl GitDiffCache {
     fn take_original(&mut self, from_git: Option<String>) {
         self.original_from_git = from_git.is_some();
         self.original_content = from_git
-            .map(lf_line_breaks)
+            .map(|content| Arc::from(lf_line_breaks(content)))
             .or_else(|| self.fallback_original.clone());
+        self.generation += 1;
     }
 
     /// Diff against `content` while git has no original for the file;
     /// `None` takes the fallback back. Recompute with
     /// [`Self::update_from_buffer`] afterwards.
     pub fn set_fallback_original(&mut self, content: Option<String>) {
-        let content = content.map(lf_line_breaks);
+        let content: Option<Arc<str>> = content.map(|c| Arc::from(lf_line_breaks(c)));
         if !self.original_from_git {
             self.original_content = content.clone();
+            self.generation += 1;
         }
         self.fallback_original = content;
     }
@@ -212,103 +339,59 @@ impl GitDiffCache {
         !self.original_from_git && self.fallback_original.is_some()
     }
 
-    /// Load original content from HEAD. Never errors: a file outside a repo,
-    /// gitignored, or unreadable simply yields no original (and thus no diff
-    /// markers). Returns `Result` for call-site ergonomics.
-    pub fn load_original_from_head(&mut self) -> Result<()> {
-        let from_git = crate::command::head_file_content(&self.file_path);
-        // The index's version too, as the background load reads it: without
-        // it every line would count as a change the index lacks.
-        self.index_content = from_git
-            .as_ref()
-            .and_then(|_| crate::lines::index_file_content(&self.file_path))
-            .map(lf_line_breaks);
-        self.take_original(from_git);
-        Ok(())
-    }
-
     /// Seed the HEAD-side content directly instead of reading it from git.
     /// Lets callers compute an in-memory diff via [`Self::update_from_buffer`]
     /// without invoking git (also used to set up deterministic tests).
     pub fn set_original_content(&mut self, content: Option<String>) {
         self.original_from_git = content.is_some();
-        self.original_content = content.map(lf_line_breaks);
+        self.original_content = content.map(|c| Arc::from(lf_line_breaks(c)));
+        self.generation += 1;
     }
 
-    /// Update git diff by comparing buffer content with original from HEAD
-    pub fn update_from_buffer(&mut self, current_content: &str) -> Result<()> {
-        // Ensure we have original content loaded
-        if self.original_content.is_none() {
-            self.load_original_from_head()?;
+    /// Whether there is an original to diff against, from git or the
+    /// fallback.
+    pub fn has_original(&self) -> bool {
+        self.original_content.is_some()
+    }
+
+    /// What a text is diffed against now, to diff it on another thread
+    /// ([`DiffBase::diff`], [`diff_async`]).
+    pub fn diff_base(&self) -> DiffBase {
+        DiffBase {
+            original: self.original_content.clone(),
+            index: self.index_content.clone(),
+            generation: self.generation,
         }
-
-        let original = match self.original_content.as_deref() {
-            Some(content) => content,
-            None => {
-                // Not in a git repo — no git markers
-                self.line_statuses.clear();
-                self.deleted_after_lines.clear();
-                self.modified_line_mapping.clear();
-                self.last_updated = std::time::Instant::now();
-                return Ok(());
-            }
-        };
-        // original may be "" for files not yet committed — all lines show as Added
-
-        // Compute diff using similar crate
-        let diff = TextDiff::from_lines(original, current_content);
-        let result = compute_line_statuses_from_textdiff(&diff);
-
-        // Use the computed results directly - they are the source of truth
-        // TextDiff compares HEAD with current buffer, which correctly handles:
-        // - Pure deletions (creates markers)
-        // - Modified line deletions (creates markers)
-        // - Restored lines via undo (removes markers)
-        self.line_statuses = result.statuses;
-        self.deleted_after_lines = result.deleted_after;
-        self.modified_line_mapping = result.modified_mapping;
-        self.last_updated = std::time::Instant::now();
-        self.compare_with_index(current_content);
-
-        Ok(())
     }
 
-    /// Update git diff by comparing file on disk with HEAD
-    pub fn update(&mut self) -> Result<()> {
-        // Load original content from HEAD
-        self.load_original_from_head()?;
+    /// Take the markers of a diff made against [`Self::diff_base`]; one
+    /// made against an original or index replaced since is dropped.
+    /// Returns whether the markers were taken.
+    pub fn apply_line_diff(&mut self, diff: LineDiff) -> bool {
+        if diff.generation != self.generation {
+            return false;
+        }
+        self.set_markers(diff);
+        true
+    }
 
-        // If not in a git repo, clear statuses; empty original means new file (show all as Added)
-        let original = match self.original_content.as_deref() {
-            Some(content) => content,
-            None => {
-                self.line_statuses.clear();
-                self.deleted_after_lines.clear();
-                return Ok(());
-            }
-        };
-
-        // Read current file content from disk
-        let current_content = match std::fs::read_to_string(&self.file_path) {
-            Ok(content) => lf_line_breaks(content),
-            Err(_) => {
-                // File might not exist or can't be read
-                self.line_statuses.clear();
-                self.deleted_after_lines.clear();
-                return Ok(());
-            }
-        };
-
-        // Use TextDiff for consistency with update_from_buffer()
-        let diff = TextDiff::from_lines(original, &current_content);
-        let result = compute_line_statuses_from_textdiff(&diff);
-
-        self.line_statuses = result.statuses;
-        self.deleted_after_lines = result.deleted_after;
-        self.modified_line_mapping = result.modified_mapping;
+    fn set_markers(&mut self, diff: LineDiff) {
+        self.line_statuses = diff.statuses;
+        self.deleted_after_lines = diff.deleted_after;
+        self.modified_line_mapping = diff.modified_mapping;
+        self.unstaged_lines = diff.unstaged_lines;
+        self.unstaged_deletions = diff.unstaged_deletions;
         self.last_updated = std::time::Instant::now();
-        self.compare_with_index(&current_content);
+    }
 
+    /// Update git diff by comparing buffer content with the original; a
+    /// file whose original is not known yet gets no markers. This diffs on
+    /// the calling thread: the editor diffs on a worker instead
+    /// ([`diff_async`]).
+    pub fn update_from_buffer(&mut self, current_content: &str) -> Result<()> {
+        // original may be "" for files not yet committed — all lines show as Added
+        let diff = self.diff_base().diff(current_content);
+        self.set_markers(diff);
         Ok(())
     }
 
@@ -341,7 +424,7 @@ impl GitDiffCache {
     /// Get original line content from HEAD by original line index
     /// Returns None if original content is not loaded or line doesn't exist
     fn get_original_line_by_idx(&self, original_idx: usize) -> Option<&str> {
-        let original = self.original_content.as_ref()?;
+        let original = self.original_content.as_deref()?;
         original.lines().nth(original_idx)
     }
 
@@ -363,60 +446,31 @@ impl GitDiffCache {
         Some(compute_inline_diff(original_line, current_text))
     }
 
-    /// Apply async result and recompute diff
-    /// Called when background thread completes loading original content
-    pub fn apply_async_result(&mut self, async_result: GitDiffAsyncResult) {
-        // Store original content
+    /// Take the result of [`load_original_async`]: git's original and index,
+    /// and the markers diffed against them on the worker. Where git has no
+    /// original the fallback, if any, stays, and the text has to be diffed
+    /// against it again ([`AsyncApplied::NeedsDiff`]).
+    pub fn apply_async_result(&mut self, async_result: GitDiffAsyncResult) -> AsyncApplied {
         self.take_original(async_result.original_content);
-        self.index_content = async_result.index_content.map(lf_line_breaks);
-
-        // Recompute diff if we have original content
-        let original = match self.original_content.as_deref() {
-            Some(content) => content,
+        self.index_content = async_result.index_content.map(Arc::from);
+        match async_result.line_diff {
+            Some(diff) => {
+                self.set_markers(diff);
+                AsyncApplied::Markers
+            }
+            None if self.original_content.is_some() => AsyncApplied::NeedsDiff,
             None => {
-                self.line_statuses.clear();
-                self.deleted_after_lines.clear();
-                self.modified_line_mapping.clear();
-                return;
+                self.set_markers(LineDiff::default());
+                AsyncApplied::Markers
             }
-        };
-        // original may be "" for files not yet committed — all lines show as Added
-
-        // Read current file content from disk
-        let current_content = match std::fs::read_to_string(&self.file_path) {
-            Ok(content) => lf_line_breaks(content),
-            Err(_) => {
-                self.line_statuses.clear();
-                self.deleted_after_lines.clear();
-                self.modified_line_mapping.clear();
-                return;
-            }
-        };
-
-        // Compute diff
-        let diff = TextDiff::from_lines(original, &current_content);
-        let result = compute_line_statuses_from_textdiff(&diff);
-
-        self.line_statuses = result.statuses;
-        self.deleted_after_lines = result.deleted_after;
-        self.modified_line_mapping = result.modified_mapping;
-        self.last_updated = std::time::Instant::now();
-        self.compare_with_index(&current_content);
+        }
     }
 
     /// Seed the index's version directly instead of reading it from git;
     /// recompute with [`Self::update_from_buffer`] afterwards.
     pub fn set_index_content(&mut self, content: Option<String>) {
-        self.index_content = content.map(lf_line_breaks);
-    }
-
-    /// Note which lines of `current` differ from the index's version.
-    fn compare_with_index(&mut self, current: &str) {
-        let index = self.index_content.as_deref().unwrap_or_default();
-        let diff = TextDiff::from_lines(index, current);
-        let result = compute_line_statuses_from_textdiff(&diff);
-        self.unstaged_lines = result.statuses.into_keys().collect();
-        self.unstaged_deletions = result.deleted_after.into_keys().collect();
+        self.index_content = content.map(|c| Arc::from(lf_line_breaks(c)));
+        self.generation += 1;
     }
 
     /// Whether the change against HEAD on `line` is staged: the index's
@@ -564,7 +618,7 @@ mod tests {
     #[test]
     fn crlf_line_breaks_alone_are_no_change() {
         // Committed with CRLF; the editor's buffer holds LF.
-        let mut cache = GitDiffCache::new(PathBuf::from("/nonexistent/a.txt"));
+        let mut cache = GitDiffCache::new();
         cache.set_original_content(Some("one\r\ntwo\r\nthree\r\n".into()));
         cache.set_index_content(Some("one\r\ntwo\r\nthree\r\n".into()));
         cache.update_from_buffer("one\nTWO\nthree\n").unwrap();
@@ -575,17 +629,17 @@ mod tests {
     }
 
     #[test]
-    fn a_file_checked_out_with_crlf_matches_its_lf_blob() {
-        // core.autocrlf: the blob has LF, the working file CRLF.
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.txt");
-        std::fs::write(&path, "one\r\ntwo\r\n").unwrap();
-        let mut cache = GitDiffCache::new(path.clone());
-        cache.apply_async_result(GitDiffAsyncResult {
-            file_path: path,
-            original_content: Some("one\ntwo\n".into()),
-            index_content: Some("one\ntwo\n".into()),
-        });
+    fn a_crlf_blob_matches_the_lf_text_diffed_on_the_worker() {
+        // Committed with CRLF; the worker diffs the buffer's LF text.
+        let path = PathBuf::from("/nonexistent/a.txt");
+        let mut cache = GitDiffCache::new();
+        let result = GitDiffAsyncResult::new(
+            path,
+            Some("one\r\ntwo\r\n".into()),
+            Some("one\r\ntwo\r\n".into()),
+            "one\ntwo\n",
+        );
+        assert_eq!(cache.apply_async_result(result), AsyncApplied::Markers);
         assert_eq!(cache.get_line_status(0), LineStatus::Unchanged);
         assert_eq!(cache.get_line_status(1), LineStatus::Unchanged);
         assert!(!cache.has_unstaged(0..=1));
@@ -796,12 +850,9 @@ mod tests {
 
     #[test]
     fn test_update_from_buffer_empty_original_marks_all_added() {
-        use std::path::PathBuf;
-
         // Simulate a new/untracked file: original_content is empty string
         let mut cache = GitDiffCache {
-            file_path: PathBuf::from("/tmp/test_new_file.rs"),
-            original_content: Some(String::new()),
+            original_content: Some(Arc::from("")),
             line_statuses: HashMap::new(),
             deleted_after_lines: HashMap::new(),
             modified_line_mapping: HashMap::new(),
@@ -811,6 +862,7 @@ mod tests {
             index_content: None,
             unstaged_lines: HashSet::new(),
             unstaged_deletions: HashSet::new(),
+            generation: 0,
         };
 
         let result = cache.update_from_buffer("line1\nline2\n");
@@ -837,27 +889,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("a.c");
         std::fs::write(&file, "one\nTWO\nthree\n").unwrap();
-        let mut cache = GitDiffCache::new(file.clone());
+        let mut cache = GitDiffCache::new();
 
         cache.set_fallback_original(Some("one\ntwo\nthree\n".to_string()));
         cache.update_from_buffer("one\nTWO\nthree\n").unwrap();
         assert_eq!(cache.get_line_status(1), LineStatus::Modified);
         assert!(cache.diffs_against_fallback());
 
-        // A reload finds no repository: the fallback stays.
-        cache.apply_async_result(GitDiffAsyncResult {
-            file_path: file.clone(),
-            original_content: None,
-            index_content: None,
-        });
+        // A reload finds no repository: the fallback stays, to diff again.
+        let reload = GitDiffAsyncResult::new(file.clone(), None, None, "one\nTWO\nthree\n");
+        assert_eq!(cache.apply_async_result(reload), AsyncApplied::NeedsDiff);
         assert_eq!(cache.get_line_status(1), LineStatus::Modified);
 
         // Git has the file: its original wins over the fallback.
-        cache.apply_async_result(GitDiffAsyncResult {
-            file_path: file,
-            original_content: Some("one\nTWO\nthree\n".to_string()),
-            index_content: None,
-        });
+        cache.apply_async_result(GitDiffAsyncResult::new(
+            file,
+            Some("one\nTWO\nthree\n".to_string()),
+            None,
+            "one\nTWO\nthree\n",
+        ));
         assert_eq!(cache.get_line_status(1), LineStatus::Unchanged);
         assert!(!cache.diffs_against_fallback());
         cache.set_fallback_original(Some("x\n".to_string()));
@@ -865,14 +915,11 @@ mod tests {
         assert_eq!(cache.get_line_status(1), LineStatus::Unchanged);
 
         // Taken back while git is silent: no markers.
-        let mut outside = GitDiffCache::new(dir.path().join("b.c"));
+        let mut outside = GitDiffCache::new();
         outside.set_fallback_original(Some("x\n".to_string()));
         outside.set_fallback_original(None);
-        outside.apply_async_result(GitDiffAsyncResult {
-            file_path: dir.path().join("b.c"),
-            original_content: None,
-            index_content: None,
-        });
+        let none = GitDiffAsyncResult::new(dir.path().join("b.c"), None, None, "y\n");
+        assert_eq!(outside.apply_async_result(none), AsyncApplied::Markers);
         assert_eq!(outside.get_line_status(0), LineStatus::Unchanged);
     }
 
@@ -880,7 +927,7 @@ mod tests {
     /// lacks, is not.
     #[test]
     fn staged_changes_are_told_from_the_rest() {
-        let mut cache = GitDiffCache::new(PathBuf::from("/nonexistent/a.txt"));
+        let mut cache = GitDiffCache::new();
         cache.set_original_content(Some("a\nb\nc\nd\ne\n".into()));
         cache.set_index_content(Some("a\nB\nc\ne\n".into()));
         cache.update_from_buffer("a\nB\nc\nX\nnew\n").unwrap();
@@ -893,16 +940,69 @@ mod tests {
         assert_eq!(cache.change_starts(), vec![1, 3]);
 
         // Nothing is staged where the original is not git's.
-        let mut fallback = GitDiffCache::new(PathBuf::from("/nonexistent/b.txt"));
+        let mut fallback = GitDiffCache::new();
         fallback.set_fallback_original(Some("a\n".into()));
         fallback.update_from_buffer("b\n").unwrap();
         assert!(!fallback.is_staged(0));
         assert!(!fallback.has_unstaged(0..=0));
     }
 
+    /// A diff made on a worker lands; one made against an original replaced
+    /// since it started is dropped.
+    #[test]
+    fn a_worker_diff_against_a_replaced_original_is_dropped() {
+        let mut cache = GitDiffCache::new();
+        cache.set_original_content(Some("a\nb\n".into()));
+        let rx = diff_async(cache.diff_base(), || "a\nB\n".to_string());
+        let diff = rx.recv().unwrap();
+        assert!(cache.apply_line_diff(diff));
+        assert_eq!(cache.get_line_status(1), LineStatus::Modified);
+
+        let stale = cache.diff_base().diff("x\ny\n");
+        cache.set_original_content(Some("a\nB\n".into()));
+        cache.update_from_buffer("a\nB\n").unwrap();
+        assert!(!cache.apply_line_diff(stale));
+        assert_eq!(cache.get_line_status(0), LineStatus::Unchanged);
+        assert_eq!(cache.get_line_status(1), LineStatus::Unchanged);
+    }
+
+    #[test]
+    fn the_background_load_diffs_the_text_it_is_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .args(args)
+                .current_dir(repo)
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@t")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@t")
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        std::fs::write(repo.join("f"), "a\nb\n").unwrap();
+        git(&["add", "f"]);
+        git(&["commit", "-q", "-m", "one"]);
+
+        let path = repo.join("f");
+        let mut cache = GitDiffCache::new();
+        // The file on disk is unchanged; the text handed over is not.
+        let result = load_original_async(path, || "a\nB\nc\n".to_string())
+            .recv()
+            .unwrap();
+        assert_eq!(cache.apply_async_result(result), AsyncApplied::Markers);
+        assert_eq!(cache.get_line_status(0), LineStatus::Unchanged);
+        assert_eq!(cache.get_line_status(1), LineStatus::Modified);
+        assert_eq!(cache.get_line_status(2), LineStatus::Added);
+    }
+
     #[test]
     fn a_staged_removal_is_told_from_one_that_is_not() {
-        let mut cache = GitDiffCache::new(PathBuf::from("/nonexistent/a.txt"));
+        let mut cache = GitDiffCache::new();
         cache.set_original_content(Some("a\nb\nc\nd\ne\n".into()));
         cache.set_index_content(Some("a\nc\nd\ne\n".into()));
         cache.update_from_buffer("a\nc\nd\n").unwrap();
