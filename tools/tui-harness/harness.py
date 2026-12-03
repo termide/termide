@@ -292,6 +292,26 @@ class Run:
         # Language servers run: no `--no-lsp`, and a rustup-installed server
         # finds its toolchains though HOME is the throwaway one.
         self.lsp = True
+        # A rustup proxy without the component is on PATH yet runs nothing:
+        # said here, not as a wait for diagnostics that never come. Probed
+        # outside this repository, whose pinned toolchain the project the
+        # scenario makes does not use.
+        try:
+            probe = subprocess.run(
+                ["rust-analyzer", "--version"],
+                cwd=tempfile.gettempdir(),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            ok, said = probe.returncode == 0, (probe.stderr or probe.stdout).strip()
+        except (OSError, subprocess.TimeoutExpired) as e:
+            ok, said = False, str(e)
+        if not ok:
+            raise Failure(
+                f"lsp: rust-analyzer does not run ({said.splitlines()[0] if said else 'no output'}); "
+                "install it with `rustup component add rust-analyzer`"
+            )
 
     def v_mock_acp(self, provider, role="connection"):
         if provider not in ("claude_code", "codex", "gemini_cli"):
