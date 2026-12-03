@@ -43,13 +43,14 @@ pub fn perform_search(buffer: &TextBuffer, search: &mut SearchState) {
         for line_idx in 0..buffer.line_count() {
             if let Some(line_cow) = buffer.line_cow(line_idx) {
                 let line_text = trim_line_ending(&line_cow);
+                let mut columns = Columns::new(line_text);
                 for m in re.find_iter(line_text) {
                     // Skip zero-width matches (e.g. `a*` against "") — they
                     // can't be replaced meaningfully and add noise.
                     if m.start() == m.end() {
                         continue;
                     }
-                    let column = line_text[..m.start()].graphemes(true).count();
+                    let column = columns.at(m.start());
                     let len = line_text[m.start()..m.end()].graphemes(true).count();
                     search.matches.push(Cursor {
                         line: line_idx,
@@ -76,6 +77,7 @@ pub fn perform_search(buffer: &TextBuffer, search: &mut SearchState) {
         let line_text = trim_line_ending(&line_cow);
         let folded = (!search.case_sensitive).then(|| CaseFolded::new(line_text));
         let haystack = folded.as_ref().map_or(line_text, |f| f.text.as_str());
+        let mut columns = Columns::new(line_text);
 
         let mut byte_col = 0;
         while let Some(byte_pos) = haystack[byte_col..].find(&query) {
@@ -91,7 +93,7 @@ pub fn perform_search(buffer: &TextBuffer, search: &mut SearchState) {
                 // count as the clusters they are.
                 search.matches.push(Cursor {
                     line: line_idx,
-                    column: line_text[..start].graphemes(true).count(),
+                    column: columns.at(start),
                 });
                 search
                     .match_lengths
@@ -102,6 +104,34 @@ pub fn perform_search(buffer: &TextBuffer, search: &mut SearchState) {
                 None => break,
             }
         }
+    }
+}
+
+/// Grapheme columns of byte offsets in one line, asked in increasing
+/// order: one pass over the line serves all its matches, where counting
+/// from the line start for each was quadratic in a long line with many.
+struct Columns<'a> {
+    graphemes: std::iter::Peekable<unicode_segmentation::GraphemeIndices<'a>>,
+    column: usize,
+}
+
+impl<'a> Columns<'a> {
+    fn new(line: &'a str) -> Self {
+        Self {
+            graphemes: line.grapheme_indices(true).peekable(),
+            column: 0,
+        }
+    }
+
+    /// The column of `byte`: the graphemes that begin before it, so an
+    /// offset inside a cluster counts that cluster, as counting the
+    /// graphemes of `line[..byte]` does. `byte` must not be less than the
+    /// one asked before.
+    fn at(&mut self, byte: usize) -> usize {
+        while self.graphemes.next_if(|&(start, _)| start < byte).is_some() {
+            self.column += 1;
+        }
+        self.column
     }
 }
 
@@ -381,6 +411,48 @@ mod tests {
         assert_eq!(r.new_cursor, Cursor::at(1, 0));
         b.undo().unwrap();
         assert_eq!(b.text(), "a,b");
+    }
+
+    /// Many matches in one long line, among clusters of several chars and
+    /// bytes: every column is the count of graphemes before the match, as
+    /// counting from the line start gives, in every search mode. A match
+    /// can begin inside a cluster (`e` of a decomposed `é`).
+    #[test]
+    fn columns_of_many_matches_in_a_long_line_count_graphemes() {
+        let piece = "👍🏽 x नमस्ते e\u{301} X ";
+        let line = piece.repeat(300);
+        let b = buf(&line);
+        for (query, regex, case_sensitive) in [
+            ("x", false, true),
+            ("x", false, false),
+            ("नमस्ते", false, true),
+            ("e", false, true),
+            ("👍🏽", false, false),
+            (r"x|e", true, true),
+            (r"[a-z]", true, false),
+        ] {
+            let mut s = SearchState::new(query.to_string(), case_sensitive).with_regex(regex);
+            perform_search(&b, &mut s);
+            let expected: Vec<usize> = if regex {
+                build_regex(query, case_sensitive)
+                    .unwrap()
+                    .find_iter(&line)
+                    .map(|m| line[..m.start()].graphemes(true).count())
+                    .collect()
+            } else {
+                let (hay, needle) = if case_sensitive {
+                    (line.clone(), query.to_string())
+                } else {
+                    (line.to_lowercase(), query.to_lowercase())
+                };
+                hay.match_indices(&needle)
+                    .map(|(i, _)| hay[..i].graphemes(true).count())
+                    .collect()
+            };
+            let columns: Vec<usize> = s.matches.iter().map(|m| m.column).collect();
+            assert!(columns.len() >= 300, "{query}");
+            assert_eq!(columns, expected, "{query}");
+        }
     }
 
     /// Case-insensitive matches of `query` in `text`: (column, length).
