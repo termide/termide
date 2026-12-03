@@ -7,6 +7,73 @@ use termide_modal::{ActionButton, ActiveModal};
 use termide_state::{DirSizeResult, PendingAction};
 use termide_ui::system_monitor::DiskSpaceInfo;
 
+/// What the git line of a file info modal shows until the worker answers.
+pub const GIT_INFO_PLACEHOLDER: &str = "…";
+
+/// The git lines of a file info modal, read on a worker once it is open:
+/// they replace its placeholder line.
+pub struct FileGitInfo {
+    /// The lines in place of the placeholder; none outside a repository.
+    pub rows: Vec<(String, String)>,
+    /// For changes to act on: the buttons, the one selected, and the action
+    /// that answers them.
+    pub actions: Option<(Vec<ActionButton>, usize, PendingAction)>,
+}
+
+/// Read the git status of `item`, shown from a panel in `current`, for its
+/// file info modal.
+fn read_git_info(item: &std::path::Path, current: &std::path::Path, is_dir: bool) -> FileGitInfo {
+    let t = termide_i18n::t();
+    // A directory that is itself a repository root shows its own status.
+    let (status, repo) = if is_dir && item.join(".git").exists() {
+        (
+            termide_git::get_repo_status(item, item),
+            Some(item.to_path_buf()),
+        )
+    } else {
+        (
+            termide_git::get_repo_status(current, item),
+            termide_git::find_repo_root(current),
+        )
+    };
+    let Some(status) = status else {
+        return FileGitInfo {
+            rows: Vec::new(),
+            actions: None,
+        };
+    };
+    let rows = if status.is_ignored {
+        vec![(
+            t.file_info_git().to_string(),
+            t.file_info_git_ignored().to_string(),
+        )]
+    } else {
+        // Three lines: uncommitted, ahead, behind; the empty keys line up
+        // with the first line's value.
+        vec![
+            (
+                t.file_info_git().to_string(),
+                t.file_info_git_uncommitted(status.uncommitted_changes),
+            ),
+            (String::new(), t.file_info_git_ahead(status.ahead)),
+            (String::new(), t.file_info_git_behind(status.behind)),
+        ]
+    };
+    let has_actions = !status.is_ignored
+        && (status.uncommitted_changes > 0 || status.ahead > 0 || status.behind > 0);
+    let actions = repo.filter(|_| has_actions).map(|repo_path| {
+        let buttons = FileManager::build_git_action_buttons(&status, is_dir);
+        let selected = buttons.len().saturating_sub(1); // [Close]
+        let action = PendingAction::GitFileAction {
+            file_path: item.to_path_buf(),
+            repo_path,
+            is_staged: false, // File manager shows unstaged files
+        };
+        (buttons, selected, action)
+    });
+    FileGitInfo { rows, actions }
+}
+
 /// File information for display
 #[derive(Clone, Debug)]
 pub struct FileInfo {
@@ -451,53 +518,20 @@ impl FileManager {
                 (t.file_info_modified().to_string(), modified),
             ]);
 
-            // Add git status if in repository (filtered by specific file/directory)
-            // Special case: if directory is itself a git repo root, show its git info
-            let (git_status, repo_path) = if is_dir && file_path.join(".git").exists() {
-                // Directory is a git repo root - get its own status
-                (
-                    termide_git::get_repo_status(&file_path, &file_path),
-                    Some(file_path.clone()),
-                )
-            } else {
-                // Regular file/directory - check status in parent repo
-                let repo = termide_git::find_repo_root(&self.current_path);
-                (
-                    termide_git::get_repo_status(&self.current_path, &file_path),
-                    repo,
-                )
-            };
-
-            // Track whether file has actionable git status (any git actions available)
-            let has_git_actions = git_status
-                .as_ref()
-                .map(|s| {
-                    !s.is_ignored && (s.uncommitted_changes > 0 || s.ahead > 0 || s.behind > 0)
-                })
-                .unwrap_or(false);
-
-            if let Some(ref git_status) = git_status {
-                if git_status.is_ignored {
-                    // If file is ignored, show only one line
-                    data.push((
-                        t.file_info_git().to_string(),
-                        t.file_info_git_ignored().to_string(),
-                    ));
-                } else {
-                    // Otherwise show three lines for uncommitted, ahead, behind
-                    data.push((
-                        t.file_info_git().to_string(),
-                        t.file_info_git_uncommitted(git_status.uncommitted_changes),
-                    ));
-                    data.push((
-                        String::new(), // Empty key - aligns with first line's value
-                        t.file_info_git_ahead(git_status.ahead),
-                    ));
-                    data.push((
-                        String::new(), // Empty key
-                        t.file_info_git_behind(git_status.behind),
-                    ));
-                }
+            // The git lines come from `git status --ignored`, which in a large
+            // tree takes a while: the modal opens with a placeholder, and a
+            // worker reads them (see `FileGitInfo`).
+            data.push((
+                t.file_info_git().to_string(),
+                GIT_INFO_PLACEHOLDER.to_string(),
+            ));
+            {
+                let (tx, rx) = mpsc::channel();
+                let (item, current) = (file_path.clone(), self.current_path.clone());
+                std::thread::spawn(move || {
+                    let _ = tx.send(read_git_info(&item, &current, is_dir));
+                });
+                self.git_info_receiver = Some(rx);
             }
 
             // Helper: attach permissions widget to modal if available
@@ -509,25 +543,8 @@ impl FileManager {
                     modal
                 };
 
-            // If file has git actions, use InfoActionModal with smart buttons
-            if let (true, Some(ref status), Some(repo)) = (has_git_actions, &git_status, repo_path)
-            {
-                let buttons = Self::build_git_action_buttons(status, is_dir);
-                let selected_button = buttons.len().saturating_sub(1); // Select [Close]
-                let modal = attach_permissions(
-                    termide_modal::InfoActionModal::new(modal_title, data.clone(), buttons)
-                        .with_selected_button(selected_button),
-                );
-                self.modal_request = Some((
-                    PendingAction::GitFileAction {
-                        file_path: file_path.clone(),
-                        repo_path: repo,
-                        is_staged: false, // File manager shows unstaged files
-                    },
-                    ActiveModal::InfoAction(Box::new(modal)),
-                ));
-            } else if is_symlink {
-                // Symlink without git actions — show "Follow symlink" button
+            if is_symlink {
+                // Symlink — show "Follow symlink" button
                 let target_path =
                     dunce::canonicalize(&file_path).unwrap_or_else(|_| file_path.clone());
                 let buttons = vec![
@@ -542,8 +559,9 @@ impl FileManager {
                     PendingAction::FollowSymlink { target_path },
                     ActiveModal::InfoAction(Box::new(modal)),
                 ));
-            } else if file_mode.is_some() {
-                // Regular file/dir with permissions editor
+            } else {
+                // Regular file/dir, with the permissions editor where there
+                // are permissions; changes to act on bring git buttons later.
                 let buttons = vec![ActionButton::new(t.git_action_close(), "close")];
                 let modal = attach_permissions(
                     termide_modal::InfoActionModal::new(modal_title, data.clone(), buttons)
@@ -554,12 +572,6 @@ impl FileManager {
                         file_path: file_path.clone(),
                     },
                     ActiveModal::InfoAction(Box::new(modal)),
-                ));
-            } else {
-                let modal = termide_modal::InfoModal::new(modal_title, data);
-                self.modal_request = Some((
-                    PendingAction::ClosePanel,
-                    ActiveModal::Info(Box::new(modal)),
                 ));
             }
 

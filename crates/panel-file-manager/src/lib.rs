@@ -24,7 +24,7 @@ mod vfs_state;
 use command_dispatch::build_fm_hotkey_table;
 use dir_load::{AsyncDirReloadResult, PendingDirLoad};
 use expansion::PendingExpand;
-pub use file_info::FileInfo;
+pub use file_info::{FileGitInfo, FileInfo, GIT_INFO_PLACEHOLDER};
 pub use file_search::ReplaceOutcome;
 use navigation::NavigationState;
 pub use operations::{is_database_file, is_raster_image, CreateOutcome};
@@ -119,6 +119,9 @@ pub struct FileManager {
     git_status_receiver: Option<mpsc::Receiver<GitStatusAsyncResult>>,
     /// Channel receiver for directory size calculation results (needs to be passed to AppState)
     pub dir_size_receiver: Option<mpsc::Receiver<DirSizeResult>>,
+    /// The git lines of the file info modal just requested, read on a
+    /// worker; the app takes it with the modal.
+    pub git_info_receiver: Option<mpsc::Receiver<file_info::FileGitInfo>>,
     /// Memo of the last directory whose immediate child count was read for the
     /// status bar: `(path, count)`. Avoids a `read_dir` on every redraw while
     /// the cursor stays on the same folder; refreshed when it moves.
@@ -329,6 +332,7 @@ impl FileManager {
             plugin_statuses: Default::default(),
             git_status_receiver: None,
             dir_size_receiver: None,
+            git_info_receiver: None,
             dir_item_count_memo: Default::default(),
             local_info_memo: Default::default(),
             dir_size_queue: VecDeque::new(),

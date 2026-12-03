@@ -249,6 +249,8 @@ pub struct AppState {
     pub pending_action: Option<PendingAction>,
     /// Receiver channel for background directory size calculation results
     pub dir_size_receiver: Option<mpsc::Receiver<DirSizeResult>>,
+    /// Receiver of the open file info modal's git lines, read on a worker
+    pub file_git_receiver: Option<mpsc::Receiver<termide_panel_file_manager::FileGitInfo>>,
     /// The agents' usage window's counting of the logs, and what it keeps.
     pub(crate) usage: crate::app::usage::UsageState,
     /// Viewer URL fetches in flight (`Ctrl+G` with an `http(s)://` address, a
@@ -463,6 +465,7 @@ impl AppState {
             queued_questions: std::collections::VecDeque::new(),
             pending_action: None,
             dir_size_receiver: None,
+            file_git_receiver: None,
             usage: crate::app::usage::UsageState::default(),
             view_fetches: Vec::new(),
             next_view_fetch_id: 0,
