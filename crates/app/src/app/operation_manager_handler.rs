@@ -346,59 +346,13 @@ impl App {
 
                                         // Something already there is asked about,
                                         // as for the first file: the rest of the
-                                        // batch goes on as a batch operation.
-                                        if batch_upload
-                                            .vfs_manager
-                                            .exists(&final_remote)
-                                            .recv()
-                                            .unwrap_or(false)
-                                        {
-                                            self.ask_about_upload_conflict(
-                                                batch_upload,
-                                                next_source,
-                                                &final_remote,
-                                            );
-                                        } else {
-                                            // Keep an exact copy of the next-file destination so
-                                            // the cancel-cleanup modal targets the right partial.
-                                            let next_remote_target = final_remote.clone();
-
-                                            // Create upload request for next file
-                                            let request =
-                                                termide_file_ops::OperationRequest::upload(
-                                                    next_source.clone(),
-                                                    final_remote,
-                                                );
-
-                                            // Update batch state
-                                            batch_upload.current_source = next_source;
-                                            batch_upload.current_remote_target =
-                                                Some(next_remote_target);
-
-                                            // Start upload for next file
-                                            match self.state.start_operation_now(
-                                                request,
-                                                batch_upload.vfs_manager.clone(),
-                                            ) {
-                                                Ok(next_id) => {
-                                                    // Put back for next tick
-                                                    batch_upload.operation_id = Some(next_id);
-                                                    self.state.batch.pending_upload =
-                                                        Some(batch_upload);
-                                                }
-                                                Err(e) => {
-                                                    log::error!(
-                                                        "Failed to start next upload: {}",
-                                                        e
-                                                    );
-                                                    self.state.close_modal();
-                                                    self.show_error_modal(
-                                                        termide_i18n::t()
-                                                            .op_upload_failed_fmt(&e.to_string()),
-                                                    );
-                                                }
-                                            }
-                                        }
+                                        // batch goes on as a batch operation. The
+                                        // server is asked in the background.
+                                        self.check_next_upload_destination(
+                                            batch_upload,
+                                            next_source,
+                                            final_remote,
+                                        );
                                     } else {
                                         // Failed to parse URL - abort
                                         self.state.close_modal();

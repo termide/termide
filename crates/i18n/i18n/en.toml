@@ -965,6 +965,7 @@ vault_move_bookmark_password = "The bookmark URL contains a password. Move it to
 vault_api_key_saved = "API key saved in the vault"
 vault_api_key_removed = "API key removed from the vault"
 status_vfs_resolving_link = "Resolving link..."
+status_resolving_destination = "Resolving destination..."
 status_vfs_loading = "Loading directory..."
 status_vfs_connected = "Connected"
 status_vfs_cancelled = "Connection cancelled"

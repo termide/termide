@@ -514,6 +514,7 @@ vault_move_bookmark_password = "Yer imi URL'si bir parola içeriyor. Parola kasa
 vault_api_key_saved = "API anahtarı kasaya kaydedildi"
 vault_api_key_removed = "API anahtarı kasadan kaldırıldı"
 status_vfs_resolving_link = "Bağlantı çözümleniyor..."
+status_resolving_destination = "Hedef belirleniyor..."
 status_vfs_loading = "Dizin yükleniyor..."
 status_vfs_connected = "Bağlandı"
 status_vfs_cancelled = "Bağlantı iptal edildi"

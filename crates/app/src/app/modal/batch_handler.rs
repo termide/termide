@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use super::super::App;
+use super::remote_destination::AfterResolve;
 use crate::state::{
     ActiveModal, BatchOperation, BatchOperationType, ConflictMode, PendingAction,
     PendingRemoteDelete, SourceLocation,
@@ -302,32 +303,32 @@ impl App {
         })
     }
 
-    /// Where on the server the item named `name` lands, and whether something
-    /// is there already, asked of the server. A renamed item goes into the
-    /// destination directory under its new name.
-    pub(in crate::app::modal) fn remote_item_destination(
-        &self,
-        target: &RemoteBatchTarget,
+    /// Find out in the background where on the server the item named
+    /// `name` lands, and whether something is there already; `then` carries
+    /// on. A renamed item goes into the destination directory under its
+    /// new name.
+    fn resolve_remote_item_destination(
+        &mut self,
+        manager: std::sync::Arc<termide_vfs::VfsManager>,
+        destination: VfsPath,
         operation: &BatchOperation,
         name: &str,
         renamed: bool,
-    ) -> (VfsPath, bool) {
+        then: AfterResolve,
+    ) {
         if renamed {
-            let dest = target.destination.join(name);
-            let exists = target.manager.exists(&dest).recv().unwrap_or(false);
-            return (dest, exists);
+            let dest = destination.join(name);
+            self.check_remote_dest_then(manager, dest, then);
+            return;
         }
-        self.resolve_remote_dest(
-            &target.destination,
-            name,
-            &operation.destination.to_string_lossy(),
-            operation.sources.len() > 1,
-            &target.manager,
-        )
+        let into_directory =
+            operation.sources.len() > 1 || operation.destination.to_string_lossy().ends_with('/');
+        self.resolve_remote_dest_then(manager, destination, name.to_string(), into_directory, then);
     }
 
     /// Copy or move the current item to a remote destination, asking first
-    /// when the server already has something under its name.
+    /// when the server already has something under its name. The server is
+    /// asked in the background, the batch waiting in `pending_action`.
     pub(in crate::app::modal) fn process_remote_batch_item(
         &mut self,
         mut operation: BatchOperation,
@@ -345,23 +346,40 @@ impl App {
             self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
             return;
         };
-        let (dest, exists) = self.remote_item_destination(&target, &operation, name, renamed);
-        if exists {
-            let shown = PathBuf::from(dest.to_url_string());
-            match self.settle_batch_conflict(operation, &source, &shown) {
-                Some(proceed) => operation = proceed,
-                None => return,
-            }
-        }
-        let is_move = operation.operation_type == BatchOperationType::Move;
-        let request = target.request(dest, is_move);
-        self.start_batch_sub_operation(request, target.manager, operation);
+        self.wait_for_remote_item_destination(operation, target, source, name, renamed, true);
+    }
+
+    /// Hold the batch in `pending_action` while the destination of its
+    /// current item is resolved; with `ask`, a taken name is then settled
+    /// as the batch's conflict mode says.
+    pub(in crate::app::modal) fn wait_for_remote_item_destination(
+        &mut self,
+        operation: BatchOperation,
+        target: RemoteBatchTarget,
+        source: PathBuf,
+        name: &str,
+        renamed: bool,
+        ask: bool,
+    ) {
+        self.resolve_remote_item_destination(
+            target.manager.clone(),
+            target.destination.clone(),
+            &operation,
+            name,
+            renamed,
+            AfterResolve::BatchItem {
+                target,
+                source,
+                ask,
+            },
+        );
+        self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
     }
 
     /// A batch item whose destination is taken: asks, or skips, as the
     /// batch's conflict mode says, and hands the batch back only when the
     /// item is to be overwritten.
-    fn settle_batch_conflict(
+    pub(in crate::app::modal) fn settle_batch_conflict(
         &mut self,
         mut operation: BatchOperation,
         source: &Path,

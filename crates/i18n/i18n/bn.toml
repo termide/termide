@@ -514,6 +514,7 @@ vault_move_bookmark_password = "বুকমার্ক URL-এ পাসওয
 vault_api_key_saved = "API কী ভল্টে সংরক্ষিত হয়েছে"
 vault_api_key_removed = "API কী ভল্ট থেকে সরানো হয়েছে"
 status_vfs_resolving_link = "লিঙ্ক খোঁজা হচ্ছে..."
+status_resolving_destination = "গন্তব্য খোঁজা হচ্ছে..."
 status_vfs_loading = "ডিরেক্টরি লোড হচ্ছে..."
 status_vfs_connected = "সংযুক্ত"
 status_vfs_cancelled = "সংযোগ বাতিল হয়েছে"

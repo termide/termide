@@ -155,6 +155,9 @@ pub struct FileManager {
     cached_vfs_timeout_secs: u64,
     /// VFS state for network filesystem support
     vfs: VfsState,
+    /// Work on this panel's server running elsewhere, shown in the title
+    /// with a spinner: where a copy or move lands is being found out.
+    busy_note: Option<String>,
     /// Whether panel is stale (collapsed, skipping background work)
     is_stale: bool,
     /// Whether to show hidden (dot) files
@@ -338,6 +341,7 @@ impl FileManager {
             vim_mode: false,
             cached_vfs_timeout_secs: 60, // Default, will be updated from config
             vfs,
+            busy_note: None,
             is_stale: false,
             show_hidden: true,
             file_search: None,
@@ -605,7 +609,10 @@ impl Panel for FileManager {
         };
 
         // Show spinner for VFS loading or git status loading
-        if self.vfs.is_loading() {
+        if let Some(note) = &self.busy_note {
+            let spinner = constants::spinner_frame();
+            format!("{} {} ({})", spinner, path, note)
+        } else if self.vfs.is_loading() {
             let spinner = constants::spinner_frame();
             format!("{} {}", spinner, path)
         } else if self.is_git_status_loading() {
@@ -1149,6 +1156,17 @@ impl FileManager {
         self.archive_password_for = None;
         self.navigation.prepare_for_going_down();
         self.vfs.enter_archive_with_password(archive, password);
+    }
+
+    /// Show (`Some`) or clear work on this panel's server that runs
+    /// elsewhere, in the title with a spinner.
+    pub fn set_busy_note(&mut self, note: Option<String>) {
+        self.busy_note = note;
+    }
+
+    /// The note [`Self::set_busy_note`] put up, if any.
+    pub fn busy_note(&self) -> Option<&str> {
+        self.busy_note.as_deref()
     }
 
     /// Reconnect the current remote path with a fresh session (drops the dead

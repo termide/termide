@@ -2030,6 +2030,7 @@ pub trait Translation: Send + Sync {
     fn vault_api_key_saved(&self) -> &str;
     fn vault_api_key_removed(&self) -> &str;
     fn status_vfs_resolving_link(&self) -> &str;
+    fn status_resolving_destination(&self) -> &str;
     fn status_vfs_loading(&self) -> &str;
     fn status_vfs_connected(&self) -> &str;
     fn status_vfs_cancelled(&self) -> &str;

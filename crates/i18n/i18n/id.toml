@@ -514,6 +514,7 @@ vault_move_bookmark_password = "URL bookmark berisi kata sandi. Pindahkan ke bra
 vault_api_key_saved = "Kunci API disimpan di brankas"
 vault_api_key_removed = "Kunci API dihapus dari brankas"
 status_vfs_resolving_link = "Menyelesaikan tautan..."
+status_resolving_destination = "Menentukan tujuan..."
 status_vfs_loading = "Memuat direktori..."
 status_vfs_connected = "Terhubung"
 status_vfs_cancelled = "Koneksi dibatalkan"

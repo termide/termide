@@ -513,6 +513,7 @@ vault_move_bookmark_password = "북마크 URL에 비밀번호가 들어 있습�
 vault_api_key_saved = "API 키를 보관함에 저장했습니다"
 vault_api_key_removed = "API 키를 보관함에서 제거했습니다"
 status_vfs_resolving_link = "링크 확인 중..."
+status_resolving_destination = "대상 확인 중..."
 status_vfs_loading = "디렉터리 불러오는 중..."
 status_vfs_connected = "연결됨"
 status_vfs_cancelled = "연결이 취소되었습니다"

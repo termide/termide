@@ -965,6 +965,7 @@ vault_move_bookmark_password = "URL закладки содержит парол
 vault_api_key_saved = "Ключ API сохранён в хранилище"
 vault_api_key_removed = "Ключ API удалён из хранилища"
 status_vfs_resolving_link = "Разрешение ссылки..."
+status_resolving_destination = "Определение места назначения..."
 status_vfs_loading = "Загрузка каталога..."
 status_vfs_connected = "Подключено"
 status_vfs_cancelled = "Подключение отменено"

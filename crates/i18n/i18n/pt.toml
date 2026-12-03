@@ -514,6 +514,7 @@ vault_move_bookmark_password = "A URL do favorito contém uma senha. Movê-la pa
 vault_api_key_saved = "Chave de API salva no cofre"
 vault_api_key_removed = "Chave de API removida do cofre"
 status_vfs_resolving_link = "Resolvendo link..."
+status_resolving_destination = "Resolvendo destino..."
 status_vfs_loading = "Carregando diretório..."
 status_vfs_connected = "Conectado"
 status_vfs_cancelled = "Conexão cancelada"

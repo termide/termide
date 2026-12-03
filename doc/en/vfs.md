@@ -294,6 +294,10 @@ panel. The transfer registers as an operation in the
   the name is free, so a name another client takes at the same moment
   is refused too. FTP cannot create that way: there the name is looked
   up first.
+- Before each file goes to a server, the server is asked whether the
+  destination is a folder and whether the name is taken. The screen
+  stays responsive meanwhile; the remote panel's title shows a spinner
+  and "Resolving destination..." until the server answers.
 
 A move within one connection is renamed on the server, not downloaded
 and uploaded again; on SMB within one share and on NFS within one

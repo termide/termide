@@ -513,6 +513,7 @@ vault_move_bookmark_password = "ブックマークの URL にパスワードが�
 vault_api_key_saved = "API キーを保管庫に保存しました"
 vault_api_key_removed = "API キーを保管庫から削除しました"
 status_vfs_resolving_link = "リンクを解決中..."
+status_resolving_destination = "宛先を確認中..."
 status_vfs_loading = "ディレクトリを読み込み中..."
 status_vfs_connected = "接続しました"
 status_vfs_cancelled = "接続をキャンセルしました"

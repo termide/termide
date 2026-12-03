@@ -108,6 +108,9 @@ pub struct App {
     /// Agents' checks of the files they changed, waiting for the language
     /// servers.
     lsp_checks: agent_panel::LspChecks,
+    /// Destinations on servers of copies and moves being resolved in the
+    /// background, and what waits for each.
+    destination_resolves: modal::DestinationResolves,
     /// The editor, terminal and agent panel last used, for the text the
     /// user hands an agent.
     snippet_sources: agent_panel::SnippetSources,
@@ -274,6 +277,7 @@ impl App {
             debug_revealed: None,
             debug_waiters: Vec::new(),
             lsp_checks: Default::default(),
+            destination_resolves: Default::default(),
             snippet_sources: Default::default(),
             debug_terminal_pid: None,
             debug_last_launch: None,
@@ -363,6 +367,7 @@ impl App {
             debug_revealed: None,
             debug_waiters: Vec::new(),
             lsp_checks: Default::default(),
+            destination_resolves: Default::default(),
             snippet_sources: Default::default(),
             debug_terminal_pid: None,
             debug_last_launch: None,
@@ -1386,6 +1391,7 @@ impl App {
             self.poll_operation_manager();
             self.check_remote_move_deletes();
             self.check_remote_stats();
+            self.check_destination_resolves();
             self.check_batch_size_scan();
 
             // Sync active operations data to the operations panel
