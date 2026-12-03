@@ -1084,6 +1084,7 @@ git_revert_all_confirm = "Все незафиксированные измене
 panel_image = "Изображение"
 resource_cpu_top_title = "CPU — Топ процессов"
 resource_disk_title = "Дисковое пространство"
+resource_loading = "Загрузка…"
 resource_disk_free = "свободно"
 resource_disk_used = "занято"
 resource_disk_total = "всего"

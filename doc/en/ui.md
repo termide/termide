@@ -420,6 +420,10 @@ stays live, and the status bar names it before those indicators:
 any other work running beside it as `+N`. Pressing the same action again
 while it runs does nothing.
 
+The resource windows (network, CPU/RAM, disks) gather their figures in the
+background: a window opened before the first reading shows a loading line
+and fills in when it lands.
+
 ### Disk Space Indicator
 
 The status bar shows disk space information on the right side in the format: `DEVICE used/totalGB (usage%)` with color coding based on usage level:

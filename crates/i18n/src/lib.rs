@@ -2148,6 +2148,7 @@ pub trait Translation: Send + Sync {
     fn resource_cpu_top_title(&self) -> &str;
     fn resource_ram_top_title(&self) -> &str;
     fn resource_disk_title(&self) -> &str;
+    fn resource_loading(&self) -> &str;
     fn resource_disk_free(&self) -> &str;
     fn resource_disk_used(&self) -> &str;
     fn resource_disk_total(&self) -> &str;

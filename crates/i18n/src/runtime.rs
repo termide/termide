@@ -1278,6 +1278,7 @@ impl Translation for RuntimeTranslation {
         resource_cpu_top_title,
         resource_ram_top_title,
         resource_disk_title,
+        resource_loading,
         resource_disk_free,
         resource_disk_used,
         resource_disk_total,
