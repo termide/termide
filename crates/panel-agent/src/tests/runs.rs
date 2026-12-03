@@ -1,6 +1,7 @@
 //! Runs: the bell, turns, the model and its context window, the live footer, compaction, scrolling and the reasoning chip.
 
 use super::*;
+use termide_agent_core::Refit;
 
 #[test]
 fn a_finished_run_asks_for_attention_until_the_panel_is_shown_focused() {
@@ -953,8 +954,10 @@ fn a_model_that_cannot_be_asked_to_reason_has_no_chip() {
     assert!(panel.handle_status_action(REASONING_ACTION).is_empty());
 }
 
-/// A run that never ends, taking model switches for its next step.
-struct Running(Arc<Mutex<Vec<ModelSpec>>>);
+/// A run that never ends, taking model switches and refits for its next
+/// step.
+#[derive(Default)]
+struct Running(Arc<Mutex<Vec<ModelSpec>>>, Arc<Mutex<Vec<Option<Refit>>>>);
 
 impl Backend for Running {
     fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
@@ -975,6 +978,9 @@ impl Backend for Running {
         self.0.lock().unwrap().push(model);
         Ok(())
     }
+    fn set_refit(&self, refit: Option<Refit>) {
+        self.1.lock().unwrap().push(refit);
+    }
     fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
         Err(PromptError::Busy)
     }
@@ -984,6 +990,56 @@ impl Backend for Running {
     fn into_agent(self: Box<Self>) -> Option<Agent> {
         None
     }
+}
+
+/// Another agent picked during a run takes over at the run's next step:
+/// its prompt and tools go with a refit taken whatever becomes of the
+/// cache, its model and mode with them, the chip saying it waits until then.
+#[test]
+fn an_agent_picked_during_a_run_takes_over_from_the_next_step() {
+    let mut panel = panel(vec![]);
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    let running = Running::default();
+    let (asked, refits) = (Arc::clone(&running.0), Arc::clone(&running.1));
+    panel.runtime = Box::new(running);
+    panel.apply(AgentEvent::AgentStart);
+
+    assert!(panel.switch_agent("review"));
+    assert_eq!(panel.agent, "review");
+    assert_eq!(chip(&panel, AGENT_ACTION), "→ review");
+    assert_eq!(chip(&panel, MODEL_ACTION), "→ big");
+    assert_eq!(asked.lock().unwrap().last().unwrap().id, "big");
+    assert_eq!(panel.mode.get(), Mode::Edit);
+    let said = notices(&panel);
+    assert!(
+        said.iter()
+            .any(|n| n == "agent: review — from the next step"),
+        "{said:?}"
+    );
+    let refit = refits.lock().unwrap().last().cloned().flatten();
+    let refit = refit.expect("the new agent's prompt is handed over");
+    assert!(refit.now, "taken at the next step, not at a cache loss");
+    assert_eq!(refit.system_prompt, "You review diffs.");
+    // The panel still shows what the run has until it takes it.
+    assert_ne!(panel.system_prompt, "You review diffs.");
+
+    // The step that takes it up ends the wait.
+    panel.apply(AgentEvent::Refitted { id: refit.id });
+    assert_eq!(chip(&panel, AGENT_ACTION), "review");
+    assert_eq!(panel.system_prompt, "You review diffs.");
+
+    // One the run ends before reaching waits no longer: the panel hands
+    // it over itself once the run is over.
+    assert!(panel.switch_agent("default"));
+    assert_eq!(chip(&panel, AGENT_ACTION), "→ default");
+    panel.apply(AgentEvent::AgentEnd);
+    assert_eq!(chip(&panel, AGENT_ACTION), "default");
+    assert!(panel.context_stale);
 }
 
 #[test]
@@ -996,7 +1052,7 @@ fn a_switch_picked_during_a_run_shows_as_waiting_until_its_step() {
         images: Vec::new(),
     });
     let asked = Arc::new(Mutex::new(Vec::new()));
-    panel.runtime = Box::new(Running(Arc::clone(&asked)));
+    panel.runtime = Box::new(Running(Arc::clone(&asked), Arc::default()));
     panel.apply(AgentEvent::AgentStart);
     assert_eq!(chip(&panel, MODEL_ACTION), "m");
 

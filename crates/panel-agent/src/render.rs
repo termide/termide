@@ -386,6 +386,15 @@ impl AgentPanel {
         }
     }
 
+    /// The Agent chip: the agent, marked `→` while a run in flight has not
+    /// reached the step it switches to it at.
+    fn agent_chip(&self) -> String {
+        match &self.running_agent {
+            Some(running) if *running != self.agent => format!("{PENDING_MARK}{}", self.agent),
+            _ => self.agent.clone(),
+        }
+    }
+
     /// The Model chip: the model, marked `→` while a run in flight has not
     /// reached the step it switches to it at.
     fn model_chip(&self) -> String {
@@ -1294,7 +1303,7 @@ impl AgentPanel {
         let mut segments = vec![
             StatusSegment::new(" ", SegmentKind::Label),
             StatusSegment::clickable(t.agent_chip_agent(), SegmentKind::Label, AGENT_ACTION),
-            StatusSegment::clickable(self.agent.clone(), SegmentKind::Active, AGENT_ACTION),
+            StatusSegment::clickable(self.agent_chip(), SegmentKind::Active, AGENT_ACTION),
         ];
         if self.external {
             // An external agent has its own model and permission model, unless

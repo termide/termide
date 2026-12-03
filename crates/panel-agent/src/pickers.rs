@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use termide_agent_core::{
-    BackendOption, Mode, ModelInfo, ModelSpec, Reconnect, ReviewerSetup, ThinkingLevel,
-    MODEL_OPTION,
+    BackendOption, Mode, ModelInfo, ModelSpec, PromptError, Reconnect, ReviewerSetup,
+    ThinkingLevel, MODEL_OPTION,
 };
 use termide_core::{InputAction, PanelEvent, SelectAction};
 
@@ -451,8 +451,9 @@ impl AgentPanel {
     }
 
     /// Continue the session as another agent: its prompt and tools, and its
-    /// model and mode when the definition names them. Refused while a run
-    /// is in flight.
+    /// model and mode when the definition names them. A run of the built-in
+    /// loop in flight takes them at its next step; a switch to or from an
+    /// external agent is refused while one is.
     pub(crate) fn switch_agent(&mut self, name: &str) -> bool {
         if name == self.agent {
             return true;
@@ -511,11 +512,23 @@ impl AgentPanel {
         };
         let tools = profile.tools.clone();
         let worker_model = model.clone();
-        if let Err(error) = self.runtime.update(Box::new(move |agent| {
+        let update = self.runtime.update(Box::new(move |agent| {
             agent.set_system_prompt(prompt);
             *agent.tools_mut() = tools;
             agent.set_model(worker_model);
-        })) {
+        }));
+        // A run in flight takes the agent at its next step.
+        let in_run = matches!(update, Err(PromptError::Busy));
+        if in_run && model.id != self.model.id {
+            if let Err(error) = self.runtime.set_model(model.clone()) {
+                self.notice(
+                    termide_i18n::t().agent_notice_cannot_switch_agent_fmt(&error.to_string()),
+                    NoticeKind::Warn,
+                );
+                return false;
+            }
+        }
+        if let Err(error) = update.or_else(|error| if in_run { Ok(()) } else { Err(error) }) {
             self.notice(
                 termide_i18n::t().agent_notice_cannot_switch_agent_fmt(&error.to_string()),
                 NoticeKind::Warn,
@@ -533,9 +546,7 @@ impl AgentPanel {
                 }
             }
         }
-        self.model = model;
-        self.system_prompt = profile.system_prompt;
-        self.tools = profile.tools;
+        self.queue_model(model, in_run);
         self.late_tools = profile.late_tools;
         self.waiting_tools.clear();
         self.leaving_tools.clear();
@@ -544,9 +555,6 @@ impl AgentPanel {
         self.mcp_arrived.clear();
         self.offered_tools = profile.offered;
         self.offered_skills = profile.skills;
-        self.context_off = self.toolset_off.clone();
-        self.sync_blocked();
-        self.restage_refit();
         if let Some(session) = &mut self.session {
             if let Err(error) = session.append_agent_change(name) {
                 log::warn!("agent session write failed: {error}");
@@ -558,12 +566,29 @@ impl AgentPanel {
             self.catalog.set_mode(mode);
             self.log_mode(mode);
         }
+        let t = termide_i18n::t();
+        if in_run {
+            // The run keeps the prompt and tools it has until its next step
+            // takes the refit, which carries the new agent's whatever
+            // becomes of the cache; at the run's end the panel hands them
+            // over itself.
+            if self.running_agent.is_none() {
+                self.running_agent = Some(self.agent.clone());
+            }
+            self.agent = name.to_string();
+            self.context_stale = true;
+            self.restage_refit();
+            self.notice(t.agent_notice_agent_next_step_fmt(name), NoticeKind::Info);
+            return true;
+        }
+        self.system_prompt = profile.system_prompt;
+        self.tools = profile.tools;
+        self.context_off = self.toolset_off.clone();
+        self.sync_blocked();
+        self.restage_refit();
         self.agent = name.to_string();
         if !self.is_fresh() {
-            self.notice(
-                termide_i18n::t().agent_notice_agent_fmt(name),
-                NoticeKind::Info,
-            );
+            self.notice(t.agent_notice_agent_fmt(name), NoticeKind::Info);
         }
         true
     }

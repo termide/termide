@@ -226,6 +226,7 @@ impl AgentPanel {
                 self.leaving_tools.clear();
                 self.context_off = self.toolset_off.clone();
                 self.context_stale = false;
+                self.running_agent = None;
                 self.sync_blocked();
                 self.withdraw_refit();
             }
@@ -248,7 +249,9 @@ impl AgentPanel {
         if self.external {
             return;
         }
-        if self.toolset_off == self.context_off {
+        // An agent picked during the run is handed over whatever the
+        // session switched off.
+        if self.toolset_off == self.context_off && self.running_agent.is_none() {
             if !self.staged_refits.is_empty() {
                 self.runtime.set_refit(None);
             }
@@ -263,6 +266,7 @@ impl AgentPanel {
             id,
             system_prompt: self.worker_prompt(&system_prompt),
             tools: tools.clone(),
+            now: self.running_agent.is_some(),
         }));
         // The agent may have taken an earlier one just before this replaced
         // it, so the few before stay known until one is reported taken.
@@ -294,6 +298,8 @@ impl AgentPanel {
         };
         let staged = self.staged_refits.remove(at);
         self.staged_refits.retain(|other| other.id > id);
+        // Each refit set aside since an agent was picked carries that agent.
+        self.running_agent = None;
         // MCP tools that came or went after it was set aside are still to be
         // handed over; those it brought or dropped are done.
         self.waiting_tools

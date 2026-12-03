@@ -1,0 +1,34 @@
+# Another agent picked while the mock model's task waits on its permission
+# card: the run goes on, the Agent and Model chips show the pick after an
+# arrow until the next step takes over as that agent, on its model. The
+# agent is the user's, written before termide starts.
+size 200x36
+setup "d=\"$TERMIDE_CONFIG/ai/agents/reviewer\"; mkdir -p \"$d\" && printf -- '---\ndescription: Reviews the stock scripts\nmodel: spare-model\n---\nYou review the stock scripts.\n' > \"$d/AGENT.md\""
+mock-llm
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+type "flag critical low-stock items in the reorder report"
+key Enter
+wait "Agent wants to run shell" 20
+# The Agent chip opens the picker during the run, not a refusal.
+click "Agent: default" -1
+wait "reviewer · Reviews the stock scripts" 10
+# default, reviewer: the cursor starts on the first.
+key Down Enter
+wait "Agent: → reviewer"
+expect "Model: → spare-model"
+expect "agent: reviewer — from the next step"
+expect-not "agent is busy"
+snapshot waiting
+# The card answered, the next step runs as the reviewer and the marks go.
+type "1"
+mock-llm-asked spare-model 20
+wait "Agent: reviewer" 20
+expect "Model: spare-model"
+wait "Want me to highlight critical rows" 30
+wait-gone "[■]" 15
+snapshot done
+quit

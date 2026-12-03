@@ -100,6 +100,8 @@ then: the card asking when, the session going on in Codex once the task is
 over), `agent-failure-other-connection` (a connection whose key the mock
 model refuses: the failure card's **Another connection…** opening the list,
 `Esc` there keeping the card, the connection picked taking the request),
+`agent-switch-agent-mid-run` (a user's agent picked the same way during the
+task, its next step asking for the model it names),
 `agent-theme-switch` (the same task's finished
 transcript staying whole through the Themes menu's previews of light and
 dark themes and the one kept), `agent-rule-scopes` (the same task's edit card

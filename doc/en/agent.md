@@ -2363,6 +2363,12 @@ log; define those agents in the configuration's `agents/`.
 Switching agents mid-session swaps the prompt and the tools for the next
 request; the model and the mode change only when the definition names them,
 and the session log records the switch, as it does for the **Model** chip.
+During a run of termide's own loop the switch applies from the run's next
+step, like a model's: the Agent chip shows the new agent after an arrow,
+`→ review`, until then, and the notice says `— from the next step`. That step
+starts the prompt cache anew, the new prompt and tools being another
+conversation start to the model. A switch to or from an external agent
+restarts the agent, so it waits until you stop the run or it ends.
 A reopened session comes back as the agent it last ran as, and a saved layout
 remembers it too.
 

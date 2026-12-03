@@ -1015,6 +1015,10 @@ pub struct AgentPanel {
     running_connection: Option<String>,
     /// The number the last connection switch was handed over under.
     reconnect_seq: u64,
+    /// The agent a run in flight still runs as while one picked during it
+    /// waits for the next step; `None` once the run took it
+    /// ([`AgentEvent::Refitted`]) or ended.
+    running_agent: Option<String>,
     /// A connection the session restarts on once the run in flight is over:
     /// one the loop cannot move to where it stands (a CLI agent's, or the
     /// built-in loop's from one).
@@ -1560,6 +1564,7 @@ impl AgentPanel {
             refit_seq: 0,
             running_connection: None,
             reconnect_seq: 0,
+            running_agent: None,
             deferred_connection: None,
             connection_ask: None,
             retry_after_switch: false,

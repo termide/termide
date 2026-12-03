@@ -98,7 +98,7 @@ impl std::fmt::Debug for Reconnect {
 /// The system prompt and tools the agent is to run on once its prompt cache
 /// is lost anyway — at a compaction, or on a switch to another model — so
 /// that what the user switched off leaves the context without costing the
-/// cache. Until then the agent keeps what it has.
+/// cache. Until then the agent keeps what it has — unless it is `now`.
 #[derive(Clone)]
 pub struct Refit {
     /// The setter's own number for it, given back in
@@ -106,6 +106,9 @@ pub struct Refit {
     pub id: u64,
     pub system_prompt: String,
     pub tools: ToolRegistry,
+    /// Taken at the next step whatever becomes of the cache: another
+    /// agent's prompt and tools, picked knowing the cache goes with them.
+    pub now: bool,
 }
 
 impl std::fmt::Debug for Refit {
@@ -114,6 +117,7 @@ impl std::fmt::Debug for Refit {
             .field("id", &self.id)
             .field("system_prompt", &self.system_prompt.len())
             .field("tools", &self.tools.len())
+            .field("now", &self.now)
             .finish()
     }
 }
@@ -201,6 +205,11 @@ impl QueueHandle {
 
     fn take_refit(&self) -> Option<Refit> {
         self.lock().refit.take()
+    }
+
+    /// Whether the refit waiting is one to take at the next step.
+    fn refit_now(&self) -> bool {
+        self.lock().refit.as_ref().is_some_and(|refit| refit.now)
     }
 
     /// Have the next step run on another connection: the loop takes
@@ -1389,9 +1398,9 @@ impl Agent {
         for message in pending {
             self.push(Message::User(message), emit);
         }
-        // A connection, model or reasoning level picked during the run
-        // applies from here; another endpoint or model has no cache of this
-        // prompt, so a refit goes with it.
+        // A connection, model, reasoning level or agent picked during the
+        // run applies from here; another endpoint or model has no cache of
+        // this prompt, so a refit goes with it.
         let before = self.model.id.clone();
         let reconnected = match self.queues.take_reconnect() {
             Some(reconnect) => {
@@ -1409,6 +1418,9 @@ impl Agent {
             if reconnected || self.model.id != before {
                 self.take_up_refit(emit);
             }
+        }
+        if self.queues.refit_now() {
+            self.take_up_refit(emit);
         }
 
         if should_compact(&self.messages, self.model.context_window, &self.compaction) {
@@ -2327,6 +2339,8 @@ pub(crate) mod test_support {
         pub thinking_seen: Mutex<Vec<ThinkingLevel>>,
         /// The reasoning levels it says the model accepts.
         pub levels: Vec<ThinkingLevel>,
+        /// The system prompt each call went out with.
+        pub prompts_seen: Mutex<Vec<String>>,
     }
 
     impl ScriptedProvider {
@@ -2363,6 +2377,10 @@ pub(crate) mod test_support {
                 seen.len() - 1
             };
             self.thinking_seen.lock().unwrap().push(request.thinking);
+            self.prompts_seen
+                .lock()
+                .unwrap()
+                .push(request.system_prompt.to_string());
             if self.cancel_on_call == Some(call_index) {
                 cancel.cancel();
             }

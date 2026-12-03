@@ -2200,7 +2200,57 @@ fn refit_without_tools() -> Refit {
         id: 7,
         system_prompt: "refitted".into(),
         tools: ToolRegistry::new(),
+        now: false,
     }
+}
+
+/// Hands the loop another agent's prompt while its tool call runs, as the
+/// panel does when the user picks an agent in the middle of a run.
+struct AgentSwitchMidRun {
+    queues: QueueHandle,
+    refit: Option<Refit>,
+}
+
+impl Hooks for AgentSwitchMidRun {
+    fn before_tool_call(&mut self, _call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
+        if let Some(refit) = self.refit.take() {
+            self.queues.set_refit(Some(refit));
+        }
+        ToolDecision::Allow
+    }
+}
+
+#[test]
+fn an_agent_picked_mid_run_answers_from_the_next_step() {
+    let (mut agent, provider) = agent(
+        ScriptedProvider::new(vec![
+            tool_reply(
+                vec![("c1", "echo", json!({ "text": "ping" }))],
+                StopReason::ToolUse,
+            ),
+            text_reply("as the other agent"),
+        ]),
+        echo_tools(),
+    );
+    agent.set_system_prompt("original");
+    let mut hooks = AgentSwitchMidRun {
+        queues: agent.queues(),
+        // Same model, same endpoint: the cache would stay, yet the agent
+        // picked takes over at the next step.
+        refit: Some(Refit {
+            now: true,
+            ..refit_without_tools()
+        }),
+    };
+    let events = collect(&mut agent, "go", &mut hooks);
+    assert_eq!(
+        *provider.prompts_seen.lock().unwrap(),
+        vec!["original".to_string(), "refitted".to_string()]
+    );
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, AgentEvent::Refitted { id: 7 })));
+    assert!(agent.tools_mut().is_empty());
 }
 
 fn echo_tools() -> ToolRegistry {

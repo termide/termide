@@ -126,6 +126,7 @@ impl AgentPanel {
                 // start: nothing waits any longer.
                 self.running_model = None;
                 self.running_connection = None;
+                self.running_agent = None;
                 // An external agent's own `/compact` is a run of its own.
                 self.fork_compacted();
                 // A settings change asked for during the run is taken now that

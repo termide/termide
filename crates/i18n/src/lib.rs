@@ -1317,6 +1317,7 @@ pub trait Translation: Send + Sync {
     fn agent_toolset_note_new_session(&self) -> &str;
     fn agent_notice_no_agent_fmt(&self, name: &str) -> String;
     fn agent_notice_agent_fmt(&self, name: &str) -> String;
+    fn agent_notice_agent_next_step_fmt(&self, name: &str) -> String;
     fn agent_notice_cannot_switch_agent_fmt(&self, error: &str) -> String;
     fn agent_notice_cannot_switch_model_fmt(&self, error: &str) -> String;
     fn agent_notice_cannot_change_reasoning_fmt(&self, error: &str) -> String;
