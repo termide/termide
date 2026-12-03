@@ -511,12 +511,9 @@ impl App {
 
         // The server's time before the download, so a change made there
         // while the file is open — or while it downloads — is asked about
-        // before a save overwrites it.
-        let remote_mtime = vfs_manager
-            .metadata(&vfs_path)
-            .recv()
-            .ok()
-            .and_then(|metadata| metadata.modified);
+        // before a save overwrites it. Asked ahead of the download, and
+        // read once it answers: the download does not wait for it.
+        let remote_stat = vfs_manager.metadata(&vfs_path);
 
         // Create download request via OperationManager
         let request =
@@ -542,7 +539,7 @@ impl App {
                     temp_path,
                     config: self.state.editor_config(),
                     vfs_manager,
-                    remote_mtime,
+                    remote_stat,
                 });
 
                 // Open operations panel to show progress

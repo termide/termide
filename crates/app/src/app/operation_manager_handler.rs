@@ -228,6 +228,15 @@ impl App {
                                 self.state.pending_editor_download.take()
                             {
                                 if pending_download.operation_id == id {
+                                    // The server's time, when it has
+                                    // answered; else it comes later.
+                                    let (remote_mtime, late_stat) =
+                                        match pending_download.remote_stat.poll() {
+                                            Some(result) => {
+                                                (result.ok().and_then(|m| m.modified), None)
+                                            }
+                                            None => (None, Some(pending_download.remote_stat)),
+                                        };
                                     let (size, mtime) =
                                         match std::fs::metadata(&pending_download.temp_path) {
                                             Ok(meta) => (meta.len(), meta.modified().ok()),
@@ -241,12 +250,19 @@ impl App {
                                         Ok(mut editor) => {
                                             editor.set_file_state(FileState::from_remote(
                                                 pending_download.remote_path.clone(),
-                                                pending_download.temp_path,
+                                                pending_download.temp_path.clone(),
                                                 mtime,
                                                 size,
-                                                pending_download.remote_mtime,
+                                                remote_mtime,
                                             ));
                                             editor.set_vfs_manager(pending_download.vfs_manager);
+                                            if let Some(stat) = late_stat {
+                                                self.state.remote_stats.push(
+                                                    pending_download.temp_path.clone(),
+                                                    crate::remote_stats::StatThen::Rebase,
+                                                    || Some(stat),
+                                                );
+                                            }
 
                                             if let Some(lsp) = &mut self.state.lsp_manager {
                                                 editor.init_lsp(lsp);
