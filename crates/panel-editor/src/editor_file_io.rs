@@ -232,36 +232,16 @@ impl Editor {
         }
     }
 
-    /// The server's modification time of the remote file now, asked of the
-    /// server (blocking); `None` for a local file or when it cannot tell.
-    fn server_mtime(&self) -> Option<std::time::SystemTime> {
+    /// Start asking the server for the remote file's metadata, its
+    /// modification time above all, without waiting for the answer; `None`
+    /// for a local file. Before an upload the time tells whether the file
+    /// changed on the server since it was downloaded or last uploaded
+    /// ([`Self::remote_mtime`]); after one it is the next check's base
+    /// ([`Self::set_remote_mtime`]).
+    pub fn start_server_stat(&self) -> Option<termide_vfs::VfsOperation<termide_vfs::VfsMetadata>> {
         let vfs = self.vfs_manager.as_ref()?;
         let path = self.file_state.remote_path()?;
-        match vfs.metadata(path).recv() {
-            Ok(metadata) => metadata.modified,
-            Err(error) => {
-                log::warn!("cannot stat {} on the server: {error}", path.log_safe_key());
-                None
-            }
-        }
-    }
-
-    /// Before an upload: the server's modification time when the remote
-    /// file changed there since it was downloaded or last uploaded, to ask
-    /// the user before overwriting it. `None` when it did not, or when
-    /// either time is unknown — a file gone from the server is written anew.
-    pub fn remote_changed_on_server(&self) -> Option<std::time::SystemTime> {
-        let recorded = self.file_state.remote_mtime?;
-        self.server_mtime().filter(|now| *now != recorded)
-    }
-
-    /// After a successful upload: the server's new modification time is
-    /// the base of the next save's check.
-    pub fn refresh_remote_mtime(&mut self) {
-        if self.file_state.is_remote() {
-            let mtime = self.server_mtime();
-            self.file_state.update_remote_mtime(mtime);
-        }
+        Some(vfs.metadata(path))
     }
 
     /// Clear external change detected flag (after successful remote upload)
@@ -426,24 +406,34 @@ mod tests {
     }
 
     #[test]
-    fn a_remote_file_changed_on_the_server_is_noticed_before_upload() {
+    fn the_server_is_asked_for_the_remote_files_time_without_waiting() {
         let dir = tempfile::tempdir().unwrap();
         let (mut editor, server) = remote_editor(dir.path());
-        assert_eq!(editor.remote_changed_on_server(), None);
+        let server_time = |editor: &Editor| {
+            editor
+                .start_server_stat()
+                .expect("a remote editor asks the server")
+                .recv()
+                .unwrap()
+                .modified
+        };
+        assert_eq!(server_time(&editor), editor.remote_mtime());
 
         std::fs::write(&server, "someone else\n").unwrap();
         set_mtime(&server, SystemTime::now() - Duration::from_secs(3600));
-        let changed = editor.remote_changed_on_server();
-        assert!(changed.is_some());
+        let changed = server_time(&editor);
+        assert_ne!(changed, editor.remote_mtime());
 
-        // Overwrite chosen: the server's time is the new base.
+        // Overwrite chosen, or an upload done: the server's time is the
+        // new base.
         editor.set_remote_mtime(changed);
-        assert_eq!(editor.remote_changed_on_server(), None);
+        assert_eq!(server_time(&editor), editor.remote_mtime());
 
-        // After an upload the server's new time is taken.
-        set_mtime(&server, SystemTime::now());
-        editor.refresh_remote_mtime();
-        assert_eq!(editor.remote_changed_on_server(), None);
+        // A local file has no server to ask.
+        let local = dir.path().join("local.txt");
+        std::fs::write(&local, "here\n").unwrap();
+        let local = Editor::open_file_with_config(local, Default::default()).unwrap();
+        assert!(local.start_server_stat().is_none());
     }
 
     #[test]

@@ -512,6 +512,7 @@ vault_move_bookmark_password = "La URL del marcador contiene una contraseña. ¿
 vault_api_key_saved = "Clave API guardada en el almacén"
 vault_api_key_removed = "Clave API quitada del almacén"
 status_vfs_resolving_link = "Resolviendo enlace..."
+status_resolving_destination = "Resolviendo destino..."
 status_vfs_loading = "Cargando directorio..."
 status_vfs_connected = "Conectado"
 status_vfs_cancelled = "Conexión cancelada"

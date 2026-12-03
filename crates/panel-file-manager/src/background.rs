@@ -16,6 +16,11 @@ impl FileManager {
 
         let mut events = Vec::new();
 
+        // Keep the title's spinner turning.
+        if self.busy_note.is_some() && !self.is_stale {
+            events.push(PanelEvent::NeedsRedraw);
+        }
+
         // Drain any tree-expand list_dir operations that have resolved.
         if self.poll_pending_expansions() {
             events.push(PanelEvent::NeedsRedraw);

@@ -15,6 +15,10 @@ impl App {
         if self.state.has_pending_operations() {
             return;
         }
+        // The batch waits for the server to say where its item goes.
+        if self.destination_resolves.holds_batch() {
+            return;
+        }
 
         // Proceed once Operations-panel batch tracking has been set up.
         if self.state.batch.tracking_id.is_some() {

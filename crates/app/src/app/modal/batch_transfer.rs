@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use super::super::App;
 use super::batch_handler::{make_copy_or_move_request, name_is_not_utf8, source_name};
+use super::remote_destination::AfterResolve;
 use crate::state::{
     ActiveModal, BatchOperation, BatchOperationType, PendingAction, SourceLocation,
 };
@@ -192,8 +193,6 @@ impl App {
         sources: Vec<PathBuf>,
         remote_url: &str,
     ) -> Result<()> {
-        use crate::state::OperationType;
-
         if sources.is_empty() {
             return Ok(());
         }
@@ -234,21 +233,41 @@ impl App {
         // (user URL may omit username/port that were resolved from SSH config)
         let remote_path = Self::vfs_path_with_connection(&connected_path, remote_path.path);
 
+        // Where the first file lands is asked of the server in the
+        // background; `continue_upload_operation` carries on.
+        let src_name = source_name(&sources[0]);
+        let into_directory = sources.len() > 1 || remote_url.ends_with('/');
+        self.resolve_remote_dest_then(
+            vfs_manager.clone(),
+            remote_path,
+            src_name,
+            into_directory,
+            AfterResolve::FirstUpload {
+                operation_type,
+                sources,
+                remote_url: remote_url.to_string(),
+                vfs_manager,
+            },
+        );
+        Ok(())
+    }
+
+    /// The first file of an upload from the local disk, its destination on
+    /// the server resolved: ask about a taken name, or start the upload.
+    pub(in crate::app::modal) fn continue_upload_operation(
+        &mut self,
+        operation_type: BatchOperationType,
+        sources: Vec<PathBuf>,
+        remote_url: &str,
+        vfs_manager: std::sync::Arc<termide_vfs::VfsManager>,
+        final_remote: VfsPath,
+        dest_exists: bool,
+    ) {
+        use crate::state::OperationType;
+
         let is_move = operation_type == BatchOperationType::Move;
         let total_files = sources.len();
-
-        // Start with the first file (clone to avoid borrow issues)
         let source = sources[0].clone();
-        let src_name = source_name(&source);
-
-        // Determine final remote destination path using VFS stat
-        let (final_remote, dest_exists) = self.resolve_remote_dest(
-            &remote_path,
-            &src_name,
-            remote_url,
-            sources.len() > 1,
-            &vfs_manager,
-        );
 
         if dest_exists {
             // Show conflict modal
@@ -263,7 +282,7 @@ impl App {
                     .with_source_location(SourceLocation::Local),
             });
             self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
-            return Ok(());
+            return;
         }
 
         // Determine operation type for display
@@ -322,8 +341,6 @@ impl App {
                 self.show_error_modal(termide_i18n::t().op_upload_failed_fmt(&e.to_string()));
             }
         }
-
-        Ok(())
     }
 
     /// A file of a batch upload whose name is taken on the server: the rest
@@ -359,6 +376,56 @@ impl App {
         self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
     }
 
+    /// The next file of a batch upload, the one before it done: ask the
+    /// server in the background whether `final_remote` is taken, then ask
+    /// about it or upload.
+    pub(in crate::app) fn check_next_upload_destination(
+        &mut self,
+        upload: crate::state::PendingBatchUpload,
+        next_source: PathBuf,
+        final_remote: VfsPath,
+    ) {
+        self.check_remote_dest_then(
+            upload.vfs_manager.clone(),
+            final_remote,
+            AfterResolve::NextUpload {
+                upload,
+                next_source,
+            },
+        );
+    }
+
+    /// Upload the next file of a batch upload to `final_remote`, free.
+    pub(in crate::app::modal) fn start_next_batch_upload(
+        &mut self,
+        mut upload: crate::state::PendingBatchUpload,
+        next_source: PathBuf,
+        final_remote: VfsPath,
+    ) {
+        // Keep an exact copy of the next-file destination so the
+        // cancel-cleanup modal targets the right partial.
+        let next_remote_target = final_remote.clone();
+        let request = OperationRequest::upload(next_source.clone(), final_remote);
+        upload.current_source = next_source;
+        upload.current_remote_target = Some(next_remote_target);
+
+        match self
+            .state
+            .start_operation_now(request, upload.vfs_manager.clone())
+        {
+            Ok(next_id) => {
+                // Put back for the next file
+                upload.operation_id = Some(next_id);
+                self.state.batch.pending_upload = Some(upload);
+            }
+            Err(e) => {
+                log::error!("Failed to start next upload: {}", e);
+                self.state.close_modal();
+                self.show_error_modal(termide_i18n::t().op_upload_failed_fmt(&e.to_string()));
+            }
+        }
+    }
+
     /// Start a remote-to-remote copy/move on the same server.
     ///
     /// Sources are server-side absolute paths (from `get_selected_paths()` where
@@ -373,8 +440,6 @@ impl App {
         vfs_manager: std::sync::Arc<termide_vfs::VfsManager>,
         vfs_current_path: termide_vfs::VfsPath,
     ) -> Result<()> {
-        use crate::state::OperationType;
-
         if sources.is_empty() {
             return Ok(());
         }
@@ -400,22 +465,48 @@ impl App {
             return Ok(());
         }
 
-        let is_move = operation_type == BatchOperationType::Move;
-        let total_files = sources.len();
-
         // Build VFS source path from the server-side PathBuf
-        let source = &sources[0];
-        let src_name = source_name(source);
+        let src_name = source_name(&sources[0]);
         let vfs_source = vfs_current_path.join(&src_name);
 
-        // Resolve destination using VFS stat
-        let (vfs_dest, dest_exists) = self.resolve_remote_dest(
-            &remote_dest,
-            &src_name,
-            remote_url,
-            sources.len() > 1,
-            &vfs_manager,
+        // Where it lands is asked of the server in the background;
+        // `continue_remote_to_remote_operation` carries on.
+        self.resolve_remote_dest_then(
+            vfs_manager.clone(),
+            remote_dest,
+            src_name,
+            remote_url.ends_with('/'),
+            AfterResolve::RemoteToRemote {
+                operation_type,
+                sources,
+                remote_url: remote_url.to_string(),
+                vfs_manager,
+                vfs_current_path,
+                vfs_source,
+            },
         );
+        Ok(())
+    }
+
+    /// A remote-to-remote copy/move of a single entry, its destination
+    /// resolved: ask about a taken name, or start it.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::app::modal) fn continue_remote_to_remote_operation(
+        &mut self,
+        operation_type: BatchOperationType,
+        sources: Vec<PathBuf>,
+        remote_url: &str,
+        vfs_manager: std::sync::Arc<termide_vfs::VfsManager>,
+        vfs_current_path: VfsPath,
+        vfs_source: VfsPath,
+        vfs_dest: VfsPath,
+        dest_exists: bool,
+    ) {
+        use crate::state::OperationType;
+
+        let is_move = operation_type == BatchOperationType::Move;
+        let total_files = sources.len();
+        let source = &sources[0];
 
         if dest_exists {
             // Show conflict modal
@@ -430,7 +521,7 @@ impl App {
                     }),
             });
             self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
-            return Ok(());
+            return;
         }
 
         let op_type = if is_move {
@@ -465,62 +556,6 @@ impl App {
             Err(e) => {
                 log::error!("Failed to start remote copy operation: {}", e);
                 self.show_error_modal(termide_i18n::t().remote_copy_failed_fmt(&e.to_string()));
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Resolve remote destination path using VFS stat.
-    ///
-    /// Logic (mirrors local `resolve_batch_destination_path`):
-    /// 1. If URL ends with '/' or multiple sources — treat as directory, append filename
-    /// 2. Otherwise, stat the path on server:
-    ///    - If it's a directory — append filename (copy INTO directory)
-    ///    - If it exists as a file or a dangling symlink — conflict (return
-    ///      dest path + exists=true)
-    ///    - If doesn't exist — use as-is (rename)
-    pub(in crate::app::modal) fn resolve_remote_dest(
-        &self,
-        remote_dest: &VfsPath,
-        source_name: &str,
-        remote_url: &str,
-        is_multi_source: bool,
-        vfs_manager: &std::sync::Arc<termide_vfs::VfsManager>,
-    ) -> (VfsPath, bool) {
-        // Multiple sources or trailing slash — always directory
-        if is_multi_source || remote_url.ends_with('/') {
-            let final_path = remote_dest.join(source_name);
-            let exists = vfs_manager.exists(&final_path).recv().unwrap_or_else(|e| {
-                log::error!("resolve_remote_dest: VFS channel error: {}", e);
-                false
-            });
-            return (final_path, exists);
-        }
-
-        // Single source, no trailing slash — check what dest is on server
-        match vfs_manager.metadata(remote_dest).recv() {
-            Ok(meta) if meta.file_type.is_dir() => {
-                // Dest is an existing directory — copy INTO it
-                let final_path = remote_dest.join(source_name);
-                let exists = vfs_manager.exists(&final_path).recv().unwrap_or_else(|e| {
-                    log::error!("resolve_remote_dest: VFS channel error: {}", e);
-                    false
-                });
-                (final_path, exists)
-            }
-            Ok(_) => {
-                // Dest exists and is a file — conflict (overwrite)
-                (remote_dest.clone(), true)
-            }
-            Err(_e) => {
-                // stat follows links, so a dangling symlink lands here too;
-                // `exists` does not follow it, and the link is a conflict.
-                let exists = vfs_manager.exists(remote_dest).recv().unwrap_or_else(|e| {
-                    log::error!("resolve_remote_dest: VFS channel error: {}", e);
-                    false
-                });
-                (remote_dest.clone(), exists)
             }
         }
     }

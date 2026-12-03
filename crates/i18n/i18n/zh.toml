@@ -529,6 +529,7 @@ vault_move_bookmark_password = "书签 URL 中包含密码。是否将其移入�
 vault_api_key_saved = "API 密钥已保存到密码库"
 vault_api_key_removed = "API 密钥已从密码库删除"
 status_vfs_resolving_link = "正在解析链接..."
+status_resolving_destination = "正在确定目标位置..."
 status_vfs_loading = "正在加载目录..."
 status_vfs_connected = "已连接"
 status_vfs_cancelled = "连接已取消"

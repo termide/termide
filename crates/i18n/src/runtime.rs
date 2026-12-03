@@ -1218,6 +1218,7 @@ impl Translation for RuntimeTranslation {
         vault_api_key_saved,
         vault_api_key_removed,
         status_vfs_resolving_link,
+        status_resolving_destination,
         status_vfs_loading,
         status_vfs_connected,
         status_vfs_cancelled,

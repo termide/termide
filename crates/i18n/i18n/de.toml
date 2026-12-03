@@ -513,6 +513,7 @@ vault_move_bookmark_password = "Die Lesezeichen-URL enthält ein Passwort. In de
 vault_api_key_saved = "API-Schlüssel im Tresor gespeichert"
 vault_api_key_removed = "API-Schlüssel aus dem Tresor entfernt"
 status_vfs_resolving_link = "Link wird aufgelöst..."
+status_resolving_destination = "Ziel wird ermittelt..."
 status_vfs_loading = "Verzeichnis wird geladen..."
 status_vfs_connected = "Verbunden"
 status_vfs_cancelled = "Verbindung abgebrochen"

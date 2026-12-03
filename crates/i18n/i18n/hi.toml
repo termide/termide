@@ -513,6 +513,7 @@ vault_move_bookmark_password = "बुकमार्क URL में पास
 vault_api_key_saved = "API कुंजी वॉल्ट में सहेजी गई"
 vault_api_key_removed = "API कुंजी वॉल्ट से हटाई गई"
 status_vfs_resolving_link = "लिंक हल किया जा रहा है..."
+status_resolving_destination = "गंतव्य तय किया जा रहा है..."
 status_vfs_loading = "डायरेक्टरी लोड हो रही है..."
 status_vfs_connected = "कनेक्ट हो गया"
 status_vfs_cancelled = "कनेक्शन रद्द किया गया"

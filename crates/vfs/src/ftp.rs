@@ -3,12 +3,13 @@
 //! Uses the `suppaftp` crate for FTP connectivity.
 
 use std::io::{Read, Write};
+use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use suppaftp::rustls::{ClientConfig, RootCertStore};
 use suppaftp::{RustlsConnector, RustlsFtpStream};
@@ -24,6 +25,38 @@ use crate::types::{
 
 /// Default FTP port.
 const DEFAULT_PORT: u16 = 21;
+
+/// How long a connection attempt, or any read or write on the control or a
+/// data connection, may stall before it fails, when the connect options
+/// give no `timeout_secs`.
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Open a TCP connection to `addr` (each address it resolves to, in turn)
+/// within `timeout`, with reads and writes that fail after stalling as
+/// long: without them a server that stops answering blocks the caller,
+/// and everyone waiting for the connection's lock, for good.
+fn connect_with_timeouts<A: ToSocketAddrs + ?Sized>(
+    addr: &A,
+    timeout: Duration,
+) -> std::io::Result<TcpStream> {
+    let mut last_error = None;
+    for candidate in addr.to_socket_addrs()? {
+        match TcpStream::connect_timeout(&candidate, timeout) {
+            Ok(stream) => {
+                stream.set_read_timeout(Some(timeout))?;
+                stream.set_write_timeout(Some(timeout))?;
+                return Ok(stream);
+            }
+            Err(e) => last_error = Some(e),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "address resolved to nothing",
+        )
+    }))
+}
 
 /// Acquire FTP stream mutex lock, converting poison error to VfsError.
 fn lock_ftp(
@@ -358,6 +391,9 @@ impl VfsProvider for FtpProvider {
             .clone()
             .unwrap_or_else(|| "anonymous".to_string());
         let password = Self::extract_password(&options);
+        let timeout = options
+            .timeout_secs
+            .map_or(DEFAULT_TIMEOUT, Duration::from_secs);
 
         // Store password for potential reconnection
         self.password = Some(password.clone());
@@ -374,9 +410,17 @@ impl VfsProvider for FtpProvider {
                     if use_tls { "yes" } else { "no" }
                 );
 
-                let mut stream = RustlsFtpStream::connect(&addr).map_err(|e| {
+                let control = connect_with_timeouts(&addr, timeout).map_err(|e| {
                     VfsError::ConnectionFailed(format!("FTP connection failed: {}", e))
                 })?;
+                let mut stream = RustlsFtpStream::connect_with_stream(control)
+                    .map_err(|e| {
+                        VfsError::ConnectionFailed(format!("FTP connection failed: {}", e))
+                    })?
+                    .passive_stream_builder(move |data_addr| {
+                        connect_with_timeouts(&data_addr, timeout)
+                            .map_err(suppaftp::FtpError::ConnectionError)
+                    });
 
                 // Upgrade to TLS if requested (explicit FTPS / STARTTLS).
                 // Rustls + Mozilla CA bundle from webpki-roots — no system OpenSSL needed.
@@ -886,6 +930,31 @@ fn list_line_name(line: &str, file_type: VfsFileType) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connect_gives_up_on_a_server_that_never_greets() {
+        // Accepts the connection and then says nothing, as a hung server.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let _server = thread::spawn(move || {
+            let held: Vec<_> = listener.incoming().take(1).collect();
+            thread::sleep(Duration::from_secs(10));
+            drop(held);
+        });
+
+        let mut provider = FtpProvider::new("127.0.0.1", Some(port), None, false);
+        let started = std::time::Instant::now();
+        let result = provider
+            .connect(ConnectOptions::default().with_timeout(1))
+            .recv();
+        assert!(result.is_err(), "connected to a mute server");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "waited {:?} for the greeting",
+            started.elapsed()
+        );
+        assert_eq!(provider.connection_state(), ConnectionState::Failed);
+    }
 
     #[test]
     fn list_line_name_keeps_inner_spaces() {

@@ -56,32 +56,73 @@ impl App {
         Ok(false) // Local save succeeded; caller should close the panel synchronously.
     }
 
-    /// Start an async upload of the editor's temp file to the remote path via
+    /// Upload the editor's saved local copy to the remote path via
     /// `OperationManager`. If `close_after` is `Some(path)`, the editor panel
     /// with that file path will close once the upload completes (handled in
     /// the operation manager event loop).
     ///
-    /// Sets the editor's "uploading" flag (spinner in header), tracks the
-    /// operation in the Operations panel, and shows an error modal on failure.
-    /// Returns `true` if the upload was queued successfully.
+    /// Sets the editor's "uploading" flag (spinner in header) at once. When
+    /// the server's time of the file is on record, the upload waits for a
+    /// look at the server, polled on the tick, which asks before
+    /// overwriting a version changed there meanwhile. A save of an editor
+    /// whose earlier save is still being checked joins that check.
     pub(in crate::app) fn queue_remote_editor_upload(
         &mut self,
         temp_path: std::path::PathBuf,
         remote_path: termide_vfs::VfsPath,
         vfs_manager: Arc<termide_vfs::VfsManager>,
         close_after: Option<std::path::PathBuf>,
-    ) -> bool {
-        if self.ask_if_remote_changed(&temp_path, close_after.is_some()) {
-            return false;
+    ) {
+        if self
+            .state
+            .remote_stats
+            .join_save(&temp_path, close_after.clone())
+        {
+            log::debug!("A save joined the check of the one before it");
+            return;
         }
+        self.set_editor_uploading(&temp_path, true);
+        self.state.needs_redraw = true;
 
-        // Set uploading flag on the active editor (spinner in header)
-        if let Some(panel) = self.layout_manager.active_panel_mut() {
-            if let Some(editor) = panel.as_editor_mut() {
-                editor.set_uploading(true);
-            }
+        let has_base = self
+            .editor_with_path_mut(&temp_path)
+            .is_some_and(|editor| editor.remote_mtime().is_some());
+        if !has_base {
+            // Nothing to compare against: a file gone from the server, or
+            // one whose time it never told, is written anew.
+            self.start_editor_upload(temp_path, remote_path, vfs_manager, close_after);
+            return;
         }
+        let upload = crate::remote_stats::SaveUpload {
+            temp_path: temp_path.clone(),
+            remote_path,
+            vfs_manager,
+            close_after,
+        };
+        // Behind the read of the last upload's time, this check starts once
+        // that is recorded (`check_remote_stats`).
+        let stat = if self.state.remote_stats.has_editor(&temp_path) {
+            None
+        } else {
+            self.editor_with_path_mut(&temp_path)
+                .and_then(|editor| editor.start_server_stat())
+        };
+        self.state.remote_stats.push(
+            temp_path,
+            crate::remote_stats::StatThen::Upload(upload),
+            || stat,
+        );
+    }
 
+    /// Start the upload of an editor's save, its check done: tracks it in
+    /// the Operations panel, and shows an error modal when it cannot start.
+    pub(in crate::app) fn start_editor_upload(
+        &mut self,
+        temp_path: std::path::PathBuf,
+        remote_path: termide_vfs::VfsPath,
+        vfs_manager: Arc<termide_vfs::VfsManager>,
+        close_after: Option<std::path::PathBuf>,
+    ) {
         let total_bytes = std::fs::metadata(&temp_path).map(|m| m.len()).unwrap_or(0);
         let source_display = temp_path.display().to_string();
         let editor_path = temp_path.clone();
@@ -89,6 +130,7 @@ impl App {
 
         match self.state.start_operation_now(request, vfs_manager) {
             Ok(operation_id) => {
+                log::info!("Started editor upload operation {}", operation_id);
                 self.state.track_operation(
                     operation_id,
                     crate::state::OperationType::CopyUpload,
@@ -102,17 +144,11 @@ impl App {
                     close_after: close_after.is_some(),
                     editor_path: close_after.unwrap_or(editor_path),
                 });
-                true
             }
             Err(e) => {
                 log::error!("Failed to start upload: {}", e);
                 self.show_error_modal(termide_i18n::t().op_upload_failed_fmt(&e.to_string()));
-                if let Some(panel) = self.layout_manager.active_panel_mut() {
-                    if let Some(editor) = panel.as_editor_mut() {
-                        editor.set_uploading(false);
-                    }
-                }
-                false
+                self.set_editor_uploading(&editor_path, false);
             }
         }
     }

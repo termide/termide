@@ -513,6 +513,7 @@ vault_move_bookmark_password = "URL dấu trang chứa mật khẩu. Chuyển n�
 vault_api_key_saved = "Đã lưu khóa API vào kho"
 vault_api_key_removed = "Đã xóa khóa API khỏi kho"
 status_vfs_resolving_link = "Đang phân giải liên kết..."
+status_resolving_destination = "Đang xác định đích..."
 status_vfs_loading = "Đang tải thư mục..."
 status_vfs_connected = "Đã kết nối"
 status_vfs_cancelled = "Đã hủy kết nối"

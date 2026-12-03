@@ -512,6 +512,7 @@ vault_move_bookmark_password = "L'URL du signet contient un mot de passe. Le dé
 vault_api_key_saved = "Clé API enregistrée dans le coffre"
 vault_api_key_removed = "Clé API retirée du coffre"
 status_vfs_resolving_link = "Résolution du lien..."
+status_resolving_destination = "Résolution de la destination..."
 status_vfs_loading = "Chargement du répertoire..."
 status_vfs_connected = "Connecté"
 status_vfs_cancelled = "Connexion annulée"

@@ -5,30 +5,59 @@
 use termide_file_ops::{OperationEvent, OperationPath, OperationPhase, OperationResult};
 use termide_panel_editor::{Editor, FileState};
 
-use crate::state::{ActiveModal, PendingAction};
+use crate::state::{ActiveModal, PendingAction, RemoteDelete, RemoteDeleteKind};
 use crate::PanelExt;
 
 use super::App;
 
 impl App {
-    /// Report the sources of moves from a remote that could not be deleted
-    /// there: the move then only copied, and the user must know it.
+    /// Finish the remote deletes that ended: report the sources of moves
+    /// from a remote that could not be deleted there (the move then only
+    /// copied, and the user must know it), and re-list file managers once a
+    /// cancelled upload's partial file is gone.
     pub(super) fn check_remote_move_deletes(&mut self) {
         if self.state.remote_move_deletes.is_empty() {
             return;
         }
         let mut failed = Vec::new();
-        self.state
-            .remote_move_deletes
-            .retain(|(source, delete)| match delete.poll() {
-                None => true,
-                Some(Ok(())) => false,
-                Some(Err(error)) => {
-                    log::error!("Failed to delete remote source {source} after move: {error}");
-                    failed.push(format!("{source}: {error}"));
-                    false
+        let mut cleaned_up = false;
+        self.state.remote_move_deletes.retain(|delete| {
+            let Some(result) = delete.op.poll() else {
+                return true;
+            };
+            let path = &delete.path;
+            match (delete.kind, result) {
+                (RemoteDeleteKind::MoveSource, Ok(())) => {}
+                (RemoteDeleteKind::MoveSource, Err(error)) => {
+                    log::error!("Failed to delete remote source {path} after move: {error}");
+                    failed.push(format!("{path}: {error}"));
                 }
-            });
+                (RemoteDeleteKind::CancelledUpload, result) => {
+                    // A failure is usually "not found": the cancel came
+                    // before any byte reached the server. Not worth a modal.
+                    match result {
+                        Ok(()) => log::info!(
+                            "Cleaned up cancelled-upload partial: {}",
+                            path.log_safe_key()
+                        ),
+                        Err(e) => {
+                            log::info!("Partial cleanup for {} skipped: {}", path.log_safe_key(), e)
+                        }
+                    }
+                    cleaned_up = true;
+                }
+            }
+            false
+        });
+        if cleaned_up {
+            // A panel showing the parent would list the partial until Ctrl+R.
+            for panel in self.layout_manager.iter_all_panels_mut() {
+                if let Some(fm) = panel.as_file_manager_mut() {
+                    let _ = fm.load_directory();
+                }
+            }
+            self.state.needs_redraw = true;
+        }
         for error in failed {
             self.state.needs_redraw = true;
             self.show_error_modal(termide_i18n::t().op_move_source_not_deleted_fmt(&error));
@@ -187,9 +216,11 @@ impl App {
                                 let delete_op = pending_delete
                                     .vfs_manager
                                     .delete(&pending_delete.vfs_source);
-                                self.state
-                                    .remote_move_deletes
-                                    .push((pending_delete.vfs_source, delete_op));
+                                self.state.remote_move_deletes.push(RemoteDelete {
+                                    path: pending_delete.vfs_source,
+                                    op: delete_op,
+                                    kind: RemoteDeleteKind::MoveSource,
+                                });
                             }
 
                             // Handle pending editor download (open editor after remote file download)
@@ -197,6 +228,15 @@ impl App {
                                 self.state.pending_editor_download.take()
                             {
                                 if pending_download.operation_id == id {
+                                    // The server's time, when it has
+                                    // answered; else it comes later.
+                                    let (remote_mtime, late_stat) =
+                                        match pending_download.remote_stat.poll() {
+                                            Some(result) => {
+                                                (result.ok().and_then(|m| m.modified), None)
+                                            }
+                                            None => (None, Some(pending_download.remote_stat)),
+                                        };
                                     let (size, mtime) =
                                         match std::fs::metadata(&pending_download.temp_path) {
                                             Ok(meta) => (meta.len(), meta.modified().ok()),
@@ -210,12 +250,19 @@ impl App {
                                         Ok(mut editor) => {
                                             editor.set_file_state(FileState::from_remote(
                                                 pending_download.remote_path.clone(),
-                                                pending_download.temp_path,
+                                                pending_download.temp_path.clone(),
                                                 mtime,
                                                 size,
-                                                pending_download.remote_mtime,
+                                                remote_mtime,
                                             ));
                                             editor.set_vfs_manager(pending_download.vfs_manager);
+                                            if let Some(stat) = late_stat {
+                                                self.state.remote_stats.push(
+                                                    pending_download.temp_path.clone(),
+                                                    crate::remote_stats::StatThen::Rebase,
+                                                    || Some(stat),
+                                                );
+                                            }
 
                                             if let Some(lsp) = &mut self.state.lsp_manager {
                                                 editor.init_lsp(lsp);
@@ -299,59 +346,13 @@ impl App {
 
                                         // Something already there is asked about,
                                         // as for the first file: the rest of the
-                                        // batch goes on as a batch operation.
-                                        if batch_upload
-                                            .vfs_manager
-                                            .exists(&final_remote)
-                                            .recv()
-                                            .unwrap_or(false)
-                                        {
-                                            self.ask_about_upload_conflict(
-                                                batch_upload,
-                                                next_source,
-                                                &final_remote,
-                                            );
-                                        } else {
-                                            // Keep an exact copy of the next-file destination so
-                                            // the cancel-cleanup modal targets the right partial.
-                                            let next_remote_target = final_remote.clone();
-
-                                            // Create upload request for next file
-                                            let request =
-                                                termide_file_ops::OperationRequest::upload(
-                                                    next_source.clone(),
-                                                    final_remote,
-                                                );
-
-                                            // Update batch state
-                                            batch_upload.current_source = next_source;
-                                            batch_upload.current_remote_target =
-                                                Some(next_remote_target);
-
-                                            // Start upload for next file
-                                            match self.state.start_operation_now(
-                                                request,
-                                                batch_upload.vfs_manager.clone(),
-                                            ) {
-                                                Ok(next_id) => {
-                                                    // Put back for next tick
-                                                    batch_upload.operation_id = Some(next_id);
-                                                    self.state.batch.pending_upload =
-                                                        Some(batch_upload);
-                                                }
-                                                Err(e) => {
-                                                    log::error!(
-                                                        "Failed to start next upload: {}",
-                                                        e
-                                                    );
-                                                    self.state.close_modal();
-                                                    self.show_error_modal(
-                                                        termide_i18n::t()
-                                                            .op_upload_failed_fmt(&e.to_string()),
-                                                    );
-                                                }
-                                            }
-                                        }
+                                        // batch goes on as a batch operation. The
+                                        // server is asked in the background.
+                                        self.check_next_upload_destination(
+                                            batch_upload,
+                                            next_source,
+                                            final_remote,
+                                        );
                                     } else {
                                         // Failed to parse URL - abort
                                         self.state.close_modal();

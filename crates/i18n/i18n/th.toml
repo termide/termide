@@ -513,6 +513,7 @@ vault_move_bookmark_password = "URL ของบุ๊กมาร์กมี�
 vault_api_key_saved = "บันทึก API key ในคลังแล้ว"
 vault_api_key_removed = "ลบ API key ออกจากคลังแล้ว"
 status_vfs_resolving_link = "กำลังค้นหาปลายทางลิงก์..."
+status_resolving_destination = "กำลังตรวจสอบปลายทาง..."
 status_vfs_loading = "กำลังโหลดไดเรกทอรี..."
 status_vfs_connected = "เชื่อมต่อแล้ว"
 status_vfs_cancelled = "ยกเลิกการเชื่อมต่อแล้ว"
