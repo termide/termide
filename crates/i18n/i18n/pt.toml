@@ -1293,6 +1293,7 @@ editor_save_before_hex = "Salve o arquivo antes de mudar para a vista hexadecima
 editor_nothing_to_cut = "Nada selecionado para recortar"
 binary_search_too_large = "arquivo grande demais para pesquisar"
 image_no_graphics_reply = "o terminal não respondeu à consulta gráfica"
+image_loading = "Carregando…"
 op_cancelled = "Operação cancelada"
 op_file_uploaded = "Arquivo enviado"
 op_partial_deleted = "Arquivo parcial excluído"

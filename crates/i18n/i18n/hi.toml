@@ -1293,6 +1293,7 @@ editor_save_before_hex = "हेक्स व्यू पर जाने स�
 editor_nothing_to_cut = "काटने के लिए कुछ चयनित नहीं"
 binary_search_too_large = "खोज के लिए फ़ाइल बहुत बड़ी है"
 image_no_graphics_reply = "टर्मिनल ने ग्राफ़िक्स क्वेरी का उत्तर नहीं दिया"
+image_loading = "लोड हो रहा है…"
 op_cancelled = "ऑपरेशन रद्द किया गया"
 op_file_uploaded = "फ़ाइल अपलोड हुई"
 op_partial_deleted = "आंशिक फ़ाइल हटाई गई"

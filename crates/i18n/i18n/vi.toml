@@ -1293,6 +1293,7 @@ editor_save_before_hex = "Hãy lưu tệp trước khi chuyển sang chế độ
 editor_nothing_to_cut = "Chưa chọn gì để cắt"
 binary_search_too_large = "tệp quá lớn để tìm kiếm"
 image_no_graphics_reply = "terminal không trả lời truy vấn đồ họa"
+image_loading = "Đang tải…"
 op_cancelled = "Đã hủy thao tác"
 op_file_uploaded = "Đã tải tệp lên"
 op_partial_deleted = "Đã xóa tệp dở dang"

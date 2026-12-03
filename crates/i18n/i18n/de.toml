@@ -1294,6 +1294,7 @@ editor_save_before_hex = "Speichern Sie die Datei vor dem Wechsel zur Hex-Ansich
 editor_nothing_to_cut = "Nichts zum Ausschneiden ausgewählt"
 binary_search_too_large = "Datei zu groß zum Durchsuchen"
 image_no_graphics_reply = "das Terminal hat die Grafikabfrage nicht beantwortet"
+image_loading = "Laden…"
 op_cancelled = "Vorgang abgebrochen"
 op_file_uploaded = "Datei hochgeladen"
 op_partial_deleted = "Unvollständige Datei gelöscht"

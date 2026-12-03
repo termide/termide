@@ -1293,6 +1293,7 @@ editor_save_before_hex = "16進表示に切り替える前にファイルを保�
 editor_nothing_to_cut = "切り取る選択範囲がありません"
 binary_search_too_large = "検索するにはファイルが大きすぎます"
 image_no_graphics_reply = "端末がグラフィックスの問い合わせに応答しませんでした"
+image_loading = "読み込み中…"
 op_cancelled = "操作がキャンセルされました"
 op_file_uploaded = "ファイルをアップロードしました"
 op_partial_deleted = "不完全なファイルを削除しました"

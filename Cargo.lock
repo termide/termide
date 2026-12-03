@@ -6059,6 +6059,8 @@ dependencies = [
  "image",
  "ratatui",
  "ratatui-image",
+ "tempfile",
+ "termide-config",
  "termide-core",
  "termide-i18n",
 ]

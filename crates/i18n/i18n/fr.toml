@@ -1293,6 +1293,7 @@ editor_save_before_hex = "Enregistrez le fichier avant de passer à la vue hexad
 editor_nothing_to_cut = "Rien n'est sélectionné à couper"
 binary_search_too_large = "fichier trop volumineux pour la recherche"
 image_no_graphics_reply = "le terminal n'a pas répondu à la requête graphique"
+image_loading = "Chargement…"
 op_cancelled = "Opération annulée"
 op_file_uploaded = "Fichier envoyé"
 op_partial_deleted = "Fichier partiel supprimé"

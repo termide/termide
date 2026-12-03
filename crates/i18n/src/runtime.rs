@@ -1456,6 +1456,7 @@ impl Translation for RuntimeTranslation {
         editor_nothing_to_cut,
         binary_search_too_large,
         image_no_graphics_reply,
+        image_loading,
         op_cancelled,
         op_file_uploaded,
         op_partial_deleted,

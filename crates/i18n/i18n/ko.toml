@@ -1293,6 +1293,7 @@ editor_save_before_hex = "16진수 보기로 전환하기 전에 파일을 저�
 editor_nothing_to_cut = "잘라낼 선택 항목이 없습니다"
 binary_search_too_large = "검색하기에 파일이 너무 큽니다"
 image_no_graphics_reply = "터미널이 그래픽 질의에 응답하지 않았습니다"
+image_loading = "불러오는 중…"
 op_cancelled = "작업이 취소되었습니다"
 op_file_uploaded = "파일 업로드됨"
 op_partial_deleted = "불완전한 파일 삭제됨"
