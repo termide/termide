@@ -9,12 +9,31 @@ use termide_agent_core::{
 };
 use termide_core::{InputAction, PanelEvent, SelectAction};
 
+use crate::pending::Pending;
 use crate::runtime::spawn_model_list;
 use crate::{
-    provider_label, AgentPanel, ConnectionChoice, NoticeKind, AGENT_ACTION, CONNECTION_ACTION,
-    CONNECTION_WHEN_ACTION, MODEL_ACTION, MODEL_INPUT_ACTION, MODE_ACTION, OPTIONS_ACTION,
-    OPTION_VALUE_ACTION, PROMPTS_ACTION, REASONING_ACTION,
+    format_tokens, provider_label, AgentPanel, ConnectionChoice, NoticeKind, AGENT_ACTION,
+    CACHE_LOSS_ACTION, CONNECTION_ACTION, CONNECTION_WHEN_ACTION, MODEL_ACTION, MODEL_INPUT_ACTION,
+    MODE_ACTION, OPTIONS_ACTION, OPTION_VALUE_ACTION, PROMPTS_ACTION, REASONING_ACTION,
 };
+
+/// A switch the user picked that loses the prompt cache, held while the
+/// card asks whether to make it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CacheLoss {
+    Model {
+        id: String,
+        window: Option<u64>,
+    },
+    /// An external agent's model, taken over ACP.
+    AgentModel(String),
+    /// `retry`: picked from a failure card, the request goes again there.
+    Connection {
+        name: String,
+        retry: bool,
+    },
+    Agent(String),
+}
 
 /// Picker prefix: `●` on the current entry, blank otherwise.
 pub(crate) fn current_mark(current: bool) -> &'static str {
@@ -125,6 +144,11 @@ impl AgentPanel {
     /// An agent that is waited on is asked off the UI thread: the tick takes
     /// the outcome (see [`Self::take_choice_outcomes`]).
     pub(crate) fn select_acp_model(&mut self, id: &str) {
+        if id != self.model.id
+            && self.hold_for_cache(CacheLoss::AgentModel(id.to_string()), &self.model_name(id))
+        {
+            return;
+        }
         if let Some(result) = self
             .runtime
             .choose(MODEL_OPTION.to_string(), id.to_string())
@@ -468,7 +492,7 @@ impl AgentPanel {
         // An external agent, or leaving one: the runtime is rebuilt on the
         // same session log, which is replayed into the transcript only.
         if profile.backend.is_some() || self.external {
-            if self.rebuild_refused() {
+            if self.rebuild_refused() || self.hold_for_cache(CacheLoss::Agent(name.into()), name) {
                 return false;
             }
             if let Some(session) = &mut self.session {
@@ -504,6 +528,9 @@ impl AgentPanel {
             },
             _ => self.model.clone(),
         };
+        if self.hold_for_cache(CacheLoss::Agent(name.into()), name) {
+            return false;
+        }
         let mode_after = profile.mode.unwrap_or(self.mode.get());
         let prompt = if mode_after == Mode::Plan {
             self.plan_prompt.apply(&profile.system_prompt)
@@ -636,6 +663,13 @@ impl AgentPanel {
         if !in_place && self.rebuild_refused() {
             return false;
         }
+        let change = CacheLoss::Connection {
+            name: name.to_string(),
+            retry: self.retry_after_switch,
+        };
+        if self.hold_for_cache(change, name) {
+            return false;
+        }
         connections.activate(&choice);
         // Whichever connection the run waited to restart on, this one wins.
         self.deferred_connection = None;
@@ -747,14 +781,100 @@ impl AgentPanel {
     fn ask_when_to_switch(&mut self, name: &str) {
         let t = termide_i18n::t();
         self.connection_ask = Some(name.to_string());
+        let title = self.switch_title(name);
         self.pending_events.push(PanelEvent::ShowSelect {
-            title: t.agent_connection_when_title_fmt(name),
+            title,
             options: vec![
                 t.agent_connection_after_run().to_string(),
                 t.agent_connection_stop_run().to_string(),
             ],
             on_select: SelectAction::Custom(CONNECTION_WHEN_ACTION.to_string()),
         });
+    }
+
+    /// The title of a card about switching to `name`: past the first
+    /// request it says the prompt cache goes.
+    fn switch_title(&self, name: &str) -> String {
+        let t = termide_i18n::t();
+        if self.is_fresh() {
+            t.agent_connection_when_title_fmt(name)
+        } else {
+            t.agent_cache_loss_fmt(name)
+        }
+    }
+
+    /// Hold `change` for the card asking about the prompt cache it loses;
+    /// `false` when it goes ahead: no conversation yet, nothing cached, or
+    /// not a pick of the user's ([`Self::pick`]).
+    fn hold_for_cache(&mut self, change: CacheLoss, name: &str) -> bool {
+        if !self.ask_before_cache_loss || self.is_fresh() {
+            return false;
+        }
+        self.ask_before_cache_loss = false;
+        let t = termide_i18n::t();
+        let title = self.switch_title(name);
+        // The row that switches says what it costs: the conversation sent
+        // again uncached, its size when known.
+        let switch = if self.context_tokens > 0 {
+            t.agent_cache_loss_switch_tokens_fmt(&format_tokens(self.context_tokens))
+        } else {
+            t.agent_cache_loss_switch().to_string()
+        };
+        self.pending_events.push(PanelEvent::ShowSelect {
+            title,
+            options: vec![switch, t.agent_cache_loss_cancel().to_string()],
+            on_select: SelectAction::Custom(CACHE_LOSS_ACTION.to_string()),
+        });
+        self.cache_loss = Some(change);
+        true
+    }
+
+    /// Make a switch the user picked, asking first where it would lose the
+    /// prompt cache.
+    pub(crate) fn pick(&mut self, switch: impl FnOnce(&mut Self) -> bool) -> bool {
+        self.ask_before_cache_loss = true;
+        let done = switch(self);
+        self.ask_before_cache_loss = false;
+        done
+    }
+
+    /// The card asking about the cache answered: make the switch it held,
+    /// or drop it.
+    pub(crate) fn cache_loss_answered(&mut self, go: bool) {
+        let Some(change) = self.cache_loss.take() else {
+            return;
+        };
+        if !go {
+            return;
+        }
+        match change {
+            CacheLoss::Model { id, window } => {
+                self.switch_model(&id, window);
+            }
+            CacheLoss::AgentModel(id) => self.select_acp_model(&id),
+            CacheLoss::Connection { name, retry } => self.connection_picked(&name, retry),
+            CacheLoss::Agent(name) => {
+                self.switch_agent(&name);
+            }
+        }
+    }
+
+    /// Connection `name` picked from the list: switch to it, and when the
+    /// list was raised from a failure card (`retry`), try the request
+    /// again there.
+    pub(crate) fn connection_picked(&mut self, name: &str, retry: bool) {
+        // Read by a hold for the cache, which keeps it for the answer.
+        self.retry_after_switch = retry;
+        let switched = self.switch_connection(name);
+        self.retry_after_switch = false;
+        if retry
+            && switched
+            && self.cache_loss.is_none()
+            && matches!(self.pending, Some(Pending::Failure { .. }))
+        {
+            self.pending = None;
+            self.retry_now();
+        }
     }
 
     /// Switch to connection `name` once the run in flight is over, stopping
@@ -931,6 +1051,13 @@ impl AgentPanel {
         // (a provider's `max_model_len`); nothing to do only when both match.
         if !id_changed && new_window == self.model.context_window {
             return true;
+        }
+        let change = CacheLoss::Model {
+            id: id.to_string(),
+            window: context_window,
+        };
+        if id_changed && self.hold_for_cache(change, id) {
+            return false;
         }
         let model = ModelSpec {
             id: id.to_string(),

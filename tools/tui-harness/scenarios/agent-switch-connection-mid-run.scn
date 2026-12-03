@@ -18,6 +18,10 @@ click "Connection: local" -1
 wait "spare — OpenAI Compatible · spare-model" 10
 # codex, local, spare: the cursor starts on the first.
 key Down Down Enter
+# Another endpoint has no cache of the conversation: asked first.
+wait "Switch to spare? The prompt cache is lost" 10
+snapshot asked
+key Enter
 wait "Connection: → spare"
 expect "Model: → spare-model"
 expect "connection: spare — from the next step"

@@ -775,6 +775,8 @@ impl Translation for RuntimeTranslation {
         agent_error_busy,
         agent_error_stopped,
         agent_error_unsupported,
+        agent_cache_loss_switch,
+        agent_cache_loss_cancel,
         agent_notice_no_log_to_name,
         agent_strip_pause,
         agent_strip_after_step,
@@ -1709,6 +1711,14 @@ impl Translation for RuntimeTranslation {
     }
     fn agent_connection_when_title_fmt(&self, name: &str) -> String {
         self.format("agent_connection_when_title_fmt", &[("name", name)])
+    }
+
+    fn agent_cache_loss_fmt(&self, name: &str) -> String {
+        self.format("agent_cache_loss_fmt", &[("name", name)])
+    }
+
+    fn agent_cache_loss_switch_tokens_fmt(&self, tokens: &str) -> String {
+        self.format("agent_cache_loss_switch_tokens_fmt", &[("tokens", tokens)])
     }
 
     fn agent_queued_ahead_fmt(&self, ahead: usize) -> String {

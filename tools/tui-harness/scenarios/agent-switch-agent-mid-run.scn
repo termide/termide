@@ -18,6 +18,9 @@ click "Agent: default" -1
 wait "reviewer · Reviews the stock scripts" 10
 # default, reviewer: the cursor starts on the first.
 key Down Enter
+# Another prompt has no cache: asked first.
+wait "Switch to reviewer? The prompt cache is lost" 10
+key Enter
 wait "Agent: → reviewer"
 expect "Model: → spare-model"
 expect "agent: reviewer — from the next step"

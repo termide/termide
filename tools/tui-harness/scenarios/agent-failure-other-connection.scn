@@ -22,6 +22,8 @@ type "2"
 wait "local — OpenAI Compatible · qwen3-coder-30b-a3b" 10
 # local, locked: the cursor starts on the first.
 key Enter
+wait "Switch to local? The prompt cache is lost" 10
+key Enter
 wait-gone "Another connection…" 10
 mock-llm-asked qwen3-coder-30b-a3b 20
 wait "Connection: local" 20

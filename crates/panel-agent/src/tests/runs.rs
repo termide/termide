@@ -1091,3 +1091,74 @@ fn a_switch_picked_during_a_run_shows_as_waiting_until_its_step() {
     panel.apply(AgentEvent::AgentEnd);
     assert_eq!(chip(&panel, MODEL_ACTION), "m");
 }
+
+/// The select the panel raised for `action`, if any: its title and rows.
+fn raised(panel: &mut AgentPanel, action: &str) -> Option<(String, Vec<String>)> {
+    std::mem::take(&mut panel.pending_events)
+        .into_iter()
+        .find_map(|event| match event {
+            PanelEvent::ShowSelect {
+                title,
+                options,
+                on_select: SelectAction::Custom(on),
+            } if on == action => Some((title, options)),
+            _ => None,
+        })
+}
+
+/// A model picked past the first request loses the prompt cache: a card
+/// says so, with what the next request sends again, and only "Switch"
+/// makes the switch. Before the first request nothing is cached, and the
+/// pick goes ahead.
+#[test]
+fn a_pick_that_loses_the_prompt_cache_asks_first() {
+    let mut panel = panel(vec![]);
+    let typed = |panel: &mut AgentPanel, id: &str| {
+        panel.handle_command(PanelCommand::InputSubmitted {
+            action: MODEL_INPUT_ACTION.to_string(),
+            text: id.to_string(),
+        });
+    };
+    typed(&mut panel, "early");
+    assert_eq!(panel.model.id, "early");
+    assert!(raised(&mut panel, CACHE_LOSS_ACTION).is_none());
+
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    panel.context_tokens = 12_300;
+    typed(&mut panel, "big");
+    assert_eq!(panel.model.id, "early", "held for the answer");
+    let (title, options) = raised(&mut panel, CACHE_LOSS_ACTION).expect("the card");
+    assert_eq!(title, "Switch to big? The prompt cache is lost");
+    assert_eq!(
+        options,
+        [
+            format!(
+                "Switch: the next request sends the whole conversation, {} tokens, again",
+                format_tokens(12_300)
+            ),
+            "Cancel".to_string()
+        ]
+    );
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CACHE_LOSS_ACTION.to_string(),
+        index: 1,
+    });
+    assert_eq!(panel.model.id, "early", "cancelled");
+
+    typed(&mut panel, "big");
+    assert!(raised(&mut panel, CACHE_LOSS_ACTION).is_some());
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CACHE_LOSS_ACTION.to_string(),
+        index: 0,
+    });
+    assert_eq!(panel.model.id, "big");
+    assert!(
+        raised(&mut panel, CACHE_LOSS_ACTION).is_none(),
+        "asked once"
+    );
+}

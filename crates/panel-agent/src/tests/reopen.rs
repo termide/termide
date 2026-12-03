@@ -1031,10 +1031,29 @@ fn the_failure_card_offers_another_connection_and_tries_again_there() {
         action: CONNECTION_ACTION.to_string(),
         index: cloud,
     });
+    confirm_cache_loss(&mut panel);
     assert_eq!(panel.connection, "cloud");
     assert!(panel.pending.is_none(), "the request went again");
     settle(&mut panel);
     assert!(answered_done(&panel), "on the new endpoint");
+}
+
+/// Answer the card asking before a switch that loses the prompt cache
+/// with "Switch".
+fn confirm_cache_loss(panel: &mut AgentPanel) {
+    let events = std::mem::take(&mut panel.pending_events);
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            PanelEvent::ShowSelect { on_select: SelectAction::Custom(action), .. }
+                if action == CACHE_LOSS_ACTION
+        )),
+        "{events:?}"
+    );
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CACHE_LOSS_ACTION.to_string(),
+        index: 0,
+    });
 }
 
 /// A connection picked from the status bar while the card is up switches
@@ -1061,6 +1080,7 @@ fn a_connection_picked_from_the_status_bar_leaves_the_card_to_answer() {
         action: CONNECTION_ACTION.to_string(),
         index: cloud,
     });
+    confirm_cache_loss(&mut panel);
     assert_eq!(panel.connection, "cloud");
     assert!(matches!(panel.pending, Some(Pending::Failure { .. })));
 }

@@ -790,7 +790,8 @@ fn a_cli_agent_picked_during_a_run_takes_over_after_it() {
     let (mut panel, runtime) = running_panel(dir.path());
     assert!(!panel.switch_connection("cli"));
     let (title, options) = when_card(&mut panel);
-    assert_eq!(title, "Switch to cli");
+    // The card says what the switch costs as well.
+    assert_eq!(title, "Switch to cli? The prompt cache is lost");
     assert_eq!(
         options,
         ["After the current task", "Stop the task and switch now"]

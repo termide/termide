@@ -131,6 +131,8 @@ const CONNECTION_ACTION: &str = "agent_connection";
 /// The card asking when a connection that restarts the session takes over
 /// a run in flight: after it, or now, stopping it.
 const CONNECTION_WHEN_ACTION: &str = "agent_connection_when";
+/// The card asking before a switch that loses the prompt cache.
+const CACHE_LOSS_ACTION: &str = "agent_cache_loss";
 /// Input action carrying a model id typed by hand.
 const MODEL_INPUT_ACTION: &str = "agent_model_input";
 /// Status chip and context-menu action that opens the permission-mode picker.
@@ -1028,6 +1030,11 @@ pub struct AgentPanel {
     /// The connection picker open was raised from a failure card: the pick
     /// tries the failed request again on it.
     retry_after_switch: bool,
+    /// Set while a pick of the user's is applied: a switch that would lose
+    /// the prompt cache asks first ([`pickers::CacheLoss`]) instead.
+    ask_before_cache_loss: bool,
+    /// The switch the card asking about the cache holds.
+    cache_loss: Option<pickers::CacheLoss>,
     /// The model from the configuration: the base every session's model is
     /// built on, since the log records only an id and a context window.
     configured_model: ModelSpec,
@@ -1568,6 +1575,8 @@ impl AgentPanel {
             deferred_connection: None,
             connection_ask: None,
             retry_after_switch: false,
+            ask_before_cache_loss: false,
+            cache_loss: None,
             configured_model: setup.model,
             agent,
             agent_entry: None,
@@ -2427,7 +2436,9 @@ impl Panel for AgentPanel {
             PanelCommand::SelectionMade { action, index } if action == AGENT_ACTION => {
                 let choice = self.agent_choices.get(index).cloned();
                 self.agent_choices.clear();
-                CommandResult::Handled(choice.is_some_and(|name| self.switch_agent(&name)))
+                let switched =
+                    choice.is_some_and(|name| self.pick(|panel| panel.switch_agent(&name)));
+                CommandResult::Handled(switched)
             }
             PanelCommand::SelectionMade { action, index }
                 if (action == REASONING_ACTION || action == OPTION_VALUE_ACTION)
@@ -2467,8 +2478,16 @@ impl Panel for AgentPanel {
                 let choice = self.acp_models.get(index).cloned();
                 self.acp_models.clear();
                 if let Some(model) = choice {
-                    self.select_acp_model(&model.id);
+                    self.pick(|panel| {
+                        panel.select_acp_model(&model.id);
+                        true
+                    });
                 }
+                CommandResult::Handled(true)
+            }
+            PanelCommand::SelectionMade { action, index } if action == CACHE_LOSS_ACTION => {
+                self.cache_loss_answered(index == 0);
+                self.pending_events.push(PanelEvent::NeedsRedraw);
                 CommandResult::Handled(true)
             }
             PanelCommand::SelectionMade { action, index } if action == CONNECTION_WHEN_ACTION => {
@@ -2481,13 +2500,10 @@ impl Panel for AgentPanel {
             PanelCommand::SelectionMade { action, index } if action == CONNECTION_ACTION => {
                 let retry = std::mem::take(&mut self.retry_after_switch);
                 if let Some(entry) = self.connection_choices.get(index).cloned() {
-                    let switched = self.switch_connection(&entry.name);
-                    // Picked from a failure card, the request goes again on
-                    // the connection picked.
-                    if retry && switched && matches!(self.pending, Some(Pending::Failure { .. })) {
-                        self.pending = None;
-                        self.retry_now();
-                    }
+                    self.pick(|panel| {
+                        panel.connection_picked(&entry.name, retry);
+                        true
+                    });
                 }
                 self.connection_choices.clear();
                 self.pending_events.push(PanelEvent::NeedsRedraw);
@@ -2498,7 +2514,7 @@ impl Panel for AgentPanel {
                 self.model_choices.clear();
                 match choice {
                     Some(model) => {
-                        self.switch_model(&model.id, model.context_window);
+                        self.pick(|panel| panel.switch_model(&model.id, model.context_window));
                     }
                     // The entry after the list: type an id instead.
                     None => {
@@ -2509,7 +2525,7 @@ impl Panel for AgentPanel {
                 CommandResult::Handled(true)
             }
             PanelCommand::InputSubmitted { action, text } if action == MODEL_INPUT_ACTION => {
-                CommandResult::Handled(self.switch_model(&text, None))
+                CommandResult::Handled(self.pick(|panel| panel.switch_model(&text, None)))
             }
             PanelCommand::InputSubmitted { action, text } if action == RENAME_ACTION => {
                 CommandResult::Handled(self.rename_session(&text))

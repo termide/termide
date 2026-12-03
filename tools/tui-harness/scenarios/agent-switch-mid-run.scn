@@ -20,6 +20,9 @@ key Down Enter
 key Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace
 type "other-model"
 key Enter
+# Another model has no cache of the conversation: asked first.
+wait "The prompt cache is lost" 10
+key Enter
 wait "Model: → other-model"
 expect "model: other-model — from the next step"
 # The Reasoning chip flips the level, which waits as well.
