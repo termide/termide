@@ -414,12 +414,18 @@ so these stay visible.
 
 Work you started that takes a moment — a commit, a branch switch, staging or
 discarding a change, keeping or rejecting an agent's change, working out a
-debug launch — runs in the background while the interface
-stays live, and the status bar names it before those indicators:
-`| ✻ Switching branch… 3s`. It appears once the work has run for 150 ms
-(quicker work would only flicker), shows a clock after a second, and counts
-any other work running beside it as `+N`. Pressing the same action again
-while it runs does nothing.
+debug launch, a content replace in the file manager — runs in the background
+while the interface stays live, and the status bar names it before those
+indicators: `| ✻ Switching branch… 3s`. It appears once the work has run for
+150 ms (quicker work would only flicker), shows a clock after a second, and
+counts any other work running beside it as `+N`. Pressing the same action
+again while it runs does nothing. Opening the password vault and stopping
+plugins at quit hold the interface for a moment; the status bar names them
+too.
+
+The resource windows (network, CPU/RAM, disks) gather their figures in the
+background: a window opened before the first reading shows a loading line
+and fills in when it lands.
 
 ### Disk Space Indicator
 

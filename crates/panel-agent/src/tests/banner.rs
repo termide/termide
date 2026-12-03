@@ -537,6 +537,7 @@ fn a_fresh_banner_offers_recent_sessions_to_open() {
 
     // A new session lists the used one, but not itself (it is empty).
     panel.handle_status_action(NEW_SESSION_ACTION);
+    panel.settle_recent_sessions();
     let all = render_text(&mut panel, 80, 24).join("\n");
     assert!(all.contains(sessions), "{all}");
     // The heading counts the sessions offered.
@@ -600,6 +601,32 @@ fn a_fresh_banner_offers_recent_sessions_to_open() {
 }
 
 #[test]
+fn the_banner_sessions_land_from_a_worker_on_a_tick() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, _) = panel_with_recent_sessions(dir.path(), &["alpha", "beta"]);
+    // A new panel in the same directory lists them off the UI thread.
+    let mut fresh = AgentPanel::new(AgentPanelSetup {
+        session_dir: Some(dir.path().to_path_buf()),
+        ..setup(vec![])
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while fresh.recent_sessions.len() < 2 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the list never landed"
+        );
+        if fresh.tick().is_empty() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    // Landed, a tick has nothing new.
+    assert_eq!(fresh.recent_sessions.len(), 2);
+    assert!(fresh.tick().is_empty());
+    assert!(fresh.busy().is_none());
+    panel.settle_recent_sessions();
+}
+
+#[test]
 fn a_click_selects_a_banner_session_and_a_double_click_opens_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut panel = AgentPanel::new(AgentPanelSetup {
@@ -614,6 +641,7 @@ fn a_click_selects_a_banner_session_and_a_double_click_opens_it() {
         settle(&mut panel);
         panel.handle_status_action(NEW_SESSION_ACTION);
     }
+    panel.settle_recent_sessions();
     let first_path = first_path.unwrap();
     render_text(&mut panel, 80, 24);
     // The oldest session is listed second, below the cursor's default row.
@@ -653,6 +681,7 @@ fn tab_walks_the_banner_sessions_and_enter_opens_one() {
         settle(&mut panel);
         panel.handle_status_action(NEW_SESSION_ACTION);
     }
+    panel.settle_recent_sessions();
     assert_eq!(panel.recent_sessions.len(), 3);
 
     // Tall enough, all are listed, newest first.
@@ -856,6 +885,7 @@ fn f8_in_a_session_search_deletes_the_match_under_the_cursor() {
     panel.handle_command(PanelCommand::Confirmed {
         action: action.clone(),
     });
+    panel.settle_recent_sessions();
     assert!(!paths[0].exists());
     // The search goes on, now matching nothing.
     assert!(panel.session_search_on());
@@ -882,6 +912,7 @@ fn the_banner_leaves_out_sessions_open_in_other_panels() {
     drop(closed);
 
     let mut fresh = AgentPanel::new(with_dir(vec![]));
+    fresh.settle_recent_sessions();
     let all = render_text(&mut fresh, 80, 24).join("\n");
     assert!(all.contains("closed task"), "{all}");
     assert!(!all.contains("kept open"), "open elsewhere: {all}");
@@ -890,6 +921,7 @@ fn the_banner_leaves_out_sessions_open_in_other_panels() {
     // it.
     drop(busy);
     fresh.tick();
+    fresh.settle_recent_sessions();
     let all = render_text(&mut fresh, 80, 24).join("\n");
     assert!(all.contains("kept open"), "{all}");
 }
@@ -909,6 +941,7 @@ fn f8_in_the_banner_list_deletes_the_picked_session_not_the_fresh_one() {
         settle(&mut panel);
         panel.handle_status_action(NEW_SESSION_ACTION);
     }
+    panel.settle_recent_sessions();
     let first_path = first_path.unwrap();
     let fresh = panel.session_path().unwrap().to_path_buf();
     let confirm = |events: &[PanelEvent]| match events {
@@ -932,6 +965,7 @@ fn f8_in_the_banner_list_deletes_the_picked_session_not_the_fresh_one() {
     panel.handle_command(PanelCommand::Confirmed {
         action: action.clone(),
     });
+    panel.settle_recent_sessions();
     assert!(!first_path.exists());
     assert_eq!(panel.session_path(), Some(fresh.as_path()));
     assert_eq!(panel.recent_sessions.len(), 1);
@@ -945,6 +979,7 @@ fn f8_in_the_banner_list_deletes_the_picked_session_not_the_fresh_one() {
     panel.handle_command(PanelCommand::Confirmed {
         action: action.clone(),
     });
+    panel.settle_recent_sessions();
     assert!(panel.recent_sessions.is_empty());
     assert!(!panel.chat_focus);
     assert!(fresh.exists(), "the fresh session is untouched");
@@ -963,6 +998,7 @@ fn f2_in_the_banner_list_renames_the_picked_session_not_the_fresh_one() {
         settle(&mut panel);
         panel.handle_status_action(NEW_SESSION_ACTION);
     }
+    panel.settle_recent_sessions();
     let input = |events: &[PanelEvent]| match events {
         [PanelEvent::ShowInput {
             initial_value,
@@ -988,6 +1024,7 @@ fn f2_in_the_banner_list_renames_the_picked_session_not_the_fresh_one() {
         action,
         text: "renamed".to_string(),
     });
+    panel.settle_recent_sessions();
     let renamed = &panel.recent_sessions[panel.recent_selected];
     assert_eq!(renamed.path, picked, "the cursor follows the session");
     assert_eq!(renamed.name.as_deref(), Some("renamed"));
@@ -1013,6 +1050,7 @@ fn f2_in_the_banner_list_renames_the_picked_session_not_the_fresh_one() {
         action,
         text: String::new(),
     });
+    panel.settle_recent_sessions();
     assert_eq!(panel.recent_sessions.len(), 2);
     assert!(panel.recent_sessions.iter().all(|s| s.name.is_none()));
 }
@@ -1029,6 +1067,7 @@ fn clearing_the_name_of_a_listed_session_with_no_messages_discards_it() {
         session_dir: Some(dir.path().to_path_buf()),
         ..setup(vec![])
     });
+    panel.settle_recent_sessions();
     assert_eq!(panel.recent_sessions.len(), 1);
     panel.handle_key(chord(KeyCode::Tab, KeyModifiers::NONE));
     assert!(panel.chat_focus);
@@ -1044,6 +1083,7 @@ fn clearing_the_name_of_a_listed_session_with_no_messages_discards_it() {
         action: action.clone(),
         text: String::new(),
     });
+    panel.settle_recent_sessions();
     assert!(panel.recent_sessions.is_empty());
     assert!(!named.exists(), "an untouched session is not left unlisted");
     assert!(!panel.chat_focus, "the keyboard goes back to the prompt");
@@ -1062,6 +1102,7 @@ fn the_wheel_scrolls_the_whole_banner() {
         settle(&mut panel);
         panel.handle_status_action(NEW_SESSION_ACTION);
     }
+    panel.settle_recent_sessions();
     let area = Rect::new(0, 0, 80, 11);
     let all = render_text(&mut panel, 80, 11).join("\n");
     assert!(
@@ -1108,6 +1149,7 @@ fn a_notice_above_the_scrolled_banner_list_keeps_the_list_in_place() {
         settle(&mut panel);
         panel.handle_status_action(NEW_SESSION_ACTION);
     }
+    panel.settle_recent_sessions();
     let _ = render_text(&mut panel, 80, 11);
     panel.handle_scroll(50, Rect::new(0, 0, 80, 11));
     let before = render_text(&mut panel, 80, 11);

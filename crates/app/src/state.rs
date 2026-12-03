@@ -322,6 +322,9 @@ pub struct AppState {
     pub resource_modal_kind: Option<ResourceModalKind>,
     /// Last time resource modal was refreshed
     pub last_resource_modal_refresh: Option<std::time::Instant>,
+    /// The system monitor's count of landed collections the open resource
+    /// modal was built from: a new one rebuilds it.
+    pub resource_modal_collections: u64,
     /// Last time the layout was saved (for debouncing autosave)
     pub last_layout_save: Option<std::time::Instant>,
     /// Flag indicating UI needs to be redrawn (for CPU optimization)
@@ -496,6 +499,7 @@ impl AppState {
             clock_shown: termide_ui_render::menu::clock_text(),
             resource_modal_kind: None,
             last_resource_modal_refresh: None,
+            resource_modal_collections: 0,
             last_layout_save: None,
             needs_redraw: true,
             detach_available: false, // Initial draw needed

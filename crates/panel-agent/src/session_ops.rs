@@ -330,11 +330,12 @@ impl AgentPanel {
     /// Re-read the sessions the welcome banner offers, the cursor back on the
     /// newest: while the session is fresh, this directory's others that hold
     /// a conversation (or a name) and no panel has open, newest first;
-    /// nothing once there is a conversation to show instead.
+    /// nothing once there is a conversation to show instead. They are read
+    /// on a worker and land on a later tick.
     pub(crate) fn refresh_recent_sessions(&mut self) {
-        self.load_recent_sessions();
         self.recent_selected = 0;
         self.banner_top = 0;
+        self.load_recent_sessions(None);
     }
 
     /// Re-read the banner's sessions once another panel opened or released
@@ -349,37 +350,8 @@ impl AgentPanel {
             .recent_sessions
             .get(self.recent_selected)
             .map(|summary| summary.path.clone());
-        self.load_recent_sessions();
-        let last = self.recent_sessions.len().saturating_sub(1);
-        self.recent_selected = selected
-            .and_then(|path| self.recent_sessions.iter().position(|s| s.path == path))
-            .unwrap_or(self.recent_selected.min(last));
-        if self.recent_sessions.is_empty() {
-            self.chat_focus = false;
-        }
-        true
-    }
-
-    fn load_recent_sessions(&mut self) {
-        self.recent_generation = Session::open_generation();
-        self.recent_all = if self.is_fresh() {
-            let current = self.session.as_ref().map(Session::path);
-            self.session_list()
-                .into_iter()
-                .filter(|summary| {
-                    Some(summary.path.as_path()) != current
-                        && (summary.message_count > 0 || summary.name.is_some())
-                        && !Session::is_open(&summary.path)
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        // With nothing left to search, the search ends.
-        if self.recent_all.is_empty() {
-            self.end_session_search();
-        }
-        self.apply_session_filter();
+        self.load_recent_sessions(selected);
+        false
     }
 
     /// Whether the welcome banner is up and lists recent sessions, so `Tab`
@@ -655,12 +627,8 @@ impl AgentPanel {
             return vec![];
         };
         let result = Session::open_exclusive(&path).and_then(Session::discard);
-        let selected = self.recent_selected;
-        self.load_recent_sessions();
-        self.recent_selected = selected.min(self.recent_sessions.len().saturating_sub(1));
-        if self.recent_sessions.is_empty() {
-            self.chat_focus = false;
-        }
+        // The cursor stays on its row once the list is read again.
+        self.load_recent_sessions(None);
         match result {
             Ok(()) => vec![PanelEvent::NeedsRedraw],
             Err(error) => {
@@ -708,16 +676,7 @@ impl AgentPanel {
             }
             Ok(())
         });
-        let selected = self.recent_selected;
-        self.load_recent_sessions();
-        self.recent_selected = self
-            .recent_sessions
-            .iter()
-            .position(|summary| summary.path == path)
-            .unwrap_or_else(|| selected.min(self.recent_sessions.len().saturating_sub(1)));
-        if self.recent_sessions.is_empty() {
-            self.chat_focus = false;
-        }
+        self.load_recent_sessions(Some(path.clone()));
         match result {
             Ok(_) => vec![PanelEvent::NeedsRedraw],
             Err(error) => {

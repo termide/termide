@@ -1016,7 +1016,8 @@ impl App {
     where
         B::Error: Send + Sync + 'static,
     {
-        let result = self.run_loop(terminal, render_fn);
+        termide_panel_terminal::shell_utils::discover_shells_early();
+        let result = self.run_loop(terminal, &render_fn);
         crate::termination::loop_stopped();
         if let Some(signal) = crate::termination::ended_by() {
             log::warn!(
@@ -1028,6 +1029,22 @@ impl App {
             log::error!("The event loop failed: {e:?}");
         }
         let quit = self.state.should_quit;
+        // A plugin that does not stop is waited for for seconds; the screen
+        // says so rather than freezing on the last frame.
+        if self.plugins_running() {
+            let now = std::time::Instant::now();
+            let started = now
+                .checked_sub(crate::state::BUSY_SHOW_AFTER)
+                .unwrap_or(now);
+            self.state.busy_shown = crate::state::busy_text(
+                [(termide_i18n::t().busy_stopping_plugins(), started)],
+                now,
+            );
+            let _ = terminal.draw(|frame| {
+                render_fn(frame, &mut self.state, &mut self.layout_manager);
+                termide_core::mark_variation_selector_tails(frame.buffer_mut());
+            });
+        }
         self.shut_down(quit);
         result
     }
@@ -1166,6 +1183,7 @@ impl App {
                 })?;
                 self.state.needs_redraw = false;
             }
+            self.answer_slow_vault_prompt();
         }
         Ok(())
     }

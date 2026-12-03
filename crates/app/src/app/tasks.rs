@@ -99,7 +99,7 @@ impl App {
     /// The status bar's busy indicator: the oldest task, git job or panel
     /// work running long enough to be named, with its clock and how many
     /// more run.
-    fn busy_indicator(&self) -> Option<String> {
+    pub(in crate::app) fn busy_indicator(&self) -> Option<String> {
         let tasks = self
             .state
             .tasks

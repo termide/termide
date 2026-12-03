@@ -3,6 +3,7 @@
 //! Provides CPU, memory, and network usage information.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use sysinfo::{
@@ -10,10 +11,12 @@ use sysinfo::{
     UpdateKind,
 };
 
+mod collected;
 mod disk;
 mod format;
 mod net_processes;
 
+use collected::Collected;
 pub use disk::{browsable_mount_points, get_all_disk_space_info, get_disk_space_info};
 pub use format::{format_bytes, format_net_speed, DiskSpaceInfoExt};
 
@@ -142,6 +145,7 @@ struct MountCacheEntry {
     fs_type: Option<String>,
 }
 
+#[derive(Clone)]
 struct ProcessCacheEntry {
     cpu_top: Vec<ProcessInfo>,
     mem_top: Vec<ProcessInfo>,
@@ -153,15 +157,22 @@ pub struct SystemMonitor {
     net_state: Mutex<NetworkState>,
     /// Cached battery reading + when it was taken.
     battery_cache: Mutex<(Option<BatteryInfo>, Instant)>,
-    /// Cached network process list, refreshed at most every `NET_PROCESS_CACHE_TTL`.
-    net_process_cache: Mutex<(Vec<NetworkProcessInfo>, Instant)>,
+    /// Network process list, collected on a worker at most every
+    /// `NET_PROCESS_CACHE_TTL`.
+    net_processes: Collected<Vec<NetworkProcessInfo>>,
     /// Cached mount-device resolution. The mount table rarely changes.
     #[cfg(unix)]
     mount_cache: Mutex<(Option<MountCacheEntry>, Instant)>,
-    /// Cached process lists for CPU/RAM modals.
-    process_cache: Mutex<(Option<ProcessCacheEntry>, Instant)>,
-    /// Cached all-disk info for Disk modal.
-    all_disk_cache: Mutex<(Vec<DiskSpaceInfo>, Instant)>,
+    /// Process lists for the CPU/RAM windows, collected on a worker.
+    processes: Collected<ProcessCacheEntry>,
+    /// The worker's own `System`: a process scan holds it for a while, and
+    /// the menu bar reads `system` on every frame.
+    process_system: Arc<Mutex<System>>,
+    /// All disks for the Disk window, collected on a worker: `statvfs` of a
+    /// dead network mount does not return.
+    all_disks: Collected<Vec<DiskSpaceInfo>>,
+    /// How many readings have landed, for [`Self::collections`].
+    landed: Arc<AtomicU64>,
 }
 
 /// How often the cached battery reading is refreshed.
@@ -209,6 +220,7 @@ impl SystemMonitor {
         system.refresh_specifics(refresh_kind);
 
         let networks = Networks::new_with_refreshed_list();
+        let landed = Arc::new(AtomicU64::new(0));
 
         // Seed the battery cache so the first render doesn't block waiting
         // for `/sys`. The `Instant::now() - BATTERY_REFRESH` trick forces a
@@ -236,24 +248,14 @@ impl SystemMonitor {
                     .checked_sub(MOUNT_CACHE_TTL)
                     .unwrap_or_else(Instant::now),
             )),
-            process_cache: Mutex::new((
-                None,
-                Instant::now()
-                    .checked_sub(PROCESS_CACHE_TTL)
-                    .unwrap_or_else(Instant::now),
-            )),
-            net_process_cache: Mutex::new((
-                Vec::new(),
-                Instant::now()
-                    .checked_sub(NET_PROCESS_CACHE_TTL)
-                    .unwrap_or_else(Instant::now),
-            )),
-            all_disk_cache: Mutex::new((
-                Vec::new(),
-                Instant::now()
-                    .checked_sub(ALL_DISK_CACHE_TTL)
-                    .unwrap_or_else(Instant::now),
-            )),
+            net_processes: Collected::new(NET_PROCESS_CACHE_TTL, Arc::clone(&landed)),
+            processes: Collected::new(PROCESS_CACHE_TTL, Arc::clone(&landed)),
+            // The CPU list is what process usage is normalised by.
+            process_system: Arc::new(Mutex::new(System::new_with_specifics(
+                RefreshKind::new().with_cpu(CpuRefreshKind::new()),
+            ))),
+            all_disks: Collected::new(ALL_DISK_CACHE_TTL, Arc::clone(&landed)),
+            landed,
         }
     }
 
@@ -406,59 +408,42 @@ impl SystemMonitor {
     ///
     /// Performs an on-demand process refresh (not part of periodic refresh).
     pub fn top_cpu_processes(&self, n: usize) -> Vec<ProcessInfo> {
-        self.grouped_processes(n, |p| p.cpu_percent, true)
+        collect_processes(&self.process_system, n).cpu_top
     }
 
     /// Get top N processes by memory usage, grouped by binary name.
     ///
     /// Performs an on-demand process refresh (not part of periodic refresh).
     pub fn top_memory_processes(&self, n: usize) -> Vec<ProcessInfo> {
-        self.grouped_processes(n, |p| p.memory_bytes as f32, false)
+        collect_processes(&self.process_system, n).mem_top
     }
 
-    /// Get cached top N processes by CPU and memory, refreshing at most every
-    /// `PROCESS_CACHE_TTL`. Avoids a full process refresh on every resource tick.
-    pub fn top_processes_cached(&self, n: usize) -> (Vec<ProcessInfo>, Vec<ProcessInfo>) {
-        let mut guard = match self.process_cache.lock() {
-            Ok(g) => g,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        if guard.1.elapsed() >= PROCESS_CACHE_TTL {
-            let cpu = self.grouped_processes(n, |p| p.cpu_percent, true);
-            let mem = self.grouped_processes(n, |p| p.memory_bytes as f32, false);
-            *guard = (
-                Some(ProcessCacheEntry {
-                    cpu_top: cpu.clone(),
-                    mem_top: mem.clone(),
-                }),
-                Instant::now(),
-            );
-            (cpu, mem)
-        } else {
-            guard
-                .0
-                .as_ref()
-                .map(|e| (e.cpu_top.clone(), e.mem_top.clone()))
-                .unwrap_or_default()
-        }
+    /// Top N processes by CPU and by memory, as last collected; `None`
+    /// until the first collection lands. Older than `PROCESS_CACHE_TTL`, a
+    /// worker collects them again: this never waits for the scan.
+    pub fn top_processes_cached(&self, n: usize) -> Option<(Vec<ProcessInfo>, Vec<ProcessInfo>)> {
+        let system = Arc::clone(&self.process_system);
+        self.processes
+            .get(move || collect_processes(&system, n))
+            .map(|entry| (entry.cpu_top, entry.mem_top))
     }
 
-    /// Get top N processes by network activity, cached to avoid a full process
-    /// scan on every resource tick. The cache refreshes every `NET_PROCESS_CACHE_TTL`.
-    pub fn top_network_processes_cached(&self, n: usize) -> Vec<NetworkProcessInfo> {
-        let mut guard = match self.net_process_cache.lock() {
-            Ok(g) => g,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        if guard.1.elapsed() >= NET_PROCESS_CACHE_TTL {
+    /// Top N processes by network activity, as last collected; `None` until
+    /// the first collection lands. Older than `NET_PROCESS_CACHE_TTL`, a
+    /// worker collects them again: this never waits for `lsof`.
+    pub fn top_network_processes_cached(&self, n: usize) -> Option<Vec<NetworkProcessInfo>> {
+        self.net_processes.get(move || {
             let mut result = net_processes::collect();
             result.sort_by_key(|p| std::cmp::Reverse(p.connections));
             result.truncate(n);
-            *guard = (result.clone(), Instant::now());
             result
-        } else {
-            guard.0.clone()
-        }
+        })
+    }
+
+    /// How many collections have landed: a window showing them draws again
+    /// when it changes.
+    pub fn collections(&self) -> u64 {
+        self.landed.load(Ordering::Relaxed)
     }
 
     /// Get disk space info with cached mount-device resolution.
@@ -509,69 +494,6 @@ impl SystemMonitor {
         })
     }
 
-    /// Refresh processes and return top N grouped by name, sorted by the given key.
-    fn grouped_processes(
-        &self,
-        n: usize,
-        sort_key: impl Fn(&ProcessInfo) -> f32,
-        is_cpu: bool,
-    ) -> Vec<ProcessInfo> {
-        let Ok(mut sys) = self.system.lock() else {
-            return Vec::new();
-        };
-
-        // One-shot process refresh with CPU, memory, and exe path (to filter kernel threads)
-        let process_refresh = ProcessRefreshKind::new()
-            .with_cpu()
-            .with_memory()
-            .with_exe(UpdateKind::OnlyIfNotSet);
-        sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, process_refresh);
-
-        // Normalize CPU usage to total system capacity (0-100%)
-        let num_cpus = sys.cpus().len().max(1) as f32;
-
-        // Group by process name
-        let mut grouped: HashMap<String, ProcessInfo> = HashMap::new();
-        for process in sys.processes().values() {
-            // Skip threads (they share memory with the main process) and
-            // kernel threads (no executable on disk)
-            if process.thread_kind().is_some() {
-                continue;
-            }
-            if process.exe().is_none_or(|p| p.as_os_str().is_empty()) {
-                continue;
-            }
-            let name = process.name().to_string_lossy().into_owned();
-            if name.is_empty() {
-                continue;
-            }
-            let cpu = process.cpu_usage() / num_cpus;
-            let mem = process.memory();
-            let entry = grouped.entry(name.clone()).or_insert_with(|| ProcessInfo {
-                name,
-                cpu_percent: 0.0,
-                memory_bytes: 0,
-                count: 0,
-            });
-            if is_cpu {
-                entry.cpu_percent += cpu;
-            } else {
-                entry.cpu_percent = entry.cpu_percent.max(cpu);
-            }
-            entry.memory_bytes += mem;
-            entry.count += 1;
-        }
-
-        let mut processes: Vec<ProcessInfo> = grouped.into_values().collect();
-        processes.sort_by(|a, b| {
-            sort_key(b)
-                .partial_cmp(&sort_key(a))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        processes.truncate(n);
-        processes
-    }
-
     /// Windows fallback: no mount table to cache, so just call the
     /// underlying `get_disk_space_info()` directly. Mirrors the cfg-gating
     /// of the free function below.
@@ -580,17 +502,88 @@ impl SystemMonitor {
         get_disk_space_info(path)
     }
 
-    /// Cached version of [`get_all_disk_space_info()`] with 5s TTL.
-    pub fn get_all_disk_space_info_cached(&self) -> Vec<DiskSpaceInfo> {
-        let mut guard = match self.all_disk_cache.lock() {
-            Ok(g) => g,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        if guard.1.elapsed() >= ALL_DISK_CACHE_TTL {
-            *guard = (get_all_disk_space_info(), Instant::now());
-        }
-        guard.0.clone()
+    /// All disks as last collected; `None` until the first collection
+    /// lands. Older than `ALL_DISK_CACHE_TTL`, a worker collects them again.
+    pub fn get_all_disk_space_info_cached(&self) -> Option<Vec<DiskSpaceInfo>> {
+        self.all_disks.get(get_all_disk_space_info)
     }
+}
+
+/// Refresh the processes of `system` and group them by name: the top N by
+/// CPU and by memory.
+fn collect_processes(system: &Mutex<System>, n: usize) -> ProcessCacheEntry {
+    let Ok(mut sys) = system.lock() else {
+        return ProcessCacheEntry {
+            cpu_top: Vec::new(),
+            mem_top: Vec::new(),
+        };
+    };
+
+    // One-shot process refresh with CPU, memory, and exe path (to filter kernel threads)
+    let process_refresh = ProcessRefreshKind::new()
+        .with_cpu()
+        .with_memory()
+        .with_exe(UpdateKind::OnlyIfNotSet);
+    sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, process_refresh);
+
+    // Normalize CPU usage to total system capacity (0-100%)
+    let num_cpus = sys.cpus().len().max(1) as f32;
+    let processes: Vec<(String, f32, u64)> = sys
+        .processes()
+        .values()
+        // Skip threads (they share memory with the main process) and
+        // kernel threads (no executable on disk)
+        .filter(|p| p.thread_kind().is_none())
+        .filter(|p| p.exe().is_some_and(|e| !e.as_os_str().is_empty()))
+        .map(|p| {
+            (
+                p.name().to_string_lossy().into_owned(),
+                p.cpu_usage() / num_cpus,
+                p.memory(),
+            )
+        })
+        .filter(|(name, _, _)| !name.is_empty())
+        .collect();
+    drop(sys);
+    ProcessCacheEntry {
+        cpu_top: group_processes(&processes, n, |p| p.cpu_percent, true),
+        mem_top: group_processes(&processes, n, |p| p.memory_bytes as f32, false),
+    }
+}
+
+/// Group `(name, cpu, memory)` samples by name and keep the top N by
+/// `sort_key`. CPU sums across a group when `is_cpu`, else is its maximum.
+fn group_processes(
+    processes: &[(String, f32, u64)],
+    n: usize,
+    sort_key: impl Fn(&ProcessInfo) -> f32,
+    is_cpu: bool,
+) -> Vec<ProcessInfo> {
+    let mut grouped: HashMap<&str, ProcessInfo> = HashMap::new();
+    for (name, cpu, mem) in processes {
+        let entry = grouped.entry(name).or_insert_with(|| ProcessInfo {
+            name: name.clone(),
+            cpu_percent: 0.0,
+            memory_bytes: 0,
+            count: 0,
+        });
+        if is_cpu {
+            entry.cpu_percent += cpu;
+        } else {
+            entry.cpu_percent = entry.cpu_percent.max(*cpu);
+        }
+        entry.memory_bytes += mem;
+        entry.count += 1;
+    }
+
+    let mut processes: Vec<ProcessInfo> = grouped.into_values().collect();
+    processes.sort_by(|a, b| {
+        sort_key(b)
+            .partial_cmp(&sort_key(a))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    processes.truncate(n);
+    processes
 }
 
 /// Network activity information for a process or group of processes with the same name.

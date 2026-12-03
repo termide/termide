@@ -2075,6 +2075,10 @@ pub trait Translation: Send + Sync {
     fn busy_rejecting(&self) -> &str;
     fn busy_reading_commit(&self) -> &str;
     fn busy_reading_file(&self) -> &str;
+    fn busy_listing_sessions(&self) -> &str;
+    fn busy_replacing(&self) -> &str;
+    fn busy_stopping_plugins(&self) -> &str;
+    fn busy_opening_vault(&self) -> &str;
     fn git_pulling(&self) -> &str;
     fn git_action_files_fmt(&self, action: &str, count: usize) -> String;
     fn git_action_error_fmt(&self, action: &str, error: &str) -> String;
@@ -2144,6 +2148,7 @@ pub trait Translation: Send + Sync {
     fn replace_confirm_fmt(&self, count: usize, files: usize) -> String;
     fn replace_failed_fmt(&self, failed: usize, path: &str, error: &str) -> String;
     fn replace_no_files_selected(&self) -> &str;
+    fn replace_already_running(&self) -> &str;
     fn replace_selection_fmt(&self, selected: usize, total: usize, matches: usize) -> String;
 
     // Image panel
@@ -2154,6 +2159,7 @@ pub trait Translation: Send + Sync {
     fn resource_cpu_top_title(&self) -> &str;
     fn resource_ram_top_title(&self) -> &str;
     fn resource_disk_title(&self) -> &str;
+    fn resource_loading(&self) -> &str;
     fn resource_disk_free(&self) -> &str;
     fn resource_disk_used(&self) -> &str;
     fn resource_disk_total(&self) -> &str;

@@ -1,0 +1,14 @@
+# The configuration of file-manager-content-replace: the shared config.toml
+# with content replace on Alt+Y, since Ctrl+Shift+H needs the kitty keyboard
+# protocol the harness does not speak.
+[general]
+language = "en"
+icon_mode = "unicode"
+# The status bar's resource figures change on their own; keep them still.
+resource_monitor_interval = 60000
+
+[editor]
+show_blame = false
+
+[file_manager.keybindings]
+search_replace = "Alt+Y"

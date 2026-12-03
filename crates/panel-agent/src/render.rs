@@ -619,6 +619,16 @@ impl AgentPanel {
                 None,
             ));
         }
+        // Until the first list of them lands from its worker.
+        if !searching && self.recent_sessions_loading() {
+            doc.push((Line::from(""), list_x, list_w, None));
+            doc.push((
+                Line::styled(t.busy_listing_sessions().to_string(), dim),
+                list_x,
+                list_w,
+                None,
+            ));
+        }
         if searching && self.recent_sessions.is_empty() {
             doc.push((
                 Line::styled(t.agent_session_search_empty().to_string(), dim),

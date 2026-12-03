@@ -15,7 +15,7 @@ mod replace;
 mod result_tree;
 mod search_worker;
 
-pub use replace::ReplaceOutcome;
+pub use replace::{ReplaceOutcome, ReplacePlan};
 use result_tree::{build_tree_nodes, TreeBuildItem};
 use search_worker::{search_content, search_files};
 
@@ -641,6 +641,31 @@ mod tests {
         assert_eq!((outcome.files, outcome.occurrences), (0, 0));
         assert_eq!(outcome.failed.len(), 1);
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "foo\n");
+    }
+
+    /// The plan owns what it needs: it runs on a worker after the search
+    /// that made it is gone, and replaces only the files selected then.
+    #[test]
+    fn a_replace_plan_runs_on_a_worker_without_its_search() {
+        let dir = tempfile::tempdir().unwrap();
+        let picked = dir.path().join("picked.txt");
+        let left = dir.path().join("left.txt");
+        std::fs::write(&picked, "foo\n").unwrap();
+        std::fs::write(&left, "foo\n").unwrap();
+
+        let mut state = FileSearchState::new_content(dir.path().to_path_buf(), 1 << 20);
+        state.tree_nodes = vec![header(picked.clone()), header(left.clone())];
+        state.selected_headers.insert(0);
+        state.search_pattern = regex::escape("foo");
+        state.search_use_regex = false;
+        state.search_case_sensitive = true;
+        let plan = state.replace_plan("X").expect("a plan");
+        drop(state);
+
+        let outcome = std::thread::spawn(move || plan.run()).join().unwrap();
+        assert_eq!(counts(outcome), (1, 1));
+        assert_eq!(std::fs::read_to_string(&picked).unwrap(), "X\n");
+        assert_eq!(std::fs::read_to_string(&left).unwrap(), "foo\n");
     }
 
     #[test]
