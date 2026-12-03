@@ -5,30 +5,59 @@
 use termide_file_ops::{OperationEvent, OperationPath, OperationPhase, OperationResult};
 use termide_panel_editor::{Editor, FileState};
 
-use crate::state::{ActiveModal, PendingAction};
+use crate::state::{ActiveModal, PendingAction, RemoteDelete, RemoteDeleteKind};
 use crate::PanelExt;
 
 use super::App;
 
 impl App {
-    /// Report the sources of moves from a remote that could not be deleted
-    /// there: the move then only copied, and the user must know it.
+    /// Finish the remote deletes that ended: report the sources of moves
+    /// from a remote that could not be deleted there (the move then only
+    /// copied, and the user must know it), and re-list file managers once a
+    /// cancelled upload's partial file is gone.
     pub(super) fn check_remote_move_deletes(&mut self) {
         if self.state.remote_move_deletes.is_empty() {
             return;
         }
         let mut failed = Vec::new();
-        self.state
-            .remote_move_deletes
-            .retain(|(source, delete)| match delete.poll() {
-                None => true,
-                Some(Ok(())) => false,
-                Some(Err(error)) => {
-                    log::error!("Failed to delete remote source {source} after move: {error}");
-                    failed.push(format!("{source}: {error}"));
-                    false
+        let mut cleaned_up = false;
+        self.state.remote_move_deletes.retain(|delete| {
+            let Some(result) = delete.op.poll() else {
+                return true;
+            };
+            let path = &delete.path;
+            match (delete.kind, result) {
+                (RemoteDeleteKind::MoveSource, Ok(())) => {}
+                (RemoteDeleteKind::MoveSource, Err(error)) => {
+                    log::error!("Failed to delete remote source {path} after move: {error}");
+                    failed.push(format!("{path}: {error}"));
                 }
-            });
+                (RemoteDeleteKind::CancelledUpload, result) => {
+                    // A failure is usually "not found": the cancel came
+                    // before any byte reached the server. Not worth a modal.
+                    match result {
+                        Ok(()) => log::info!(
+                            "Cleaned up cancelled-upload partial: {}",
+                            path.log_safe_key()
+                        ),
+                        Err(e) => {
+                            log::info!("Partial cleanup for {} skipped: {}", path.log_safe_key(), e)
+                        }
+                    }
+                    cleaned_up = true;
+                }
+            }
+            false
+        });
+        if cleaned_up {
+            // A panel showing the parent would list the partial until Ctrl+R.
+            for panel in self.layout_manager.iter_all_panels_mut() {
+                if let Some(fm) = panel.as_file_manager_mut() {
+                    let _ = fm.load_directory();
+                }
+            }
+            self.state.needs_redraw = true;
+        }
         for error in failed {
             self.state.needs_redraw = true;
             self.show_error_modal(termide_i18n::t().op_move_source_not_deleted_fmt(&error));
@@ -187,9 +216,11 @@ impl App {
                                 let delete_op = pending_delete
                                     .vfs_manager
                                     .delete(&pending_delete.vfs_source);
-                                self.state
-                                    .remote_move_deletes
-                                    .push((pending_delete.vfs_source, delete_op));
+                                self.state.remote_move_deletes.push(RemoteDelete {
+                                    path: pending_delete.vfs_source,
+                                    op: delete_op,
+                                    kind: RemoteDeleteKind::MoveSource,
+                                });
                             }
 
                             // Handle pending editor download (open editor after remote file download)

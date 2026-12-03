@@ -503,34 +503,18 @@ impl App {
                     self.handle_delete_remote_path(paths, vfs_manager, value)?;
                 }
                 PendingAction::CleanupPartialRemote { path, vfs_manager } => {
-                    // Confirmed → run the delete synchronously so the
-                    // panel listing afterwards reflects the actual
-                    // server state. Errors (typically "not found"
-                    // when cancel arrived before any byte hit the
-                    // server) go to the log instead of a modal so
-                    // the user isn't bothered with an expected outcome.
+                    // Confirmed → delete in the background; the tick's
+                    // `check_remote_move_deletes` logs the outcome and
+                    // re-lists the file managers once it is done.
                     if value.get::<bool>().copied().unwrap_or(false) {
                         let op = vfs_manager.delete(&path);
-                        match op.recv() {
-                            Ok(()) => log::info!(
-                                "Cleaned up cancelled-upload partial: {}",
-                                path.log_safe_key()
-                            ),
-                            Err(e) => log::info!(
-                                "Partial cleanup for {} skipped: {}",
-                                path.log_safe_key(),
-                                e
-                            ),
-                        }
-                        // Re-list any file manager that might be
-                        // showing the parent directory — otherwise
-                        // the just-deleted partial would still
-                        // appear in the panel until manual Ctrl+R.
-                        for panel in self.layout_manager.iter_all_panels_mut() {
-                            if let Some(fm) = panel.as_file_manager_mut() {
-                                let _ = fm.load_directory();
-                            }
-                        }
+                        self.state
+                            .remote_move_deletes
+                            .push(crate::state::RemoteDelete {
+                                path,
+                                op,
+                                kind: crate::state::RemoteDeleteKind::CancelledUpload,
+                            });
                     }
                 }
                 PendingAction::SaveFileAs { directory } => {

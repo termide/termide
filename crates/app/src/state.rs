@@ -96,6 +96,27 @@ pub enum GitJobOutput {
     StashDetails(Option<termide_git::StashInfo>),
 }
 
+/// A delete on a remote running in the background, polled each tick
+/// instead of waited for.
+#[derive(Debug)]
+pub struct RemoteDelete {
+    pub path: termide_vfs::VfsPath,
+    pub op: termide_vfs::VfsOperation<()>,
+    pub kind: RemoteDeleteKind,
+}
+
+/// Why a [`RemoteDelete`] runs, which decides what its end shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteDeleteKind {
+    /// The source of a move from a remote: one that stays is reported,
+    /// since the move then only copied.
+    MoveSource,
+    /// The partial file a cancelled upload left, removed on the user's
+    /// word: a failure (usually nothing had reached the server) only goes
+    /// to the log, and file managers re-list either way.
+    CancelledUpload,
+}
+
 /// A git command started from the interface, in flight: a commit's hooks may
 /// run for minutes and any command can wait on a slow disk or a large
 /// repository, so it runs on a worker thread that answers with its output or
@@ -159,9 +180,9 @@ pub struct AppState {
     /// Git commands started from the interface still running: commits,
     /// stash, stage and revert actions, the stash dropdown's list.
     pub git_jobs: Vec<GitJob>,
-    /// Sources of finished moves from a remote, still being deleted there:
-    /// a source that stays is reported, since the move then only copied.
-    pub remote_move_deletes: Vec<(termide_vfs::VfsPath, termide_vfs::VfsOperation<()>)>,
+    /// Remote deletes still running, polled each tick: sources of finished
+    /// moves from a remote and partial files of cancelled uploads.
+    pub remote_move_deletes: Vec<RemoteDelete>,
     /// SSH key passphrase entered for git network operations, cached in memory
     /// for the session so repeated push/fetch don't re-prompt. Never persisted.
     pub git_ssh_passphrase: Option<String>,
