@@ -144,6 +144,9 @@ pub struct SuggestionEnvelope {
     /// on offer. The panel fills it in before showing the card.
     pub denied: Option<String>,
     pub reply: Sender<SuggestionReply>,
+    /// Cancelled once no one waits for the reply any more — the run stopped,
+    /// or the offering call was given up — so the card comes down.
+    pub withdrawn: CancelToken,
 }
 
 /// Puts commands to the panel's user. Cloneable and shared by the calls of
@@ -172,19 +175,35 @@ impl CommandSuggester {
     /// panel that went away, counts as declined.
     #[must_use]
     pub fn suggest(&self, suggestion: Suggestion) -> SuggestionReply {
+        self.suggest_for_call(suggestion, None)
+    }
+
+    /// [`Self::suggest`] for a call that can be given up on its own —
+    /// `call_withdrawn` cancelled — which takes its card down too.
+    #[must_use]
+    pub fn suggest_for_call(
+        &self,
+        suggestion: Suggestion,
+        call_withdrawn: Option<&CancelToken>,
+    ) -> SuggestionReply {
         let (reply, answer) = mpsc::channel();
+        let withdrawn = CancelToken::new();
         let envelope = SuggestionEnvelope {
             suggestion,
             denied: None,
             reply,
+            withdrawn: withdrawn.clone(),
         };
         if self.tx.send(envelope).is_err() {
             return SuggestionReply::Declined;
         }
+        let stopped =
+            || self.cancel.is_cancelled() || call_withdrawn.is_some_and(CancelToken::is_cancelled);
         loop {
             match answer.recv_timeout(Duration::from_millis(100)) {
                 Ok(reply) => return reply,
-                Err(RecvTimeoutError::Timeout) if self.cancel.is_cancelled() => {
+                Err(RecvTimeoutError::Timeout) if stopped() => {
+                    withdrawn.cancel();
                     return SuggestionReply::Declined;
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -285,9 +304,22 @@ mod tests {
         assert_eq!(worker.join().unwrap(), SuggestionReply::Declined);
 
         let cancel = CancelToken::new();
-        let (suggester, _rx) = suggestion_channel(cancel.clone());
+        let (suggester, rx) = suggestion_channel(cancel.clone());
         let worker = std::thread::spawn(move || suggester.suggest(suggestion()));
+        let envelope = rx.recv().unwrap();
         cancel.cancel();
         assert_eq!(worker.join().unwrap(), SuggestionReply::Declined);
+        assert!(envelope.withdrawn.is_cancelled());
+
+        // A call given up on its own takes its card back too.
+        let (suggester, rx) = suggestion_channel(CancelToken::new());
+        let call = CancelToken::new();
+        let token = call.clone();
+        let worker =
+            std::thread::spawn(move || suggester.suggest_for_call(suggestion(), Some(&token)));
+        let envelope = rx.recv().unwrap();
+        call.cancel();
+        assert_eq!(worker.join().unwrap(), SuggestionReply::Declined);
+        assert!(envelope.withdrawn.is_cancelled());
     }
 }

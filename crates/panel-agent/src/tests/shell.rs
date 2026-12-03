@@ -196,7 +196,7 @@ fn edit_first_puts_the_command_in_the_input_to_run_by_hand() {
 }
 
 #[test]
-fn a_second_suggestion_while_a_card_is_up_declines() {
+fn a_second_suggestion_while_a_card_is_up_waits_its_turn() {
     let mut panel = panel(vec![]);
     let (suggester, rx) = suggestion_channel(CancelToken::new());
     panel.suggestion_rx = rx;
@@ -217,34 +217,33 @@ fn a_second_suggestion_while_a_card_is_up_declines() {
         std::thread::sleep(Duration::from_millis(5));
     }
 
-    // A second offer cannot be shown while the first card stands; polling it
-    // declines it at once, so that call learns nothing ran.
-    let (tx, settled) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let reply = suggester.suggest(Suggestion {
+    // Calls running side by side may offer at once: the second waits while
+    // the first card stands, then gets its own.
+    let second = std::thread::spawn(move || {
+        suggester.suggest(Suggestion {
             kind: SuggestionKind::Command,
             command: "pwd".into(),
             why: String::new(),
-        });
-        let _ = tx.send(reply);
+        })
     });
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let reply = loop {
-        panel.tick();
-        if let Ok(reply) = settled.try_recv() {
-            break reply;
-        }
-        assert!(Instant::now() < deadline, "the second offer never settled");
-        std::thread::sleep(Duration::from_millis(5));
+    std::thread::sleep(Duration::from_millis(50));
+    panel.tick();
+    assert!(!second.is_finished(), "the second offer waits");
+    let shown = |panel: &AgentPanel| match &panel.pending {
+        Some(Pending::Suggestion { envelope, .. }) => Some(envelope.suggestion.command.clone()),
+        _ => None,
     };
-    assert_eq!(reply, SuggestionReply::Declined);
-    // The first card is untouched by it.
-    assert_eq!(
-        panel.pending.as_ref().unwrap().form().title(),
-        "Run this command?"
-    );
+    assert_eq!(shown(&panel).as_deref(), Some("ls"));
     panel.handle_key(chord(KeyCode::Esc, KeyModifiers::NONE));
     assert_eq!(first.join().unwrap(), SuggestionReply::Declined);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while shown(&panel).as_deref() != Some("pwd") {
+        panel.tick();
+        assert!(Instant::now() < deadline, "the second card never appeared");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panel.handle_key(chord(KeyCode::Esc, KeyModifiers::NONE));
+    assert_eq!(second.join().unwrap(), SuggestionReply::Declined);
 }
 
 /// A goal the agent offers shows on a card of its own; `[Start]` starts it

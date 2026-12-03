@@ -483,14 +483,10 @@ impl AgentPanel {
                 // A wait on a permission answer is the call's pause, not its
                 // run time.
                 self.end_permission_wait();
-                // A question's call ends only once it is answered or its run
-                // stopped; a card still up then has no one waiting for it.
-                if matches!(
-                    self.pending,
-                    Some(Pending::Question { .. } | Pending::Suggestion { .. })
-                ) {
-                    self.pending = None;
-                }
+                // A card still up stays: the calls of one step run side by
+                // side, so the one that ended may be another than the one
+                // waiting on it. A card no one waits for any more is marked
+                // withdrawn and comes down in `tick`.
                 let waited = self.transcript.tool_wait(&id).unwrap_or(0);
                 let elapsed = self
                     .tool_starts

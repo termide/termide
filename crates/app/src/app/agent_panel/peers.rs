@@ -342,7 +342,7 @@ pub(super) fn clear_to_pass(
         ],
         multi_select: false,
     };
-    match asker.ask(vec![question]) {
+    match asker.ask_for_call(vec![question], ctx.withdrawn.as_ref()) {
         QuestionReply::Answered(answers) => {
             let answer = answers.into_iter().next().unwrap_or_default();
             if answer.chosen.contains(&allow) {

@@ -53,8 +53,9 @@ pub enum QuestionReply {
 pub struct QuestionEnvelope {
     pub questions: Vec<Question>,
     pub reply: Sender<QuestionReply>,
-    /// Cancelled once no one waits for the reply any more — the run
-    /// stopped — so a set still waiting its turn is never shown.
+    /// Cancelled once no one waits for the reply any more — the run stopped,
+    /// or the asking call was given up — so a set still waiting its turn is
+    /// never shown, and the one on screen comes down.
     pub withdrawn: CancelToken,
     /// The id of the `start_session` call that handed the asking delegate its task,
     /// so a panel following that task can take the card.
@@ -102,7 +103,20 @@ impl UserAsker {
     /// Put `questions` to the user and wait for the reply. A stopped run, or
     /// a panel that went away, counts as declined.
     #[must_use]
-    pub fn ask(&self, mut questions: Vec<Question>) -> QuestionReply {
+    pub fn ask(&self, questions: Vec<Question>) -> QuestionReply {
+        self.ask_for_call(questions, None)
+    }
+
+    /// [`Self::ask`] for a call that can be given up on its own —
+    /// `call_withdrawn` cancelled, as an external agent's call is when the
+    /// agent abandons it — which takes its card down too. The card goes only
+    /// when no one waits for it: a sibling call ending leaves it up.
+    #[must_use]
+    pub fn ask_for_call(
+        &self,
+        mut questions: Vec<Question>,
+        call_withdrawn: Option<&CancelToken>,
+    ) -> QuestionReply {
         if let Some(agent) = &self.on_behalf_of {
             for question in &mut questions {
                 question.question = format!("& {agent} · {}", question.question);
@@ -120,7 +134,9 @@ impl UserAsker {
             return QuestionReply::Declined;
         }
         let stopped = || {
-            self.cancel.is_cancelled() || self.stop.as_ref().is_some_and(CancelToken::is_cancelled)
+            self.cancel.is_cancelled()
+                || self.stop.as_ref().is_some_and(CancelToken::is_cancelled)
+                || call_withdrawn.is_some_and(CancelToken::is_cancelled)
         };
         loop {
             match answer.recv_timeout(Duration::from_millis(100)) {
@@ -228,6 +244,21 @@ mod tests {
         let worker = std::thread::spawn(move || asker.ask(vec![question()]));
         cancel.cancel();
         assert_eq!(worker.join().unwrap(), QuestionReply::Declined);
+    }
+
+    /// A call given up on its own — an external agent's, abandoned — takes
+    /// its question back, and marks it so for the panel to take it down.
+    #[test]
+    fn a_withdrawn_call_takes_its_question_back() {
+        let (asker, rx) = question_channel(CancelToken::new());
+        let call = CancelToken::new();
+        let token = call.clone();
+        let worker = std::thread::spawn(move || asker.ask_for_call(vec![question()], Some(&token)));
+        let envelope = rx.recv().unwrap();
+        assert!(!envelope.withdrawn.is_cancelled());
+        call.cancel();
+        assert_eq!(worker.join().unwrap(), QuestionReply::Declined);
+        assert!(envelope.withdrawn.is_cancelled());
     }
 
     #[test]

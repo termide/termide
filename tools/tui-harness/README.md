@@ -43,7 +43,8 @@ minute.
   "delegate the stock scan", hands a task to a subagent in the background
   and quotes its report ("… and again" hands it over a second time when the
   first report comes back, "… in a panel" hands it over to show in a panel
-  of its own); asked to "fork the stock scan", hands it to a copy of its
+  of its own); asked to "ask the delegates", hands two tasks over side by
+  side, one of whose delegates asks a question; asked to "fork the stock scan", hands it to a copy of its
   session run out of sight and quotes what the copy reports; asked to "break the count", it makes a number a
   string in a Cargo project's `src/main.rs` and repeats what the edit's
   result said of the language server's errors. It logs the model every call asks for. `mock-acp codex`
@@ -104,6 +105,9 @@ the mock model's edit result, for a file no editor has, and the new ones
 alone for one an editor has; both need rust-analyzer on `PATH`), `delegate` (a background subagent's row and report, on the model
 `[ai.subagents]` names), `delegate-panel` (a subagent shown in a panel of
 its own, the focus staying put, its report going back too),
+`agent-question-sibling` (two tasks handed over side by side, one
+delegate's question staying on screen while the other reports, the answer
+reaching the delegate that asked),
 `fork-background` (a fork run out of sight: the copy knows the
 conversation, runs on the session's own model, and its answer comes back),
 `agent-message-limit` (past

@@ -195,7 +195,7 @@ with the task as it stands."
         why,
     };
     let typed = suggestion.typed();
-    match suggester.suggest(suggestion) {
+    match suggester.suggest_for_call(suggestion, ctx.withdrawn.as_ref()) {
         SuggestionReply::Run => {
             let text = match kind {
                 SuggestionKind::Loop { interval } => {

@@ -293,6 +293,56 @@ def debug_step(done, messages):
     return {"reasoning": "", "text": "Debug: " + text.splitlines()[0], "tool": None}
 
 
+# An eighth, played when the user asks to "ask the delegates" (the TUI
+# harness's agent-question-sibling): the agent hands two tasks over side by
+# side and waits for both; one delegate asks the user a question, the other
+# reports while that question is still on screen. The agent then says what
+# the asking delegate made of the answer.
+ASK_DELEGATES = "ask the delegates"
+QTASK = "QTASK: ask the user which store to scan first"
+
+
+def ask_delegates_step(done, messages):
+    if done == 0:
+        return {
+            "reasoning": "",
+            "text": "Two delegates at once.",
+            "tools": [
+                ("start_session", {"agent": "default", "prompt": QTASK}),
+                ("start_session", {"agent": "default", "prompt": SUBTASK}),
+            ],
+        }
+    for message in messages:
+        text = content_of(message)
+        if message.get("role") == "tool" and "Store answer: " in text:
+            found = text[text.index("Store answer: ") :].split(".")[0]
+            return {"reasoning": "", "text": "Delegates back. " + found + ".", "tool": None}
+    return {"reasoning": "", "text": "Delegates back. Store answer: nothing.", "tool": None}
+
+
+def asking_delegate_step(done, messages):
+    """The delegate of QTASK: asks, then reports what came back."""
+    if done == 0:
+        return {
+            "reasoning": "",
+            "text": "Asking.",
+            "tool": (
+                "question",
+                {
+                    "questions": [
+                        {
+                            "question": "Which store first?",
+                            "options": [{"label": "North"}, {"label": "South"}],
+                        }
+                    ]
+                },
+            ),
+        }
+    text = " ".join(content_of(m) for m in messages if m.get("role") == "tool")
+    outcome = "dismissed" if "dismissed" in text else "South" if "South" in text else "North" if "North" in text else "?"
+    return {"reasoning": "", "text": "Store answer: %s." % outcome, "tool": None}
+
+
 def lsp_echo(messages):
     """The final step of BREAK: the first lines of the edit's LSP note."""
     for message in messages:
@@ -381,6 +431,10 @@ class Handler(BaseHTTPRequestHandler):
                 step = BREAK_SCRIPT[done] if done < len(BREAK_SCRIPT) else lsp_echo(messages)
             elif any(DEBUG in u for u in users):
                 step = debug_step(done, messages)
+            elif any(ASK_DELEGATES in u for u in users):
+                step = ask_delegates_step(done, messages)
+            elif any(QTASK in u for u in users):
+                step = asking_delegate_step(done, messages)
             elif any(CHECKLIST in u for u in users):
                 step = checklist_step(done, messages)
             elif any(NOTES in u for u in users):
@@ -488,22 +542,24 @@ class Handler(BaseHTTPRequestHandler):
             self.chunk({"content": piece})
             produced += 1
             time.sleep(CHUNK_DELAY)
-        if step["tool"]:
-            name, args = step["tool"]
+        # A step makes one call (`tool`) or several side by side (`tools`).
+        calls = step.get("tools") or ([step["tool"]] if step.get("tool") else [])
+        if calls:
             self.chunk(
                 {
                     "tool_calls": [
                         {
-                            "index": 0,
-                            "id": "call_%d" % len(messages),
+                            "index": i,
+                            "id": "call_%d_%d" % (len(messages), i) if i else "call_%d" % len(messages),
                             "type": "function",
                             "function": {"name": name, "arguments": json.dumps(args)},
                         }
+                        for i, (name, args) in enumerate(calls)
                     ]
                 },
                 finish="tool_calls",
             )
-            produced += 20
+            produced += 20 * len(calls)
         else:
             self.chunk({}, finish="stop")
         usage = {"prompt_tokens": prompt, "completion_tokens": produced * 2}

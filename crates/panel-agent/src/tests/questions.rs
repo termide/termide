@@ -223,6 +223,105 @@ fn escape_declines_the_models_question() {
     assert_eq!(worker.join().unwrap(), QuestionReply::Declined);
 }
 
+/// The calls of one step run side by side: another call ending while the
+/// question is on screen leaves it up, and the answer still reaches the
+/// asking call rather than reading as dismissed.
+#[test]
+fn a_sibling_call_ending_leaves_the_question_up() {
+    let mut panel = panel(vec![]);
+    let worker = ask_in_worker(
+        &mut panel,
+        vec![question("Which approach?", &["Channel", "Slot"], false)],
+    );
+    let sibling = termide_agent_core::ToolCall {
+        id: "sibling".into(),
+        name: "shell".into(),
+        arguments: serde_json::json!({ "command": "ls" }),
+        extra_content: None,
+    };
+    panel.apply(AgentEvent::ToolExecutionStart {
+        call: sibling.clone(),
+    });
+    panel.apply(AgentEvent::ToolExecutionEnd {
+        result: ToolResultMessage::text(&sibling, "a.rs"),
+    });
+    panel.tick();
+    assert!(
+        matches!(panel.pending, Some(Pending::Question { .. })),
+        "the question stays on screen"
+    );
+    panel.handle_key(chord(KeyCode::Char('2'), KeyModifiers::NONE));
+    assert_eq!(
+        worker.join().unwrap(),
+        QuestionReply::Answered(vec![QuestionAnswer {
+            chosen: vec!["Slot".into()],
+            custom: None,
+        }])
+    );
+}
+
+/// A command offered by a call running beside the one asking waits for the
+/// question's card to be answered, then gets its own, rather than being
+/// turned away.
+#[test]
+fn an_offer_waits_its_turn_behind_a_question() {
+    let mut panel = panel(vec![]);
+    let asking = ask_in_worker(&mut panel, vec![question("Name?", &["a", "b"], false)]);
+    let (suggester, rx) = suggestion_channel(CancelToken::new());
+    panel.suggestion_rx = rx;
+    let offering = std::thread::spawn(move || {
+        suggester.suggest(Suggestion {
+            kind: SuggestionKind::Command,
+            command: "git push".into(),
+            why: String::new(),
+        })
+    });
+    std::thread::sleep(Duration::from_millis(50));
+    panel.tick();
+    assert!(matches!(panel.pending, Some(Pending::Question { .. })));
+    panel.handle_key(chord(KeyCode::Char('1'), KeyModifiers::NONE));
+    assert!(matches!(asking.join().unwrap(), QuestionReply::Answered(_)));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !matches!(panel.pending, Some(Pending::Suggestion { .. })) {
+        panel.tick();
+        assert!(Instant::now() < deadline, "the offer never got its card");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panel.handle_key(chord(KeyCode::Esc, KeyModifiers::NONE));
+    assert_eq!(offering.join().unwrap(), SuggestionReply::Declined);
+}
+
+/// An offer whose call was given up — an external agent abandoned it —
+/// comes down by itself.
+#[test]
+fn a_withdrawn_offer_comes_down() {
+    let mut panel = panel(vec![]);
+    let (suggester, rx) = suggestion_channel(CancelToken::new());
+    panel.suggestion_rx = rx;
+    let call = CancelToken::new();
+    let token = call.clone();
+    let worker = std::thread::spawn(move || {
+        suggester.suggest_for_call(
+            Suggestion {
+                kind: SuggestionKind::Command,
+                command: "git push".into(),
+                why: String::new(),
+            },
+            Some(&token),
+        )
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while panel.pending.is_none() {
+        panel.tick();
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    call.cancel();
+    assert_eq!(worker.join().unwrap(), SuggestionReply::Declined);
+    panel.tick();
+    assert!(panel.pending.is_none());
+}
+
 /// An external agent's calls reach the panel as a message of calls alone
 /// once one has run, for the log: it leaves no answer block behind, nor
 /// closes the reasoning streaming meanwhile.

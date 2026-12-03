@@ -111,7 +111,7 @@ impl Tool for QuestionTool {
 and state the assumptions you made in your final answer.",
             );
         };
-        match asker.ask(questions.clone()) {
+        match asker.ask_for_call(questions.clone(), ctx.withdrawn.as_ref()) {
             QuestionReply::Answered(answers) => {
                 ToolResultMessage::text(call, answer_text(&questions, &answers))
                     .with_details(answer_details(&questions, &answers))

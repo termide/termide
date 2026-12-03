@@ -355,6 +355,7 @@ impl AgentPanel {
         let withdrawn = match &self.pending {
             Some(Pending::Permission { envelope, .. }) => envelope.withdrawn.is_cancelled(),
             Some(Pending::Question { envelope, .. }) => envelope.withdrawn.is_cancelled(),
+            Some(Pending::Suggestion { envelope, .. }) => envelope.withdrawn.is_cancelled(),
             _ => false,
         };
         if withdrawn {
@@ -661,14 +662,21 @@ impl AgentPanel {
     }
 
     /// Show a command the `suggest_command` tool offered, one card at a time;
-    /// like a permission prompt it pauses the running call until answered. A
-    /// card that cannot arrive while another is up is declined defensively, so
-    /// the tool learns at once that nothing ran.
+    /// like a permission prompt it pauses the running call until answered.
+    /// Calls running side by side may offer one while another card is up:
+    /// it waits in the channel for its turn.
     pub(crate) fn poll_suggestions(&mut self) -> Vec<PanelEvent> {
         let mut events = Vec::new();
-        while let Ok(mut envelope) = self.suggestion_rx.try_recv() {
+        loop {
+            self.drop_withdrawn_card();
             if self.pending.is_some() {
-                let _ = envelope.reply.send(SuggestionReply::Declined);
+                break;
+            }
+            let Ok(mut envelope) = self.suggestion_rx.try_recv() else {
+                break;
+            };
+            if envelope.withdrawn.is_cancelled() {
+                // Given up while it waited its turn.
                 continue;
             }
             let t = termide_i18n::t();

@@ -2393,7 +2393,8 @@ in the panel that delegated the task, on the usual permission card headed
 `& <delegate> ·`; so are its `question` cards. In `auto` the reviewer
 decides those calls first, as for the panel's own agent. Delegates working
 side by side ask in turn: one card at a time, the next once it is
-answered. What you grant a delegate for the session holds for its task
+answered; a card stays up while the calls beside it end, and comes down only
+when the call that put it up is stopped. What you grant a delegate for the session holds for its task
 alone, not for the panel's agent, and "always" is not offered it. External agents (those with a `command`)
 are delegates too: one runs its own program for the task, with its own
 tools, as it does in a panel, and its permission requests reach you the same
