@@ -162,6 +162,8 @@ pub struct GitStatusPanel {
     /// Whether that follow-up pass shows the loading spinner: only when a
     /// visible refresh asked for it, not when only `MarkStale` did.
     refresh_pending_loud: bool,
+    /// The git command started from the panel still running, if any.
+    git_op: Option<types::GitOp>,
 }
 
 /// Build HotkeyTable for the git status panel.
@@ -260,6 +262,7 @@ impl GitStatusPanel {
             refresh_rx: None,
             refresh_pending: false,
             refresh_pending_loud: false,
+            git_op: None,
         };
 
         panel.refresh();
@@ -612,8 +615,16 @@ impl Panel for GitStatusPanel {
             .or_else(|| self.repo_manager.current().map(|p| p.to_path_buf()))
     }
 
+    fn busy(&self) -> Option<(&str, std::time::Instant)> {
+        self.git_op.as_ref().map(|op| (op.label, op.started))
+    }
+
     fn tick(&mut self) -> Vec<PanelEvent> {
         let mut events = Vec::new();
+
+        if self.poll_git_op() {
+            events.push(PanelEvent::NeedsRedraw);
+        }
 
         if let Some((message, is_error)) = self.status_message.take() {
             events.push(PanelEvent::SetStatusMessage { message, is_error });

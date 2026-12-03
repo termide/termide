@@ -412,6 +412,14 @@ The progress of background file operations and the disk space indicator sit
 flush right; on a narrow terminal the panel's own text is cut, ending in `…`,
 so these stay visible.
 
+Work you started that takes a moment — a commit, a branch switch, staging,
+working out a debug launch — runs in the background while the interface
+stays live, and the status bar names it before those indicators:
+`| ✻ Switching branch… 3s`. It appears once the work has run for 150 ms
+(quicker work would only flicker), shows a clock after a second, and counts
+any other work running beside it as `+N`. Pressing the same action again
+while it runs does nothing.
+
 ### Disk Space Indicator
 
 The status bar shows disk space information on the right side in the format: `DEVICE used/totalGB (usage%)` with color coding based on usage level:

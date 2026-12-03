@@ -1653,7 +1653,6 @@ pub trait Translation: Send + Sync {
 
     // Git operation progress messages
     fn git_push_in_progress(&self) -> String;
-    fn git_commit_in_progress(&self) -> String;
     fn git_pull_in_progress(&self) -> String;
     fn git_fetch_in_progress(&self) -> String;
 
@@ -2058,6 +2057,17 @@ pub trait Translation: Send + Sync {
     fn git_diff_edited_by_both(&self) -> &str;
     fn git_diff_reject_all_confirm(&self) -> &str;
     fn git_pushing(&self) -> &str;
+    fn busy_committing(&self) -> &str;
+    fn busy_stashing(&self) -> &str;
+    fn busy_applying_stash(&self) -> &str;
+    fn busy_dropping_stash(&self) -> &str;
+    fn busy_renaming_stash(&self) -> &str;
+    fn busy_listing_stashes(&self) -> &str;
+    fn busy_staging(&self) -> &str;
+    fn busy_unstaging(&self) -> &str;
+    fn busy_reverting(&self) -> &str;
+    fn busy_switching_branch(&self) -> &str;
+    fn busy_preparing_debug(&self) -> &str;
     fn git_pulling(&self) -> &str;
     fn git_action_files_fmt(&self, action: &str, count: usize) -> String;
     fn git_action_error_fmt(&self, action: &str, error: &str) -> String;

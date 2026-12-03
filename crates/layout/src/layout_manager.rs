@@ -368,6 +368,11 @@ impl LayoutManager {
         Some(self.focus)
     }
 
+    /// Iterator over all panels.
+    pub fn iter_all_panels(&self) -> impl Iterator<Item = &Box<dyn Panel>> {
+        self.panel_groups.iter().flat_map(|g| g.panels().iter())
+    }
+
     /// Iterator over all panels (mutable).
     pub fn iter_all_panels_mut(&mut self) -> impl Iterator<Item = &mut Box<dyn Panel>> {
         self.panel_groups

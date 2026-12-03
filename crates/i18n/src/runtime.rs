@@ -1242,6 +1242,17 @@ impl Translation for RuntimeTranslation {
         git_diff_edited_by_both,
         git_diff_reject_all_confirm,
         git_pushing,
+        busy_committing,
+        busy_stashing,
+        busy_applying_stash,
+        busy_dropping_stash,
+        busy_renaming_stash,
+        busy_listing_stashes,
+        busy_staging,
+        busy_unstaging,
+        busy_reverting,
+        busy_switching_branch,
+        busy_preparing_debug,
         git_pulling,
         git_commit_author,
         git_commit_date,
@@ -2780,10 +2791,6 @@ impl Translation for RuntimeTranslation {
         self.get_string("git_push_in_progress").to_string()
     }
 
-    fn git_commit_in_progress(&self) -> String {
-        self.get_string("git_commit_in_progress").to_string()
-    }
-
     fn git_pull_in_progress(&self) -> String {
         self.get_string("git_pull_in_progress").to_string()
     }
@@ -4032,7 +4039,7 @@ mod tests {
                     t.op_activity_copying().to_string(),
                     t.op_activity_trashing().to_string(),
                     t.git_push_in_progress(),
-                    t.git_commit_in_progress(),
+                    t.busy_committing().to_string(),
                     t.git_pull_in_progress(),
                     t.git_fetch_in_progress(),
                     t.op_status_queued_fmt(3),

@@ -69,17 +69,51 @@ impl App {
         }
         // Read the files afresh, as the Commands menu does when it opens.
         let registry = CommandsRegistry::load_merged(Some(&self.project_root)).unwrap_or_default();
-        let mut choices: Vec<DebugChoice> = registry
+        let choices: Vec<DebugChoice> = registry
             .debug_commands()
             .into_iter()
             .cloned()
             .map(DebugChoice::Command)
             .collect();
+        let Some(file) = file else {
+            return self.offer_debug_choices(choices, None, None);
+        };
+        // Working out the file's launches looks for adapters and asks cargo,
+        // which waits on a build's lock: on a worker, named meanwhile. A
+        // second press while it works is dropped.
+        let probe = self.launch_probe();
+        let probed = file.clone();
+        self.spawn_task(
+            Some("debug-launch"),
+            termide_i18n::t().busy_preparing_debug(),
+            move || probe.file_launches(&probed),
+            move |app, launches| {
+                if let Err(e) = app.offer_debug_choices(choices, Some(launches), Some(file)) {
+                    log::error!("[debug] {e:#}");
+                }
+            },
+        );
+        Ok(())
+    }
+
+    /// Start the only launch there is among `choices` and the launches
+    /// worked out for `file`, or open the list to choose from.
+    fn offer_debug_choices(
+        &mut self,
+        mut choices: Vec<DebugChoice>,
+        launches: Option<Result<Vec<DebugChoice>, String>>,
+        file: Option<PathBuf>,
+    ) -> Result<()> {
         let mut missing = None;
-        match file.as_deref().map(|f| self.file_launches(f)) {
+        match launches {
             Some(Ok(launches)) => choices.extend(launches),
             Some(Err(why)) => missing = Some(why),
             None => {}
+        }
+        // Worked out while the user went on: a window opened meanwhile keeps
+        // the screen, and the launch is asked for again.
+        if self.state.active_modal.is_some() {
+            return Ok(());
         }
 
         let t = termide_i18n::t();
@@ -107,35 +141,26 @@ impl App {
         }
     }
 
+    /// What works out launches from the debug settings, apart from the
+    /// app: it looks for adapters and asks cargo, so it can run on a worker.
+    pub(in crate::app) fn launch_probe(&self) -> LaunchProbe {
+        LaunchProbe {
+            debug: self.state.config.debug.clone(),
+            project_root: self.project_root.clone(),
+        }
+    }
+
     /// The settings of debugger `name` (`[debug.debuggers.<name>]`).
     pub(in crate::app) fn debugger_settings(&self, name: &str) -> DebuggerSettings {
         self.state.config.debug.debugger(name)
     }
 
-    /// Whether `adapter` can be started as the settings say: its program is
-    /// there (and for debugpy, its Python imports it).
+    /// Whether `adapter` can be started as the settings say.
     pub(in crate::app) fn adapter_installed(&self, adapter: Adapter) -> bool {
-        let settings = self.debugger_settings(adapter.as_str());
-        match adapter {
-            Adapter::Debugpy => dap::debugpy_available_with(&settings),
-            _ => adapter.command_with(&settings).is_some(),
-        }
+        self.launch_probe().adapter_installed(adapter)
     }
 
-    /// The program of a command-line debugger: the settings', or the usual
-    /// one on `PATH`; `None` when it is not there.
-    fn terminal_program(&self, debugger: Debugger) -> Option<PathBuf> {
-        match self.debugger_settings(debugger.as_str()).command {
-            Some(command) => dap::resolve_program(&command),
-            None => dap::find_in_path(match debugger {
-                Debugger::Pdb => "python3",
-                other => other.as_str(),
-            }),
-        }
-    }
-
-    /// A launch under a command-line debugger with its settings applied:
-    /// their program, their flags, then the launch's own `extra_args`.
+    /// A launch under a command-line debugger with its settings applied.
     fn terminal_launch(
         &self,
         debugger: Debugger,
@@ -143,51 +168,24 @@ impl App {
         build: Option<String>,
         extra_args: &[String],
     ) -> Launch {
-        let settings = self.debugger_settings(debugger.as_str());
-        let mut debugger_args = settings.args.unwrap_or_default();
-        debugger_args.extend_from_slice(extra_args);
-        Launch {
-            debugger,
-            target,
-            build,
-            debugger_args,
-            // Resolved, so a `~/…` path works though the shell gets it quoted.
-            program: settings.command.map(|command| {
-                dap::resolve_program(&command)
-                    .map_or(command, |path| path.to_string_lossy().into_owned())
-            }),
-        }
+        self.launch_probe()
+            .terminal_launch(debugger, target, build, extra_args)
     }
 
     /// Where a debug adapter runs the program when the launch does not say.
     fn default_console(&self) -> Console {
-        let name = &self.state.config.debug.console;
-        Console::parse(name).unwrap_or_else(|| {
-            log::warn!("[debug] console = {name:?} is neither terminal nor panel; using terminal");
-            Console::default()
-        })
+        self.launch_probe().default_console()
     }
 
-    /// The debugger a Rust file gets without a command: the first installed
-    /// of `[debug] native`.
+    /// The debugger a Rust file gets without a command.
     pub(in crate::app) fn native_debugger(&self) -> Option<NativeDebugger> {
-        self.state.config.debug.native.iter().find_map(|name| {
-            match (Adapter::parse(name), Debugger::parse(name)) {
-                (Some(adapter @ (Adapter::LldbDap | Adapter::GdbDap)), _) => self
-                    .adapter_installed(adapter)
-                    .then_some(NativeDebugger::Adapter(adapter)),
-                (None, Some(d @ (Debugger::Lldb | Debugger::Gdb))) => self
-                    .terminal_program(d)
-                    .map(|_| NativeDebugger::Terminal(d)),
-                _ => {
-                    log::warn!(
-                        "[debug] native: {name:?} is not a debugger for Rust \
-                         (lldb-dap, gdb-dap, lldb, gdb)"
-                    );
-                    None
-                }
-            }
-        })
+        self.launch_probe().native_debugger()
+    }
+
+    /// What debugging `file` needs no command for; see
+    /// [`LaunchProbe::file_launches`].
+    pub(in crate::app) fn file_launches(&self, file: &Path) -> Result<Vec<DebugChoice>, String> {
+        self.launch_probe().file_launches(file)
     }
 
     /// A message about debugging, in a modal: the user asked for something
@@ -329,110 +327,6 @@ impl App {
             }
         }
         Ok(())
-    }
-
-    /// What debugging `file` needs no command for: a Python script, a Go
-    /// package or the binaries of a Cargo project, under a debug adapter in
-    /// the debug panel when one is installed, under a command-line debugger
-    /// in a terminal otherwise. Empty for other files; `Err` says what is
-    /// missing for a file that could be debugged.
-    pub(in crate::app) fn file_launches(&self, file: &Path) -> Result<Vec<DebugChoice>, String> {
-        let t = termide_i18n::t();
-        let is_rust = file
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("rs"));
-        if is_rust {
-            if termide_debug::cargo::manifest_for(file).is_none() {
-                return Ok(Vec::new());
-            }
-            return self.cargo_launches(file);
-        }
-        let cwd = file
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| self.project_root.clone());
-        let Some(found) = Launch::for_file(file, shell_quoting()) else {
-            return Ok(Vec::new());
-        };
-        let terminal = self.terminal_launch(found.debugger, found.target, found.build, &[]);
-        let adapter = match terminal.debugger {
-            Debugger::Pdb if self.adapter_installed(Adapter::Debugpy) => Some(Adapter::Debugpy),
-            Debugger::Dlv if self.adapter_installed(Adapter::Delve) => Some(Adapter::Delve),
-            Debugger::Dlv if self.terminal_program(Debugger::Dlv).is_none() => {
-                return Err(t.debug_no_delve().to_string());
-            }
-            _ => None,
-        };
-        Ok(vec![match adapter {
-            Some(adapter) => {
-                let program = match adapter {
-                    Adapter::Delve => ".".to_string(),
-                    _ => file.to_string_lossy().into_owned(),
-                };
-                DebugChoice::Dap(LaunchSpec {
-                    adapter,
-                    debugger_settings: self.debugger_settings(adapter.as_str()),
-                    adapter_args: Vec::new(),
-                    program,
-                    args: Vec::new(),
-                    cwd,
-                    build: None,
-                    env: Vec::new(),
-                    label: file_label(file),
-                    console: self.default_console(),
-                    tty: None,
-                })
-            }
-            None => DebugChoice::File {
-                label: t.debug_current_file_fmt(&file_label(file), terminal.debugger.as_str()),
-                launch: terminal,
-                cwd,
-            },
-        }])
-    }
-
-    /// One launch per binary of the Cargo project `file` is in, built with
-    /// cargo first and run in the workspace root.
-    fn cargo_launches(&self, file: &Path) -> Result<Vec<DebugChoice>, String> {
-        let t = termide_i18n::t();
-        let debugger = self
-            .native_debugger()
-            .ok_or_else(|| t.debug_no_native_debugger().to_string())?;
-        let bins = termide_debug::cargo::bins_for(file)
-            .map_err(|e| t.debug_cargo_failed_fmt(&format!("{e:#}")))?;
-        Ok(bins
-            .into_iter()
-            .map(|bin| {
-                let cwd = bin.workspace_root.clone();
-                let build = bin.build_command(&cwd, shell_quoting());
-                let program = bin.program.to_string_lossy().into_owned();
-                match debugger {
-                    NativeDebugger::Adapter(adapter) => DebugChoice::Dap(LaunchSpec {
-                        adapter,
-                        debugger_settings: self.debugger_settings(adapter.as_str()),
-                        adapter_args: Vec::new(),
-                        program,
-                        args: Vec::new(),
-                        cwd,
-                        build: Some(build),
-                        env: Vec::new(),
-                        label: bin.name,
-                        console: self.default_console(),
-                        tty: None,
-                    }),
-                    NativeDebugger::Terminal(debugger) => DebugChoice::File {
-                        label: t.debug_current_file_fmt(&bin.name, debugger.as_str()),
-                        launch: self.terminal_launch(
-                            debugger,
-                            termide_debug::shell_quote(&program, shell_quoting()),
-                            Some(build),
-                            &[],
-                        ),
-                        cwd,
-                    },
-                }
-            })
-            .collect())
     }
 
     /// The DAP launch of `command`, whose `debugger` is a debug adapter: its
@@ -857,6 +751,205 @@ fn project_breakpoints(all: &[Breakpoint], root: &Path) -> Vec<Breakpoint> {
 fn picked_choice<T>(value: &termide_modal::ModalOutput, choices: Vec<T>) -> Option<T> {
     let index = value.get::<Vec<usize>>()?.first().copied()?;
     choices.into_iter().nth(index)
+}
+
+/// The debug settings and the project root, which is all working out a
+/// launch needs: owned, so it runs on a worker while the interface stays
+/// live — it looks for adapters (`xcrun`, a Python import) and asks cargo,
+/// which may wait on a build's lock.
+#[derive(Debug, Clone)]
+pub(in crate::app) struct LaunchProbe {
+    debug: termide_config::DebugSettings,
+    project_root: PathBuf,
+}
+
+impl LaunchProbe {
+    /// The settings of debugger `name` (`[debug.debuggers.<name>]`).
+    pub(super) fn debugger_settings(&self, name: &str) -> DebuggerSettings {
+        self.debug.debugger(name)
+    }
+
+    /// Whether `adapter` can be started as the settings say: its program is
+    /// there (and for debugpy, its Python imports it).
+    pub(super) fn adapter_installed(&self, adapter: Adapter) -> bool {
+        let settings = self.debugger_settings(adapter.as_str());
+        match adapter {
+            Adapter::Debugpy => dap::debugpy_available_with(&settings),
+            _ => adapter.command_with(&settings).is_some(),
+        }
+    }
+
+    /// The program of a command-line debugger: the settings', or the usual
+    /// one on `PATH`; `None` when it is not there.
+    fn terminal_program(&self, debugger: Debugger) -> Option<PathBuf> {
+        match self.debugger_settings(debugger.as_str()).command {
+            Some(command) => dap::resolve_program(&command),
+            None => dap::find_in_path(match debugger {
+                Debugger::Pdb => "python3",
+                other => other.as_str(),
+            }),
+        }
+    }
+
+    /// A launch under a command-line debugger with its settings applied:
+    /// their program, their flags, then the launch's own `extra_args`.
+    pub(super) fn terminal_launch(
+        &self,
+        debugger: Debugger,
+        target: String,
+        build: Option<String>,
+        extra_args: &[String],
+    ) -> Launch {
+        let settings = self.debugger_settings(debugger.as_str());
+        let mut debugger_args = settings.args.unwrap_or_default();
+        debugger_args.extend_from_slice(extra_args);
+        Launch {
+            debugger,
+            target,
+            build,
+            debugger_args,
+            // Resolved, so a `~/…` path works though the shell gets it quoted.
+            program: settings.command.map(|command| {
+                dap::resolve_program(&command)
+                    .map_or(command, |path| path.to_string_lossy().into_owned())
+            }),
+        }
+    }
+
+    /// Where a debug adapter runs the program when the launch does not say.
+    pub(super) fn default_console(&self) -> Console {
+        let name = &self.debug.console;
+        Console::parse(name).unwrap_or_else(|| {
+            log::warn!("[debug] console = {name:?} is neither terminal nor panel; using terminal");
+            Console::default()
+        })
+    }
+
+    /// The debugger a Rust file gets without a command: the first installed
+    /// of `[debug] native`.
+    pub(super) fn native_debugger(&self) -> Option<NativeDebugger> {
+        self.debug.native.iter().find_map(|name| {
+            match (Adapter::parse(name), Debugger::parse(name)) {
+                (Some(adapter @ (Adapter::LldbDap | Adapter::GdbDap)), _) => self
+                    .adapter_installed(adapter)
+                    .then_some(NativeDebugger::Adapter(adapter)),
+                (None, Some(d @ (Debugger::Lldb | Debugger::Gdb))) => self
+                    .terminal_program(d)
+                    .map(|_| NativeDebugger::Terminal(d)),
+                _ => {
+                    log::warn!(
+                        "[debug] native: {name:?} is not a debugger for Rust \
+                         (lldb-dap, gdb-dap, lldb, gdb)"
+                    );
+                    None
+                }
+            }
+        })
+    }
+
+    /// What debugging `file` needs no command for: a Python script, a Go
+    /// package or the binaries of a Cargo project, under a debug adapter in
+    /// the debug panel when one is installed, under a command-line debugger
+    /// in a terminal otherwise. Empty for other files; `Err` says what is
+    /// missing for a file that could be debugged.
+    pub(super) fn file_launches(&self, file: &Path) -> Result<Vec<DebugChoice>, String> {
+        let t = termide_i18n::t();
+        let is_rust = file
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("rs"));
+        if is_rust {
+            if termide_debug::cargo::manifest_for(file).is_none() {
+                return Ok(Vec::new());
+            }
+            return self.cargo_launches(file);
+        }
+        let cwd = file
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| self.project_root.clone());
+        let Some(found) = Launch::for_file(file, shell_quoting()) else {
+            return Ok(Vec::new());
+        };
+        let terminal = self.terminal_launch(found.debugger, found.target, found.build, &[]);
+        let adapter = match terminal.debugger {
+            Debugger::Pdb if self.adapter_installed(Adapter::Debugpy) => Some(Adapter::Debugpy),
+            Debugger::Dlv if self.adapter_installed(Adapter::Delve) => Some(Adapter::Delve),
+            Debugger::Dlv if self.terminal_program(Debugger::Dlv).is_none() => {
+                return Err(t.debug_no_delve().to_string());
+            }
+            _ => None,
+        };
+        Ok(vec![match adapter {
+            Some(adapter) => {
+                let program = match adapter {
+                    Adapter::Delve => ".".to_string(),
+                    _ => file.to_string_lossy().into_owned(),
+                };
+                DebugChoice::Dap(LaunchSpec {
+                    adapter,
+                    debugger_settings: self.debugger_settings(adapter.as_str()),
+                    adapter_args: Vec::new(),
+                    program,
+                    args: Vec::new(),
+                    cwd,
+                    build: None,
+                    env: Vec::new(),
+                    label: file_label(file),
+                    console: self.default_console(),
+                    tty: None,
+                })
+            }
+            None => DebugChoice::File {
+                label: t.debug_current_file_fmt(&file_label(file), terminal.debugger.as_str()),
+                launch: terminal,
+                cwd,
+            },
+        }])
+    }
+
+    /// One launch per binary of the Cargo project `file` is in, built with
+    /// cargo first and run in the workspace root.
+    fn cargo_launches(&self, file: &Path) -> Result<Vec<DebugChoice>, String> {
+        let t = termide_i18n::t();
+        let debugger = self
+            .native_debugger()
+            .ok_or_else(|| t.debug_no_native_debugger().to_string())?;
+        let bins = termide_debug::cargo::bins_for(file)
+            .map_err(|e| t.debug_cargo_failed_fmt(&format!("{e:#}")))?;
+        Ok(bins
+            .into_iter()
+            .map(|bin| {
+                let cwd = bin.workspace_root.clone();
+                let build = bin.build_command(&cwd, shell_quoting());
+                let program = bin.program.to_string_lossy().into_owned();
+                match debugger {
+                    NativeDebugger::Adapter(adapter) => DebugChoice::Dap(LaunchSpec {
+                        adapter,
+                        debugger_settings: self.debugger_settings(adapter.as_str()),
+                        adapter_args: Vec::new(),
+                        program,
+                        args: Vec::new(),
+                        cwd,
+                        build: Some(build),
+                        env: Vec::new(),
+                        label: bin.name,
+                        console: self.default_console(),
+                        tty: None,
+                    }),
+                    NativeDebugger::Terminal(debugger) => DebugChoice::File {
+                        label: t.debug_current_file_fmt(&bin.name, debugger.as_str()),
+                        launch: self.terminal_launch(
+                            debugger,
+                            termide_debug::shell_quote(&program, shell_quoting()),
+                            Some(build),
+                            &[],
+                        ),
+                        cwd,
+                    },
+                }
+            })
+            .collect())
+    }
 }
 
 #[cfg(test)]

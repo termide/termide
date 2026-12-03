@@ -185,21 +185,30 @@ pub fn segment_hit_areas(segments: &[StatusSegment], start_x: u16, width: u16) -
     .collect()
 }
 
-/// Columns the indicators right of a panel's segments take — background
-/// operations and disk space — so the segments are laid out in the rest.
+/// Columns the indicators right of a panel's segments take — work in
+/// progress, background operations and disk space — so the segments are laid
+/// out in the rest.
 pub fn status_trailing_width(
     plugin_status: Option<&str>,
+    busy: Option<&str>,
     background_ops: Option<&BackgroundOpsSummary>,
     disk_space: Option<&DiskSpaceInfo>,
 ) -> u16 {
     let plugins = plugin_status.map_or(0, |text| " | ".width() + plugin_text(text).width());
+    let busy = busy.map_or(0, |text| " | ".width() + busy_text(text).width());
     let ops = background_ops
         .filter(|ops| ops.has_operations)
         .map_or(0, |ops| " | ".width() + background_ops_text(ops).width());
     let disk = disk_space.map_or(0, |disk| disk_text(disk).width());
     // Saturated, not cast: a long plugin text must not wrap the sum to a
     // small width that leaves the segments room they do not have.
-    u16::try_from(plugins.saturating_add(ops).saturating_add(disk)).unwrap_or(u16::MAX)
+    u16::try_from(
+        plugins
+            .saturating_add(busy)
+            .saturating_add(ops)
+            .saturating_add(disk),
+    )
+    .unwrap_or(u16::MAX)
 }
 
 /// Summary of background file operations (for status bar display).
@@ -219,6 +228,9 @@ pub struct StatusBarParams<'a> {
     pub theme: &'a Theme,
     /// Status message (message, is_error)
     pub status_message: Option<&'a (String, bool)>,
+    /// Work the user started still running, as its indicator reads
+    /// (`✻ Switching branch… 3s`), if any.
+    pub busy: Option<&'a str>,
     /// Background file operations summary (if any)
     pub background_ops: Option<BackgroundOpsSummary>,
     /// Whether disk indicator is selected via menu navigation
@@ -237,14 +249,19 @@ fn disk_text(disk: &DiskSpaceInfo) -> String {
     format!(" {} ", disk.format_space())
 }
 
+/// The busy indicator's text, after its separator.
+fn busy_text(text: &str) -> String {
+    format!("{text} ")
+}
+
 /// The background-operations indicator's text, after its separator.
 fn background_ops_text(ops: &BackgroundOpsSummary) -> String {
     let spinner = if ops.is_paused { "⏸" } else { "⟳" };
     format!("{} {} ", spinner, ops.status_text)
 }
 
-/// The indicators every status bar ends with, flush right: background
-/// operations, then disk space.
+/// The indicators every status bar ends with, flush right: plugin status,
+/// work in progress, background operations, then disk space.
 fn trailing_spans(
     params: &StatusBarParams<'_>,
     disk_space: Option<&DiskSpaceInfo>,
@@ -257,6 +274,19 @@ fn trailing_spans(
         spans.push(Span::styled(
             plugin_text(text),
             Style::default().fg(theme.accented_fg).bg(theme.accented_bg),
+        ));
+    }
+    if let Some(text) = params.busy {
+        spans.push(Span::styled(
+            " | ",
+            Style::default().fg(theme.disabled).bg(theme.accented_bg),
+        ));
+        spans.push(Span::styled(
+            busy_text(text),
+            Style::default()
+                .fg(theme.accented_fg)
+                .bg(theme.accented_bg)
+                .add_modifier(Modifier::BOLD),
         ));
     }
     if let Some(ops) = params
@@ -568,6 +598,7 @@ mod tests {
         let theme = Theme::default();
         let params = StatusBarParams {
             theme: &theme,
+            busy: None,
             status_message: None,
             background_ops: None,
             disk_selected: false,
@@ -584,6 +615,7 @@ mod tests {
         let theme = Theme::default();
         let params = StatusBarParams {
             theme: &theme,
+            busy: None,
             status_message: None,
             background_ops: Some(BackgroundOpsSummary {
                 has_operations: true,
@@ -597,15 +629,44 @@ mod tests {
         let spans = StatusBar::get_status_text(&params, "", None, &segs, 30);
         let drawn = line(&spans);
         assert!(drawn.ends_with(" | PROBE  | ⟳ Copy "), "{drawn:?}");
-        let trailing = status_trailing_width(Some("PROBE"), params.background_ops.as_ref(), None);
+        let trailing =
+            status_trailing_width(Some("PROBE"), None, params.background_ops.as_ref(), None);
         assert_eq!(usize::from(trailing), " | PROBE  | ⟳ Copy ".width());
+    }
+
+    #[test]
+    fn work_in_progress_sits_before_background_operations() {
+        let theme = Theme::default();
+        let params = StatusBarParams {
+            theme: &theme,
+            busy: Some("✻ Switching branch… 3s"),
+            status_message: None,
+            background_ops: Some(BackgroundOpsSummary {
+                has_operations: true,
+                status_text: "Copy".into(),
+                is_paused: false,
+            }),
+            disk_selected: false,
+            plugin_status: None,
+        };
+        let segs = vec![StatusSegment::new("left", SegmentKind::Value)];
+        let spans = StatusBar::get_status_text(&params, "", None, &segs, 50);
+        let drawn = line(&spans);
+        let tail = " | ✻ Switching branch… 3s  | ⟳ Copy ";
+        assert!(drawn.ends_with(tail), "{drawn:?}");
+        let trailing =
+            status_trailing_width(None, params.busy, params.background_ops.as_ref(), None);
+        assert_eq!(usize::from(trailing), tail.width());
     }
 
     #[test]
     fn a_huge_plugin_status_saturates_the_trailing_width() {
         // 70 000 columns wrapped to 4 464 as `u16`.
         let text = "x".repeat(70_000);
-        assert_eq!(status_trailing_width(Some(&text), None, None), u16::MAX);
+        assert_eq!(
+            status_trailing_width(Some(&text), None, None, None),
+            u16::MAX
+        );
     }
 
     #[test]
@@ -613,6 +674,7 @@ mod tests {
         let theme = Theme::default();
         let params = StatusBarParams {
             theme: &theme,
+            busy: None,
             status_message: None,
             background_ops: Some(BackgroundOpsSummary {
                 has_operations: true,
@@ -630,7 +692,7 @@ mod tests {
         let spans = StatusBar::get_status_text(&params, "", None, &segs, 25);
         let drawn = line(&spans);
         assert_eq!(drawn, "Agent: defa…12k | ⟳ Copy ");
-        let width = 25 - status_trailing_width(None, params.background_ops.as_ref(), None);
+        let width = 25 - status_trailing_width(None, None, params.background_ops.as_ref(), None);
         for hit in segment_hit_areas(&segs, 0, width) {
             let text: String = drawn
                 .chars()
@@ -655,6 +717,7 @@ mod tests {
         let theme = Theme::default();
         let params = StatusBarParams {
             theme: &theme,
+            busy: None,
             status_message: None,
             background_ops: None,
             disk_selected: false,

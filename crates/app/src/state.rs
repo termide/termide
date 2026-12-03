@@ -85,6 +85,24 @@ pub enum GitJobKind {
     },
 }
 
+impl GitJobKind {
+    /// What the status bar's busy indicator calls the job while it runs.
+    pub fn busy_label(&self) -> &'static str {
+        let t = termide_i18n::t();
+        match self {
+            Self::Commit => t.busy_committing(),
+            Self::StashPush => t.busy_stashing(),
+            Self::StashPop(_) | Self::StashApply(_) => t.busy_applying_stash(),
+            Self::StashDrop(_) => t.busy_dropping_stash(),
+            Self::StashRename => t.busy_renaming_stash(),
+            Self::Stage => t.busy_staging(),
+            Self::Unstage => t.busy_unstaging(),
+            Self::Revert | Self::RevertAll => t.busy_reverting(),
+            Self::StashList { .. } | Self::StashInfo { .. } => t.busy_listing_stashes(),
+        }
+    }
+}
+
 /// What a git job answers with when it succeeds.
 #[derive(Debug)]
 pub enum GitJobOutput {
@@ -105,6 +123,8 @@ pub struct GitJob {
     pub repo_path: PathBuf,
     pub kind: GitJobKind,
     pub receiver: mpsc::Receiver<Result<GitJobOutput, String>>,
+    /// When it started, for the status bar's busy indicator.
+    pub started: std::time::Instant,
 }
 
 /// A viewer URL fetch in flight: the id its viewer waits under and the channel
@@ -113,6 +133,68 @@ pub struct GitJob {
 pub struct ViewFetch {
     pub id: u64,
     pub receiver: mpsc::Receiver<Result<termide_fetch::Fetched, String>>,
+}
+
+/// What a task's worker answers with, handed to its `done` on the UI thread.
+pub(crate) type TaskOutput = Box<dyn std::any::Any + Send>;
+
+/// What a task does with its worker's answer, on the UI thread.
+pub(crate) type TaskDone = Box<dyn FnOnce(&mut crate::app::App, TaskOutput)>;
+
+/// Work the user started that would freeze the interface on the UI thread:
+/// it runs on a worker, the status bar names it while it runs (see
+/// [`AppState::busy_indicator`]), and `done` applies its answer when it comes.
+pub struct Task {
+    /// What the status bar calls it while it runs (`Switching branch…`).
+    pub label: String,
+    /// When it started, for the indicator's delay and clock.
+    pub started: std::time::Instant,
+    /// What it is known by, so the same work is not started twice.
+    pub key: Option<String>,
+    pub(crate) receiver: mpsc::Receiver<TaskOutput>,
+    pub(crate) done: Option<TaskDone>,
+}
+
+impl std::fmt::Debug for Task {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Task")
+            .field("label", &self.label)
+            .field("started", &self.started)
+            .field("key", &self.key)
+            .finish_non_exhaustive()
+    }
+}
+
+/// How long work runs before the status bar names it: quicker work ends
+/// before a glimpse of it would only flicker.
+pub const BUSY_SHOW_AFTER: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// How long work runs before its indicator shows a clock as well.
+pub const BUSY_CLOCK_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The status bar's busy indicator for the work in `running` (each its label
+/// and its start), at `now`: the oldest one past [`BUSY_SHOW_AFTER`], with
+/// its clock past [`BUSY_CLOCK_AFTER`] and how many more run beside it.
+pub fn busy_text<'a>(
+    running: impl IntoIterator<Item = (&'a str, std::time::Instant)>,
+    now: std::time::Instant,
+) -> Option<String> {
+    let mut shown: Vec<(&str, std::time::Duration)> = running
+        .into_iter()
+        .map(|(label, started)| (label, now.saturating_duration_since(started)))
+        .filter(|(_, elapsed)| *elapsed >= BUSY_SHOW_AFTER)
+        .collect();
+    shown.sort_by_key(|(_, elapsed)| std::cmp::Reverse(*elapsed));
+    let (label, elapsed) = *shown.first()?;
+    let mut text = format!("{} {label}", termide_config::constants::tick_frame(elapsed));
+    if elapsed >= BUSY_CLOCK_AFTER {
+        text.push(' ');
+        text.push_str(&termide_i18n::duration(elapsed));
+    }
+    if shown.len() > 1 {
+        text.push_str(&format!(" +{}", shown.len() - 1));
+    }
+    Some(text)
 }
 
 /// Global application state
@@ -159,6 +241,11 @@ pub struct AppState {
     /// Git commands started from the interface still running: commits,
     /// stash, stage and revert actions, the stash dropdown's list.
     pub git_jobs: Vec<GitJob>,
+    /// Work started by the user running on workers, named in the status bar
+    /// while it runs.
+    pub tasks: Vec<Task>,
+    /// The busy indicator last drawn, so a tick redraws only when it changes.
+    pub busy_shown: Option<String>,
     /// Sources of finished moves from a remote, still being deleted there:
     /// a source that stays is reported, since the move then only copied.
     pub remote_move_deletes: Vec<(termide_vfs::VfsPath, termide_vfs::VfsOperation<()>)>,
@@ -357,6 +444,8 @@ impl AppState {
             next_view_fetch_id: 0,
             git_operation_handle: None,
             git_jobs: Vec::new(),
+            tasks: Vec::new(),
+            busy_shown: None,
             remote_move_deletes: Vec::new(),
             git_ssh_passphrase: None,
             command_operation_handles: Vec::new(),

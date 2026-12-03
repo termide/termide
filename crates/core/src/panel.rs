@@ -575,6 +575,13 @@ pub trait Panel: Any {
         HeightMode::Free
     }
 
+    /// Work the user started in the panel that still runs (a stage, a
+    /// branch switch): what to call it and when it started, for the status
+    /// bar's busy indicator. Queried on every tick, so it must be cheap.
+    fn busy(&self) -> Option<(&str, std::time::Instant)> {
+        None
+    }
+
     /// Whether the panel waits for the user (a question to answer, finished
     /// work to look at). The header of an unfocused panel is highlighted while
     /// this holds; the panel clears it once it renders focused.

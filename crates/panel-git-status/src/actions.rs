@@ -8,7 +8,7 @@ use termide_modal::{ActionButton, ActiveModal, InfoActionModal};
 use termide_state::PendingAction;
 use termide_system_monitor::format_bytes;
 
-use crate::types::{Button, Section, Selection};
+use crate::types::{Button, GitOp, GitOpDone, Section, Selection};
 use crate::GitStatusPanel;
 
 impl GitStatusPanel {
@@ -109,56 +109,138 @@ impl GitStatusPanel {
 }
 
 impl GitStatusPanel {
-    /// Execute a git file operation with common error handling
-    pub(crate) fn execute_git_op<F>(&mut self, files: Vec<PathBuf>, op: F, action: &str)
-    where
-        F: FnOnce(&Path, &[PathBuf]) -> Result<(), String>,
+    /// Run a git file operation on a worker, reported when it ends. While
+    /// one runs, another press is dropped rather than queued.
+    pub(crate) fn execute_git_op<F>(
+        &mut self,
+        files: Vec<PathBuf>,
+        op: F,
+        action: &str,
+        label: &'static str,
+    ) where
+        F: FnOnce(&Path, &[PathBuf]) -> Result<(), String> + Send + 'static,
     {
-        if files.is_empty() {
+        if files.is_empty() || self.git_op.is_some() {
             return;
         }
-        if let Some(repo) = self.work_dir() {
-            match op(&repo, &files) {
-                Ok(()) => {
-                    let t = termide_i18n::t();
-                    self.status_message =
-                        Some((t.git_action_files_fmt(action, files.len()), false));
-                    self.refresh();
+        let Some(repo) = self.work_dir() else {
+            return;
+        };
+        let count = files.len();
+        self.start_git_op(
+            label,
+            move || op(&repo, &files),
+            GitOpDone::Files {
+                action: action.to_string(),
+                count,
+            },
+        );
+    }
+
+    /// Run `work` on a worker as the panel's git operation, `done` saying
+    /// how its end is reported.
+    fn start_git_op(
+        &mut self,
+        label: &'static str,
+        work: impl FnOnce() -> Result<(), String> + Send + 'static,
+        done: GitOpDone,
+    ) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(work());
+        });
+        self.git_op = Some(GitOp {
+            label,
+            started: std::time::Instant::now(),
+            rx,
+            done,
+        });
+    }
+
+    /// Report the panel's git operation if it ended. Answers whether it did.
+    pub(crate) fn poll_git_op(&mut self) -> bool {
+        use std::sync::mpsc::TryRecvError;
+        let Some(op) = self.git_op.as_ref() else {
+            return false;
+        };
+        let result = match op.rx.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Err(String::new()),
+        };
+        let Some(op) = self.git_op.take() else {
+            return false;
+        };
+        let t = termide_i18n::t();
+        match (op.done, result) {
+            (GitOpDone::Files { action, count }, Ok(())) => {
+                self.status_message = Some((t.git_action_files_fmt(&action, count), false));
+                self.refresh();
+            }
+            (GitOpDone::Files { action, .. }, Err(e)) => {
+                self.status_message = Some((t.git_action_error_fmt(&action, &e), true));
+            }
+            (GitOpDone::Checkout { name }, Ok(())) => {
+                self.status_message = Some((t.git_switched_to_fmt(&name), false));
+                if self.viewed.as_deref() == Some(name.as_str()) {
+                    self.viewed = None;
+                    self.selected_button = 0;
                 }
-                Err(e) => {
-                    let t = termide_i18n::t();
-                    self.status_message = Some((t.git_action_error_fmt(action, &e), true));
-                }
+                self.refresh();
+            }
+            (GitOpDone::Checkout { .. }, Err(e)) => {
+                self.status_message = Some((t.git_checkout_error_fmt(&e), true));
             }
         }
+        true
     }
 
     /// Execute stage action
     pub(crate) fn do_stage(&mut self) {
         let files = self.get_selected_files(false);
         let t = termide_i18n::t();
-        self.execute_git_op(files, git::stage_files, t.git_staged_header());
+        self.execute_git_op(
+            files,
+            git::stage_files,
+            t.git_staged_header(),
+            t.busy_staging(),
+        );
     }
 
     /// Execute unstage action
     pub(crate) fn do_unstage(&mut self) {
         let files = self.get_selected_files(true);
         let t = termide_i18n::t();
-        self.execute_git_op(files, git::unstage_files, t.git_unstaged_header());
+        self.execute_git_op(
+            files,
+            git::unstage_files,
+            t.git_unstaged_header(),
+            t.busy_unstaging(),
+        );
     }
 
     /// Stage all unstaged files
     pub(crate) fn do_stage_all(&mut self) {
         let files: Vec<PathBuf> = self.unstaged_files.iter().map(|f| f.path.clone()).collect();
         let t = termide_i18n::t();
-        self.execute_git_op(files, git::stage_files, t.git_staged_header());
+        self.execute_git_op(
+            files,
+            git::stage_files,
+            t.git_staged_header(),
+            t.busy_staging(),
+        );
     }
 
     /// Unstage all staged files
     pub(crate) fn do_unstage_all(&mut self) {
         let files: Vec<PathBuf> = self.staged_files.iter().map(|f| f.path.clone()).collect();
         let t = termide_i18n::t();
-        self.execute_git_op(files, git::unstage_files, t.git_unstaged_header());
+        self.execute_git_op(
+            files,
+            git::unstage_files,
+            t.git_unstaged_header(),
+            t.busy_unstaging(),
+        );
     }
 
     /// Show file properties modal with Edit/Diff/Revert actions
@@ -304,26 +386,25 @@ impl GitStatusPanel {
         vec![PanelEvent::WorkingDirectoryChanged]
     }
 
-    /// Check the viewed branch out into the repository's main copy.
+    /// Check the viewed branch out into the repository's main copy, on a
+    /// worker: a switch between distant branches rewrites the tree and runs
+    /// hooks and filters.
     fn checkout_viewed(&mut self) {
+        if self.git_op.is_some() {
+            return;
+        }
         let (Some(repo), Some(name)) = (
             self.repo_manager.current().map(Path::to_path_buf),
             self.viewed.clone(),
         ) else {
             return;
         };
-        let t = termide_i18n::t();
-        match git::checkout_branch(&repo, &name) {
-            Ok(()) => {
-                self.status_message = Some((t.git_switched_to_fmt(&name), false));
-                self.viewed = None;
-                self.selected_button = 0;
-                self.refresh();
-            }
-            Err(e) => {
-                self.status_message = Some((t.git_checkout_error_fmt(&e), true));
-            }
-        }
+        let branch = name.clone();
+        self.start_git_op(
+            termide_i18n::t().busy_switching_branch(),
+            move || git::checkout_branch(&repo, &branch),
+            GitOpDone::Checkout { name },
+        );
     }
 
     /// Get list of buttons that should be visible based on current state
@@ -603,8 +684,9 @@ mod tests {
 
     fn settle(panel: &mut GitStatusPanel) {
         let deadline = Instant::now() + Duration::from_secs(10);
-        while panel.refresh_rx.is_some() || panel.refresh_pending {
+        while panel.git_op.is_some() || panel.refresh_rx.is_some() || panel.refresh_pending {
             assert!(Instant::now() < deadline, "refresh never landed");
+            panel.poll_git_op();
             panel.poll_refresh();
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -649,7 +731,14 @@ mod tests {
 
         panel.selected_button = 0;
         panel.execute_button();
+        // The switch runs on a worker, named for the busy indicator.
+        let t = termide_i18n::t();
+        assert_eq!(
+            panel.busy().map(|(label, _)| label),
+            Some(t.busy_switching_branch())
+        );
         settle(&mut panel);
+        assert!(panel.busy().is_none());
         assert_eq!(
             termide_git::get_current_branch(&repo).as_deref(),
             Some("side")
@@ -700,6 +789,7 @@ mod tests {
         panel.viewed = Some("wt".to_string());
         panel.worktrees.clear();
         panel.checkout_viewed();
+        settle(&mut panel);
         let messages = status_events(&mut panel);
         assert!(
             matches!(&messages[..], [(text, true)] if text.contains("wt")),
