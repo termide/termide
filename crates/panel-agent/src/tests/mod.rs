@@ -584,6 +584,7 @@ fn panel_with_recent_sessions(
         settle(&mut panel);
         panel.handle_status_action(NEW_SESSION_ACTION);
     }
+    panel.settle_recent_sessions();
     (panel, paths)
 }
 

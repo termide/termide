@@ -782,6 +782,7 @@ impl AgentPanel {
             changed = true;
         }
         changed |= self.follow_open_sessions();
+        changed |= self.poll_recent_sessions();
         changed |= self.check_held();
         changed |= self.poll_parked();
         changed |= self.poll_terminals();
@@ -817,6 +818,7 @@ impl AgentPanel {
         events.append(&mut self.poll_questions());
         events.append(&mut self.poll_suggestions());
         events.append(&mut self.pending_events);
+        events.append(&mut self.poll_resume_listing());
         let tools_changed = self.poll_late_tools();
         changed |= tools_changed;
         // A toolset checklist this panel raised and that still stands open

@@ -159,8 +159,9 @@ fn f7_starts_a_new_session_and_f6_opens_the_switcher() {
     assert!(panel.transcript().items().is_empty());
     assert_ne!(panel.session_path().unwrap(), first);
 
-    // F6 opens the session switcher.
-    let events = panel.handle_key(chord(KeyCode::F(6), KeyModifiers::NONE));
+    // F6 opens the session switcher, once the sessions are listed.
+    panel.handle_key(chord(KeyCode::F(6), KeyModifiers::NONE));
+    let events = panel.settle_resume_listing();
     assert!(events
         .iter()
         .any(|e| matches!(e, PanelEvent::ShowSelect { .. })));

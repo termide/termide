@@ -1254,6 +1254,7 @@ impl Translation for RuntimeTranslation {
         busy_reverting,
         busy_switching_branch,
         busy_preparing_debug,
+        busy_listing_sessions,
         git_pulling,
         git_commit_author,
         git_commit_date,

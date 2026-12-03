@@ -2069,6 +2069,7 @@ pub trait Translation: Send + Sync {
     fn busy_reverting(&self) -> &str;
     fn busy_switching_branch(&self) -> &str;
     fn busy_preparing_debug(&self) -> &str;
+    fn busy_listing_sessions(&self) -> &str;
     fn git_pulling(&self) -> &str;
     fn git_action_files_fmt(&self, action: &str, count: usize) -> String;
     fn git_action_error_fmt(&self, action: &str, error: &str) -> String;

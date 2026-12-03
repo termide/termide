@@ -164,7 +164,12 @@ fn sessions_can_be_listed_switched_and_resumed() {
     assert_eq!(panel.title(), "Agent: /tmp");
 
     // The picker lists both, newest first, marking the current one.
-    let events = panel.handle_status_action(RESUME_ACTION);
+    // Listed on a worker: the picker opens when they land.
+    assert!(panel
+        .handle_status_action(RESUME_ACTION)
+        .iter()
+        .all(|event| matches!(event, PanelEvent::NeedsRedraw)));
+    let events = panel.settle_resume_listing();
     let Some(PanelEvent::ShowSelect {
         options, on_select, ..
     }) = events.first()
