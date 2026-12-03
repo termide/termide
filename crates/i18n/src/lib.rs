@@ -1323,6 +1323,9 @@ pub trait Translation: Send + Sync {
     /// Agent toolset checklist: an item out of the context, which cannot be
     /// switched back on in this session.
     fn agent_toolset_note_new_session(&self) -> &str;
+    /// Agent toolset checklist: an item out of the context switched back on,
+    /// which returns where the prompt cache is lost anyway.
+    fn agent_toolset_note_returning(&self) -> &str;
     fn agent_notice_no_agent_fmt(&self, name: &str) -> String;
     fn agent_notice_agent_fmt(&self, name: &str) -> String;
     fn agent_notice_agent_next_step_fmt(&self, name: &str) -> String;

@@ -320,10 +320,63 @@ fn switching_off_mid_session_refuses_until_a_compaction_takes_it_out() {
     panel.tick();
     assert!(panel.context_off.contains("shell"));
     assert!(panel.blocked.read().unwrap().is_empty());
-    // Out of the context now, it cannot come back in this session.
+    // Out of the context now, it can be switched back on: it returns where
+    // the prompt cache is lost anyway, not at once.
     let items = panel.toolset_items();
     let bash = items.iter().find(|i| i.key == "shell").unwrap();
-    assert!(!bash.enabled);
+    assert!(
+        bash.enabled && !bash.checked && bash.note.is_empty(),
+        "{bash:?}"
+    );
+    let staged = panel.staged_refits.len();
+    panel.apply_toolset(&["read".to_string(), "shell".to_string()]);
+    assert!(panel.toolset_off.is_empty());
+    assert!(panel.context_off.contains("shell"), "the cache is kept");
+    assert!(panel.blocked.read().unwrap().is_empty());
+    assert!(
+        panel.staged_refits.len() > staged,
+        "set aside for the agent"
+    );
+    let items = panel.toolset_items();
+    let bash = items.iter().find(|i| i.key == "shell").unwrap();
+    assert!(bash.enabled && bash.checked, "{bash:?}");
+    assert_eq!(
+        bash.note,
+        termide_i18n::t().agent_toolset_note_returning(),
+        "{bash:?}"
+    );
+    // The next compaction brings it back.
+    panel.apply(AgentEvent::Compacted {
+        summary: "later".into(),
+        kept: 1,
+        tokens_before: 1000,
+        tokens_after: 200,
+        call: summary_call(),
+    });
+    panel.tick();
+    assert!(panel.context_off.is_empty());
+}
+
+#[test]
+fn an_external_agent_keeps_what_left_its_context_out() {
+    let mut panel = panel(vec![]);
+    panel.external = true;
+    panel.offered_tools = vec!["read".into(), "shell".into()];
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    panel.toolset_off.insert("shell".into());
+    panel.context_off.insert("shell".into());
+    let items = panel.toolset_items();
+    let bash = items.iter().find(|i| i.key == "shell").unwrap();
+    assert!(!bash.enabled, "{bash:?}");
+    assert_eq!(
+        bash.note,
+        termide_i18n::t().agent_toolset_note_new_session()
+    );
     panel.apply_toolset(&["read".to_string(), "shell".to_string()]);
     assert!(
         panel.toolset_off.contains("shell"),

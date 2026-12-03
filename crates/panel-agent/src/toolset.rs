@@ -318,17 +318,23 @@ impl AgentPanel {
     /// The checklist of what the session may use: the built-in tools, the
     /// skills, each MCP server's tools. Before the first request anything
     /// toggles freely; after it, what is in the context toggles between
-    /// allowed and refused, and what is out of it stays out.
+    /// allowed and refused, and what is out of it is switched back on for the
+    /// built-in loop to return where the prompt cache is lost anyway; an
+    /// external agent's stays out until a new session.
     pub(crate) fn toolset_items(&self) -> Vec<ChecklistItem> {
         let t = termide_i18n::t();
         let fresh = self.toolset_fresh();
         let item = |key: String, label: String, group: String| {
             let off = self.toolset_off.contains(&key);
             let in_context = !self.context_off.contains(&key);
-            let enabled = fresh || in_context;
+            let enabled = fresh || in_context || !self.external;
             let note = if !enabled {
                 t.agent_toolset_note_new_session()
-            } else if off && !fresh {
+            } else if fresh {
+                ""
+            } else if !in_context && !off {
+                t.agent_toolset_note_returning()
+            } else if off && in_context {
                 t.agent_toolset_note_refused()
             } else {
                 ""

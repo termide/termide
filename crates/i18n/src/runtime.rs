@@ -907,6 +907,7 @@ impl Translation for RuntimeTranslation {
         agent_toolset_skills,
         agent_toolset_note_refused,
         agent_toolset_note_new_session,
+        agent_toolset_note_returning,
         agent_tool_read,
         agent_tool_write,
         agent_tool_edit,

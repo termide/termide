@@ -499,8 +499,10 @@ never sent, which saves tokens and takes the capability away. Later in the
 session an unchecked item stays in the context, so as not to throw away the
 provider's prompt cache, but every call to it is refused; it leaves the
 context at the next moment the cache is lost anyway — a compaction, an agent
-or model switch, in the middle of a run too — and cannot be switched back on
-in that session. The set is
+or model switch, in the middle of a run too. Checked again after that, it is
+marked *back at the next compaction or switch* and returns at the next such
+moment, so turning it back on costs no cache either; on an external agent it
+stays out until a new session. The set is
 kept in the session log, so a reopened session comes back with it, and a new
 session started in the panel begins with it, out of the context. Claude Code
 has the checklist too, and it works the same: the agent takes termide's tools
