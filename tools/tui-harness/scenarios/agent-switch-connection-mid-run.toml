@@ -1,0 +1,34 @@
+# The configuration of the agent-switch-connection-mid-run scenario: the
+# shared config.toml with a second connection on the same mock model, under
+# a model id of its own, so the mock's log (`mock-llm-asked`) tells which
+# connection a call went to. `{mock_llm_port}` is the port of the mock model.
+[general]
+language = "en"
+icon_mode = "unicode"
+# The status bar's resource figures change on their own; keep them still.
+resource_monitor_interval = 60000
+
+[editor]
+show_blame = false
+
+[ai]
+connection = "local"
+
+[ai.connections.local]
+provider = "openai_compatible"
+base_url = "http://127.0.0.1:{mock_llm_port}/v1"
+model = "qwen3-coder-30b-a3b"
+
+[ai.connections.spare]
+provider = "openai_compatible"
+base_url = "http://127.0.0.1:{mock_llm_port}/v1"
+model = "spare-model"
+
+[ai.permissions]
+mode = "configured"
+
+[ai.permissions.edit]
+"inventory/**" = "allow"
+
+[ai.permissions.shell]
+"python3 *" = "ask"

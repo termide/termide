@@ -1555,6 +1555,7 @@ agent_notice_mcp_logout_fmt = "mcp {source}: ลงชื่อออกแล�
 agent_notice_mcp_no_login_fmt = "mcp {source}: ไม่มีการลงชื่อเข้าใช้ที่บันทึกไว้"
 agent_toolset_mcp_fmt = "MCP: {server}"
 agent_notice_connection_fmt = "การเชื่อมต่อ: {name}"
+agent_notice_connection_next_step_fmt = "การเชื่อมต่อ: {name} — ตั้งแต่ขั้นตอนถัดไป"
 agent_queued_ahead_fmt = "กำลังรอช่องว่าง ก่อนหน้า {ahead}"
 agent_notice_no_connection_fmt = "ไม่มีการเชื่อมต่อ {name}"
 agent_notice_no_agent_fmt = "ไม่มีเอเจนต์ชื่อ {name}"

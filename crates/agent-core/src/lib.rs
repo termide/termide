@@ -64,7 +64,7 @@ pub use acp::{companion_tools, AcpConfig, AcpFlavor, ACP_PROVIDER, COMPANION_TOO
 pub use agent::{
     execute_tool, judge_tool_call, panic_is_contained, run_judged_call, unanswered_calls, Agent,
     AgentConfig, AgentEvent, ChainedHooks, ContextNote, Hooks, JudgedCall, Judgment, NoHooks,
-    QueueHandle, QueueMode, Refit, ToolDecision,
+    QueueHandle, QueueMode, Reconnect, Refit, ToolDecision,
 };
 pub use ask::{
     question_channel, Question, QuestionAnswer, QuestionEnvelope, QuestionOption, QuestionReply,
@@ -74,8 +74,9 @@ pub use cancel::{CancelToken, PauseGate};
 pub use checklist::{ChecklistItem, ChecklistStatus};
 pub use checkpoints::{Checkpoint, CheckpointHooks, CheckpointStore, SavedFile, Undone};
 pub use classifier::{
-    parse_classification, Classifier, ClassifyPrompt, IntentEntry, IntentLog, ModelChoice,
-    ModelClassifier, ReviewerSetup, SessionView, SideModels, SpentMeter, Verdict, SEED_CLASSIFY,
+    parse_classification, ChoiceCell, Classifier, ClassifyPrompt, IntentEntry, IntentLog,
+    ModelChoice, ModelClassifier, ReviewerSetup, SessionView, SideModels, SpentMeter, Verdict,
+    SEED_CLASSIFY,
 };
 pub use commands::{CommandScript, COMMANDS_DIR};
 pub use compaction::{CompactionCall, CompactionPolicy, CompactionPrompts, CompactionReason};

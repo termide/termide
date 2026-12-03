@@ -254,6 +254,18 @@ first request, as a switch of [agent](#external-agents) does. The session log re
 reconnects to it while it is still in the config, and to the one new sessions
 start on otherwise.
 
+A switch between two connections of termide's own loop does not wait for the
+task: the model call in progress finishes on the connection it started on, and
+the next step goes to the new one, on its model, with the conversation as it
+stands — the way past a subscription limit coming up, or a connection picked by
+mistake. Until that step starts the Connection and Model chips show the new
+ones after an arrow (`→ cloud`, `→ claude-x`) and the notice says `— from the
+next step`. The new endpoint holds no cache of the conversation, so that step
+reads the whole of it anew. The `auto` reviewer and the side models move with
+it. A paused run, or one whose delegated tasks still run in the background, moves where it stands and
+goes on there. A switch onto or off a CLI agent restarts the session, so it
+still waits for the task and for its background tasks.
+
 For a hosted OpenAI-compatible endpoint, keep `provider = "openai_compatible"` and point
 the connection's `base_url` and `api_key_env` at it, for example OpenAI itself
 (`https://api.openai.com/v1`, `OPENAI_API_KEY`) or OpenRouter
@@ -1157,8 +1169,9 @@ its model and provider back, and a new session starts on whatever model the
 panel is on. During a run the switch applies from the run's next step: the
 model call in progress finishes on the old model, and until the next step
 starts the Model chip shows the new one after an arrow, `→ big`, and the
-notice says `— from the next step`. Switching the connection
-waits for the current task, like switching sessions.
+notice says `— from the next step`. Switching the
+[connection](#configuring-a-model) during a run works the same way between
+connections of termide's own loop.
 
 **Context window.** When the endpoint reports a model's window (vLLM and omlx
 report `max_model_len`, OpenRouter `context_length`), the panel always adopts it — at startup and on every

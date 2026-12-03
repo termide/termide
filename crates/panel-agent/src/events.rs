@@ -125,6 +125,7 @@ impl AgentPanel {
                 // A switch the run did not reach is the next run's from its
                 // start: nothing waits any longer.
                 self.running_model = None;
+                self.running_connection = None;
                 // An external agent's own `/compact` is a run of its own.
                 self.fork_compacted();
                 // A settings change asked for during the run is taken now that
@@ -738,6 +739,11 @@ impl AgentPanel {
             }
             AgentEvent::ModelAdopted { .. } => self.running_model = None,
             AgentEvent::Refitted { id } => self.refitted(id),
+            AgentEvent::Reconnected { id } => {
+                if id == self.reconnect_seq {
+                    self.running_connection = None;
+                }
+            }
             AgentEvent::MalformedToolCall => self.notice(
                 termide_i18n::t().agent_notice_malformed_call_retry(),
                 NoticeKind::Warn,

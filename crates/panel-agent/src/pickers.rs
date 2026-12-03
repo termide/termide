@@ -4,14 +4,15 @@
 use std::sync::Arc;
 
 use termide_agent_core::{
-    BackendOption, Mode, ModelInfo, ModelSpec, ReviewerSetup, ThinkingLevel, MODEL_OPTION,
+    BackendOption, Mode, ModelInfo, ModelSpec, Reconnect, ReviewerSetup, ThinkingLevel,
+    MODEL_OPTION,
 };
 use termide_core::{InputAction, PanelEvent, SelectAction};
 
 use crate::runtime::spawn_model_list;
 use crate::{
-    AgentPanel, NoticeKind, AGENT_ACTION, MODEL_ACTION, MODEL_INPUT_ACTION, MODE_ACTION,
-    OPTIONS_ACTION, OPTION_VALUE_ACTION, PROMPTS_ACTION, REASONING_ACTION,
+    AgentPanel, ConnectionChoice, NoticeKind, AGENT_ACTION, MODEL_ACTION, MODEL_INPUT_ACTION,
+    MODE_ACTION, OPTIONS_ACTION, OPTION_VALUE_ACTION, PROMPTS_ACTION, REASONING_ACTION,
 };
 
 /// Picker prefix: `●` on the current entry, blank otherwise.
@@ -570,6 +571,11 @@ impl AgentPanel {
     /// model, the rest of the session kept. The agent restarts on the same
     /// log, so a built-in loop carries the conversation over, and a CLI
     /// agent is told a recap of it, as on an agent switch.
+    ///
+    /// The built-in loop moving to another built-in connection is not
+    /// restarted when that would lose something: a run in flight moves at
+    /// its next step, and a paused run or one with tasks handed over in the
+    /// background moves where it stands.
     pub(crate) fn switch_connection(&mut self, name: &str) -> bool {
         if name == self.connection {
             return true;
@@ -578,14 +584,24 @@ impl AgentPanel {
         let Some(connections) = self.connections.clone() else {
             return false;
         };
-        if self.rebuild_refused() {
-            return false;
-        }
+        let holding =
+            self.is_busy() || self.paused || !crate::live::background_of(self.panel_id).is_empty();
         let Some(choice) = connections.build(name, &self.agent) else {
             self.notice(t.agent_notice_no_connection_fmt(name), NoticeKind::Warn);
             return false;
         };
+        let backend = choice.backend.clone().or_else(|| {
+            self.catalog
+                .resolve(&self.agent)
+                .and_then(|profile| profile.backend)
+        });
+        let in_place = holding && !self.external && backend.is_none();
+        if !in_place && self.rebuild_refused() {
+            return false;
+        }
         connections.activate(&choice);
+        let in_run = in_place && self.runtime.is_busy();
+        let left = self.connection.clone();
         self.provider = Arc::clone(&choice.provider);
         self.provider_kind = choice.kind.clone();
         self.connection = choice.name.clone();
@@ -601,7 +617,11 @@ impl AgentPanel {
             ..self.model.clone()
         };
         self.configured_model = model.clone();
-        self.model = model;
+        if in_place {
+            self.queue_model(model.clone(), in_run);
+        } else {
+            self.model = model.clone();
+        }
         self.model_choices.clear();
         self.provider_backend = choice.backend.clone();
         // The meter stays the panel's: a reviewer still at work on the old
@@ -611,11 +631,7 @@ impl AgentPanel {
             ..choice.reviewer.clone()
         };
         self.side_models = choice.side_models.clone();
-        self.backend = self.provider_backend.clone().or_else(|| {
-            self.catalog
-                .resolve(&self.agent)
-                .and_then(|profile| profile.backend)
-        });
+        self.backend = backend;
         if let Some(session) = &mut self.session {
             let written = session.append_connection_change(name).and_then(|_| {
                 session.append_model_change(
@@ -629,13 +645,50 @@ impl AgentPanel {
             }
         }
         let fresh = self.is_fresh();
-        self.rebuild_keeping_prompt();
+        if in_place {
+            self.reconnect_in_place(&choice, model, left, in_run);
+        } else {
+            self.rebuild_keeping_prompt();
+        }
         // The silent window probe asks the new endpoint.
         self.context_probe = (!self.external).then(|| spawn_model_list(Arc::clone(&self.provider)));
-        if !fresh {
+        if in_run {
+            self.notice(
+                t.agent_notice_connection_next_step_fmt(name),
+                NoticeKind::Info,
+            );
+        } else if !fresh {
             self.notice(t.agent_notice_connection_fmt(name), NoticeKind::Info);
         }
         true
+    }
+
+    /// Move the built-in loop to `choice`'s endpoint without restarting
+    /// it: during a run from its next step, the connection it runs on
+    /// shown as left until then; otherwise at once.
+    fn reconnect_in_place(
+        &mut self,
+        choice: &ConnectionChoice,
+        model: ModelSpec,
+        left: String,
+        in_run: bool,
+    ) {
+        self.reconnect_seq += 1;
+        let reconnect = Reconnect {
+            id: self.reconnect_seq,
+            provider: Arc::clone(&choice.provider),
+            model,
+            side_models: choice.side_models.clone(),
+            reviewer: choice.reviewer.model.clone(),
+        };
+        if let Err(error) = self.runtime.reconnect(reconnect) {
+            log::warn!("agent connection switch failed: {error}");
+            return;
+        }
+        if in_run {
+            let running = self.running_connection.take().unwrap_or(left);
+            self.running_connection = (running != self.connection).then_some(running);
+        }
     }
 
     /// Take the current settings of the connection the panel runs on, so a

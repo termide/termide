@@ -7,12 +7,13 @@ use std::sync::{Arc, Mutex};
 
 use termide_agent_core::{
     permission_channel, question_channel, suggestion_channel, Agent, AgentRuntime, Backend,
-    BackendSetup, CancelToken, ChainedHooks, CheckpointHooks, CheckpointStore, CompactionPolicy,
-    CompactionPrompts, ForkSource, GoalPrompt, HandoffPrompt, HistoryStep, Hooks, HostTools,
-    LoggedMessage, LoopPrompt, Message, Mode, ModeHandle, ModelInfo, ModelSpec, PermissionEnvelope,
-    PermissionHooks, PermissionRules, PersistRule, PlanGuard, PlanPrompt, Provider,
-    QuestionEnvelope, Refusals, ReviewerSetup, Session, ShellRunner, SideModels, SkillInfo,
-    SuggestionEnvelope, TerminalSessions, Timing, ToolContext, ToolRegistry, MODEL_OPTION,
+    BackendSetup, CancelToken, ChainedHooks, CheckpointHooks, CheckpointStore, ChoiceCell,
+    CompactionPolicy, CompactionPrompts, ForkSource, GoalPrompt, HandoffPrompt, HistoryStep, Hooks,
+    HostTools, LoggedMessage, LoopPrompt, Message, Mode, ModeHandle, ModelInfo, ModelSpec,
+    PermissionEnvelope, PermissionHooks, PermissionRules, PersistRule, PlanGuard, PlanPrompt,
+    Provider, QuestionEnvelope, Refusals, ReviewerSetup, Session, ShellRunner, SideModels,
+    SkillInfo, SuggestionEnvelope, TerminalSessions, Timing, ToolContext, ToolRegistry,
+    MODEL_OPTION,
 };
 
 use crate::toolset::{Blocked, ToolsetGuard};
@@ -230,8 +231,15 @@ pub(crate) fn spawn_runtime(
     // The delegates of the panel's `start_session` calls ask its user on the same
     // channel, on cards headed with their names.
     let delegate_prompter = prompter.clone();
+    // The loop's reviewer reads its model from here, which a switch of
+    // connection in the middle of a run changes with the loop's own.
+    let reviewer_cell = ChoiceCell::new(reviewer.model.clone());
     let mut hooks = PermissionHooks::new(rules, Box::new(prompter))
-        .with_classifier(Box::new(reviewer.classifier(cancel.clone())))
+        .with_classifier(Box::new(
+            reviewer
+                .classifier(cancel.clone())
+                .with_cell(reviewer_cell.clone()),
+        ))
         .with_refusals(refusals.clone());
     let mode = hooks.mode_handle();
     if let Some(persist) = &persist_rule {
@@ -363,6 +371,7 @@ pub(crate) fn spawn_runtime(
     .with_goal_prompt(goal_prompt.clone())
     .with_handoff_prompt(handoff_prompt.clone())
     .with_side_models(side_models.clone())
+    .with_reviewer_cell(reviewer_cell)
     .with_loop_prompt(loop_prompt.clone())
     .with_messages(messages)
     .with_session_id(session.map(|s| s.id().to_string()))

@@ -1,0 +1,34 @@
+# A connection picked while the mock model's task waits on its permission
+# card: the run goes on, the Connection and Model chips show the pick after
+# an arrow until the next step, and that step asks the spare connection's
+# model. The status bar is wide enough to show both chips.
+size 200x36
+config agent-switch-connection-mid-run.toml
+mock-llm
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+type "flag critical low-stock items in the reorder report"
+key Enter
+wait "Agent wants to run shell" 20
+# The Connection chip opens the picker during the run, not a refusal.
+click "Connection: local" -1
+wait "spare — OpenAI Compatible · spare-model" 10
+key Down Enter
+wait "Connection: → spare"
+expect "Model: → spare-model"
+expect "connection: spare — from the next step"
+expect-not "agent is busy"
+snapshot waiting
+# The card answered, the next step goes to the spare connection's model and
+# the marks go.
+type "1"
+mock-llm-asked spare-model 20
+wait "Connection: spare" 20
+expect "Model: spare-model"
+wait "Want me to highlight critical rows" 30
+wait-gone "[■]" 15
+snapshot done
+quit

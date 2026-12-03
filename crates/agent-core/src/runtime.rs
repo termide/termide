@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
-use crate::agent::{Agent, AgentEvent, Hooks, QueueHandle, Refit};
+use crate::agent::{Agent, AgentEvent, Hooks, QueueHandle, Reconnect, Refit};
 use crate::cancel::CancelToken;
 use crate::classifier::ReviewerSetup;
 use crate::compaction::CompactionReason;
@@ -302,6 +302,13 @@ pub trait Backend: Send {
     /// cache is lost anyway ([`QueueHandle::set_refit`]); `None` withdraws
     /// them. Nothing for an external agent, whose prompt is its own.
     fn set_refit(&self, _refit: Option<Refit>) {}
+    /// Move the built-in agent to another connection: at once between
+    /// runs, during one from its next step ([`QueueHandle::set_reconnect`]).
+    /// [`PromptError::Unsupported`] for an external agent, which is
+    /// restarted on the connection instead.
+    fn reconnect(&self, _reconnect: Reconnect) -> Result<(), PromptError> {
+        Err(PromptError::Unsupported)
+    }
     /// Change the built-in agent between runs; [`PromptError::Unsupported`]
     /// for an external one.
     fn update(&self, update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError>;
@@ -538,6 +545,9 @@ impl Backend for AgentRuntime {
     fn set_refit(&self, refit: Option<Refit>) {
         self.queues.set_refit(refit);
     }
+    fn reconnect(&self, reconnect: Reconnect) -> Result<(), PromptError> {
+        AgentRuntime::reconnect(self, reconnect)
+    }
     fn compact(&self, focus: Option<String>) -> Result<(), PromptError> {
         AgentRuntime::compact(self, focus)
     }
@@ -702,6 +712,19 @@ impl AgentRuntime {
             return Ok(());
         }
         self.update(move |agent| agent.set_model(model))
+    }
+
+    /// Move the agent to another connection: between runs at once, during
+    /// one from its next step, as [`Self::set_model`] does a model.
+    pub fn reconnect(&self, reconnect: Reconnect) -> Result<(), PromptError> {
+        if self.worker.is_none() {
+            return Err(PromptError::Stopped);
+        }
+        if self.is_busy() {
+            self.queues.set_reconnect(reconnect);
+            return Ok(());
+        }
+        self.update(move |agent| agent.reconnect(reconnect))
     }
 
     /// Compact the transcript between runs; refused while a run is active,

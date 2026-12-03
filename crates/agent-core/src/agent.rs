@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::ask::UserAsker;
 use crate::cancel::{CancelToken, PauseGate};
 use crate::checklist::ChecklistItem;
-use crate::classifier::{IntentEntry, IntentLog, SessionView, SideModels};
+use crate::classifier::{ChoiceCell, IntentEntry, IntentLog, ModelChoice, SessionView, SideModels};
 use crate::compaction::{
     context_tokens, is_context_overflow_error, should_compact, split_point, CompactionCall,
     CompactionPolicy, CompactionPrompts, CompactionReason, MIN_SUMMARY_CHARS, REJECTED_REPLY_CHARS,
@@ -62,6 +62,37 @@ struct Queues {
     /// The prompt and tools to take where the prompt cache is lost anyway;
     /// see [`QueueHandle::set_refit`].
     refit: Option<Refit>,
+    /// The connection the next step runs on, set while a run is in flight;
+    /// see [`QueueHandle::set_reconnect`].
+    reconnect: Option<Reconnect>,
+}
+
+/// What the agent runs on from a connection it is moved to: its endpoint,
+/// the model there, and the side models and reviewer it names. Taken at a
+/// step boundary as a model switch is, so a run in flight moves without
+/// stopping; the conversation goes on as it stands, and the prompt cache,
+/// which the new endpoint does not hold, is lost.
+#[derive(Clone)]
+pub struct Reconnect {
+    /// The setter's own number for it, given back in
+    /// [`AgentEvent::Reconnected`] so it knows which one was taken.
+    pub id: u64,
+    pub provider: Arc<dyn Provider>,
+    pub model: ModelSpec,
+    pub side_models: SideModels,
+    /// Who reviews the calls in `auto` mode from then on; see
+    /// [`Agent::with_reviewer_cell`].
+    pub reviewer: ModelChoice,
+}
+
+impl std::fmt::Debug for Reconnect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reconnect")
+            .field("id", &self.id)
+            .field("provider", &self.provider.name())
+            .field("model", &self.model.id)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The system prompt and tools the agent is to run on once its prompt cache
@@ -170,6 +201,20 @@ impl QueueHandle {
 
     fn take_refit(&self) -> Option<Refit> {
         self.lock().refit.take()
+    }
+
+    /// Have the next step run on another connection: the loop takes
+    /// `reconnect` at the step boundary, with its model. A model picked
+    /// before it is dropped, being one of the endpoint left; one picked
+    /// after it applies on top of it.
+    pub fn set_reconnect(&self, reconnect: Reconnect) {
+        let mut queues = self.lock();
+        queues.next_model = None;
+        queues.reconnect = Some(reconnect);
+    }
+
+    fn take_reconnect(&self) -> Option<Reconnect> {
+        self.lock().reconnect.take()
     }
 
     fn take_steering(&self, mode: QueueMode) -> Vec<UserMessage> {
@@ -767,6 +812,13 @@ pub enum AgentEvent {
     Refitted {
         id: u64,
     },
+    /// The agent moved to the connection set with
+    /// [`QueueHandle::set_reconnect`] at this step: the requests from here
+    /// on go to its endpoint, on the model of the `ModelAdopted` that
+    /// follows. `id` is the [`Reconnect::id`] it was set under.
+    Reconnected {
+        id: u64,
+    },
     /// The loop stopped early on a pause request with work still pending, so
     /// the run can be resumed. Not emitted on a natural finish.
     Paused,
@@ -837,6 +889,9 @@ pub struct Agent {
     /// Notes for the model at each call, about the session's state; see
     /// [`ContextNote`].
     context_notes: Vec<ContextNote>,
+    /// The reviewer's model, which a [`Reconnect`] changes; `None` when no
+    /// reviewer shares it.
+    reviewer: Option<ChoiceCell>,
 }
 
 /// What the model is told at each of its calls about the state of the
@@ -896,6 +951,26 @@ impl Agent {
             panel: None,
             pause_gate: None,
             context_notes: Vec::new(),
+            reviewer: None,
+        }
+    }
+
+    /// Share `cell` with the reviewer of this loop's calls, so a
+    /// [`Reconnect`] moves the reviewer to the connection's own as well.
+    #[must_use]
+    pub fn with_reviewer_cell(mut self, cell: ChoiceCell) -> Self {
+        self.reviewer = Some(cell);
+        self
+    }
+
+    /// Run on the connection `reconnect` describes from now on — between
+    /// runs; [`QueueHandle::set_reconnect`] does it in the middle of one.
+    pub fn reconnect(&mut self, reconnect: Reconnect) {
+        self.provider = reconnect.provider;
+        self.model = reconnect.model;
+        self.side_models = reconnect.side_models;
+        if let Some(cell) = &self.reviewer {
+            cell.set(reconnect.reviewer);
         }
     }
 
@@ -1314,14 +1389,24 @@ impl Agent {
         for message in pending {
             self.push(Message::User(message), emit);
         }
-        // A model or reasoning level picked during the run applies from here;
-        // another model has no cache of this prompt, so a refit goes with it.
+        // A connection, model or reasoning level picked during the run
+        // applies from here; another endpoint or model has no cache of this
+        // prompt, so a refit goes with it.
         let before = self.model.id.clone();
-        if self.adopt_next_model() {
+        let reconnected = match self.queues.take_reconnect() {
+            Some(reconnect) => {
+                let id = reconnect.id;
+                self.reconnect(reconnect);
+                emit(AgentEvent::Reconnected { id });
+                true
+            }
+            None => false,
+        };
+        if self.adopt_next_model() || reconnected {
             emit(AgentEvent::ModelAdopted {
                 model: self.model.clone(),
             });
-            if self.model.id != before {
+            if reconnected || self.model.id != before {
                 self.take_up_refit(emit);
             }
         }

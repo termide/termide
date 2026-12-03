@@ -1,6 +1,7 @@
 //! Connections, the toolset guard, the queue, and permission grants.
 
 use super::*;
+use termide_agent_core::Reconnect;
 
 /// A connection edited in the settings reaches the panel already open on it,
 /// without a reopen — and asks for nothing while a run is going on, which
@@ -606,4 +607,130 @@ fn a_grant_reaches_the_panel_rules_so_it_survives_a_rebuild() {
             .evaluate_session("shell", "cat x"),
         None
     );
+}
+
+/// A runtime always in a run, which keeps the connections it is moved to.
+struct Reconnecting(Arc<Mutex<Vec<Reconnect>>>);
+
+impl Backend for Reconnecting {
+    fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
+        Err(PromptError::Busy)
+    }
+    fn steer(&self, _message: UserMessage) {}
+    fn queue_lens(&self) -> (usize, usize) {
+        (0, 0)
+    }
+    fn abort(&self) {}
+    fn is_busy(&self) -> bool {
+        true
+    }
+    fn drain(&self) -> Vec<AgentEvent> {
+        Vec::new()
+    }
+    fn set_model(&self, _model: ModelSpec) -> Result<(), PromptError> {
+        Ok(())
+    }
+    fn reconnect(&self, reconnect: Reconnect) -> Result<(), PromptError> {
+        self.0.lock().unwrap().push(reconnect);
+        Ok(())
+    }
+    fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
+        Err(PromptError::Busy)
+    }
+    fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
+        Err(PromptError::Busy)
+    }
+    fn into_agent(self: Box<Self>) -> Option<Agent> {
+        None
+    }
+}
+
+/// A connection picked in the middle of a run is not refused: the loop moves
+/// to it at its next step, the chips saying so until then. One the loop
+/// cannot move to — a CLI agent's — still waits for the run's end.
+#[test]
+fn a_connection_picked_during_a_run_takes_over_from_the_next_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut panel = connected_panel(dir.path());
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    let moved = Arc::new(Mutex::new(Vec::new()));
+    panel.runtime = Box::new(Reconnecting(Arc::clone(&moved)));
+    panel.apply(AgentEvent::AgentStart);
+
+    assert!(panel.switch_connection("cloud"));
+    assert_eq!(panel.connection, "cloud");
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "→ cloud");
+    assert_eq!(chip(&panel, MODEL_ACTION), "→ claude-x");
+    let said = notices(&panel);
+    assert!(
+        said.iter()
+            .any(|n| n == "connection: cloud — from the next step"),
+        "{said:?}"
+    );
+    {
+        let moved = moved.lock().unwrap();
+        let reconnect = moved.last().expect("the loop is moved, not restarted");
+        assert_eq!(reconnect.model.id, "claude-x");
+        assert_eq!(reconnect.model.context_window, 200_000);
+        assert_eq!(
+            reconnect.reviewer.session_model.as_deref(),
+            Some("cloud-reviewer")
+        );
+    }
+    // The log keeps it for a reopen.
+    let session = Session::open(panel.session_path().unwrap()).unwrap();
+    assert_eq!(session.current_connection(), Some("cloud".to_string()));
+
+    // A CLI agent's connection is refused while the run goes on.
+    assert!(!panel.switch_connection("cli"));
+    assert_eq!(panel.connection, "cloud");
+    assert!(!panel.external);
+
+    // The step that takes it up ends the wait.
+    panel.apply(AgentEvent::Reconnected { id: 1 });
+    let model = panel.model.clone();
+    panel.apply(AgentEvent::ModelAdopted { model });
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "cloud");
+    assert_eq!(chip(&panel, MODEL_ACTION), "claude-x");
+
+    // A pick the loop has not taken yet stays marked through the report of
+    // an earlier one, and the run's end leaves nothing waiting.
+    assert!(panel.switch_connection("local"));
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "→ local");
+    panel.apply(AgentEvent::Reconnected { id: 1 });
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "→ local");
+    panel.apply(AgentEvent::AgentEnd);
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "local");
+    assert_eq!(moved.lock().unwrap().len(), 2);
+}
+
+/// Tasks handed over in the background no longer hold a switch between
+/// built-in connections back: the loop moves where it stands.
+#[test]
+fn background_tasks_do_not_hold_back_a_switch_between_built_in_connections() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut panel = connected_panel(dir.path());
+    let background = crate::live::register(crate::live::LiveTask {
+        panel: Some(panel.panel_id()),
+        call: "call-bg-2",
+        from: "default",
+        agent: "search",
+        task: "find the loader",
+        session: None,
+        background: true,
+        in_panel: false,
+    });
+    assert!(panel.switch_connection("cloud"));
+    assert_eq!(panel.connection, "cloud");
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "cloud");
+    assert_eq!(panel.provider_kind, "anthropic_compatible");
+    assert_eq!(panel.model.id, "claude-x");
+    // Onto a CLI agent the session restarts, which the task still holds back.
+    assert!(!panel.switch_connection("cli"));
+    drop(background);
 }

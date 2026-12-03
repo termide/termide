@@ -1555,6 +1555,7 @@ agent_notice_mcp_logout_fmt = "mcp {source}: साइन आउट हो ग�
 agent_notice_mcp_no_login_fmt = "mcp {source}: कोई सहेजा गया साइन इन नहीं था"
 agent_toolset_mcp_fmt = "MCP: {server}"
 agent_notice_connection_fmt = "कनेक्शन: {name}"
+agent_notice_connection_next_step_fmt = "कनेक्शन: {name} — अगले चरण से"
 agent_queued_ahead_fmt = "खाली स्लॉट की प्रतीक्षा, आगे {ahead}"
 agent_notice_no_connection_fmt = "कनेक्शन {name} नहीं है"
 agent_notice_no_agent_fmt = "{name} नाम का कोई एजेंट नहीं"

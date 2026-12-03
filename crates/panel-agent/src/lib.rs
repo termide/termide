@@ -1007,6 +1007,12 @@ pub struct AgentPanel {
     staged_refits: Vec<toolset::StagedRefit>,
     /// The number the last refit was handed over under.
     refit_seq: u64,
+    /// The connection a run in flight still runs on while one picked
+    /// during it waits for the next step; `None` once the run moved
+    /// ([`AgentEvent::Reconnected`] of the last pick) or ended.
+    running_connection: Option<String>,
+    /// The number the last connection switch was handed over under.
+    reconnect_seq: u64,
     /// The model from the configuration: the base every session's model is
     /// built on, since the log records only an id and a context window.
     configured_model: ModelSpec,
@@ -1541,6 +1547,8 @@ impl AgentPanel {
             running_model: None,
             staged_refits: Vec::new(),
             refit_seq: 0,
+            running_connection: None,
+            reconnect_seq: 0,
             configured_model: setup.model,
             agent,
             agent_entry: None,

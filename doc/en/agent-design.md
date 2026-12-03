@@ -1499,6 +1499,19 @@ anyway — after a compaction or a fitting, or on adopting another model id
 `Refitted { id }`; the panel then takes on the state of that numbered
 refit, so one taken just before a newer replaced it is still read right.
 
+A connection goes the same way between two connections of the built-in loop:
+the panel hands the agent a numbered `Reconnect` (the provider, the model, the
+side models and the reviewer's `ModelChoice`) through `Backend::reconnect`,
+which queues it during a run (`QueueHandle::set_reconnect`, dropping a model
+picked before it, which belongs to the endpoint left) and applies it at once
+between runs. At the step boundary the agent takes it before the next model,
+emits `Reconnected { id }` and `ModelAdopted`, and takes up a waiting refit,
+the cache being lost anyway. The reviewer reads its model from a `ChoiceCell`
+it shares with the loop, so it moves at the same step. Because nothing is
+rebuilt, a paused run and background delegates, which hold the runtime's
+channels, no longer stop the switch. A switch onto or off an external agent
+still rebuilds the runtime.
+
 Steering: Claude Code's and Codex's adapters announce `_meta.steering.supported`
 and take `_session/steering` (`{sessionId, prompt}`, answered `injected`,
 `promptRequired` or — Codex, which ignores the `idleBehavior: promptRequired`

@@ -205,6 +205,7 @@ impl AgentPanel {
         self.session = session;
         self.model = model;
         self.running_model = None;
+        self.running_connection = None;
         // A new worker has no refit set aside.
         self.staged_refits.clear();
         self.agent = agent;

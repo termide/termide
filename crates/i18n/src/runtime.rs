@@ -1695,6 +1695,9 @@ impl Translation for RuntimeTranslation {
     fn agent_notice_connection_fmt(&self, name: &str) -> String {
         self.format("agent_notice_connection_fmt", &[("name", name)])
     }
+    fn agent_notice_connection_next_step_fmt(&self, name: &str) -> String {
+        self.format("agent_notice_connection_next_step_fmt", &[("name", name)])
+    }
 
     fn agent_queued_ahead_fmt(&self, ahead: usize) -> String {
         self.format("agent_queued_ahead_fmt", &[("ahead", &ahead.to_string())])

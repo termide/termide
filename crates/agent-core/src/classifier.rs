@@ -389,6 +389,35 @@ impl ModelChoice {
     }
 }
 
+/// A reviewer's [`ModelChoice`] that can change under it: the loop sets
+/// the one of the connection it moves to at the step it moves
+/// ([`crate::Reconnect`]), and the reviewer reads it at each call. Clones
+/// share the choice.
+#[derive(Clone, Default, Debug)]
+pub struct ChoiceCell(Arc<Mutex<ModelChoice>>);
+
+impl ChoiceCell {
+    #[must_use]
+    pub fn new(choice: ModelChoice) -> Self {
+        Self(Arc::new(Mutex::new(choice)))
+    }
+
+    #[must_use]
+    pub fn get(&self) -> ModelChoice {
+        self.lock().clone()
+    }
+
+    pub fn set(&self, choice: ModelChoice) {
+        *self.lock() = choice;
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, ModelChoice> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
 /// The models of the side calls that read a session's whole transcript —
 /// the `/goal` judge and the `/handoff` brief — each the session's own
 /// unless one is chosen.
@@ -467,8 +496,9 @@ impl ReviewerSetup {
 /// A reviewer that asks a model: its own, or the session's.
 pub struct ModelClassifier {
     prompt: ClassifyPrompt,
-    /// The model configured for reviewing.
-    model: ModelChoice,
+    /// The model configured for reviewing; the loop changes it when it
+    /// moves to another connection.
+    model: ChoiceCell,
     cancel: CancelToken,
     /// What its calls spent, for the host's totals.
     spent: SpentMeter,
@@ -479,7 +509,7 @@ impl ModelClassifier {
     pub fn new(prompt: ClassifyPrompt, cancel: CancelToken) -> Self {
         Self {
             prompt,
-            model: ModelChoice::default(),
+            model: ChoiceCell::default(),
             cancel,
             spent: SpentMeter::default(),
         }
@@ -501,7 +531,15 @@ impl ModelClassifier {
     /// Review with the model `choice` names.
     #[must_use]
     pub fn with_choice(mut self, choice: ModelChoice) -> Self {
-        self.model = choice;
+        self.model = ChoiceCell::new(choice);
+        self
+    }
+
+    /// Review with the model `cell` holds at each call: the loop that
+    /// shares it sets another on a switch of connection.
+    #[must_use]
+    pub fn with_cell(mut self, cell: ChoiceCell) -> Self {
+        self.model = cell;
         self
     }
 }
@@ -524,7 +562,7 @@ impl Classifier for ModelClassifier {
                 reason: "there is no request to judge the call against".into(),
             };
         }
-        let Some((provider, mut model)) = self.model.resolve(Some(session)) else {
+        let Some((provider, mut model)) = self.model.get().resolve(Some(session)) else {
             return Verdict::Unavailable {
                 reason: "there is no model to review with".into(),
             };

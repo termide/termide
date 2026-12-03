@@ -2290,6 +2290,142 @@ fn a_refit_goes_with_a_switch_to_another_model_only() {
     assert!(agent.tools_mut().is_empty());
 }
 
+/// Moves the loop to another connection while its tool call runs, as the
+/// panel does when the user picks one in the middle of a run.
+struct ReconnectMidRun {
+    queues: QueueHandle,
+    model_before: Option<ModelSpec>,
+    reconnect: Option<Reconnect>,
+    then_model: Option<ModelSpec>,
+}
+
+impl Hooks for ReconnectMidRun {
+    fn before_tool_call(&mut self, _call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
+        if let Some(model) = self.model_before.take() {
+            self.queues.set_next_model(model);
+        }
+        if let Some(reconnect) = self.reconnect.take() {
+            self.queues.set_reconnect(reconnect);
+        }
+        if let Some(model) = self.then_model.take() {
+            self.queues.set_next_model(model);
+        }
+        ToolDecision::Allow
+    }
+}
+
+fn reconnect_to(provider: &Arc<ScriptedProvider>) -> Reconnect {
+    Reconnect {
+        id: 3,
+        provider: provider.clone(),
+        model: ModelSpec {
+            id: "far".into(),
+            context_window: 32_000,
+            ..model()
+        },
+        side_models: SideModels::default(),
+        reviewer: ModelChoice {
+            own: None,
+            session_model: Some("small".into()),
+        },
+    }
+}
+
+#[test]
+fn a_connection_picked_mid_run_answers_from_the_next_step() {
+    let (agent, near) = agent(
+        ScriptedProvider::new(vec![tool_reply(
+            vec![("c1", "echo", json!({ "text": "ping" }))],
+            StopReason::ToolUse,
+        )]),
+        echo_tools(),
+    );
+    let far = Arc::new(ScriptedProvider::new(vec![text_reply("from afar")]));
+    let reviewer = ChoiceCell::default();
+    let mut agent = agent.with_reviewer_cell(reviewer.clone());
+    agent.set_system_prompt("original");
+    agent.queues().set_refit(Some(refit_without_tools()));
+    let mut hooks = ReconnectMidRun {
+        queues: agent.queues(),
+        // A model of the endpoint left, picked before the switch, goes
+        // with it.
+        model_before: Some(ModelSpec {
+            id: "near-other".into(),
+            ..model()
+        }),
+        reconnect: Some(reconnect_to(&far)),
+        then_model: None,
+    };
+    let events = collect(&mut agent, "go", &mut hooks);
+
+    // The second step asked the other endpoint, on the transcript as it
+    // stood, and on its model.
+    assert_eq!(near.seen_requests().len(), 1);
+    let asked = far.seen_requests();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(roles(&asked[0]), vec!["user", "assistant", "tool_result"]);
+    let at = |wanted: fn(&AgentEvent) -> bool| events.iter().position(wanted).unwrap();
+    let reconnected = at(|e| matches!(e, AgentEvent::Reconnected { id: 3 }));
+    let adopted = events
+        .iter()
+        .rposition(|e| matches!(e, AgentEvent::ModelAdopted { model } if model.id == "far"))
+        .unwrap();
+    let refitted = at(|e| matches!(e, AgentEvent::Refitted { id: 7 }));
+    let started = events
+        .iter()
+        .rposition(|e| matches!(e, AgentEvent::MessageStart { .. }))
+        .unwrap();
+    assert!(reconnected < adopted && adopted < started);
+    // The other endpoint has no cache of the prompt: the refit goes with it.
+    assert!(refitted < started);
+    assert_eq!(agent.model().id, "far");
+    assert_eq!(agent.model().context_window, 32_000);
+    assert_eq!(reviewer.get().session_model.as_deref(), Some("small"));
+}
+
+#[test]
+fn a_model_picked_after_the_connection_applies_on_top_of_it() {
+    let (agent, _) = agent(
+        ScriptedProvider::new(vec![tool_reply(
+            vec![("c1", "echo", json!({ "text": "ping" }))],
+            StopReason::ToolUse,
+        )]),
+        echo_tools(),
+    );
+    let far = Arc::new(ScriptedProvider::new(vec![text_reply("from afar")]));
+    let mut agent = agent;
+    let mut hooks = ReconnectMidRun {
+        queues: agent.queues(),
+        model_before: None,
+        reconnect: Some(reconnect_to(&far)),
+        then_model: Some(ModelSpec {
+            id: "far-big".into(),
+            context_window: 64_000,
+            ..model()
+        }),
+    };
+    let events = collect(&mut agent, "go", &mut hooks);
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, AgentEvent::Reconnected { id: 3 })));
+    assert_eq!(far.seen_requests().len(), 1);
+    assert_eq!(agent.model().id, "far-big");
+}
+
+#[test]
+fn a_connection_switched_between_runs_takes_at_once() {
+    let (mut agent, near) = agent(ScriptedProvider::new(vec![]), ToolRegistry::new());
+    let far = Arc::new(ScriptedProvider::new(vec![text_reply("from afar")]));
+    agent.reconnect(reconnect_to(&far));
+    let events = collect(&mut agent, "go", &mut NoHooks);
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, AgentEvent::Reconnected { .. })));
+    assert!(near.seen_requests().is_empty());
+    assert_eq!(far.seen_requests().len(), 1);
+    assert_eq!(agent.model().id, "far");
+}
+
 #[test]
 fn overflow_error_compacts_and_retries_once() {
     let (agent, provider) = agent(

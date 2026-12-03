@@ -1279,6 +1279,7 @@ pub trait Translation: Send + Sync {
     fn agent_notice_model_pending(&self) -> &str;
     /// Agent notice: the session now runs on connection `name`.
     fn agent_notice_connection_fmt(&self, name: &str) -> String;
+    fn agent_notice_connection_next_step_fmt(&self, name: &str) -> String;
     /// Agent live footer: the request waits for a free slot of its
     /// connection, first in line.
     fn agent_queued(&self) -> &str;

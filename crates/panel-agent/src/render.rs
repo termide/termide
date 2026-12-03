@@ -426,10 +426,13 @@ impl AgentPanel {
     }
 
     /// The connection as the status-bar chip shows it: its name alone, the
-    /// protocol only when it has no name.
+    /// protocol only when it has no name; marked `→` while a run in flight
+    /// has not reached the step it moves to it at.
     pub(crate) fn connection_chip(&self) -> String {
         if self.connection.is_empty() {
             provider_label(&self.provider_kind).to_string()
+        } else if self.running_connection.is_some() {
+            format!("{PENDING_MARK}{}", self.connection)
         } else {
             self.connection.clone()
         }
