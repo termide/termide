@@ -1092,20 +1092,6 @@ fn a_switch_picked_during_a_run_shows_as_waiting_until_its_step() {
     assert_eq!(chip(&panel, MODEL_ACTION), "m");
 }
 
-/// The select the panel raised for `action`, if any: its title and rows.
-fn raised(panel: &mut AgentPanel, action: &str) -> Option<(String, Vec<String>)> {
-    std::mem::take(&mut panel.pending_events)
-        .into_iter()
-        .find_map(|event| match event {
-            PanelEvent::ShowSelect {
-                title,
-                options,
-                on_select: SelectAction::Custom(on),
-            } if on == action => Some((title, options)),
-            _ => None,
-        })
-}
-
 /// A model picked past the first request loses the prompt cache: a card
 /// says so, with what the next request sends again, and only "Switch"
 /// makes the switch. Before the first request nothing is cached, and the

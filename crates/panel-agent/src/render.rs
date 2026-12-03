@@ -387,8 +387,12 @@ impl AgentPanel {
     }
 
     /// The Agent chip: the agent, marked `→` while a run in flight has not
-    /// reached the step it switches to it at.
+    /// reached the step it switches to it at, or the one the session
+    /// restarts as once the run is over.
     fn agent_chip(&self) -> String {
+        if let Some(name) = &self.deferred_agent {
+            return format!("{PENDING_MARK}{name}");
+        }
         match &self.running_agent {
             Some(running) if *running != self.agent => format!("{PENDING_MARK}{}", self.agent),
             _ => self.agent.clone(),

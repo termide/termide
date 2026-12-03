@@ -1,0 +1,37 @@
+# An external agent picked while the mock model's task waits on its
+# permission card: it restarts the session, which the run cannot be handed
+# over to, so a card asks when; after the current task, the Agent chip shows
+# it after an arrow until the run is over, and the session then goes on in
+# that agent (the Claude Code stand-in of tools/screenshots/mock-acp).
+size 200x36
+setup "d=\"$TERMIDE_CONFIG/ai/agents/outside\"; mkdir -p \"$d\" && printf -- '---\ndescription: Claude Code from outside\ncommand: npx -y @agentclientprotocol/claude-agent-acp\n---\n' > \"$d/AGENT.md\""
+mock-llm
+mock-acp claude_code agent
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+type "flag critical low-stock items in the reorder report"
+key Enter
+wait "Agent wants to run shell" 20
+click "Agent: default" -1
+wait "outside · Claude Code from outside" 10
+# default, outside: the cursor starts on the first.
+key Down Enter
+wait "Switch to outside" 10
+expect "After the current task"
+expect "Stop the task and switch now"
+expect-not "finish or stop the current task first"
+key Enter
+wait "Agent: → outside"
+expect "agent: outside — after the current task"
+snapshot waiting
+# The run goes on to its end on the mock model, then the session restarts
+# in the external agent.
+type "1"
+wait "Want me to highlight critical rows" 30
+wait "Agent: outside" 20
+mock-acp-got "session/new" 20
+snapshot switched
+quit --force

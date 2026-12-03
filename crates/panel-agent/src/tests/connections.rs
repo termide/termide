@@ -758,7 +758,7 @@ fn a_connection_picked_during_a_run_takes_over_from_the_next_step() {
     assert!(!panel.switch_connection("cli"));
     assert_eq!(panel.connection, "cloud");
     assert!(!panel.external);
-    panel.connection_ask = None;
+    panel.switch_ask = None;
 
     // The step that takes it up ends the wait.
     panel.apply(AgentEvent::Reconnected { id: 1 });

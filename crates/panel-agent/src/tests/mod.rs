@@ -355,6 +355,20 @@ fn chip(panel: &AgentPanel, action: &str) -> String {
         .expect("chip present")
 }
 
+/// The select the panel raised for `action`, if any: its title and rows.
+fn raised(panel: &mut AgentPanel, action: &str) -> Option<(String, Vec<String>)> {
+    std::mem::take(&mut panel.pending_events)
+        .into_iter()
+        .find_map(|event| match event {
+            PanelEvent::ShowSelect {
+                title,
+                options,
+                on_select: SelectAction::Custom(on),
+            } if on == action => Some((title, options)),
+            _ => None,
+        })
+}
+
 fn select(panel: &mut AgentPanel, event: &PanelEvent, index: usize) -> CommandResult {
     let PanelEvent::ShowSelect {
         on_select: SelectAction::Custom(action),

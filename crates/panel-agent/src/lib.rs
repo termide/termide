@@ -1025,8 +1025,11 @@ pub struct AgentPanel {
     /// one the loop cannot move to where it stands (a CLI agent's, or the
     /// built-in loop's from one).
     deferred_connection: Option<String>,
-    /// The connection the card asking when to switch is about.
-    connection_ask: Option<String>,
+    /// An agent the session restarts as once the run in flight is over: an
+    /// external one, or the built-in loop's from one.
+    deferred_agent: Option<String>,
+    /// The switch the card asking when to make it is about.
+    switch_ask: Option<pickers::RunSwitch>,
     /// The connection picker open was raised from a failure card: the pick
     /// tries the failed request again on it.
     retry_after_switch: bool,
@@ -1573,7 +1576,8 @@ impl AgentPanel {
             reconnect_seq: 0,
             running_agent: None,
             deferred_connection: None,
-            connection_ask: None,
+            deferred_agent: None,
+            switch_ask: None,
             retry_after_switch: false,
             ask_before_cache_loss: false,
             cache_loss: None,
@@ -2206,9 +2210,10 @@ impl Panel for AgentPanel {
             PROMPTS_ACTION => self.prompt_picker(),
             UNDO_ACTION => self.ask_undo(),
             REVIEW_ACTION => self.open_review(),
-            // An external agent is restarted on any switch: refused before
-            // the list rather than after the pick.
-            AGENT_ACTION if self.external && self.rebuild_refused() => {
+            // An external agent is restarted on any switch, which its tasks
+            // in the background hold back: refused before the list. A run in
+            // flight is asked about after the pick instead.
+            AGENT_ACTION if self.external && !self.is_busy() && self.delegates_refuse_rebuild() => {
                 vec![PanelEvent::NeedsRedraw]
             }
             AGENT_ACTION => vec![self.agent_picker()],
@@ -2491,8 +2496,8 @@ impl Panel for AgentPanel {
                 CommandResult::Handled(true)
             }
             PanelCommand::SelectionMade { action, index } if action == CONNECTION_WHEN_ACTION => {
-                if let Some(name) = self.connection_ask.take() {
-                    self.defer_connection(name, index == 1);
+                if let Some(switch) = self.switch_ask.take() {
+                    self.defer_switch(switch, index == 1);
                 }
                 self.pending_events.push(PanelEvent::NeedsRedraw);
                 CommandResult::Handled(true)

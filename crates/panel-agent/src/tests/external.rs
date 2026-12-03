@@ -863,29 +863,72 @@ fn a_fork_told_the_conversation_anew_stays_whole() {
 }
 
 /// An external agent is restarted on any agent switch, which a run in
-/// flight holds back: the Agent chip says so instead of opening a list
-/// whose every pick would be refused.
+/// flight cannot take over: the list opens, and a pick asks when.
 #[test]
-fn a_busy_external_agent_refuses_the_agent_list_before_it_opens() {
+fn a_busy_external_agent_opens_the_agent_list_and_asks_when() {
     let mut panel = panel(vec![]);
     assert!(panel.switch_agent("outside"));
     panel.apply(AgentEvent::AgentStart);
     let events = panel.handle_status_action(AGENT_ACTION);
     assert!(
-        !events
+        events
             .iter()
             .any(|e| matches!(e, PanelEvent::ShowSelect { .. })),
         "{events:?}"
     );
+    // Leaving it restarts the session, which the run cannot take over.
+    assert!(!panel.switch_agent("default"));
+    assert!(panel.external);
+    let (title, _) = raised(&mut panel, CONNECTION_WHEN_ACTION).expect("asked when");
+    assert_eq!(title, "Switch to default");
+}
+
+/// An external agent picked while the built-in loop runs restarts the
+/// session: the card asks whether it waits for the run's end, marked on
+/// the chip meanwhile, or stops the run and switches at once.
+#[test]
+fn an_external_agent_picked_during_a_run_asks_when_and_waits_for_the_end() {
+    let mut panel = panel(vec![]);
+    panel.apply(AgentEvent::AgentStart);
+    assert!(!panel.switch_agent("outside"));
+    assert!(!panel.external);
+    let (title, rows) = raised(&mut panel, CONNECTION_WHEN_ACTION).expect("asked when");
+    assert_eq!(title, "Switch to outside");
+    assert_eq!(rows.len(), 2);
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_WHEN_ACTION.to_string(),
+        index: 0,
+    });
+    assert!(!panel.external, "the run goes on as it was");
+    assert_eq!(chip(&panel, AGENT_ACTION), "→ outside");
     let said = notices(&panel);
     assert_eq!(
         said.last().map(String::as_str),
-        Some("finish or stop the current task first")
+        Some("agent: outside — after the current task")
     );
-    // Over, the list opens.
+    // A pick back to the agent in use drops the wait.
+    assert!(panel.switch_agent("default"));
+    assert_eq!(chip(&panel, AGENT_ACTION), "default");
+    assert!(!panel.switch_agent("outside"));
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_WHEN_ACTION.to_string(),
+        index: 0,
+    });
+    // The run's end makes the switch.
     panel.apply(AgentEvent::AgentEnd);
-    let events = panel.handle_status_action(AGENT_ACTION);
-    assert!(events
-        .iter()
-        .any(|e| matches!(e, PanelEvent::ShowSelect { .. })));
+    panel.tick();
+    assert!(panel.external);
+    assert_eq!(chip(&panel, AGENT_ACTION), "outside");
+
+    // "Stop now" stops the run and switches once it has stopped.
+    panel.apply(AgentEvent::AgentStart);
+    assert!(!panel.switch_agent("default"));
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_WHEN_ACTION.to_string(),
+        index: 1,
+    });
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert!(!panel.external);
+    assert_eq!(chip(&panel, AGENT_ACTION), "default");
 }

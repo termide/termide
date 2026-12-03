@@ -103,6 +103,9 @@ model refuses: the failure card's **Another connection…** opening the list,
 `Esc` there keeping the card, the connection picked taking the request),
 `agent-switch-agent-mid-run` (a user's agent picked the same way during the
 task, its next step asking for the model it names),
+`agent-switch-external-agent-after-run` (a user's agent on the Claude Code
+stand-in picked then: the card asking when, the session going on in that
+agent once the task is over),
 `agent-theme-switch` (the same task's finished
 transcript staying whole through the Themes menu's previews of light and
 dark themes and the one kept), `agent-rule-scopes` (the same task's edit card

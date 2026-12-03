@@ -1874,6 +1874,10 @@ impl Translation for RuntimeTranslation {
         self.format("agent_notice_agent_next_step_fmt", &[("name", name)])
     }
 
+    fn agent_notice_agent_after_run_fmt(&self, name: &str) -> String {
+        self.format("agent_notice_agent_after_run_fmt", &[("name", name)])
+    }
+
     fn agent_plan_clean_mode_fmt(&self, mode: &str) -> String {
         self.format("agent_plan_clean_mode_fmt", &[("mode", mode)])
     }

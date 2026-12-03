@@ -1574,6 +1574,7 @@ agent_notice_no_connection_fmt = "ไม่มีการเชื่อมต�
 agent_notice_no_agent_fmt = "ไม่มีเอเจนต์ชื่อ {name}"
 agent_notice_agent_fmt = "เอเจนต์: {name}"
 agent_notice_agent_next_step_fmt = "เอเจนต์: {name} — ตั้งแต่ขั้นตอนถัดไป"
+agent_notice_agent_after_run_fmt = "เอเจนต์: {name} — หลังงานปัจจุบัน"
 agent_plan_clean_mode_fmt = "ใช่ ในโหมด {mode} โดยเริ่มจากบริบทที่ล้างแล้ว"
 agent_plan_mode_fmt = "ใช่ ในโหมด {mode}"
 agent_notice_cannot_switch_agent_fmt = "สลับเอเจนต์ไม่ได้: {error}"

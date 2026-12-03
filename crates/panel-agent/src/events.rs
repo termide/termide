@@ -823,7 +823,7 @@ impl AgentPanel {
         }
         self.settle_fork_focus();
         changed |= self.release_fork_first();
-        changed |= self.apply_deferred_connection();
+        changed |= self.apply_deferred_switches();
         changed |= self.restart_after_early_stop();
         changed |= self.take_reviewer_spent();
         let mut events = self.poll_permissions();

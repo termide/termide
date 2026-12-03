@@ -1574,6 +1574,7 @@ agent_notice_no_connection_fmt = "कनेक्शन {name} नहीं ह�
 agent_notice_no_agent_fmt = "{name} नाम का कोई एजेंट नहीं"
 agent_notice_agent_fmt = "एजेंट: {name}"
 agent_notice_agent_next_step_fmt = "एजेंट: {name} — अगले चरण से"
+agent_notice_agent_after_run_fmt = "एजेंट: {name} — वर्तमान कार्य के बाद"
 agent_plan_clean_mode_fmt = "हाँ, {mode} मोड में, साफ़ संदर्भ से"
 agent_plan_mode_fmt = "हाँ, {mode} मोड में"
 agent_notice_cannot_switch_agent_fmt = "एजेंट नहीं बदल सकते: {error}"

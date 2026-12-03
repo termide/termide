@@ -2379,8 +2379,10 @@ step, like a model's: the Agent chip shows the new agent after an arrow,
 `→ review`, until then, and the notice says `— from the next step`. That step
 starts the prompt cache anew, the new prompt and tools being another
 conversation start to the model. A switch to or from an external agent
-restarts the agent, so it waits until you stop the run or it ends; on an
-external agent the Agent chip says so at once instead of opening the list.
+restarts the session, which a run cannot be handed over to, so a card asks
+when, as for a connection: **After the current task** marks the chip
+(`→ outside`) and switches once the run is over, and **Stop the task and
+switch now** stops the run first.
 A reopened session comes back as the agent it last ran as, and a saved layout
 remembers it too.
 

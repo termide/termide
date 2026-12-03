@@ -35,6 +35,14 @@ pub(crate) enum CacheLoss {
     Agent(String),
 }
 
+/// A switch that restarts the session, which a run in flight cannot take
+/// over: the card asking when holds it, the run's end makes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RunSwitch {
+    Connection(String),
+    Agent(String),
+}
+
 /// Picker prefix: `●` on the current entry, blank otherwise.
 pub(crate) fn current_mark(current: bool) -> &'static str {
     if current {
@@ -477,9 +485,13 @@ impl AgentPanel {
     /// Continue the session as another agent: its prompt and tools, and its
     /// model and mode when the definition names them. A run of the built-in
     /// loop in flight takes them at its next step; a switch to or from an
-    /// external agent is refused while one is.
+    /// external agent, which restarts the session, asks whether to wait for
+    /// the run's end or stop it.
     pub(crate) fn switch_agent(&mut self, name: &str) -> bool {
         if name == self.agent {
+            // A pick back to the one in use drops a switch waiting for the
+            // run's end.
+            self.deferred_agent = None;
             return true;
         }
         let Some(profile) = self.catalog.resolve_without(name, &self.toolset_off) else {
@@ -492,9 +504,17 @@ impl AgentPanel {
         // An external agent, or leaving one: the runtime is rebuilt on the
         // same session log, which is replayed into the transcript only.
         if profile.backend.is_some() || self.external {
+            // A run in flight cannot be handed over: asked whether the
+            // switch waits for its end or stops it.
+            if self.is_busy() {
+                self.ask_when_to_switch(RunSwitch::Agent(name.into()), name);
+                return false;
+            }
             if self.rebuild_refused() || self.hold_for_cache(CacheLoss::Agent(name.into()), name) {
                 return false;
             }
+            // Whichever agent the run waited to restart on, this one wins.
+            self.deferred_agent = None;
             if let Some(session) = &mut self.session {
                 if let Err(error) = session.append_agent_change(name) {
                     log::warn!("agent session write failed: {error}");
@@ -531,6 +551,7 @@ impl AgentPanel {
         if self.hold_for_cache(CacheLoss::Agent(name.into()), name) {
             return false;
         }
+        self.deferred_agent = None;
         let mode_after = profile.mode.unwrap_or(self.mode.get());
         let prompt = if mode_after == Mode::Plan {
             self.plan_prompt.apply(&profile.system_prompt)
@@ -657,7 +678,7 @@ impl AgentPanel {
         // One that restarts the session cannot take over a run in flight:
         // asked whether it waits for the run's end or stops the run.
         if !in_place && self.is_busy() {
-            self.ask_when_to_switch(name);
+            self.ask_when_to_switch(RunSwitch::Connection(name.to_string()), name);
             return false;
         }
         if !in_place && self.rebuild_refused() {
@@ -776,11 +797,11 @@ impl AgentPanel {
         }]
     }
 
-    /// Ask when connection `name`, which restarts the session, takes over
+    /// Ask when `switch` to `name`, which restarts the session, takes over
     /// the run in flight: once it is over, or now, stopping it.
-    fn ask_when_to_switch(&mut self, name: &str) {
+    fn ask_when_to_switch(&mut self, switch: RunSwitch, name: &str) {
         let t = termide_i18n::t();
-        self.connection_ask = Some(name.to_string());
+        self.switch_ask = Some(switch);
         let title = self.switch_title(name);
         self.pending_events.push(PanelEvent::ShowSelect {
             title,
@@ -877,38 +898,54 @@ impl AgentPanel {
         }
     }
 
-    /// Switch to connection `name` once the run in flight is over, stopping
-    /// it first when `stop`; at once when it is already over.
-    pub(crate) fn defer_connection(&mut self, name: String, stop: bool) {
+    /// Make `switch` once the run in flight is over, stopping it first when
+    /// `stop`; at once when it is already over.
+    pub(crate) fn defer_switch(&mut self, switch: RunSwitch, stop: bool) {
         if !self.is_busy() {
-            self.switch_connection(&name);
+            match switch {
+                RunSwitch::Connection(name) => self.switch_connection(&name),
+                RunSwitch::Agent(name) => self.switch_agent(&name),
+            };
             return;
         }
+        let t = termide_i18n::t();
+        let notice = match switch {
+            RunSwitch::Connection(name) => {
+                let notice = t.agent_notice_connection_after_run_fmt(&name);
+                self.deferred_connection = Some(name);
+                notice
+            }
+            RunSwitch::Agent(name) => {
+                let notice = t.agent_notice_agent_after_run_fmt(&name);
+                self.deferred_agent = Some(name);
+                notice
+            }
+        };
         if stop {
-            self.deferred_connection = Some(name);
             self.abort();
         } else {
-            self.notice(
-                termide_i18n::t().agent_notice_connection_after_run_fmt(&name),
-                NoticeKind::Info,
-            );
-            self.deferred_connection = Some(name);
+            self.notice(notice, NoticeKind::Info);
         }
     }
 
-    /// Take the switch of connection left for the run's end, once nothing
-    /// is under way: the run, and a `/goal` or `/loop` judging it. A goal
-    /// or loop carries on on the new connection.
-    pub(crate) fn apply_deferred_connection(&mut self) -> bool {
+    /// Take the switches of connection and agent left for the run's end,
+    /// once nothing is under way: the run, and a `/goal` or `/loop` judging
+    /// it. A goal or loop carries on on the new connection and agent.
+    pub(crate) fn apply_deferred_switches(&mut self) -> bool {
         let judging = self.loop_judging || self.goal_task.as_ref().is_some_and(|t| t.judging);
-        if self.deferred_connection.is_none() || self.is_busy() || judging {
+        let waiting = self.deferred_connection.is_some() || self.deferred_agent.is_some();
+        if !waiting || self.is_busy() || judging {
             return false;
         }
-        let Some(name) = self.deferred_connection.take() else {
-            return false;
-        };
         let (goal, task) = (self.goal_task.take(), self.loop_task.take());
-        if self.switch_connection(&name) {
+        let mut switched = false;
+        if let Some(name) = self.deferred_connection.take() {
+            switched |= self.switch_connection(&name);
+        }
+        if let Some(name) = self.deferred_agent.take() {
+            switched |= self.switch_agent(&name);
+        }
+        if switched {
             // The new agent starts afresh: an early stop needs no restart.
             self.restart_due = false;
         }
