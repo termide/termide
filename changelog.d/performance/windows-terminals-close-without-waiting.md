@@ -1,0 +1,1 @@
+- **On Windows, closing a terminal and opening the shell menu no longer wait.** Closing a terminal panel ran `taskkill` and waited for the shell on the interface thread; it now does so in the background, as on Linux and macOS. The list of shells (Git Bash, PowerShell, WSL distributions…) is found once at startup in the background instead of each time the shell menu opens.

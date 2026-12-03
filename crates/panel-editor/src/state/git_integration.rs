@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
-use termide_git::{BlameEntry, GitDiffAsyncResult, GitDiffCache};
+use termide_git::{BlameEntry, GitDiffAsyncResult, GitDiffCache, LineDiff};
 
 /// Git-related state for the editor.
 pub(crate) struct GitIntegration {
@@ -12,8 +12,13 @@ pub(crate) struct GitIntegration {
     pub diff_cache: Option<GitDiffCache>,
     /// Pending git diff update timestamp (for debounce).
     pub update_pending: Option<Instant>,
-    /// Receiver for async git diff result (non-blocking load from HEAD).
-    pub diff_receiver: Option<Receiver<GitDiffAsyncResult>>,
+    /// Receiver for async git diff result (non-blocking load from HEAD),
+    /// with the buffer's edit version the text it diffs was taken at.
+    pub diff_receiver: Option<(u64, Receiver<GitDiffAsyncResult>)>,
+    /// A diff of the buffer against the loaded original running on a
+    /// worker, with the edit version of the text it diffs: a result for an
+    /// older version is dropped. Replacing it drops the one in flight.
+    pub diff_job: Option<(u64, Receiver<LineDiff>)>,
     /// Cached git repository root for this file (to avoid repeated filesystem lookups).
     /// None = not cached, Some(None) = no repo, Some(Some(path)) = repo found.
     pub cached_repo_root: Option<Option<PathBuf>>,
@@ -23,6 +28,31 @@ pub(crate) struct GitIntegration {
     pub blame_data: Vec<BlameEntry>,
     /// Receiver for async blame load.
     blame_rx: Option<Receiver<Vec<BlameEntry>>>,
+    /// A stage, unstage or revert of lines running on a worker.
+    pub line_op: Option<LineOp>,
+}
+
+/// A change action on lines (stage, unstage, revert) whose git command
+/// runs on a worker.
+pub(crate) struct LineOp {
+    /// What the status bar's busy indicator calls it.
+    pub label: &'static str,
+    pub started: Instant,
+    /// The lines it takes, and the buffer's edit version when it was asked.
+    pub lines: std::ops::RangeInclusive<usize>,
+    pub version: u64,
+    pub rx: Receiver<LineOpAnswer>,
+}
+
+/// What a line action's worker answers.
+pub(crate) enum LineOpAnswer {
+    /// Staged (`stage`) or unstaged: whether there was a change to take.
+    Index {
+        stage: bool,
+        result: Result<bool, String>,
+    },
+    /// The file as the index has it, for a revert.
+    Revert(Result<String, String>),
 }
 
 impl Default for GitIntegration {
@@ -38,10 +68,12 @@ impl GitIntegration {
             diff_cache: None,
             update_pending: None,
             diff_receiver: None,
+            diff_job: None,
             cached_repo_root: None,
             blame_enabled: true,
             blame_data: Vec::new(),
             blame_rx: None,
+            line_op: None,
         }
     }
 

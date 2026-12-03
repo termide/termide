@@ -855,6 +855,7 @@ fn render_status_bar_for_active(
         let params = StatusBarParams {
             theme: state.theme,
             status_message: state.ui.status_message.as_ref(),
+            busy: state.busy_shown.as_deref(),
             background_ops,
             disk_selected,
             plugin_status: state.ui.plugin_status.as_deref(),

@@ -66,8 +66,18 @@ fn panel(repo: &Path) -> GitDiffPanel {
     panel
 }
 
+/// Press a key and wait for the git command it started, if any.
 fn press(panel: &mut GitDiffPanel, code: KeyCode, modifiers: KeyModifiers) -> Vec<PanelEvent> {
-    panel.handle_key(KeyChord::identity(KeyEvent::new(code, modifiers)))
+    let events = panel.handle_key(KeyChord::identity(KeyEvent::new(code, modifiers)));
+    crate::op::finish(panel);
+    events
+}
+
+fn confirm(panel: &mut GitDiffPanel, action: &str) {
+    panel.handle_command(PanelCommand::Confirmed {
+        action: action.to_string(),
+    });
+    crate::op::finish(panel);
 }
 
 fn key(panel: &mut GitDiffPanel, c: char) -> Vec<PanelEvent> {
@@ -169,9 +179,7 @@ fn a_discard_asks_first_and_comes_back_on_undo() {
         "asked first"
     );
 
-    panel.handle_command(PanelCommand::Confirmed {
-        action: action.clone(),
-    });
+    confirm(&mut panel, action);
     let after = std::fs::read_to_string(&file).unwrap();
     assert!(after.contains("line 2\n") && after.contains("line nineteen"));
 
@@ -198,9 +206,7 @@ fn an_untracked_file_goes_whole_and_comes_back() {
         panic!("no confirmation: {events:?}");
     };
     assert!(message.contains("new.txt"), "{message}");
-    panel.handle_command(PanelCommand::Confirmed {
-        action: DISCARD_ACTION.into(),
-    });
+    confirm(&mut panel, DISCARD_ACTION);
     assert!(!file.exists());
 
     key(&mut panel, 'u');
@@ -241,4 +247,35 @@ fn the_cursor_keeps_its_row_number_across_a_reload() {
     panel.refresh();
     reload(&mut panel);
     assert!(panel.cursor < panel.total_lines);
+}
+
+#[test]
+fn a_stage_runs_on_a_worker_and_a_key_meanwhile_is_dropped() {
+    let dir = repo();
+    let mut panel = panel(dir.path());
+    panel.set_cursor(1);
+    panel.handle_key(KeyChord::identity(KeyEvent::new(
+        KeyCode::Char(' '),
+        KeyModifiers::NONE,
+    )));
+    assert_eq!(
+        panel.busy().map(|(label, _)| label),
+        Some(termide_i18n::t().busy_staging())
+    );
+    // A discard pressed while the stage runs is dropped, not asked for.
+    panel.set_cursor(8);
+    let events = panel.handle_key(KeyChord::identity(KeyEvent::new(
+        KeyCode::Char('d'),
+        KeyModifiers::NONE,
+    )));
+    assert!(events.is_empty(), "{events:?}");
+    crate::op::finish(&mut panel);
+    assert!(panel.busy().is_none());
+    reload(&mut panel);
+
+    let staged = staged(dir.path());
+    assert!(staged.contains("+line two") && !staged.contains("nineteen"));
+    assert!(std::fs::read_to_string(dir.path().join("f"))
+        .unwrap()
+        .contains("line nineteen"));
 }

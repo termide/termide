@@ -69,8 +69,8 @@ pub use status::{
 
 // Re-export diff types
 pub use diff::{
-    compute_inline_diff, load_original_async, GitDiffAsyncResult, GitDiffCache, InlineChange,
-    InlineChangeType, LineStatus,
+    compute_inline_diff, diff_async, load_original_async, AsyncApplied, DiffBase,
+    GitDiffAsyncResult, GitDiffCache, InlineChange, InlineChangeType, LineDiff, LineStatus,
 };
 
 /// Global flag for git availability on system.

@@ -170,3 +170,21 @@ impl Button {
         }
     }
 }
+
+/// A git command the panel started (stage, unstage, a branch checkout),
+/// running on a worker so the interface stays live.
+pub(crate) struct GitOp {
+    /// What the status bar's busy indicator calls it.
+    pub label: &'static str,
+    pub started: std::time::Instant,
+    pub rx: std::sync::mpsc::Receiver<Result<(), String>>,
+    pub done: GitOpDone,
+}
+
+/// How a panel git command's end is reported.
+pub(crate) enum GitOpDone {
+    /// Files staged or unstaged: `action` names it, `count` files.
+    Files { action: String, count: usize },
+    /// Branch `name` checked out.
+    Checkout { name: String },
+}

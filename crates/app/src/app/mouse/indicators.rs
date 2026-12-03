@@ -40,6 +40,19 @@ fn fit_name(s: &str, width: usize) -> String {
     }
 }
 
+/// The row a resource window shows under its header until the first
+/// collection lands from its worker.
+fn loading_line() -> (String, termide_modal::info::ModalValue) {
+    use termide_modal::info::{ModalValue, SegmentStyle, StyledSegment};
+    (
+        String::new(),
+        ModalValue::Segments(vec![StyledSegment {
+            text: i18n::t().resource_loading().to_owned(),
+            style: SegmentStyle::Disabled,
+        }]),
+    )
+}
+
 /// Map usage percentage to a styled segment via theme resource colors.
 fn pct_to_style(pct: u8, theme: &termide_theme::Theme) -> termide_modal::info::SegmentStyle {
     use termide_modal::info::SegmentStyle;
@@ -116,6 +129,9 @@ impl App {
         use crate::state::ResourceModalKind;
 
         let t = i18n::t();
+        // Read before the lines: a reading landing while they are built
+        // draws them again.
+        let collections = self.state.system_monitor.collections();
         let (title, lines) = match kind {
             ResourceModalKind::Cpu => {
                 let title = t.resource_cpu_top_title().to_owned();
@@ -145,6 +161,7 @@ impl App {
         self.state.active_modal = Some(ActiveModal::Info(Box::new(modal)));
         self.state.resource_modal_kind = Some(kind);
         self.state.last_resource_modal_refresh = Some(std::time::Instant::now());
+        self.state.resource_modal_collections = collections;
         self.state.needs_redraw = true;
     }
 
@@ -163,7 +180,8 @@ impl App {
         const NAME_COL: usize = 24;
 
         let t = i18n::t();
-        let (cpu_processes, mem_processes) = self.state.system_monitor.top_processes_cached(10);
+        let collected = self.state.system_monitor.top_processes_cached(10);
+        let (cpu_processes, mem_processes) = collected.clone().unwrap_or_default();
         let processes = match kind {
             ResourceModalKind::Cpu => &cpu_processes,
             ResourceModalKind::Ram => &mem_processes,
@@ -195,6 +213,9 @@ impl App {
             ]),
         )];
 
+        if collected.is_none() {
+            lines.push(loading_line());
+        }
         // Data rows
         for p in processes {
             let cpu_pct = p.cpu_percent.round() as u8;
@@ -242,7 +263,8 @@ impl App {
         use unicode_width::UnicodeWidthStr;
 
         let t = i18n::t();
-        let disks = self.state.system_monitor.get_all_disk_space_info_cached();
+        let collected = self.state.system_monitor.get_all_disk_space_info_cached();
+        let disks = collected.clone().unwrap_or_default();
 
         // Filesystem type column: as wide as the localized header or the
         // longest label ("MS-DOS"), so the columns never collide.
@@ -276,6 +298,9 @@ impl App {
             ]),
         )];
 
+        if collected.is_none() {
+            lines.push(loading_line());
+        }
         // Data rows
         for d in &disks {
             let name = d.device_name().unwrap_or_else(|| "???".to_string());
@@ -357,7 +382,8 @@ impl App {
             }
         }
 
-        let processes = self.state.system_monitor.top_network_processes_cached(10);
+        let collected = self.state.system_monitor.top_network_processes_cached(10);
+        let processes = collected.clone().unwrap_or_default();
 
         // Header row
         let mut lines: Vec<(String, ModalValue)> = vec![(
@@ -374,6 +400,9 @@ impl App {
             ]),
         )];
 
+        if collected.is_none() {
+            lines.push(loading_line());
+        }
         // Data rows
         for p in &processes {
             let ports_text = fit_ports(&p.listening_ports, PORTS_COL);

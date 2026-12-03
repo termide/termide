@@ -1684,7 +1684,6 @@ pub trait Translation: Send + Sync {
 
     // Git operation progress messages
     fn git_push_in_progress(&self) -> String;
-    fn git_commit_in_progress(&self) -> String;
     fn git_pull_in_progress(&self) -> String;
     fn git_fetch_in_progress(&self) -> String;
 
@@ -2061,6 +2060,7 @@ pub trait Translation: Send + Sync {
     fn vault_api_key_saved(&self) -> &str;
     fn vault_api_key_removed(&self) -> &str;
     fn status_vfs_resolving_link(&self) -> &str;
+    fn status_resolving_destination(&self) -> &str;
     fn status_vfs_loading(&self) -> &str;
     fn status_vfs_connected(&self) -> &str;
     fn status_vfs_cancelled(&self) -> &str;
@@ -2089,6 +2089,27 @@ pub trait Translation: Send + Sync {
     fn git_diff_edited_by_both(&self) -> &str;
     fn git_diff_reject_all_confirm(&self) -> &str;
     fn git_pushing(&self) -> &str;
+    fn busy_committing(&self) -> &str;
+    fn busy_stashing(&self) -> &str;
+    fn busy_applying_stash(&self) -> &str;
+    fn busy_dropping_stash(&self) -> &str;
+    fn busy_renaming_stash(&self) -> &str;
+    fn busy_listing_stashes(&self) -> &str;
+    fn busy_staging(&self) -> &str;
+    fn busy_unstaging(&self) -> &str;
+    fn busy_reverting(&self) -> &str;
+    fn busy_switching_branch(&self) -> &str;
+    fn busy_preparing_debug(&self) -> &str;
+    fn busy_discarding(&self) -> &str;
+    fn busy_restoring(&self) -> &str;
+    fn busy_keeping(&self) -> &str;
+    fn busy_rejecting(&self) -> &str;
+    fn busy_reading_commit(&self) -> &str;
+    fn busy_reading_file(&self) -> &str;
+    fn busy_listing_sessions(&self) -> &str;
+    fn busy_replacing(&self) -> &str;
+    fn busy_stopping_plugins(&self) -> &str;
+    fn busy_opening_vault(&self) -> &str;
     fn git_pulling(&self) -> &str;
     fn git_action_files_fmt(&self, action: &str, count: usize) -> String;
     fn git_action_error_fmt(&self, action: &str, error: &str) -> String;
@@ -2158,6 +2179,7 @@ pub trait Translation: Send + Sync {
     fn replace_confirm_fmt(&self, count: usize, files: usize) -> String;
     fn replace_failed_fmt(&self, failed: usize, path: &str, error: &str) -> String;
     fn replace_no_files_selected(&self) -> &str;
+    fn replace_already_running(&self) -> &str;
     fn replace_selection_fmt(&self, selected: usize, total: usize, matches: usize) -> String;
 
     // Image panel
@@ -2168,6 +2190,7 @@ pub trait Translation: Send + Sync {
     fn resource_cpu_top_title(&self) -> &str;
     fn resource_ram_top_title(&self) -> &str;
     fn resource_disk_title(&self) -> &str;
+    fn resource_loading(&self) -> &str;
     fn resource_disk_free(&self) -> &str;
     fn resource_disk_used(&self) -> &str;
     fn resource_disk_total(&self) -> &str;
@@ -2296,6 +2319,7 @@ pub trait Translation: Send + Sync {
     fn editor_modified_on_disk_fmt(&self, reload: &str, save_as: &str) -> String;
     fn binary_search_too_large(&self) -> &str;
     fn image_no_graphics_reply(&self) -> &str;
+    fn image_loading(&self) -> &str;
     fn op_cancelled(&self) -> &str;
     fn op_file_uploaded(&self) -> &str;
     fn op_partial_deleted(&self) -> &str;

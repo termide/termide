@@ -53,6 +53,43 @@ impl App {
         }
     }
 
+    /// Fill the file info modal's git lines in once its worker read them:
+    /// they replace the placeholder, and changes to act on bring the git
+    /// buttons and their action. Dropped when that modal is gone.
+    pub(super) fn check_file_git_update(&mut self) {
+        use termide_panel_file_manager::GIT_INFO_PLACEHOLDER;
+        use termide_state::PendingAction;
+
+        let Some(rx) = &self.state.file_git_receiver else {
+            return;
+        };
+        let info = match rx.try_recv() {
+            Ok(info) => info,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                self.state.file_git_receiver = None;
+                return;
+            }
+        };
+        self.state.file_git_receiver = None;
+        let Some(ActiveModal::InfoAction(modal)) = &mut self.state.active_modal else {
+            return;
+        };
+        let key = termide_i18n::t().file_info_git();
+        if !modal.replace_placeholder(key, GIT_INFO_PLACEHOLDER, info.rows) {
+            return;
+        }
+        self.state.needs_redraw = true;
+        let waiting = matches!(
+            self.state.pending_action,
+            Some(PendingAction::ChangePermissions { .. } | PendingAction::FollowSymlink { .. })
+        );
+        if let (Some((buttons, selected, action)), true) = (info.actions, waiting) {
+            modal.set_buttons(buttons, selected);
+            self.state.pending_action = Some(action);
+        }
+    }
+
     /// Single-pass check of all background panel updates:
     /// - async git status results (FileManager panels)
     /// - async directory reloads (FileManager panels, watcher-triggered)

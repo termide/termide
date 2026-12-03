@@ -1228,6 +1228,7 @@ impl Translation for RuntimeTranslation {
         vault_api_key_saved,
         vault_api_key_removed,
         status_vfs_resolving_link,
+        status_resolving_destination,
         status_vfs_loading,
         status_vfs_connected,
         status_vfs_cancelled,
@@ -1252,6 +1253,27 @@ impl Translation for RuntimeTranslation {
         git_diff_edited_by_both,
         git_diff_reject_all_confirm,
         git_pushing,
+        busy_committing,
+        busy_stashing,
+        busy_applying_stash,
+        busy_dropping_stash,
+        busy_renaming_stash,
+        busy_listing_stashes,
+        busy_staging,
+        busy_unstaging,
+        busy_reverting,
+        busy_switching_branch,
+        busy_preparing_debug,
+        busy_discarding,
+        busy_restoring,
+        busy_keeping,
+        busy_rejecting,
+        busy_reading_commit,
+        busy_reading_file,
+        busy_listing_sessions,
+        busy_replacing,
+        busy_stopping_plugins,
+        busy_opening_vault,
         git_pulling,
         git_commit_author,
         git_commit_date,
@@ -1272,10 +1294,12 @@ impl Translation for RuntimeTranslation {
         operation_cancel_confirm,
         replace_done_title,
         replace_no_files_selected,
+        replace_already_running,
         panel_image,
         resource_cpu_top_title,
         resource_ram_top_title,
         resource_disk_title,
+        resource_loading,
         resource_disk_free,
         resource_disk_used,
         resource_disk_total,
@@ -1466,6 +1490,7 @@ impl Translation for RuntimeTranslation {
         editor_nothing_to_cut,
         binary_search_too_large,
         image_no_graphics_reply,
+        image_loading,
         op_cancelled,
         op_file_uploaded,
         op_partial_deleted,
@@ -2830,10 +2855,6 @@ impl Translation for RuntimeTranslation {
         self.get_string("git_push_in_progress").to_string()
     }
 
-    fn git_commit_in_progress(&self) -> String {
-        self.get_string("git_commit_in_progress").to_string()
-    }
-
     fn git_pull_in_progress(&self) -> String {
         self.get_string("git_pull_in_progress").to_string()
     }
@@ -4082,7 +4103,7 @@ mod tests {
                     t.op_activity_copying().to_string(),
                     t.op_activity_trashing().to_string(),
                     t.git_push_in_progress(),
-                    t.git_commit_in_progress(),
+                    t.busy_committing().to_string(),
                     t.git_pull_in_progress(),
                     t.git_fetch_in_progress(),
                     t.op_status_queued_fmt(3),

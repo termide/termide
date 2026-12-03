@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use termide_agent_core::FitStep;
+use termide_core::SelectAction;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::style::Modifier;
@@ -598,6 +599,7 @@ fn panel_with_recent_sessions(
         settle(&mut panel);
         panel.handle_status_action(NEW_SESSION_ACTION);
     }
+    panel.settle_recent_sessions();
     (panel, paths)
 }
 

@@ -23,6 +23,7 @@ mod review;
 mod rewind;
 mod runtime;
 mod select;
+mod session_listing;
 mod session_ops;
 mod session_search;
 mod slash;
@@ -55,7 +56,7 @@ use termide_agent_core::{
 use termide_config::Config;
 use termide_core::{
     CommandResult, InputAction, KeyChord, Panel, PanelCommand, PanelEvent, RenderContext,
-    ScrollAxis, ScrollBars, SelectAction, StatusSegment, ThemeColors, TitleCut, WidthPreference,
+    ScrollAxis, ScrollBars, StatusSegment, ThemeColors, TitleCut, WidthPreference,
 };
 use termide_panel_image::inline::{Graphics, InlinePictures};
 
@@ -937,6 +938,10 @@ pub struct AgentPanel {
     /// [`Session::open_generation`] when the list was read, to notice
     /// another panel opening or releasing a session.
     recent_generation: u64,
+    /// The banner's sessions being read on a worker.
+    recent_listing: Option<session_listing::Listing>,
+    /// The `/resume` picker's sessions being read on a worker.
+    resume_listing: Option<session_listing::Listing>,
     /// The recent session a pending delete confirmation is about.
     recent_to_delete: Option<PathBuf>,
     /// The recent session a pending rename prompt is about.
@@ -1565,6 +1570,8 @@ impl AgentPanel {
             banner_rows: 0,
             banner_list_start: 0,
             recent_generation: 0,
+            recent_listing: None,
+            resume_listing: None,
             recent_to_delete: None,
             recent_to_rename: None,
             cwd: setup.cwd,
@@ -2177,35 +2184,9 @@ impl Panel for AgentPanel {
                 vec![PanelEvent::NeedsRedraw]
             }
             RESUME_ACTION => {
-                self.session_choices = self.session_list();
-                if self.session_choices.is_empty() {
-                    return vec![PanelEvent::SetStatusMessage {
-                        message: t.agent_no_sessions().to_string(),
-                        is_error: false,
-                    }];
-                }
-                let current = self.session.as_ref().map(Session::path);
-                let options = self
-                    .session_choices
-                    .iter()
-                    .map(|summary| {
-                        let mark = if current == Some(summary.path.as_path()) {
-                            "● "
-                        } else {
-                            "  "
-                        };
-                        format!(
-                            "{mark}{} · {}",
-                            crate::runtime::local_minute(summary.modified),
-                            truncate_title(&summary.display_label())
-                        )
-                    })
-                    .collect();
-                vec![PanelEvent::ShowSelect {
-                    title: t.agent_resume().to_string(),
-                    options,
-                    on_select: SelectAction::Custom(RESUME_ACTION.to_string()),
-                }]
+                // Listed on a worker; the picker opens when they land.
+                self.start_resume_listing();
+                vec![PanelEvent::NeedsRedraw]
             }
             PROMPTS_ACTION => self.prompt_picker(),
             UNDO_ACTION => self.ask_undo(),
@@ -2318,6 +2299,10 @@ impl Panel for AgentPanel {
 
     fn tick(&mut self) -> Vec<PanelEvent> {
         self.on_tick()
+    }
+
+    fn busy(&self) -> Option<(&str, Instant)> {
+        self.listing_busy()
     }
 
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {

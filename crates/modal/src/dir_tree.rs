@@ -102,6 +102,9 @@ pub(crate) struct DirTree {
     last_list_area: Option<Rect>,
     /// The rows were read from disk again since the host last asked.
     reloaded: bool,
+    /// The subdirectories of `dir` as last read, hidden ones too: a filter
+    /// typed lists them again on every key, from here rather than the disk.
+    root_listing: Option<(PathBuf, Vec<(String, PathBuf)>)>,
 }
 
 impl DirTree {
@@ -122,6 +125,7 @@ impl DirTree {
             message: None,
             last_list_area: None,
             reloaded: false,
+            root_listing: None,
         };
         tree.load_root();
         tree
@@ -212,7 +216,7 @@ impl DirTree {
         let filter = filter.filter(|f| !f.is_empty());
         if filter != self.filter {
             self.filter = filter;
-            self.load_root();
+            self.relist_root();
         }
     }
 
@@ -244,8 +248,15 @@ impl DirTree {
         }
     }
 
-    /// Load root directory entries (top-level)
+    /// Load root directory entries (top-level), read from disk.
     fn load_root(&mut self) {
+        self.root_listing = None;
+        self.relist_root();
+    }
+
+    /// List the top level again, from the last read of `dir` when there is
+    /// one.
+    fn relist_root(&mut self) {
         self.entries.clear();
         self.reloaded = true;
         self.cursor = 0;
@@ -281,7 +292,12 @@ impl DirTree {
 
         // Read subdirectories
         let first = self.entries.len();
-        self.load_children_into(&self.dir.clone(), 0, first);
+        let listing = match self.root_listing.take() {
+            Some((dir, listing)) if dir == self.dir => listing,
+            _ => read_subdirs(&self.dir),
+        };
+        self.insert_children(&listing, 0, first);
+        self.root_listing = Some((self.dir.clone(), listing));
         if let Some(filter) = &self.filter {
             let mut query = termide_ui::fuzzy::Query::fuzzy(filter);
             let children = self.entries.split_off(first);
@@ -294,35 +310,26 @@ impl DirTree {
 
     /// Read child directories and insert into entries at given position
     fn load_children_into(&mut self, dir: &Path, depth: usize, insert_at: usize) {
-        let mut dirs: Vec<DirEntry> = Vec::new();
+        let listing = read_subdirs(dir);
+        self.insert_children(&listing, depth, insert_at);
+    }
 
-        if let Ok(read_dir) = std::fs::read_dir(dir) {
-            for entry in read_dir.filter_map(|e| e.ok()) {
-                let path = entry.path();
-                if !path.is_dir() {
-                    continue;
-                }
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if !self.lists_hidden() && name.starts_with('.') {
-                    continue;
-                }
-                dirs.push(DirEntry {
-                    name,
-                    full_path: path,
-                    depth,
-                    expanded: Some(false),
-                    expandable: true,
-                    note: None,
-                });
-            }
-        }
-
-        dirs.sort_by_key(|a| a.name.to_lowercase());
-
-        // Insert children at position (after parent)
-        for (i, d) in dirs.into_iter().enumerate() {
-            self.entries.insert(insert_at + i, d);
-        }
+    /// Insert the subdirectories of `listing` (sorted by name) at
+    /// `insert_at`, leaving out the hidden ones unless they are listed.
+    fn insert_children(&mut self, listing: &[(String, PathBuf)], depth: usize, insert_at: usize) {
+        let hidden = self.lists_hidden();
+        let dirs = listing
+            .iter()
+            .filter(|(name, _)| hidden || !name.starts_with('.'))
+            .map(|(name, path)| DirEntry {
+                name: name.clone(),
+                full_path: path.clone(),
+                depth,
+                expanded: Some(false),
+                expandable: true,
+                note: None,
+            });
+        self.entries.splice(insert_at..insert_at, dirs);
     }
 
     /// Expand directory at visible index
@@ -882,6 +889,31 @@ impl DirTree {
 }
 
 /// A single path component: not empty, no separator, not `.` or `..`.
+/// The subdirectories of `dir` (a symlink to one counts), hidden ones too,
+/// sorted by name.
+fn read_subdirs(dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut dirs: Vec<(String, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok())
+        .filter(|entry| match entry.file_type() {
+            // The entry's own type needs no `stat` on most systems; only a
+            // symlink is followed to see whether it leads to a directory.
+            Ok(kind) if kind.is_symlink() => entry.path().is_dir(),
+            Ok(kind) => kind.is_dir(),
+            Err(_) => false,
+        })
+        .map(|entry| {
+            (
+                entry.file_name().to_string_lossy().into_owned(),
+                entry.path(),
+            )
+        })
+        .collect();
+    dirs.sort_by_key(|(name, _)| name.to_lowercase());
+    dirs
+}
+
 fn validate_name(name: &str) -> Result<(), String> {
     let t = termide_i18n::t();
     if name.trim().is_empty() {
@@ -993,4 +1025,59 @@ fn compute_prefixes(entries: &[DirEntry], visible: &[usize]) -> Vec<String> {
 
     prefixes.reverse();
     prefixes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An empty scratch directory of its own for a test.
+    fn scratch(name: &str) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("termide-dir-tree-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    fn names(tree: &DirTree) -> Vec<&str> {
+        tree.entries.iter().map(|e| e.name.as_str()).collect()
+    }
+
+    /// A filter typed lists the directory again on every key from its last
+    /// read; going to a directory reads it from disk.
+    #[test]
+    fn a_filter_lists_from_the_last_read_of_the_directory() {
+        let dir = scratch("filter");
+        for name in ["alpha", "beta", ".hidden"] {
+            std::fs::create_dir(dir.join(name)).unwrap();
+        }
+        std::fs::write(dir.join("file.txt"), "").unwrap();
+        let mut tree = DirTree::new(dir.clone(), 10);
+        assert_eq!(names(&tree), ["..", "alpha", "beta"]);
+
+        std::fs::create_dir(dir.join("alps")).unwrap();
+        tree.set_filter(Some("al".into()));
+        assert_eq!(names(&tree), ["..", "alpha"]);
+        // Hidden directories come from the same read.
+        tree.set_filter(Some(".h".into()));
+        assert_eq!(names(&tree), ["..", ".hidden"]);
+
+        tree.set_dir(dir.clone());
+        tree.set_filter(Some("alp".into()));
+        assert_eq!(names(&tree), ["..", "alpha", "alps"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_to_a_directory_is_listed() {
+        let dir = scratch("symlink");
+        std::fs::create_dir(dir.join("real")).unwrap();
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+        std::os::unix::fs::symlink(dir.join("none"), dir.join("dangling")).unwrap();
+        let tree = DirTree::new(dir.clone(), 10);
+        assert_eq!(names(&tree), ["..", "link", "real"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

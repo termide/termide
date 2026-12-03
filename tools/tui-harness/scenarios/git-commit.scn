@@ -17,9 +17,11 @@ key Shift+Tab Right Right Right Right Right Enter
 wait "Commit 1"
 type "Исправить проверку"
 key Tab Enter
-# The hook is still sleeping: the status bar says so and the interface
-# answers keys meanwhile.
-wait "Git commit..."
+# The hook is still sleeping: the status bar's busy indicator names the
+# commit and times it, and the interface answers keys meanwhile.
+wait "Committing…"
+wait-re "Committing… [0-9]+s"
+snapshot busy
 key Alt+M
 wait "Projects"
 key Esc

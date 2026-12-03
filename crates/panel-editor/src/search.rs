@@ -5,6 +5,8 @@
 //! matching are supported (`SearchState::use_regex`); in regex mode the
 //! replacement string may reference capture groups via `$1` / `${name}`.
 
+use std::borrow::Cow;
+
 use anyhow::Result;
 use regex::{Regex, RegexBuilder};
 use unicode_segmentation::UnicodeSegmentation;
@@ -43,13 +45,14 @@ pub fn perform_search(buffer: &TextBuffer, search: &mut SearchState) {
         for line_idx in 0..buffer.line_count() {
             if let Some(line_cow) = buffer.line_cow(line_idx) {
                 let line_text = trim_line_ending(&line_cow);
+                let mut columns = Columns::new(line_text);
                 for m in re.find_iter(line_text) {
                     // Skip zero-width matches (e.g. `a*` against "") — they
                     // can't be replaced meaningfully and add noise.
                     if m.start() == m.end() {
                         continue;
                     }
-                    let column = line_text[..m.start()].graphemes(true).count();
+                    let column = columns.at(m.start());
                     let len = line_text[m.start()..m.end()].graphemes(true).count();
                     search.matches.push(Cursor {
                         line: line_idx,
@@ -76,6 +79,7 @@ pub fn perform_search(buffer: &TextBuffer, search: &mut SearchState) {
         let line_text = trim_line_ending(&line_cow);
         let folded = (!search.case_sensitive).then(|| CaseFolded::new(line_text));
         let haystack = folded.as_ref().map_or(line_text, |f| f.text.as_str());
+        let mut columns = Columns::new(line_text);
 
         let mut byte_col = 0;
         while let Some(byte_pos) = haystack[byte_col..].find(&query) {
@@ -91,7 +95,7 @@ pub fn perform_search(buffer: &TextBuffer, search: &mut SearchState) {
                 // count as the clusters they are.
                 search.matches.push(Cursor {
                     line: line_idx,
-                    column: line_text[..start].graphemes(true).count(),
+                    column: columns.at(start),
                 });
                 search
                     .match_lengths
@@ -102,6 +106,34 @@ pub fn perform_search(buffer: &TextBuffer, search: &mut SearchState) {
                 None => break,
             }
         }
+    }
+}
+
+/// Grapheme columns of byte offsets in one line, asked in increasing
+/// order: one pass over the line serves all its matches, where counting
+/// from the line start for each was quadratic in a long line with many.
+struct Columns<'a> {
+    graphemes: std::iter::Peekable<unicode_segmentation::GraphemeIndices<'a>>,
+    column: usize,
+}
+
+impl<'a> Columns<'a> {
+    fn new(line: &'a str) -> Self {
+        Self {
+            graphemes: line.grapheme_indices(true).peekable(),
+            column: 0,
+        }
+    }
+
+    /// The column of `byte`: the graphemes that begin before it, so an
+    /// offset inside a cluster counts that cluster, as counting the
+    /// graphemes of `line[..byte]` does. `byte` must not be less than the
+    /// one asked before.
+    fn at(&mut self, byte: usize) -> usize {
+        while self.graphemes.next_if(|&(start, _)| start < byte).is_some() {
+            self.column += 1;
+        }
+        self.column
     }
 }
 
@@ -219,37 +251,107 @@ pub fn replace_at_position(
     })
 }
 
-/// Replace all matches in `search` in reverse order, as one undo step.
+/// Replace all matches in `search` as one edit and one undo step.
 ///
-/// Reverse order keeps earlier positions valid as later ones change.
-/// Per-match lengths and regex capture-group expansion are honored.
+/// The text from the first match to the end of the last is rebuilt with
+/// every match replaced and put in place in one go, so the buffer, its undo
+/// history, the language server and the syntax tree each see one change
+/// however many matches there are. Per-match lengths and regex
+/// capture-group expansion are honored, the pattern compiled once. A match
+/// overlapping one before it (`aa` in `aaa`) is left alone.
 /// Returns the number of replacements made.
 pub fn replace_all_matches(buffer: &mut TextBuffer, search: &SearchState) -> Result<usize> {
-    buffer.begin_undo_group();
-    let result = replace_all_in_reverse(buffer, search);
-    buffer.end_undo_group();
-    result
-}
+    // Each match as (start, end) bytes in the rope and its end cursor.
+    let mut order: Vec<usize> = (0..search.matches.len()).collect();
+    order.sort_by_key(|&i| (search.matches[i].line, search.matches[i].column));
+    let rope = buffer.rope();
+    let mut spans: Vec<(usize, usize, Cursor)> = Vec::with_capacity(order.len());
+    let mut current_line: Option<(usize, Cow<'_, str>, usize)> = None;
+    let mut bytes = ByteOffsets::default();
+    for &idx in &order {
+        let start = search.matches[idx];
+        let end = Cursor::at(start.line, start.column + search.match_len_at(idx));
+        if current_line.as_ref().map(|(line, ..)| *line) != Some(start.line) {
+            let Some(text) = buffer.line_cow(start.line) else {
+                continue;
+            };
+            current_line = Some((start.line, text, rope.line_to_byte(start.line)));
+            bytes = ByteOffsets::default();
+        }
+        let (_, text, line_start) = current_line.as_ref().expect("set above");
+        let text = trim_line_ending(text);
+        let from = bytes.at(text, start.column);
+        let to = bytes.peek(text, end.column);
+        spans.push((line_start + from, line_start + to, end));
+    }
+    let (Some(&(first, ..)), Some(&(_, last, last_cursor))) =
+        (spans.first(), spans.iter().max_by_key(|&&(_, end, _)| end))
+    else {
+        return Ok(0);
+    };
+    let first_cursor = search.matches[order[0]];
 
-fn replace_all_in_reverse(buffer: &mut TextBuffer, search: &SearchState) -> Result<usize> {
+    let regex = if search.use_regex {
+        build_regex(&search.query, search.case_sensitive)
+    } else {
+        None
+    };
+    let replace_with = search.replace_with.as_deref().unwrap_or_default();
+    let old = rope.byte_slice(first..last).to_string();
+    let mut new = String::with_capacity(old.len());
+    let mut done = first;
     let mut count = 0;
-
-    for idx in (0..search.matches.len()).rev() {
-        let match_cursor = search.matches[idx];
-        let match_len = search.match_len_at(idx);
-        let replace_text = expand_replacement(buffer, &match_cursor, match_len, search);
-
-        let end_cursor = Cursor {
-            line: match_cursor.line,
-            column: match_cursor.column + match_len,
-        };
-        buffer.delete_range(&match_cursor, &end_cursor)?;
-        buffer.insert(&match_cursor, &replace_text)?;
-
+    for &(start, end, _) in &spans {
+        if start < done {
+            continue;
+        }
+        new.push_str(&old[done - first..start - first]);
+        let matched = &old[start - first..end - first];
+        match &regex {
+            Some(re) => new.push_str(&re.replace(matched, replace_with)),
+            None => new.push_str(replace_with),
+        }
+        done = end;
         count += 1;
     }
+    new.push_str(&old[done - first..]);
 
+    buffer.replace_range(&first_cursor, &last_cursor, &new)?;
     Ok(count)
+}
+
+/// Byte offsets of grapheme columns in one line, asked in increasing order:
+/// one pass over the line serves all its matches.
+#[derive(Default)]
+struct ByteOffsets {
+    /// Bytes and graphemes passed so far.
+    byte: usize,
+    column: usize,
+}
+
+impl ByteOffsets {
+    /// The byte offset of `column` in `line`, as [`grapheme_to_byte`] gives
+    /// it, moving on to it. `column` must not be less than the one before.
+    fn at(&mut self, line: &str, column: usize) -> usize {
+        for grapheme in line[self.byte..].graphemes(true) {
+            if self.column >= column {
+                break;
+            }
+            self.byte += grapheme.len();
+            self.column += 1;
+        }
+        self.byte
+    }
+
+    /// The byte offset of `column`, without moving on: the end of a match
+    /// can lie past the start of the next one.
+    fn peek(&self, line: &str, column: usize) -> usize {
+        let mut ahead = Self {
+            byte: self.byte,
+            column: self.column,
+        };
+        ahead.at(line, column)
+    }
 }
 
 #[cfg(test)]
@@ -381,6 +483,93 @@ mod tests {
         assert_eq!(r.new_cursor, Cursor::at(1, 0));
         b.undo().unwrap();
         assert_eq!(b.text(), "a,b");
+    }
+
+    /// Thousands of matches over many lines, clusters around them, regex
+    /// captures in the replacement: one change for the server, one undo
+    /// step, and the text `str::replace` would give.
+    #[test]
+    fn replace_all_of_many_matches_is_one_change() {
+        let line = "👍🏽 get_a नमस्ते get_bc e\u{301}get_d\n";
+        let original = line.repeat(500);
+        let mut b = TextBuffer::from_text(&original);
+        b.take_lsp_changes();
+        let mut s =
+            SearchState::new_with_replace(r"get_(\w+)".to_string(), "<$1>".to_string(), true)
+                .with_regex(true);
+        perform_search(&b, &mut s);
+        assert_eq!(replace_all_matches(&mut b, &s).unwrap(), 1500);
+        let expected = Regex::new(r"get_(\w+)")
+            .unwrap()
+            .replace_all(&original, "<$1>")
+            .into_owned();
+        assert_eq!(b.text(), expected);
+        assert_eq!(b.take_lsp_changes().map(|c| c.len()), Some(1));
+
+        b.undo().unwrap();
+        assert_eq!(b.text(), original);
+        assert!(b.undo().unwrap().is_none(), "one undo step");
+
+        let mut b = TextBuffer::from_text(&original);
+        let mut s = SearchState::new_with_replace("नमस्ते".to_string(), "hi".to_string(), true);
+        perform_search(&b, &mut s);
+        assert_eq!(replace_all_matches(&mut b, &s).unwrap(), 500);
+        assert_eq!(b.text(), original.replace("नमस्ते", "hi"));
+    }
+
+    /// A match overlapping the one before it is not replaced inside the
+    /// replacement: `aa` in `aaaaa` is replaced twice, as `str::replace`
+    /// does.
+    #[test]
+    fn replace_all_leaves_an_overlapping_match_alone() {
+        let mut b = buf("aaaaa");
+        let mut s = SearchState::new_with_replace("aa".to_string(), "X".to_string(), true);
+        perform_search(&b, &mut s);
+        assert_eq!(s.matches.len(), 4);
+        assert_eq!(replace_all_matches(&mut b, &s).unwrap(), 2);
+        assert_eq!(b.text(), "XXa");
+    }
+
+    /// Many matches in one long line, among clusters of several chars and
+    /// bytes: every column is the count of graphemes before the match, as
+    /// counting from the line start gives, in every search mode. A match
+    /// can begin inside a cluster (`e` of a decomposed `é`).
+    #[test]
+    fn columns_of_many_matches_in_a_long_line_count_graphemes() {
+        let piece = "👍🏽 x नमस्ते e\u{301} X ";
+        let line = piece.repeat(300);
+        let b = buf(&line);
+        for (query, regex, case_sensitive) in [
+            ("x", false, true),
+            ("x", false, false),
+            ("नमस्ते", false, true),
+            ("e", false, true),
+            ("👍🏽", false, false),
+            (r"x|e", true, true),
+            (r"[a-z]", true, false),
+        ] {
+            let mut s = SearchState::new(query.to_string(), case_sensitive).with_regex(regex);
+            perform_search(&b, &mut s);
+            let expected: Vec<usize> = if regex {
+                build_regex(query, case_sensitive)
+                    .unwrap()
+                    .find_iter(&line)
+                    .map(|m| line[..m.start()].graphemes(true).count())
+                    .collect()
+            } else {
+                let (hay, needle) = if case_sensitive {
+                    (line.clone(), query.to_string())
+                } else {
+                    (line.to_lowercase(), query.to_lowercase())
+                };
+                hay.match_indices(&needle)
+                    .map(|(i, _)| hay[..i].graphemes(true).count())
+                    .collect()
+            };
+            let columns: Vec<usize> = s.matches.iter().map(|m| m.column).collect();
+            assert!(columns.len() >= 300, "{query}");
+            assert_eq!(columns, expected, "{query}");
+        }
     }
 
     /// Case-insensitive matches of `query` in `text`: (column, length).

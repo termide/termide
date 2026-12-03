@@ -152,9 +152,11 @@ pub struct PendingEditorDownload {
     pub config: termide_panel_editor::EditorConfig,
     /// VFS manager reference for opening the editor
     pub vfs_manager: Arc<VfsManager>,
-    /// The server's modification time of the file before the download,
-    /// checked before the editor uploads a save over it
-    pub remote_mtime: Option<std::time::SystemTime>,
+    /// The lookup of the file on the server, started with the download:
+    /// its modification time is checked before the editor uploads a save
+    /// over it. Polled, never waited for; still running when the download
+    /// ends, the editor gets the time once it comes.
+    pub remote_stat: termide_vfs::VfsOperation<termide_vfs::VfsMetadata>,
 }
 
 impl std::fmt::Debug for PendingEditorDownload {

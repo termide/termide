@@ -445,7 +445,9 @@ defined twice — follows the fields, past a dashed rule. Further down, under
 the sessions heading with their count in brackets (during a `Ctrl+F` search,
 matched/all), the list of this directory's other sessions, newest
 first, each with the local date and time of its last change, starting from
-the logo's column so the titles get the panel's width. The banner scrolls as
+the logo's column so the titles get the panel's width. The list is read in
+the background, so the banner shows at once; when reading takes a moment, a
+`Loading sessions…` line stands in for it. The banner scrolls as
 one page with the wheel or its scrollbar, so on a short panel the fields make
 way for the list. A session open in another panel is left out, and comes back
 once that panel lets it go. A click selects a session, and a click on the

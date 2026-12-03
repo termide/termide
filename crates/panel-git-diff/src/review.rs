@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use termide_core::{ConfirmAction, PanelEvent};
 use termide_git::{self as git, Rejected};
 
+use crate::op::Apply;
 use crate::stage::{error_text, first_line, Target};
 use crate::GitDiffPanel;
 
@@ -56,30 +57,56 @@ impl GitDiffPanel {
             .is_some_and(|review| review.both.iter().any(|p| p == path))
     }
 
-    fn open_review(&self) -> Option<git::Review> {
-        git::Review::open(&self.repo_path, &self.review.as_ref()?.session)
+    /// Run `work` on the panel's review, on a worker, as the operation
+    /// `label`; `work` answers what to apply when it lands. Answers whether
+    /// it started.
+    fn on_review(
+        &mut self,
+        label: &'static str,
+        work: impl FnOnce(&git::Review) -> Apply + Send + 'static,
+    ) -> bool {
+        let Some(session) = self.review.as_ref().map(|r| r.session.clone()) else {
+            return false;
+        };
+        let repo = self.repo_path.clone();
+        let started = self.start_op(label, move || match git::Review::open(&repo, &session) {
+            Some(review) => work(&review),
+            None => Box::new(|_: &mut GitDiffPanel| {}),
+        });
+        if started {
+            self.anchor = None;
+        }
+        started
     }
 
     /// Keep what the cursor stands for.
     pub(crate) fn keep(&mut self) -> Vec<PanelEvent> {
-        let (Some(target), Some(review)) = (self.target(), self.open_review()) else {
+        let Some(target) = self.target() else {
             return vec![];
         };
-        let result = review.keep(&target.path, target.part.as_ref());
-        self.status_message = result.as_ref().err().map(error_text);
-        self.after_action()
+        self.on_review(termide_i18n::t().busy_keeping(), move |review| {
+            let message = review
+                .keep(&target.path, target.part.as_ref())
+                .err()
+                .map(|e| error_text(&e));
+            Box::new(move |panel: &mut GitDiffPanel| panel.status_message = message)
+        });
+        vec![PanelEvent::NeedsRedraw]
     }
 
     /// Reject what the cursor stands for; in a file the user edited too,
     /// whose own edits may go with it, only once they confirm.
     pub(crate) fn ask_reject(&mut self) -> Vec<PanelEvent> {
+        if self.op_running() {
+            return vec![];
+        }
         let Some(target) = self.target() else {
             return vec![];
         };
         let path = target.path.to_string_lossy().into_owned();
         if !self.edited_by_both(&path) {
-            self.reject(&target);
-            return self.after_action();
+            self.reject(target);
+            return vec![PanelEvent::NeedsRedraw];
         }
         if let Some(review) = self.review.as_mut() {
             review.pending_reject = Some(target);
@@ -94,48 +121,53 @@ impl GitDiffPanel {
     pub(crate) fn confirmed_reject(&mut self) {
         let pending = self.review.as_mut().and_then(|r| r.pending_reject.take());
         if let Some(target) = pending {
-            self.reject(&target);
-            self.after_action();
+            self.reject(target);
         }
     }
 
-    fn reject(&mut self, target: &Target) {
-        let Some(review) = self.open_review() else {
-            return;
-        };
-        let result = review.reject(&target.path, target.part.as_ref());
-        self.status_message = result.as_ref().err().map(error_text);
-        if let (Ok(rejected), Some(mode)) = (result, self.review.as_mut()) {
-            mode.last_reject = Some(rejected);
-        }
+    fn reject(&mut self, target: Target) {
+        self.on_review(termide_i18n::t().busy_rejecting(), move |review| {
+            let result = review.reject(&target.path, target.part.as_ref());
+            Box::new(move |panel: &mut GitDiffPanel| {
+                panel.status_message = result.as_ref().err().map(error_text);
+                if let (Ok(rejected), Some(mode)) = (result, panel.review.as_mut()) {
+                    mode.last_reject = Some(rejected);
+                }
+            })
+        });
     }
 
     /// Take the last rejection back.
     pub(crate) fn undo_reject(&mut self) -> Vec<PanelEvent> {
-        let last = self.review.as_mut().and_then(|r| r.last_reject.take());
-        let (Some(rejected), Some(review)) = (last, self.open_review()) else {
+        if self.op_running() {
+            return vec![];
+        }
+        let Some(rejected) = self.review.as_mut().and_then(|r| r.last_reject.take()) else {
             self.status_message = Some(termide_i18n::t().git_diff_nothing_to_undo().to_string());
             return vec![];
         };
-        self.status_message = Some(match review.undo_reject(&rejected) {
-            Ok(()) => termide_i18n::t().git_diff_restored_fmt(&rejected.path.to_string_lossy()),
-            Err(error) => first_line(&error),
+        self.on_review(termide_i18n::t().busy_restoring(), move |review| {
+            let message = match review.undo_reject(&rejected) {
+                Ok(()) => termide_i18n::t().git_diff_restored_fmt(&rejected.path.to_string_lossy()),
+                Err(error) => first_line(&error),
+            };
+            Box::new(move |panel: &mut GitDiffPanel| panel.status_message = Some(message))
         });
-        self.after_action()
+        vec![PanelEvent::NeedsRedraw]
     }
 
     /// Keep everything that waits.
     pub(crate) fn keep_all(&mut self) -> Vec<PanelEvent> {
-        let Some(review) = self.open_review() else {
-            return vec![];
-        };
-        self.status_message = review.keep_all().err().map(|e| first_line(&e));
-        self.after_action()
+        self.on_review(termide_i18n::t().busy_keeping(), |review| {
+            let message = review.keep_all().err().map(|e| first_line(&e));
+            Box::new(move |panel: &mut GitDiffPanel| panel.status_message = message)
+        });
+        vec![PanelEvent::NeedsRedraw]
     }
 
     /// Ask before rejecting everything that waits.
     pub(crate) fn ask_reject_all(&mut self) -> Vec<PanelEvent> {
-        if self.diffs.is_empty() {
+        if self.diffs.is_empty() || self.op_running() {
             return vec![];
         }
         vec![PanelEvent::ShowConfirm {
@@ -147,24 +179,21 @@ impl GitDiffPanel {
     /// The rejection of everything the user confirmed; files they edited
     /// too stay as they are.
     pub(crate) fn confirmed_reject_all(&mut self) {
-        let Some(review) = self.open_review() else {
-            return;
-        };
-        self.status_message = match review.reject_all() {
-            Ok(skipped) if skipped.is_empty() => None,
-            Ok(skipped) => Some(termide_i18n::t().git_diff_reject_all_skipped_fmt(skipped.len())),
-            Err(error) => Some(first_line(&error)),
-        };
-        if let Some(mode) = self.review.as_mut() {
-            mode.last_reject = None;
-        }
-        self.after_action();
-    }
-
-    fn after_action(&mut self) -> Vec<PanelEvent> {
-        self.anchor = None;
-        self.refresh();
-        vec![PanelEvent::NeedsRedraw]
+        self.on_review(termide_i18n::t().busy_rejecting(), |review| {
+            let message = match review.reject_all() {
+                Ok(skipped) if skipped.is_empty() => None,
+                Ok(skipped) => {
+                    Some(termide_i18n::t().git_diff_reject_all_skipped_fmt(skipped.len()))
+                }
+                Err(error) => Some(first_line(&error)),
+            };
+            Box::new(move |panel: &mut GitDiffPanel| {
+                panel.status_message = message;
+                if let Some(mode) = panel.review.as_mut() {
+                    mode.last_reject = None;
+                }
+            })
+        });
     }
 }
 

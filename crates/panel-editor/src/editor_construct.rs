@@ -111,17 +111,10 @@ impl Editor {
             render_cache.highlight.set_syntax_from_path(&path);
         }
 
-        // Initialize git integration
+        // Initialize git integration: the markers come from a background
+        // load started below, so opening never waits for git.
         let mut git = GitIntegration::new();
-        let mut cache = GitDiffCache::new(path.clone());
-        match cache.update() {
-            Ok(()) => {
-                git.diff_cache = Some(cache);
-            }
-            Err(e) => {
-                log::warn!("Editor: GitDiffCache update failed for {:?}: {}", path, e);
-            }
-        }
+        git.diff_cache = Some(GitDiffCache::new());
 
         // Start blame loading immediately (blame is enabled by default)
         if let Some(repo_root) = termide_git::find_repo_root(&path) {
@@ -174,6 +167,7 @@ impl Editor {
             syntax_picker: None,
         };
         editor.reload_breakpoints();
+        editor.update_git_diff();
         Ok(editor)
     }
 

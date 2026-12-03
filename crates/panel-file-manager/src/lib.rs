@@ -24,8 +24,8 @@ mod vfs_state;
 use command_dispatch::build_fm_hotkey_table;
 use dir_load::{AsyncDirReloadResult, PendingDirLoad};
 use expansion::PendingExpand;
-pub use file_info::FileInfo;
-pub use file_search::ReplaceOutcome;
+pub use file_info::{FileGitInfo, FileInfo, GIT_INFO_PLACEHOLDER};
+pub use file_search::{ReplaceOutcome, ReplacePlan};
 use navigation::NavigationState;
 pub use operations::{is_database_file, is_raster_image, CreateOutcome};
 use search_bar::{BarFocus, SearchBarKind};
@@ -119,6 +119,9 @@ pub struct FileManager {
     git_status_receiver: Option<mpsc::Receiver<GitStatusAsyncResult>>,
     /// Channel receiver for directory size calculation results (needs to be passed to AppState)
     pub dir_size_receiver: Option<mpsc::Receiver<DirSizeResult>>,
+    /// The git lines of the file info modal just requested, read on a
+    /// worker; the app takes it with the modal.
+    pub git_info_receiver: Option<mpsc::Receiver<file_info::FileGitInfo>>,
     /// Memo of the last directory whose immediate child count was read for the
     /// status bar: `(path, count)`. Avoids a `read_dir` on every redraw while
     /// the cursor stays on the same folder; refreshed when it moves.
@@ -155,6 +158,9 @@ pub struct FileManager {
     cached_vfs_timeout_secs: u64,
     /// VFS state for network filesystem support
     vfs: VfsState,
+    /// Work on this panel's server running elsewhere, shown in the title
+    /// with a spinner: where a copy or move lands is being found out.
+    busy_note: Option<String>,
     /// Whether panel is stale (collapsed, skipping background work)
     is_stale: bool,
     /// Whether to show hidden (dot) files
@@ -326,6 +332,7 @@ impl FileManager {
             plugin_statuses: Default::default(),
             git_status_receiver: None,
             dir_size_receiver: None,
+            git_info_receiver: None,
             dir_item_count_memo: Default::default(),
             local_info_memo: Default::default(),
             dir_size_queue: VecDeque::new(),
@@ -338,6 +345,7 @@ impl FileManager {
             vim_mode: false,
             cached_vfs_timeout_secs: 60, // Default, will be updated from config
             vfs,
+            busy_note: None,
             is_stale: false,
             show_hidden: true,
             file_search: None,
@@ -605,7 +613,10 @@ impl Panel for FileManager {
         };
 
         // Show spinner for VFS loading or git status loading
-        if self.vfs.is_loading() {
+        if let Some(note) = &self.busy_note {
+            let spinner = constants::spinner_frame();
+            format!("{} {} ({})", spinner, path, note)
+        } else if self.vfs.is_loading() {
             let spinner = constants::spinner_frame();
             format!("{} {}", spinner, path)
         } else if self.is_git_status_loading() {
@@ -1149,6 +1160,17 @@ impl FileManager {
         self.archive_password_for = None;
         self.navigation.prepare_for_going_down();
         self.vfs.enter_archive_with_password(archive, password);
+    }
+
+    /// Show (`Some`) or clear work on this panel's server that runs
+    /// elsewhere, in the title with a spinner.
+    pub fn set_busy_note(&mut self, note: Option<String>) {
+        self.busy_note = note;
+    }
+
+    /// The note [`Self::set_busy_note`] put up, if any.
+    pub fn busy_note(&self) -> Option<&str> {
+        self.busy_note.as_deref()
     }
 
     /// Reconnect the current remote path with a fresh session (drops the dead

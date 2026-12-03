@@ -111,8 +111,8 @@ impl App {
         });
     }
 
-    /// Run a git command on a worker thread, reported by `check_git_jobs`
-    /// when it ends. `work` answers with the message for its failure, worded.
+    /// Run a git command on a worker thread, named by the status bar's busy
+    /// indicator while it runs and reported by `check_git_jobs` when it ends. `work` answers with the message for its failure, worded.
     pub(in crate::app) fn spawn_git_job(
         &mut self,
         repo_path: &std::path::Path,
@@ -128,6 +128,7 @@ impl App {
             repo_path: repo_path.to_path_buf(),
             kind,
             receiver,
+            started: std::time::Instant::now(),
         });
     }
 
@@ -288,8 +289,6 @@ impl App {
                     .map(GitJobOutput::Committed)
                     .map_err(|e| git_job_failure(&GitJobKind::Commit, &e))
             });
-            self.state
-                .set_info(termide_i18n::t().git_commit_in_progress());
         }
         Ok(())
     }
@@ -351,10 +350,6 @@ impl App {
                 continue;
             }
             let report = git_job_report(&kind, &result);
-            if kind == GitJobKind::Commit && report.error.is_some() {
-                // Drop the "committing" notice.
-                self.state.clear_status();
-            }
             if let Some(info) = report.info {
                 self.state.set_info(info);
             }

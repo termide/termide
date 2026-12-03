@@ -53,14 +53,16 @@ impl App {
                                 .clone()
                                 .unwrap_or_else(|| path_utils::get_file_name_string(&source));
                             if let Some(target) = self.remote_batch_target(&operation, &source) {
-                                let (dest, _) = self.remote_item_destination(
-                                    &target,
-                                    &operation,
+                                // Overwrite chosen: the name being taken is
+                                // no longer asked about.
+                                self.wait_for_remote_item_destination(
+                                    operation,
+                                    target,
+                                    source,
                                     &name,
                                     renamed.is_some(),
+                                    false,
                                 );
-                                let request = target.request(dest, is_move);
-                                self.start_batch_sub_operation(request, target.manager, operation);
                                 return Ok(());
                             }
                             log::error!(

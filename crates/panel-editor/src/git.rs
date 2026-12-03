@@ -4,10 +4,9 @@
 //! including line status markers, deletion markers, and diff cache management.
 
 use ratatui::style::Color;
-use std::sync::mpsc;
 
 use termide_buffer::TextBuffer;
-use termide_git::{load_original_async, GitDiffAsyncResult, GitDiffCache, LineStatus};
+use termide_git::{GitDiffCache, LineStatus};
 use termide_theme::Theme;
 
 /// The breakpoint of a line, as the gutter shows it.
@@ -73,103 +72,6 @@ pub enum VirtualLine {
         /// Total number of rows for this diagnostic
         total_rows: usize,
     },
-}
-
-/// Start async git diff update by spawning background thread.
-///
-/// Creates a new cache if needed and returns a receiver for the async result.
-/// The caller should store this receiver and poll it on each tick.
-pub fn update_git_diff_async(
-    git_diff_cache: &mut Option<GitDiffCache>,
-    file_path: Option<&std::path::Path>,
-) -> Option<mpsc::Receiver<GitDiffAsyncResult>> {
-    let file_path = file_path?;
-
-    // Ensure cache exists
-    if git_diff_cache.is_none() {
-        *git_diff_cache = Some(GitDiffCache::new(file_path.to_path_buf()));
-    }
-
-    // Spawn async load in background thread
-    Some(load_original_async(file_path.to_path_buf()))
-}
-
-/// Check async git diff receiver and apply result if ready.
-///
-/// Returns true if result was applied, false otherwise.
-pub fn check_git_diff_receiver(
-    receiver: &mut Option<mpsc::Receiver<GitDiffAsyncResult>>,
-    git_diff_cache: &mut Option<GitDiffCache>,
-) -> bool {
-    let rx = match receiver {
-        Some(rx) => rx,
-        None => return false,
-    };
-
-    // Try to receive result without blocking
-    match rx.try_recv() {
-        Ok(result) => {
-            // Apply result to cache
-            if let Some(cache) = git_diff_cache {
-                cache.apply_async_result(result);
-            }
-            // Clear receiver
-            *receiver = None;
-            true
-        }
-        Err(mpsc::TryRecvError::Empty) => {
-            // Not ready yet
-            false
-        }
-        Err(mpsc::TryRecvError::Disconnected) => {
-            // Thread finished without sending (shouldn't happen)
-            *receiver = None;
-            false
-        }
-    }
-}
-
-/// Schedule git diff update with debounce.
-///
-/// Returns Some(Instant) if update was scheduled, None otherwise.
-pub fn schedule_git_diff_update(
-    git_diff_cache: &Option<GitDiffCache>,
-) -> Option<std::time::Instant> {
-    // Only schedule if we have a git diff cache
-    if git_diff_cache.is_some() {
-        Some(std::time::Instant::now())
-    } else {
-        None
-    }
-}
-
-/// Check and apply pending git diff update if debounce time has passed.
-///
-/// Returns true if update was performed, false otherwise.
-pub fn check_pending_git_diff_update(
-    pending_time: Option<std::time::Instant>,
-    git_diff_cache: &mut Option<GitDiffCache>,
-    buffer: &TextBuffer,
-) -> (bool, Option<std::time::Instant>) {
-    const DEBOUNCE_MS: u64 = 300;
-
-    if let Some(pending_time) = pending_time {
-        if pending_time.elapsed().as_millis() >= DEBOUNCE_MS as u128 {
-            // Time has passed, perform update
-            let content = buffer.to_string();
-
-            // Update diff cache with current buffer
-            if let Some(ref mut cache) = git_diff_cache {
-                if let Err(e) = cache.update_from_buffer(&content) {
-                    log::warn!("git diff cache update_from_buffer failed: {e}");
-                }
-            }
-
-            return (true, None); // Update performed, clear pending
-        }
-    }
-
-    (false, pending_time) // No update, keep pending time
 }
 
 /// Approximate relative luminance (ITU-R BT.601) for a ratatui Color.

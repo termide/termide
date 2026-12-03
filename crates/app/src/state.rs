@@ -85,6 +85,24 @@ pub enum GitJobKind {
     },
 }
 
+impl GitJobKind {
+    /// What the status bar's busy indicator calls the job while it runs.
+    pub fn busy_label(&self) -> &'static str {
+        let t = termide_i18n::t();
+        match self {
+            Self::Commit => t.busy_committing(),
+            Self::StashPush => t.busy_stashing(),
+            Self::StashPop(_) | Self::StashApply(_) => t.busy_applying_stash(),
+            Self::StashDrop(_) => t.busy_dropping_stash(),
+            Self::StashRename => t.busy_renaming_stash(),
+            Self::Stage => t.busy_staging(),
+            Self::Unstage => t.busy_unstaging(),
+            Self::Revert | Self::RevertAll => t.busy_reverting(),
+            Self::StashList { .. } | Self::StashInfo { .. } => t.busy_listing_stashes(),
+        }
+    }
+}
+
 /// What a git job answers with when it succeeds.
 #[derive(Debug)]
 pub enum GitJobOutput {
@@ -96,6 +114,27 @@ pub enum GitJobOutput {
     StashDetails(Option<termide_git::StashInfo>),
 }
 
+/// A delete on a remote running in the background, polled each tick
+/// instead of waited for.
+#[derive(Debug)]
+pub struct RemoteDelete {
+    pub path: termide_vfs::VfsPath,
+    pub op: termide_vfs::VfsOperation<()>,
+    pub kind: RemoteDeleteKind,
+}
+
+/// Why a [`RemoteDelete`] runs, which decides what its end shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteDeleteKind {
+    /// The source of a move from a remote: one that stays is reported,
+    /// since the move then only copied.
+    MoveSource,
+    /// The partial file a cancelled upload left, removed on the user's
+    /// word: a failure (usually nothing had reached the server) only goes
+    /// to the log, and file managers re-list either way.
+    CancelledUpload,
+}
+
 /// A git command started from the interface, in flight: a commit's hooks may
 /// run for minutes and any command can wait on a slow disk or a large
 /// repository, so it runs on a worker thread that answers with its output or
@@ -105,6 +144,8 @@ pub struct GitJob {
     pub repo_path: PathBuf,
     pub kind: GitJobKind,
     pub receiver: mpsc::Receiver<Result<GitJobOutput, String>>,
+    /// When it started, for the status bar's busy indicator.
+    pub started: std::time::Instant,
 }
 
 /// A viewer URL fetch in flight: the id its viewer waits under and the channel
@@ -113,6 +154,68 @@ pub struct GitJob {
 pub struct ViewFetch {
     pub id: u64,
     pub receiver: mpsc::Receiver<Result<termide_fetch::Fetched, String>>,
+}
+
+/// What a task's worker answers with, handed to its `done` on the UI thread.
+pub(crate) type TaskOutput = Box<dyn std::any::Any + Send>;
+
+/// What a task does with its worker's answer, on the UI thread.
+pub(crate) type TaskDone = Box<dyn FnOnce(&mut crate::app::App, TaskOutput)>;
+
+/// Work the user started that would freeze the interface on the UI thread:
+/// it runs on a worker, the status bar names it while it runs (see
+/// [`AppState::busy_indicator`]), and `done` applies its answer when it comes.
+pub struct Task {
+    /// What the status bar calls it while it runs (`Switching branch…`).
+    pub label: String,
+    /// When it started, for the indicator's delay and clock.
+    pub started: std::time::Instant,
+    /// What it is known by, so the same work is not started twice.
+    pub key: Option<String>,
+    pub(crate) receiver: mpsc::Receiver<TaskOutput>,
+    pub(crate) done: Option<TaskDone>,
+}
+
+impl std::fmt::Debug for Task {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Task")
+            .field("label", &self.label)
+            .field("started", &self.started)
+            .field("key", &self.key)
+            .finish_non_exhaustive()
+    }
+}
+
+/// How long work runs before the status bar names it: quicker work ends
+/// before a glimpse of it would only flicker.
+pub const BUSY_SHOW_AFTER: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// How long work runs before its indicator shows a clock as well.
+pub const BUSY_CLOCK_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The status bar's busy indicator for the work in `running` (each its label
+/// and its start), at `now`: the oldest one past [`BUSY_SHOW_AFTER`], with
+/// its clock past [`BUSY_CLOCK_AFTER`] and how many more run beside it.
+pub fn busy_text<'a>(
+    running: impl IntoIterator<Item = (&'a str, std::time::Instant)>,
+    now: std::time::Instant,
+) -> Option<String> {
+    let mut shown: Vec<(&str, std::time::Duration)> = running
+        .into_iter()
+        .map(|(label, started)| (label, now.saturating_duration_since(started)))
+        .filter(|(_, elapsed)| *elapsed >= BUSY_SHOW_AFTER)
+        .collect();
+    shown.sort_by_key(|(_, elapsed)| std::cmp::Reverse(*elapsed));
+    let (label, elapsed) = *shown.first()?;
+    let mut text = format!("{} {label}", termide_config::constants::tick_frame(elapsed));
+    if elapsed >= BUSY_CLOCK_AFTER {
+        text.push(' ');
+        text.push_str(&termide_i18n::duration(elapsed));
+    }
+    if shown.len() > 1 {
+        text.push_str(&format!(" +{}", shown.len() - 1));
+    }
+    Some(text)
 }
 
 /// Global application state
@@ -146,6 +249,8 @@ pub struct AppState {
     pub pending_action: Option<PendingAction>,
     /// Receiver channel for background directory size calculation results
     pub dir_size_receiver: Option<mpsc::Receiver<DirSizeResult>>,
+    /// Receiver of the open file info modal's git lines, read on a worker
+    pub file_git_receiver: Option<mpsc::Receiver<termide_panel_file_manager::FileGitInfo>>,
     /// The agents' usage window's counting of the logs, and what it keeps.
     pub(crate) usage: crate::app::usage::UsageState,
     /// Viewer URL fetches in flight (`Ctrl+G` with an `http(s)://` address, a
@@ -159,9 +264,14 @@ pub struct AppState {
     /// Git commands started from the interface still running: commits,
     /// stash, stage and revert actions, the stash dropdown's list.
     pub git_jobs: Vec<GitJob>,
-    /// Sources of finished moves from a remote, still being deleted there:
-    /// a source that stays is reported, since the move then only copied.
-    pub remote_move_deletes: Vec<(termide_vfs::VfsPath, termide_vfs::VfsOperation<()>)>,
+    /// Work started by the user running on workers, named in the status bar
+    /// while it runs.
+    pub tasks: Vec<Task>,
+    /// The busy indicator last drawn, so a tick redraws only when it changes.
+    pub busy_shown: Option<String>,
+    /// Remote deletes still running, polled each tick: sources of finished
+    /// moves from a remote and partial files of cancelled uploads.
+    pub remote_move_deletes: Vec<RemoteDelete>,
     /// SSH key passphrase entered for git network operations, cached in memory
     /// for the session so repeated push/fetch don't re-prompt. Never persisted.
     pub git_ssh_passphrase: Option<String>,
@@ -178,6 +288,9 @@ pub struct AppState {
     /// Remote editors' saves being uploaded, each settled when its own
     /// operation ends
     pub editor_uploads: Vec<EditorUpload>,
+    /// Remote editors' files being looked up on their servers around a
+    /// save: the check before its upload, the new time after it
+    pub(crate) remote_stats: crate::remote_stats::RemoteStats,
     /// Unified watcher for filesystem and git changes
     pub watcher: Option<UnifiedWatcher>,
     /// Watches the app holds on `watcher`: one per panel wanting the target.
@@ -209,6 +322,9 @@ pub struct AppState {
     pub resource_modal_kind: Option<ResourceModalKind>,
     /// Last time resource modal was refreshed
     pub last_resource_modal_refresh: Option<std::time::Instant>,
+    /// The system monitor's count of landed collections the open resource
+    /// modal was built from: a new one rebuilds it.
+    pub resource_modal_collections: u64,
     /// Last time the layout was saved (for debouncing autosave)
     pub last_layout_save: Option<std::time::Instant>,
     /// Flag indicating UI needs to be redrawn (for CPU optimization)
@@ -352,11 +468,14 @@ impl AppState {
             queued_questions: std::collections::VecDeque::new(),
             pending_action: None,
             dir_size_receiver: None,
+            file_git_receiver: None,
             usage: crate::app::usage::UsageState::default(),
             view_fetches: Vec::new(),
             next_view_fetch_id: 0,
             git_operation_handle: None,
             git_jobs: Vec::new(),
+            tasks: Vec::new(),
+            busy_shown: None,
             remote_move_deletes: Vec::new(),
             git_ssh_passphrase: None,
             command_operation_handles: Vec::new(),
@@ -368,6 +487,7 @@ impl AppState {
                 ..Default::default()
             },
             editor_uploads: Vec::new(),
+            remote_stats: Default::default(),
             watcher: None,
             held_watches: HashMap::new(),
             theme,
@@ -379,6 +499,7 @@ impl AppState {
             clock_shown: termide_ui_render::menu::clock_text(),
             resource_modal_kind: None,
             last_resource_modal_refresh: None,
+            resource_modal_collections: 0,
             last_layout_save: None,
             needs_redraw: true,
             detach_available: false, // Initial draw needed

@@ -143,28 +143,62 @@ impl FileSearchState {
         Some(self.apply_replacement(&re, matched_line, rep))
     }
 
-    /// Apply `replace_with` to every matched file on disk, re-matching at
-    /// apply time. Each file is replaced atomically, so a failed write
-    /// leaves it as it was; the files that could not be read or written
-    /// are reported, not skipped silently.
+    /// Apply `replace_with` to every selected file on disk, here and now.
+    /// The interface runs [`Self::replace_plan`] on a worker instead.
+    #[cfg(test)]
     pub fn replace_all(&self, replace_with: &str) -> ReplaceOutcome {
-        let mut outcome = ReplaceOutcome::default();
-        if self.mode != FileSearchMode::Content || self.search_pattern.is_empty() {
-            return outcome;
-        }
-        let re = match self.compiled_pattern() {
-            Some(r) => r,
-            None => return outcome,
-        };
+        self.replace_plan(replace_with)
+            .map(ReplacePlan::run)
+            .unwrap_or_default()
+    }
 
-        for (idx, node) in self.tree_nodes.iter().enumerate() {
-            if !node.is_file_header || !self.selected_headers.contains(&idx) {
-                continue;
-            }
-            let content = match std::fs::read_to_string(&node.full_path) {
+    /// What replacing `replace_with` in every selected file takes, to be
+    /// run away from the UI thread; `None` when there is nothing to do.
+    pub fn replace_plan(&self, replace_with: &str) -> Option<ReplacePlan> {
+        if self.mode != FileSearchMode::Content || self.search_pattern.is_empty() {
+            return None;
+        }
+        let pattern = self.compiled_pattern()?;
+        let files = self
+            .tree_nodes
+            .iter()
+            .enumerate()
+            .filter(|(idx, node)| node.is_file_header && self.selected_headers.contains(idx))
+            .map(|(_, node)| node.full_path.clone())
+            .collect();
+        Some(ReplacePlan {
+            files,
+            pattern,
+            expand: self.search_use_regex,
+            replace_with: replace_with.to_string(),
+        })
+    }
+}
+
+/// A replace across files, taken from a content search: what it changes,
+/// owning all it needs to run on a worker.
+#[derive(Debug)]
+pub struct ReplacePlan {
+    files: Vec<std::path::PathBuf>,
+    pattern: regex::Regex,
+    /// Regex mode expands `$1` / `${name}` in the replacement; literal mode
+    /// inserts it verbatim.
+    expand: bool,
+    replace_with: String,
+}
+
+impl ReplacePlan {
+    /// Replace in every file, re-matching at apply time. Each file is
+    /// replaced atomically, so a failed write leaves it as it was; the files
+    /// that could not be read or written are reported, not skipped silently.
+    pub fn run(self) -> ReplaceOutcome {
+        let mut outcome = ReplaceOutcome::default();
+        let re = &self.pattern;
+        for path in &self.files {
+            let content = match std::fs::read_to_string(path) {
                 Ok(c) => c,
                 Err(e) => {
-                    outcome.failed.push((node.full_path.clone(), e.to_string()));
+                    outcome.failed.push((path.clone(), e.to_string()));
                     continue;
                 }
             };
@@ -172,18 +206,22 @@ impl FileSearchState {
             if n == 0 {
                 continue;
             }
-            let new_content = self.apply_replacement(&re, &content, replace_with);
+            let new_content = if self.expand {
+                re.replace_all(&content, self.replace_with.as_str())
+            } else {
+                re.replace_all(&content, regex::NoExpand(&self.replace_with))
+            };
             if new_content == content {
                 continue;
             }
-            match termide_fsutil::write_atomic(&node.full_path, new_content.as_bytes()) {
+            match termide_fsutil::write_atomic(path, new_content.as_bytes()) {
                 Ok(()) => {
                     outcome.files += 1;
                     outcome.occurrences += n;
                 }
                 Err(e) => {
-                    log::warn!("Replace: {}: {e}", node.full_path.display());
-                    outcome.failed.push((node.full_path.clone(), e.to_string()));
+                    log::warn!("Replace: {}: {e}", path.display());
+                    outcome.failed.push((path.clone(), e.to_string()));
                 }
             }
         }

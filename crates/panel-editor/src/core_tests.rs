@@ -332,11 +332,11 @@ fn open_php_file_renders_with_colors() {
 
 #[test]
 fn count_virtual_rows_counts_deletion_markers() {
-    let (mut editor, file) = create_editor_with_content("a\nb\nc\n");
+    let (mut editor, _file) = create_editor_with_content("a\nb\nc\n");
 
     // Seed an in-memory HEAD where two lines were later deleted (after line 0
     // and after line 1), producing two deletion markers, without touching git.
-    let mut cache = termide_git::GitDiffCache::new(file.path().to_path_buf());
+    let mut cache = termide_git::GitDiffCache::new();
     cache.set_original_content(Some("a\nx\nb\ny\nc\n".to_string()));
     cache.update_from_buffer("a\nb\nc\n").unwrap();
     assert_eq!(
