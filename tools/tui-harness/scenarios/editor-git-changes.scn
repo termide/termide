@@ -21,7 +21,8 @@ expect "Revert change"
 snapshot menu
 key Down Enter
 wait-gone "Stage change"
-run "git diff --cached | grep -qx +five"
+# The stage runs in the background: wait for the index to have it.
+run "for i in $(seq 50); do git diff --cached | grep -qx +five && exit; sleep 0.1; done; exit 1"
 run "! git diff --cached | grep -q twenty-five"
 
 # Staged now, the line offers to unstage it.
@@ -29,7 +30,7 @@ key Alt+K
 wait "Unstage change"
 expect-not "Stage change"
 key Down Enter
-run "! git diff --cached | grep -q five"
+run "for i in $(seq 50); do git diff --cached | grep -q five || exit 0; sleep 0.1; done; exit 1"
 snapshot unstaged
 
 # The second change goes back as the index has it, unsaved until Ctrl+S.

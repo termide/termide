@@ -28,6 +28,31 @@ pub(crate) struct GitIntegration {
     pub blame_data: Vec<BlameEntry>,
     /// Receiver for async blame load.
     blame_rx: Option<Receiver<Vec<BlameEntry>>>,
+    /// A stage, unstage or revert of lines running on a worker.
+    pub line_op: Option<LineOp>,
+}
+
+/// A change action on lines (stage, unstage, revert) whose git command
+/// runs on a worker.
+pub(crate) struct LineOp {
+    /// What the status bar's busy indicator calls it.
+    pub label: &'static str,
+    pub started: Instant,
+    /// The lines it takes, and the buffer's edit version when it was asked.
+    pub lines: std::ops::RangeInclusive<usize>,
+    pub version: u64,
+    pub rx: Receiver<LineOpAnswer>,
+}
+
+/// What a line action's worker answers.
+pub(crate) enum LineOpAnswer {
+    /// Staged (`stage`) or unstaged: whether there was a change to take.
+    Index {
+        stage: bool,
+        result: Result<bool, String>,
+    },
+    /// The file as the index has it, for a revert.
+    Revert(Result<String, String>),
 }
 
 impl Default for GitIntegration {
@@ -48,6 +73,7 @@ impl GitIntegration {
             blame_enabled: true,
             blame_data: Vec::new(),
             blame_rx: None,
+            line_op: None,
         }
     }
 
