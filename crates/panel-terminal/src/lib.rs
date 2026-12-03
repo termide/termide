@@ -1923,11 +1923,15 @@ impl Panel for Terminal {
 
             #[cfg(windows)]
             {
-                // Use taskkill to terminate the process tree
-                let _ = std::process::Command::new("taskkill")
-                    .args(["/PID", &pid.to_string(), "/T", "/F"])
-                    .output();
-                let _ = self.child.lock().map(|mut c| c.wait());
+                // End the process tree and wait for it off the UI thread,
+                // as on Unix: `taskkill` alone takes a process start.
+                let child = Arc::clone(&self.child);
+                closing::spawn(move || {
+                    let _ = std::process::Command::new("taskkill")
+                        .args(["/PID", &pid.to_string(), "/T", "/F"])
+                        .output();
+                    let _ = child.lock().map(|mut c| c.wait());
+                });
             }
         }
     }

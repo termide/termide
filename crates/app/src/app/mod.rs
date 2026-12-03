@@ -1016,6 +1016,7 @@ impl App {
     where
         B::Error: Send + Sync + 'static,
     {
+        termide_panel_terminal::shell_utils::discover_shells_early();
         let result = self.run_loop(terminal, &render_fn);
         crate::termination::loop_stopped();
         if let Some(signal) = crate::termination::ended_by() {

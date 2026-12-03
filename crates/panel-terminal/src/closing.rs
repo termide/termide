@@ -10,7 +10,6 @@ static CLOSING: Mutex<Vec<JoinHandle<()>>> = Mutex::new(Vec::new());
 
 /// Run `end` — the signals and the wait that end a closed terminal's
 /// program — on a thread of its own.
-#[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) fn spawn(end: impl FnOnce() + Send + 'static) {
     let Ok(handle) = std::thread::Builder::new()
         .name("terminal-close".into())
