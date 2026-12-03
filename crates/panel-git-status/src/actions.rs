@@ -4,9 +4,8 @@ use std::path::{Path, PathBuf};
 
 use termide_core::{GitOperationType, PanelEvent};
 use termide_git as git;
-use termide_modal::{ActionButton, ActiveModal, InfoActionModal};
+use termide_modal::ActiveModal;
 use termide_state::PendingAction;
-use termide_system_monitor::format_bytes;
 
 use crate::types::{Button, GitOp, GitOpDone, Section, Selection};
 use crate::GitStatusPanel;
@@ -286,62 +285,7 @@ impl GitStatusPanel {
         let Some(repo_path) = self.work_dir() else {
             return vec![];
         };
-
-        // Get full path for file stats
-        let full_path = repo_path.join(&file_path);
-
-        // Get file metadata (size + line count combined)
-        let size_info = if full_path.exists() {
-            let size = std::fs::metadata(&full_path).map(|m| m.len()).unwrap_or(0);
-            let lines = std::fs::read_to_string(&full_path)
-                .map(|s| s.lines().count())
-                .unwrap_or(0);
-            format!("{} ({} LOC)", format_bytes(size), lines)
-        } else {
-            t.git_props_deleted().to_string()
-        };
-
-        // Get diff stats
-        let diff_stats = git::get_file_diff_stats(&repo_path, &file_path, is_staged);
-        let diff_info = format!("+{} -{}", diff_stats.additions, diff_stats.deletions);
-
-        // Build data for modal
-        let data = vec![
-            (
-                t.git_props_path().to_string(),
-                file_path.display().to_string(),
-            ),
-            (t.git_props_size().to_string(), size_info),
-            (t.git_props_status().to_string(), status_str),
-            (t.git_props_diff().to_string(), diff_info),
-        ];
-
-        // Build action buttons (Edit only for existing files, Diff for all, Revert for all)
-        let mut buttons = Vec::new();
-        if full_path.exists() {
-            buttons.push(ActionButton::new(t.git_action_edit(), "edit"));
-        }
-        buttons.push(ActionButton::new(t.git_action_diff(), "diff"));
-        buttons.push(ActionButton::new(t.git_action_revert(), "revert"));
-        buttons.push(ActionButton::new(t.git_action_close(), "close"));
-
-        // Select Close button by default
-        let selected_button = buttons.len().saturating_sub(1);
-
-        let modal_title = t.git_file_properties_title().to_string();
-        let modal =
-            InfoActionModal::new(modal_title, data, buttons).with_selected_button(selected_button);
-
-        // Store modal request
-        self.modal_request = Some((
-            PendingAction::GitFileAction {
-                file_path,
-                repo_path,
-                is_staged,
-            },
-            ActiveModal::InfoAction(Box::new(modal)),
-        ));
-
+        self.start_props(repo_path, file_path, is_staged, status_str);
         vec![]
     }
 
@@ -684,9 +628,14 @@ mod tests {
 
     fn settle(panel: &mut GitStatusPanel) {
         let deadline = Instant::now() + Duration::from_secs(10);
-        while panel.git_op.is_some() || panel.refresh_rx.is_some() || panel.refresh_pending {
+        while panel.git_op.is_some()
+            || panel.props.is_some()
+            || panel.refresh_rx.is_some()
+            || panel.refresh_pending
+        {
             assert!(Instant::now() < deadline, "refresh never landed");
             panel.poll_git_op();
+            panel.poll_props();
             panel.poll_refresh();
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -705,6 +654,40 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A file's properties are read on a worker; the modal opens when they
+    /// come, and not when another file is selected by then.
+    #[test]
+    fn file_properties_open_once_read_for_the_file_still_selected() {
+        let (_root, repo, _worktree) = repo();
+        std::fs::write(repo.join("a.txt"), "one\ntwo\n").unwrap();
+        std::fs::write(repo.join("b.txt"), "three\n").unwrap();
+        let mut panel = GitStatusPanel::new_for_repo(repo.clone(), None);
+        settle(&mut panel);
+        panel.cursor = 1;
+        assert!(matches!(
+            panel.get_selection(),
+            Some(crate::types::Selection::UnstagedFile(_))
+        ));
+
+        panel.show_file_properties();
+        assert_eq!(
+            panel.busy().map(|(label, _)| label),
+            Some(termide_i18n::t().busy_reading_file())
+        );
+        assert!(panel.modal_request.is_none(), "not before it is read");
+        settle(&mut panel);
+        assert!(matches!(
+            panel.take_modal_request(),
+            Some((termide_state::PendingAction::GitFileAction { file_path, .. }, _))
+                if file_path == Path::new("a.txt")
+        ));
+
+        panel.show_file_properties();
+        panel.cursor = 2;
+        settle(&mut panel);
+        assert!(panel.take_modal_request().is_none());
     }
 
     /// Choosing a branch checked out nowhere only shows it; the Checkout
