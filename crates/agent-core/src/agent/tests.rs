@@ -2195,6 +2195,101 @@ fn threshold_compaction_runs_before_the_model_call() {
     assert_eq!(roles(agent.messages()), vec!["user", "user", "assistant"]);
 }
 
+fn refit_without_tools() -> Refit {
+    Refit {
+        id: 7,
+        system_prompt: "refitted".into(),
+        tools: ToolRegistry::new(),
+    }
+}
+
+fn echo_tools() -> ToolRegistry {
+    let mut tools = ToolRegistry::new();
+    tools.insert(Arc::new(EchoTool::default()));
+    tools
+}
+
+#[test]
+fn a_refit_waits_for_a_compaction_and_is_taken_with_it() {
+    let (mut agent, _) = agent(
+        ScriptedProvider::new(vec![
+            text_reply("first answer"),
+            text_reply("SUMMARY OF EARLIER WORK: the user sent a long prompt and got an answer."),
+            text_reply("second answer"),
+        ]),
+        echo_tools(),
+    );
+    agent.set_system_prompt("original");
+    agent.set_model(ModelSpec {
+        context_window: 200,
+        ..model()
+    });
+    agent.set_compaction(CompactionPolicy {
+        reserve_tokens: 8092,
+        keep_recent_tokens: 1,
+        ..Default::default()
+    });
+    agent.queues().set_refit(Some(refit_without_tools()));
+    // No cache is lost on the first run: the agent keeps what it has.
+    let events = collect(&mut agent, &"x".repeat(1000), &mut NoHooks);
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, AgentEvent::Refitted { .. })));
+    assert_eq!(agent.system_prompt(), "original");
+    assert_eq!(agent.tools_mut().len(), 1);
+    // The compaction of the second takes it, before the call that follows.
+    let events = collect(&mut agent, "next", &mut NoHooks);
+    let compacted = events
+        .iter()
+        .position(|e| matches!(e, AgentEvent::Compacted { .. }))
+        .expect("compacted");
+    let refitted = events
+        .iter()
+        .position(|e| matches!(e, AgentEvent::Refitted { id: 7 }))
+        .expect("refitted");
+    let called = events
+        .iter()
+        .rposition(|e| matches!(e, AgentEvent::MessageStart { .. }))
+        .unwrap();
+    assert!(compacted < refitted && refitted < called, "{events:?}");
+    assert_eq!(agent.system_prompt(), "refitted");
+    assert!(agent.tools_mut().is_empty());
+}
+
+#[test]
+fn a_refit_goes_with_a_switch_to_another_model_only() {
+    let (mut agent, _) = agent(
+        ScriptedProvider::new(vec![text_reply("one"), text_reply("two")]),
+        echo_tools(),
+    );
+    agent.set_system_prompt("original");
+    agent.queues().set_refit(Some(refit_without_tools()));
+    // Another reasoning level keeps the cache, and the refit waits.
+    agent.queues().set_next_model(ModelSpec {
+        thinking: ThinkingLevel::High,
+        ..model()
+    });
+    let events = collect(&mut agent, "go", &mut NoHooks);
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, AgentEvent::ModelAdopted { .. })));
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, AgentEvent::Refitted { .. })));
+    assert_eq!(agent.system_prompt(), "original");
+    // Another model has no cache of the prompt: the refit goes with it.
+    agent.queues().set_next_model(ModelSpec {
+        id: "other".into(),
+        ..model()
+    });
+    let events = collect(&mut agent, "go on", &mut NoHooks);
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, AgentEvent::Refitted { id: 7 })));
+    assert_eq!(agent.system_prompt(), "refitted");
+    assert!(agent.tools_mut().is_empty());
+}
+
 #[test]
 fn overflow_error_compacts_and_retries_once() {
     let (agent, provider) = agent(

@@ -482,7 +482,8 @@ never sent, which saves tokens and takes the capability away. Later in the
 session an unchecked item stays in the context, so as not to throw away the
 provider's prompt cache, but every call to it is refused; it leaves the
 context at the next moment the cache is lost anyway — a compaction, an agent
-or model switch — and cannot be switched back on in that session. The set is
+or model switch, in the middle of a run too — and cannot be switched back on
+in that session. The set is
 kept in the session log, so a reopened session comes back with it, and a new
 session started in the panel begins with it, out of the context. Claude Code
 has the checklist too, and it works the same: the agent takes termide's tools
@@ -1080,7 +1081,8 @@ Claude Code, Codex and Gemini CLI both come from what the agent reports, and the
 shows once it has.
 Agent, mode, reasoning, connection and model are buttons. Clicking **Reasoning** lists
 the levels the model offers (an on/off model just flips) and applies the one
-picked from the next request — during a run, from its next step; the choice is remembered in the session, so a
+picked from the next request — during a run, from its next step, the chip
+showing `→ high` until the run gets there; the choice is remembered in the session, so a
 resume comes back with it, and stays when the model changes, falling to the
 nearest level the new one has. What the agent is doing right now is
 not repeated in the status bar: each chat block carries it in its byline.
@@ -1153,7 +1155,9 @@ effect on your next request and stays with the session: it is written to the
 session log — with the provider it runs on — so reopening that session brings
 its model and provider back, and a new session starts on whatever model the
 panel is on. During a run the switch applies from the run's next step: the
-model call in progress finishes on the old model. Switching the connection
+model call in progress finishes on the old model, and until the next step
+starts the Model chip shows the new one after an arrow, `→ big`, and the
+notice says `— from the next step`. Switching the connection
 waits for the current task, like switching sessions.
 
 **Context window.** When the endpoint reports a model's window (vLLM and omlx

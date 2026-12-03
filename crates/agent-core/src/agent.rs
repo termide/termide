@@ -59,6 +59,32 @@ struct Queues {
     /// The model (with its reasoning level) the next step runs on, set while
     /// a run is in flight; the loop takes it at the step boundary.
     next_model: Option<ModelSpec>,
+    /// The prompt and tools to take where the prompt cache is lost anyway;
+    /// see [`QueueHandle::set_refit`].
+    refit: Option<Refit>,
+}
+
+/// The system prompt and tools the agent is to run on once its prompt cache
+/// is lost anyway — at a compaction, or on a switch to another model — so
+/// that what the user switched off leaves the context without costing the
+/// cache. Until then the agent keeps what it has.
+#[derive(Clone)]
+pub struct Refit {
+    /// The setter's own number for it, given back in
+    /// [`AgentEvent::Refitted`] so it knows which one was taken.
+    pub id: u64,
+    pub system_prompt: String,
+    pub tools: ToolRegistry,
+}
+
+impl std::fmt::Debug for Refit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Refit")
+            .field("id", &self.id)
+            .field("system_prompt", &self.system_prompt.len())
+            .field("tools", &self.tools.len())
+            .finish()
+    }
 }
 
 /// Thread-safe handle to the steering and follow-up queues.
@@ -133,6 +159,17 @@ impl QueueHandle {
 
     fn take_next_model(&self) -> Option<ModelSpec> {
         self.lock().next_model.take()
+    }
+
+    /// Have the agent take `refit` at its next compaction or switch to
+    /// another model, in a run or a later one; `None` withdraws one not
+    /// taken yet. A later call replaces an earlier one.
+    pub fn set_refit(&self, refit: Option<Refit>) {
+        self.lock().refit = refit;
+    }
+
+    fn take_refit(&self) -> Option<Refit> {
+        self.lock().refit.take()
     }
 
     fn take_steering(&self, mode: QueueMode) -> Vec<UserMessage> {
@@ -716,6 +753,20 @@ pub enum AgentEvent {
     /// the reply's calls, tells the model and calls it once more. Emitted
     /// only then: a second failure of the turn ends the run with the error.
     MalformedToolCall,
+    /// The model (or reasoning level) picked during the run took over at
+    /// this step: the requests from here on go to `model`. Not emitted for a
+    /// switch made between runs, nor for one the run ended before reaching:
+    /// the next run starts on it.
+    ModelAdopted {
+        model: ModelSpec,
+    },
+    /// The agent took the prompt and tools set aside with
+    /// [`QueueHandle::set_refit`], where its prompt cache was lost anyway:
+    /// after a compaction (or a fitting), or on a switch to another model.
+    /// `id` is the [`Refit::id`] it was set aside under.
+    Refitted {
+        id: u64,
+    },
     /// The loop stopped early on a pause request with work still pending, so
     /// the run can be resumed. Not emitted on a natural finish.
     Paused,
@@ -1031,10 +1082,24 @@ impl Agent {
     }
 
     /// Take up the model a run in flight was switched to
-    /// ([`QueueHandle::set_next_model`]), if any.
-    pub fn adopt_next_model(&mut self) {
-        if let Some(model) = self.queues.take_next_model() {
-            self.model = model;
+    /// ([`QueueHandle::set_next_model`]), if any; whether there was one.
+    pub fn adopt_next_model(&mut self) -> bool {
+        match self.queues.take_next_model() {
+            Some(model) => {
+                self.model = model;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Take the prompt and tools set aside for where the cache is lost
+    /// anyway ([`QueueHandle::set_refit`]), if any, and say so.
+    fn take_up_refit(&mut self, emit: &mut dyn FnMut(AgentEvent)) {
+        if let Some(refit) = self.queues.take_refit() {
+            self.system_prompt = refit.system_prompt;
+            self.tools = refit.tools;
+            emit(AgentEvent::Refitted { id: refit.id });
         }
     }
 
@@ -1249,8 +1314,17 @@ impl Agent {
         for message in pending {
             self.push(Message::User(message), emit);
         }
-        // A model or reasoning level picked during the run applies from here.
-        self.adopt_next_model();
+        // A model or reasoning level picked during the run applies from here;
+        // another model has no cache of this prompt, so a refit goes with it.
+        let before = self.model.id.clone();
+        if self.adopt_next_model() {
+            emit(AgentEvent::ModelAdopted {
+                model: self.model.clone(),
+            });
+            if self.model.id != before {
+                self.take_up_refit(emit);
+            }
+        }
 
         if should_compact(&self.messages, self.model.context_window, &self.compaction) {
             // A failed compaction is reported through events, and the
@@ -1799,6 +1873,7 @@ impl Agent {
             tokens_after: context_tokens(&self.messages),
             call,
         });
+        self.take_up_refit(emit);
         Ok(())
     }
 
@@ -1828,6 +1903,7 @@ impl Agent {
             tokens_before,
             tokens_after: context_tokens(&self.messages),
         });
+        self.take_up_refit(emit);
         Ok(())
     }
 

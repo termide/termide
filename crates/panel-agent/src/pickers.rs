@@ -544,6 +544,7 @@ impl AgentPanel {
         self.offered_skills = profile.skills;
         self.context_off = self.toolset_off.clone();
         self.sync_blocked();
+        self.restage_refit();
         if let Some(session) = &mut self.session {
             if let Err(error) = session.append_agent_change(name) {
                 log::warn!("agent session write failed: {error}");
@@ -746,6 +747,7 @@ impl AgentPanel {
             ..self.model.clone()
         };
         // During a run the switch applies from its next step.
+        let in_run = self.runtime.is_busy();
         if let Err(error) = self.runtime.set_model(model.clone()) {
             self.notice(
                 termide_i18n::t().agent_notice_cannot_switch_model_fmt(&error.to_string()),
@@ -753,7 +755,7 @@ impl AgentPanel {
             );
             return false;
         }
-        self.model = model;
+        self.queue_model(model, in_run);
         if let Some(session) = &mut self.session {
             if let Err(error) = session.append_model_change(
                 self.provider_kind.as_str(),
@@ -766,10 +768,13 @@ impl AgentPanel {
         // A silent window adoption (same id) leaves no notice; nor does a fresh
         // session, where the banner shows the new model instead.
         if id_changed && !self.is_fresh() {
-            self.notice(
-                termide_i18n::t().agent_notice_model_fmt(id),
-                NoticeKind::Info,
-            );
+            let t = termide_i18n::t();
+            let text = if self.running_model.is_some() {
+                t.agent_notice_model_next_step_fmt(id)
+            } else {
+                t.agent_notice_model_fmt(id)
+            };
+            self.notice(text, NoticeKind::Info);
         }
         // Another model has no cache of this prompt: what is refused can
         // leave the context for free.
@@ -882,6 +887,7 @@ impl AgentPanel {
         let mut model = self.model.clone();
         model.thinking = level;
         // During a run the level applies from its next step.
+        let in_run = self.runtime.is_busy();
         if let Err(error) = self.runtime.set_model(model.clone()) {
             self.notice(
                 termide_i18n::t().agent_notice_cannot_change_reasoning_fmt(&error.to_string()),
@@ -889,7 +895,7 @@ impl AgentPanel {
             );
             return false;
         }
-        self.model = model;
+        self.queue_model(model, in_run);
         if let Some(session) = &mut self.session {
             if let Err(error) = session.append_thinking_change(level) {
                 log::warn!("agent session write failed: {error}");
@@ -897,11 +903,31 @@ impl AgentPanel {
         }
         let levels = self.thinking_levels();
         let label = Self::thinking_label(self.effective_thinking(&levels), &levels);
-        self.notice(
-            termide_i18n::t().agent_notice_reasoning_fmt(&label),
-            NoticeKind::Info,
-        );
+        let t = termide_i18n::t();
+        let text = if self.running_model.is_some() {
+            t.agent_notice_reasoning_next_step_fmt(&label)
+        } else {
+            t.agent_notice_reasoning_fmt(&label)
+        };
+        self.notice(text, NoticeKind::Info);
         true
+    }
+
+    /// Make `model` the one the session goes on with. Picked during a run
+    /// (`in_run`), it waits for the run's next step: the model the run is on
+    /// is kept for the chips until the run takes the new one up, and a pick
+    /// back to it leaves nothing waiting.
+    fn queue_model(&mut self, model: ModelSpec, in_run: bool) {
+        if in_run {
+            let running = self
+                .running_model
+                .take()
+                .unwrap_or_else(|| self.model.clone());
+            if running.id != model.id || running.thinking != model.thinking {
+                self.running_model = Some(running);
+            }
+        }
+        self.model = model;
     }
 }
 

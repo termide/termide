@@ -1,0 +1,39 @@
+# A model and a reasoning level picked while the mock model's task waits on
+# its permission card: the run goes on, the chips show the picks after an
+# arrow until the next step takes them, and that step asks for the new
+# model. The status bar is wide enough to show the Model chip.
+size 200x36
+mock-llm
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+type "flag critical low-stock items in the reorder report"
+key Enter
+wait "Agent wants to run shell" 20
+# The Model chip opens the picker during the run; the last entry takes an id.
+click "qwen3-coder-30b-a3b" -1
+wait "Enter a model id" 10
+key Down Enter
+# The id field opens holding the current id.
+key Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace Backspace
+type "other-model"
+key Enter
+wait "Model: → other-model"
+expect "model: other-model — from the next step"
+# The Reasoning chip flips the level, which waits as well.
+click "Reasoning: on" -1
+wait "Reasoning: → off"
+expect "reasoning: off — from the next step"
+snapshot waiting
+# The card answered, the next step runs on the new model and the marks go.
+type "1"
+mock-llm-asked other-model 20
+wait "Model: other-model" 20
+expect "Reasoning: off"
+expect-not "→ other-model"
+wait "Want me to highlight critical rows" 30
+wait-gone "[■]" 15
+snapshot done
+quit

@@ -331,6 +331,52 @@ fn switching_off_mid_session_refuses_until_a_compaction_takes_it_out() {
 }
 
 #[test]
+fn what_is_switched_off_leaves_the_context_with_the_compaction_of_a_run() {
+    let mut panel = panel(vec![]);
+    panel.offered_tools = vec!["read".into(), "shell".into()];
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    // Switched off: refused at once, and set aside for where the cache is
+    // lost anyway, which may come in the middle of a run.
+    panel.apply_toolset(&["read".to_string()]);
+    assert!(panel.context_off.is_empty());
+    assert_eq!(panel.staged_refits.len(), 1);
+    let first = panel.refit_seq;
+    // Switched off further before the agent took it: it is set aside anew.
+    panel.offered_skills = vec!["review".into()];
+    panel.apply_toolset(&["read".to_string()]);
+    let second = panel.refit_seq;
+    assert!(second > first);
+    // An id the panel never handed over changes nothing.
+    panel.apply(AgentEvent::Refitted { id: second + 1 });
+    assert!(panel.context_off.is_empty());
+    // The agent took the first one as it compacted, before the second
+    // replaced it: what that one left out is out of the context, the rest
+    // is still refused and waits for the next one.
+    panel.apply(AgentEvent::Compacted {
+        summary: "earlier".into(),
+        kept: 1,
+        tokens_before: 1000,
+        tokens_after: 200,
+        call: summary_call(),
+    });
+    panel.apply(AgentEvent::Refitted { id: first });
+    assert_eq!(panel.context_off, ["shell".to_string()].into());
+    assert!(panel.context_stale, "the rest waits for the run's end");
+    assert!(panel.blocked.read().unwrap().contains("skill:review"));
+    // Then the second: everything switched off is out, nothing waits.
+    panel.apply(AgentEvent::Refitted { id: second });
+    assert_eq!(panel.context_off, panel.toolset_off);
+    assert!(!panel.context_stale);
+    assert!(panel.blocked.read().unwrap().is_empty());
+    assert!(panel.staged_refits.is_empty());
+}
+
+#[test]
 fn up_takes_the_queue_back_into_the_input() {
     let mut panel = panel(vec![]);
     panel.apply(AgentEvent::AgentStart);

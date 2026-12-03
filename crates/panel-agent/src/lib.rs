@@ -995,7 +995,18 @@ pub struct AgentPanel {
     offered_skills: Vec<String>,
     /// Every MCP tool that arrived, with its server, switched off or not.
     mcp_arrived: Vec<(String, Arc<dyn Tool>)>,
+    /// The model the session goes on with: the one picked last, which a
+    /// run in flight takes from its next step.
     model: ModelSpec,
+    /// The model a run in flight still runs on while a model or reasoning
+    /// level picked during it waits for the next step; `None` once the run
+    /// took it up ([`AgentEvent::ModelAdopted`]) or ended.
+    running_model: Option<ModelSpec>,
+    /// The refits handed to the agent and not yet reported taken, oldest
+    /// first; see [`AgentPanel::restage_refit`].
+    staged_refits: Vec<toolset::StagedRefit>,
+    /// The number the last refit was handed over under.
+    refit_seq: u64,
     /// The model from the configuration: the base every session's model is
     /// built on, since the log records only an id and a context window.
     configured_model: ModelSpec,
@@ -1527,6 +1538,9 @@ impl AgentPanel {
             recent_to_rename: None,
             cwd: setup.cwd,
             model,
+            running_model: None,
+            staged_refits: Vec::new(),
+            refit_seq: 0,
             configured_model: setup.model,
             agent,
             agent_entry: None,

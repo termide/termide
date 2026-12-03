@@ -952,3 +952,86 @@ fn a_model_that_cannot_be_asked_to_reason_has_no_chip() {
         .any(|s| s.action == Some(REASONING_ACTION)));
     assert!(panel.handle_status_action(REASONING_ACTION).is_empty());
 }
+
+/// A run that never ends, taking model switches for its next step.
+struct Running(Arc<Mutex<Vec<ModelSpec>>>);
+
+impl Backend for Running {
+    fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
+        Err(PromptError::Busy)
+    }
+    fn steer(&self, _message: UserMessage) {}
+    fn queue_lens(&self) -> (usize, usize) {
+        (0, 0)
+    }
+    fn abort(&self) {}
+    fn is_busy(&self) -> bool {
+        true
+    }
+    fn drain(&self) -> Vec<AgentEvent> {
+        Vec::new()
+    }
+    fn set_model(&self, model: ModelSpec) -> Result<(), PromptError> {
+        self.0.lock().unwrap().push(model);
+        Ok(())
+    }
+    fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
+        Err(PromptError::Busy)
+    }
+    fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
+        Err(PromptError::Busy)
+    }
+    fn into_agent(self: Box<Self>) -> Option<Agent> {
+        None
+    }
+}
+
+#[test]
+fn a_switch_picked_during_a_run_shows_as_waiting_until_its_step() {
+    let mut panel = panel(vec![]);
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    panel.runtime = Box::new(Running(Arc::clone(&asked)));
+    panel.apply(AgentEvent::AgentStart);
+    assert_eq!(chip(&panel, MODEL_ACTION), "m");
+
+    // Picked during the run: the run takes it from its next step, and the
+    // chips and the notices say it waits.
+    assert!(panel.switch_model("big", None));
+    assert!(panel.set_thinking(ThinkingLevel::High));
+    assert_eq!(chip(&panel, MODEL_ACTION), "→ big");
+    assert_eq!(chip(&panel, REASONING_ACTION), "→ high");
+    let said = notices(&panel);
+    assert!(
+        said.iter().any(|n| n == "model: big — from the next step"),
+        "{said:?}"
+    );
+    assert!(
+        said.iter()
+            .any(|n| n == "reasoning: high — from the next step"),
+        "{said:?}"
+    );
+    assert_eq!(asked.lock().unwrap().last().unwrap().id, "big");
+
+    // The step that takes it up ends the wait.
+    let model = panel.model.clone();
+    panel.apply(AgentEvent::ModelAdopted { model });
+    assert_eq!(chip(&panel, MODEL_ACTION), "big");
+    assert_eq!(chip(&panel, REASONING_ACTION), "high");
+
+    // A pick back to what the run is on leaves nothing waiting.
+    assert!(panel.switch_model("m", None));
+    assert_eq!(chip(&panel, MODEL_ACTION), "→ m");
+    assert!(panel.switch_model("big", None));
+    assert_eq!(chip(&panel, MODEL_ACTION), "big");
+
+    // A switch the run ends before reaching is the next run's: no wait.
+    assert!(panel.switch_model("m", None));
+    panel.apply(AgentEvent::AgentEnd);
+    assert_eq!(chip(&panel, MODEL_ACTION), "m");
+}

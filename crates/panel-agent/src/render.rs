@@ -10,6 +10,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
+use termide_agent_core::ThinkingLevel;
 use termide_core::{RenderContext, SegmentKind, StatusSegment, ThemeColors};
 use termide_panel_image::inline::Graphics;
 use termide_richtext::{resolve_line_slots, resolve_slots_in};
@@ -27,6 +28,10 @@ use crate::{
 
 /// Rows of the welcome banner's logo.
 const WELCOME_LOGO_ROWS: usize = 5;
+
+/// Leads a chip's value picked during a run that the run has not reached
+/// the step of yet.
+const PENDING_MARK: &str = "→ ";
 
 /// The column the banner's values begin at, counted from where its labels
 /// begin. Labels are padded to it, never below one space, so a longer label —
@@ -378,6 +383,32 @@ impl AgentPanel {
             "auto".to_string()
         } else {
             self.model_name(&self.model.id)
+        }
+    }
+
+    /// The Model chip: the model, marked `→` while a run in flight has not
+    /// reached the step it switches to it at.
+    fn model_chip(&self) -> String {
+        let shown = self.model_display();
+        match &self.running_model {
+            Some(running) if running.id != self.model.id => format!("{PENDING_MARK}{shown}"),
+            _ => shown,
+        }
+    }
+
+    /// The Reasoning chip: the level the model gets, marked `→` while a run
+    /// in flight has not reached the step it switches to it at.
+    fn reasoning_chip(&self, levels: &[ThinkingLevel]) -> String {
+        let label = Self::thinking_label(self.effective_thinking(levels), levels);
+        let Some(running) = &self.running_model else {
+            return label;
+        };
+        let before = self.provider.thinking_levels(&running.id);
+        let was = Self::thinking_label(running.thinking.nearest(&before), &before);
+        if was == label {
+            label
+        } else {
+            format!("{PENDING_MARK}{label}")
         }
     }
 
@@ -1350,7 +1381,6 @@ impl AgentPanel {
             // A model that cannot be asked to reason has no level to show.
             let levels = self.thinking_levels();
             if !levels.is_empty() {
-                let level = self.effective_thinking(&levels);
                 segments.extend([
                     sep(),
                     StatusSegment::clickable(
@@ -1359,7 +1389,7 @@ impl AgentPanel {
                         REASONING_ACTION,
                     ),
                     StatusSegment::clickable(
-                        Self::thinking_label(level, &levels),
+                        self.reasoning_chip(&levels),
                         SegmentKind::Active,
                         REASONING_ACTION,
                     ),
@@ -1396,7 +1426,7 @@ impl AgentPanel {
             segments.extend([
                 sep(),
                 StatusSegment::clickable(t.agent_chip_model(), SegmentKind::Label, MODEL_ACTION),
-                StatusSegment::clickable(self.model_display(), SegmentKind::Active, MODEL_ACTION),
+                StatusSegment::clickable(self.model_chip(), SegmentKind::Active, MODEL_ACTION),
             ]);
         }
         segments.push(StatusSegment::spacer());

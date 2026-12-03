@@ -1,0 +1,1 @@
+- **What you switch off leaves the context at a compaction in the middle of a run.** An unchecked tool or skill was meant to leave the model's context where the prompt cache is lost anyway — a compaction, a switch to another model — but during a run it waited for the run to end, by when the cache was warm again. The agent now takes the trimmed prompt and tools at that very step.

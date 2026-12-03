@@ -1485,7 +1485,19 @@ setting is not taken as the value in effect. A pick is shown and logged once
 the agent confirms it. The built-in loop matches it: a model or reasoning level picked during a run goes through
 `QueueHandle::set_next_model` and is taken at the next step boundary, as
 steering is, and before any later worker command, so a switch made between
-runs wins.
+runs wins. A step that takes one emits `ModelAdopted`, which ends the chips'
+`→` mark; a run that ends first leaves the switch to the next run, and the
+mark goes with the run.
+
+What the session switched off but still has in the context goes the same
+way: the panel hands the agent a `Refit` (the prompt and tools without it,
+numbered) through `QueueHandle::set_refit`, replaced whenever the toolset,
+the arrived MCP tools or the plan-mode prompt change, and withdrawn once
+nothing waits. The agent takes it only where its prompt cache is lost
+anyway — after a compaction or a fitting, or on adopting another model id
+(not on a reasoning level alone) — in that run or a later one, and emits
+`Refitted { id }`; the panel then takes on the state of that numbered
+refit, so one taken just before a newer replaced it is still read right.
 
 Steering: Claude Code's and Codex's adapters announce `_meta.steering.supported`
 and take `_session/steering` (`{sessionId, prompt}`, answered `injected`,

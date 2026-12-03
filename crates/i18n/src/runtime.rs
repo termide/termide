@@ -1886,6 +1886,14 @@ impl Translation for RuntimeTranslation {
         self.format("agent_notice_model_fmt", &[("id", id)])
     }
 
+    fn agent_notice_model_next_step_fmt(&self, id: &str) -> String {
+        self.format("agent_notice_model_next_step_fmt", &[("id", id)])
+    }
+
+    fn agent_notice_reasoning_next_step_fmt(&self, level: &str) -> String {
+        self.format("agent_notice_reasoning_next_step_fmt", &[("level", level)])
+    }
+
     fn agent_notice_cannot_open_session_fmt(&self, error: &str) -> String {
         self.format("agent_notice_cannot_open_session_fmt", &[("error", error)])
     }

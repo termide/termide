@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
-use crate::agent::{Agent, AgentEvent, Hooks, QueueHandle};
+use crate::agent::{Agent, AgentEvent, Hooks, QueueHandle, Refit};
 use crate::cancel::CancelToken;
 use crate::classifier::ReviewerSetup;
 use crate::compaction::CompactionReason;
@@ -298,6 +298,10 @@ pub trait Backend: Send {
     fn set_model(&self, _model: ModelSpec) -> Result<(), PromptError> {
         Err(PromptError::Unsupported)
     }
+    /// Set aside the prompt and tools the agent takes where its prompt
+    /// cache is lost anyway ([`QueueHandle::set_refit`]); `None` withdraws
+    /// them. Nothing for an external agent, whose prompt is its own.
+    fn set_refit(&self, _refit: Option<Refit>) {}
     /// Change the built-in agent between runs; [`PromptError::Unsupported`]
     /// for an external one.
     fn update(&self, update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError>;
@@ -530,6 +534,9 @@ impl Backend for AgentRuntime {
     }
     fn set_model(&self, model: ModelSpec) -> Result<(), PromptError> {
         AgentRuntime::set_model(self, model)
+    }
+    fn set_refit(&self, refit: Option<Refit>) {
+        self.queues.set_refit(refit);
     }
     fn compact(&self, focus: Option<String>) -> Result<(), PromptError> {
         AgentRuntime::compact(self, focus)
@@ -1102,8 +1109,19 @@ mod tests {
         wait_until(&entered);
         runtime.set_model(other.clone()).unwrap();
         release.send(()).unwrap();
-        wait_for_end(&runtime);
+        let events = wait_for_end(&runtime);
         wait_until_idle(&runtime);
+        // The panel is told when the switch took over, once.
+        let adopted: Vec<&AgentEvent> = events
+            .iter()
+            .filter(|e| matches!(e, AgentEvent::ModelAdopted { .. }))
+            .collect();
+        assert_eq!(
+            adopted,
+            vec![&AgentEvent::ModelAdopted {
+                model: other.clone()
+            }]
+        );
         assert_eq!(
             *seen.lock().unwrap(),
             vec![
