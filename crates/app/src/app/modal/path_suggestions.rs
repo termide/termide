@@ -2,8 +2,11 @@
 //! "go to path". A path being typed (`/`, `~`, `./`, `../`) completes from
 //! its directory; anything else is matched fuzzily against the project's
 //! files, walked once in the background when the prompt opens. A URL gets no
-//! suggestions.
+//! suggestions. A directory is read on a worker the first time a path names
+//! it and kept for as long as the prompt is open, so typing never waits on
+//! the disk (or on a mount that stopped answering).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -57,9 +60,46 @@ fn classify(text: &str) -> Typed {
     }
 }
 
+/// A directory's entries, as names and whether each is a directory (a
+/// symlink to one counts): directories first, then by name.
+type Entries = Vec<(String, bool)>;
+
+/// A directory's entries, read or being read.
+enum Listing {
+    Reading(Receiver<Entries>),
+    Read(Entries),
+}
+
+/// Read `dir`'s entries; none when it cannot be read.
+fn read_entries(dir: &Path) -> Entries {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut entries: Entries = read
+        .filter_map(Result::ok)
+        .map(|entry| {
+            // The entry's own type needs no `stat` on most systems; only a
+            // symlink is followed to see whether it leads to a directory.
+            let is_dir = match entry.file_type() {
+                Ok(kind) if kind.is_symlink() => entry.path().is_dir(),
+                Ok(kind) => kind.is_dir(),
+                Err(_) => false,
+            };
+            (entry.file_name().to_string_lossy().into_owned(), is_dir)
+        })
+        .collect();
+    entries.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+    });
+    entries
+}
+
 pub(in crate::app) struct PathSuggestions {
     /// Where a relative path is taken from.
     base_dir: PathBuf,
+    /// The directories typed paths named, read once each on a worker.
+    listings: HashMap<PathBuf, Listing>,
     /// The project whose files a name is matched against.
     root: PathBuf,
     /// The project's files relative to `root`, once the walk is in.
@@ -88,6 +128,7 @@ impl PathSuggestions {
         }
         Self {
             base_dir,
+            listings: HashMap::new(),
             root,
             files: Vec::new(),
             walk: Some(rx),
@@ -95,29 +136,43 @@ impl PathSuggestions {
         }
     }
 
+    /// The entries of `dir` once read; a directory not asked for before is
+    /// set to be read on a worker, and suggests nothing until it is.
+    fn entries(&mut self, dir: PathBuf) -> Option<&Entries> {
+        let listing = self.listings.entry(dir).or_insert_with_key(|dir| {
+            let (tx, rx) = mpsc::channel();
+            let dir = dir.clone();
+            let spawned = std::thread::Builder::new()
+                .name("path-suggestions".into())
+                .spawn(move || {
+                    let _ = tx.send(read_entries(&dir));
+                });
+            match spawned {
+                Ok(_) => Listing::Reading(rx),
+                Err(e) => {
+                    log::warn!("Could not read a directory for path suggestions: {e}");
+                    Listing::Read(Vec::new())
+                }
+            }
+        });
+        match listing {
+            Listing::Read(entries) => Some(entries),
+            Listing::Reading(_) => None,
+        }
+    }
+
     /// Entries of the directory the text names up to its last `/`, fuzzily
     /// matched on the part after it; directories first, then by name.
-    fn complete_path(&self, text: &str) -> Vec<CompletionItem> {
+    fn complete_path(&mut self, text: &str) -> Vec<CompletionItem> {
         // `~`, `.` and `..` alone name a directory: list it.
         let (dir_part, name_part) = match text.rfind('/') {
             Some(i) => (text[..=i].to_string(), &text[i + 1..]),
             None => (format!("{text}/"), ""),
         };
-        let Ok(read) = std::fs::read_dir(resolve_typed_path(&dir_part, &self.base_dir)) else {
+        let dir = resolve_typed_path(&dir_part, &self.base_dir);
+        let Some(entries) = self.entries(dir) else {
             return Vec::new();
         };
-        let mut entries: Vec<(String, bool)> = read
-            .filter_map(Result::ok)
-            .map(|entry| {
-                // `Path::is_dir` follows a symlink to a directory.
-                let is_dir = entry.path().is_dir();
-                (entry.file_name().to_string_lossy().into_owned(), is_dir)
-            })
-            .collect();
-        entries.sort_by(|a, b| {
-            b.1.cmp(&a.1)
-                .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
-        });
         let mut query = Query::fuzzy(name_part);
         rank(entries.iter().map(|(name, _)| query.score(name)))
             .into_iter()
@@ -164,8 +219,21 @@ impl Suggest for PathSuggestions {
     }
 
     fn poll(&mut self) -> bool {
+        let mut landed = false;
+        for listing in self.listings.values_mut() {
+            if let Listing::Reading(rx) = listing {
+                match rx.try_recv() {
+                    Ok(entries) => {
+                        *listing = Listing::Read(entries);
+                        landed = true;
+                    }
+                    Err(TryRecvError::Empty) => {}
+                    Err(TryRecvError::Disconnected) => *listing = Listing::Read(Vec::new()),
+                }
+            }
+        }
         let Some(walk) = self.walk.as_ref() else {
-            return false;
+            return landed;
         };
         match walk.try_recv() {
             Ok(files) => {
@@ -173,10 +241,10 @@ impl Suggest for PathSuggestions {
                 self.walk = None;
                 true
             }
-            Err(TryRecvError::Empty) => false,
+            Err(TryRecvError::Empty) => landed,
             Err(TryRecvError::Disconnected) => {
                 self.walk = None;
-                false
+                landed
             }
         }
     }
@@ -219,6 +287,26 @@ mod tests {
         suggestions
     }
 
+    /// Suggestions for a path once its directory is read.
+    fn settled(suggestions: &mut PathSuggestions, text: &str) -> Vec<CompletionItem> {
+        let first = suggestions.suggest(text);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while suggestions
+            .listings
+            .values()
+            .any(|listing| matches!(listing, Listing::Reading(_)))
+        {
+            assert!(std::time::Instant::now() < deadline, "read timed out");
+            suggestions.poll();
+            std::thread::yield_now();
+        }
+        let items = suggestions.suggest(text);
+        if !first.is_empty() {
+            assert_eq!(values(&first), values(&items), "a read directory is kept");
+        }
+        items
+    }
+
     fn values(items: &[CompletionItem]) -> Vec<&str> {
         items.iter().map(|i| i.value.as_str()).collect()
     }
@@ -257,15 +345,22 @@ mod tests {
         let mut suggestions = walked(root, &root.join("docs"));
 
         let absolute = format!("{}/", root.display());
-        let items = suggestions.suggest(&absolute);
+        // A directory is read on a worker: nothing until it is.
+        assert!(suggestions.suggest(&absolute).is_empty());
+        let items = settled(&mut suggestions, &absolute);
         let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
         assert_eq!(labels, ["docs/", "src/", "Cargo.toml"]);
         assert_eq!(items[0].value, format!("{absolute}docs/"));
 
         // Relative to the base directory, keeping the typed form.
-        let items = suggestions.suggest("../sr");
+        let items = settled(&mut suggestions, "../sr");
         assert_eq!(values(&items), ["../src/"]);
+        assert_eq!(values(&settled(&mut suggestions, "./")), ["./guide.md"]);
+
+        // Read once: a file added later is not seen while the prompt is open.
+        std::fs::write(root.join("docs/later.md"), "").unwrap();
         assert_eq!(values(&suggestions.suggest("./")), ["./guide.md"]);
+        assert!(!suggestions.poll());
     }
 
     #[test]
