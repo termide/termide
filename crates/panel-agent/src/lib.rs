@@ -129,6 +129,9 @@ pub(crate) enum BannerHit {
 const MODEL_ACTION: &str = "agent_model";
 /// Status/banner action that switches the connection.
 const CONNECTION_ACTION: &str = "agent_connection";
+/// The card asking when a connection that restarts the session takes over
+/// a run in flight: after it, or now, stopping it.
+const CONNECTION_WHEN_ACTION: &str = "agent_connection_when";
 /// Input action carrying a model id typed by hand.
 const MODEL_INPUT_ACTION: &str = "agent_model_input";
 /// Status chip and context-menu action that opens the permission-mode picker.
@@ -1013,6 +1016,12 @@ pub struct AgentPanel {
     running_connection: Option<String>,
     /// The number the last connection switch was handed over under.
     reconnect_seq: u64,
+    /// A connection the session restarts on once the run in flight is over:
+    /// one the loop cannot move to where it stands (a CLI agent's, or the
+    /// built-in loop's from one).
+    deferred_connection: Option<String>,
+    /// The connection the card asking when to switch is about.
+    connection_ask: Option<String>,
     /// The model from the configuration: the base every session's model is
     /// built on, since the log records only an id and a context window.
     configured_model: ModelSpec,
@@ -1549,6 +1558,8 @@ impl AgentPanel {
             refit_seq: 0,
             running_connection: None,
             reconnect_seq: 0,
+            deferred_connection: None,
+            connection_ask: None,
             configured_model: setup.model,
             agent,
             agent_entry: None,
@@ -2453,6 +2464,13 @@ impl Panel for AgentPanel {
                 if let Some(model) = choice {
                     self.select_acp_model(&model.id);
                 }
+                CommandResult::Handled(true)
+            }
+            PanelCommand::SelectionMade { action, index } if action == CONNECTION_WHEN_ACTION => {
+                if let Some(name) = self.connection_ask.take() {
+                    self.defer_connection(name, index == 1);
+                }
+                self.pending_events.push(PanelEvent::NeedsRedraw);
                 CommandResult::Handled(true)
             }
             PanelCommand::SelectionMade { action, index } if action == CONNECTION_ACTION => {

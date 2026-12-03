@@ -1273,6 +1273,10 @@ pub trait Translation: Send + Sync {
     fn agent_notice_mcp_no_login_fmt(&self, source: &str) -> String;
     /// Agent connection picker: its title.
     fn agent_pick_connection(&self) -> &str;
+    /// Agent card asking when a connection that restarts the session
+    /// takes over a run in flight: its choices.
+    fn agent_connection_after_run(&self) -> &str;
+    fn agent_connection_stop_run(&self) -> &str;
     /// Agent notice: switching to or from a CLI agent is refused mid-session.
     /// Agent notice: a request waits for the provider's model list, the
     /// model being left to it.
@@ -1280,6 +1284,11 @@ pub trait Translation: Send + Sync {
     /// Agent notice: the session now runs on connection `name`.
     fn agent_notice_connection_fmt(&self, name: &str) -> String;
     fn agent_notice_connection_next_step_fmt(&self, name: &str) -> String;
+    /// Agent notice: the connection the session restarts on once the run
+    /// in flight is over.
+    fn agent_notice_connection_after_run_fmt(&self, name: &str) -> String;
+    /// Agent card asking when a connection takes over a run: its title.
+    fn agent_connection_when_title_fmt(&self, name: &str) -> String;
     /// Agent live footer: the request waits for a free slot of its
     /// connection, first in line.
     fn agent_queued(&self) -> &str;

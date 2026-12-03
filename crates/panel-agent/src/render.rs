@@ -429,7 +429,9 @@ impl AgentPanel {
     /// protocol only when it has no name; marked `→` while a run in flight
     /// has not reached the step it moves to it at.
     pub(crate) fn connection_chip(&self) -> String {
-        if self.connection.is_empty() {
+        if let Some(name) = &self.deferred_connection {
+            format!("{PENDING_MARK}{name}")
+        } else if self.connection.is_empty() {
             provider_label(&self.provider_kind).to_string()
         } else if self.running_connection.is_some() {
             format!("{PENDING_MARK}{}", self.connection)

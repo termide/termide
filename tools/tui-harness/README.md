@@ -95,6 +95,9 @@ level picked from the status bar while that task waits on its card, shown
 as `→ other-model` until the next step asks for it),
 `agent-switch-connection-mid-run` (a second connection picked the same way,
 the run not refused, its next step asking that connection's model),
+`agent-switch-connection-after-run` (the Codex stand-in's connection picked
+then: the card asking when, the session going on in Codex once the task is
+over),
 `agent-theme-switch` (the same task's finished
 transcript staying whole through the Themes menu's previews of light and
 dark themes and the one kept), `agent-rule-scopes` (the same task's edit card

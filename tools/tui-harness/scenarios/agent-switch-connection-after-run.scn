@@ -1,0 +1,34 @@
+# A Codex connection picked while the mock model's task waits on its
+# permission card: Codex cannot take over the run, so a card asks when; after
+# the current task, the chip shows it after an arrow until the run is over,
+# and the session then goes on in Codex.
+size 200x36
+config agent-switch-connection-mid-run.toml
+mock-llm
+mock-acp codex agent
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+type "flag critical low-stock items in the reorder report"
+key Enter
+wait "Agent wants to run shell" 20
+click "Connection: local" -1
+wait "codex — Codex" 10
+key Enter
+wait "Switch to codex" 10
+expect "After the current task"
+expect "Stop the task and switch now"
+key Enter
+wait "Connection: → codex"
+expect "connection: codex — after the current task"
+expect "Model: qwen3-coder-30b-a3b"
+snapshot waiting
+# The run goes on to its end on the mock model, then the session restarts
+# in Codex, which is told a recap of it.
+type "1"
+wait "Want me to highlight critical rows" 30
+wait "Connection: codex" 20
+expect "connection: codex"
+snapshot switched

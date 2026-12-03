@@ -1510,7 +1510,11 @@ the cache being lost anyway. The reviewer reads its model from a `ChoiceCell`
 it shares with the loop, so it moves at the same step. Because nothing is
 rebuilt, a paused run and background delegates, which hold the runtime's
 channels, no longer stop the switch. A switch onto or off an external agent
-still rebuilds the runtime.
+still rebuilds the runtime, which a run in flight cannot survive: the panel
+asks whether it waits for the run's end or stops the run, keeps the pick as
+`deferred_connection` (the chip's `→`), and the tick takes it once neither the
+run nor a goal or loop judge is under way, carrying the goal or loop over the
+rebuild.
 
 Steering: Claude Code's and Codex's adapters announce `_meta.steering.supported`
 and take `_session/steering` (`{sessionId, prompt}`, answered `injected`,

@@ -889,6 +889,8 @@ impl Translation for RuntimeTranslation {
         agent_unit_tok_per_sec,
         agent_tool_shell,
         agent_pick_connection,
+        agent_connection_after_run,
+        agent_connection_stop_run,
         agent_delete_this_session,
         agent_fork_this_session,
         agent_notice_model_pending,
@@ -1697,6 +1699,12 @@ impl Translation for RuntimeTranslation {
     }
     fn agent_notice_connection_next_step_fmt(&self, name: &str) -> String {
         self.format("agent_notice_connection_next_step_fmt", &[("name", name)])
+    }
+    fn agent_notice_connection_after_run_fmt(&self, name: &str) -> String {
+        self.format("agent_notice_connection_after_run_fmt", &[("name", name)])
+    }
+    fn agent_connection_when_title_fmt(&self, name: &str) -> String {
+        self.format("agent_connection_when_title_fmt", &[("name", name)])
     }
 
     fn agent_queued_ahead_fmt(&self, ahead: usize) -> String {

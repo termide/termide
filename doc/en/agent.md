@@ -263,8 +263,13 @@ ones after an arrow (`→ cloud`, `→ claude-x`) and the notice says `— from 
 next step`. The new endpoint holds no cache of the conversation, so that step
 reads the whole of it anew. The `auto` reviewer and the side models move with
 it. A paused run, or one whose delegated tasks still run in the background, moves where it stands and
-goes on there. A switch onto or off a CLI agent restarts the session, so it
-still waits for the task and for its background tasks.
+goes on there. A switch onto or off a CLI agent restarts the session, which
+cannot happen in the middle of a task: picked during one, a card asks **After
+the current task** — the chip shows `→ codex` and the session restarts there
+once the task is over, a `/goal` or `/loop` carrying on — or **Stop the task
+and switch now**. `Esc` leaves the connection as it is, and picking the one in
+use drops a switch that waits. Background tasks still hold such a switch back
+until they finish.
 
 For a hosted OpenAI-compatible endpoint, keep `provider = "openai_compatible"` and point
 the connection's `base_url` and `api_key_env` at it, for example OpenAI itself

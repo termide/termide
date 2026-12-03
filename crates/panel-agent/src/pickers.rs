@@ -11,8 +11,9 @@ use termide_core::{InputAction, PanelEvent, SelectAction};
 
 use crate::runtime::spawn_model_list;
 use crate::{
-    AgentPanel, ConnectionChoice, NoticeKind, AGENT_ACTION, MODEL_ACTION, MODEL_INPUT_ACTION,
-    MODE_ACTION, OPTIONS_ACTION, OPTION_VALUE_ACTION, PROMPTS_ACTION, REASONING_ACTION,
+    AgentPanel, ConnectionChoice, NoticeKind, AGENT_ACTION, CONNECTION_WHEN_ACTION, MODEL_ACTION,
+    MODEL_INPUT_ACTION, MODE_ACTION, OPTIONS_ACTION, OPTION_VALUE_ACTION, PROMPTS_ACTION,
+    REASONING_ACTION,
 };
 
 /// Picker prefix: `●` on the current entry, blank otherwise.
@@ -578,6 +579,9 @@ impl AgentPanel {
     /// background moves where it stands.
     pub(crate) fn switch_connection(&mut self, name: &str) -> bool {
         if name == self.connection {
+            // A pick back to the one in use drops a switch waiting for the
+            // run's end.
+            self.deferred_connection = None;
             return true;
         }
         let t = termide_i18n::t();
@@ -596,10 +600,18 @@ impl AgentPanel {
                 .and_then(|profile| profile.backend)
         });
         let in_place = holding && !self.external && backend.is_none();
+        // One that restarts the session cannot take over a run in flight:
+        // asked whether it waits for the run's end or stops the run.
+        if !in_place && self.is_busy() {
+            self.ask_when_to_switch(name);
+            return false;
+        }
         if !in_place && self.rebuild_refused() {
             return false;
         }
         connections.activate(&choice);
+        // Whichever connection the run waited to restart on, this one wins.
+        self.deferred_connection = None;
         let in_run = in_place && self.runtime.is_busy();
         let left = self.connection.clone();
         self.provider = Arc::clone(&choice.provider);
@@ -659,6 +671,65 @@ impl AgentPanel {
             );
         } else if !fresh {
             self.notice(t.agent_notice_connection_fmt(name), NoticeKind::Info);
+        }
+        true
+    }
+
+    /// Ask when connection `name`, which restarts the session, takes over
+    /// the run in flight: once it is over, or now, stopping it.
+    fn ask_when_to_switch(&mut self, name: &str) {
+        let t = termide_i18n::t();
+        self.connection_ask = Some(name.to_string());
+        self.pending_events.push(PanelEvent::ShowSelect {
+            title: t.agent_connection_when_title_fmt(name),
+            options: vec![
+                t.agent_connection_after_run().to_string(),
+                t.agent_connection_stop_run().to_string(),
+            ],
+            on_select: SelectAction::Custom(CONNECTION_WHEN_ACTION.to_string()),
+        });
+    }
+
+    /// Switch to connection `name` once the run in flight is over, stopping
+    /// it first when `stop`; at once when it is already over.
+    pub(crate) fn defer_connection(&mut self, name: String, stop: bool) {
+        if !self.is_busy() {
+            self.switch_connection(&name);
+            return;
+        }
+        if stop {
+            self.deferred_connection = Some(name);
+            self.abort();
+        } else {
+            self.notice(
+                termide_i18n::t().agent_notice_connection_after_run_fmt(&name),
+                NoticeKind::Info,
+            );
+            self.deferred_connection = Some(name);
+        }
+    }
+
+    /// Take the switch of connection left for the run's end, once nothing
+    /// is under way: the run, and a `/goal` or `/loop` judging it. A goal
+    /// or loop carries on on the new connection.
+    pub(crate) fn apply_deferred_connection(&mut self) -> bool {
+        let judging = self.loop_judging || self.goal_task.as_ref().is_some_and(|t| t.judging);
+        if self.deferred_connection.is_none() || self.is_busy() || judging {
+            return false;
+        }
+        let Some(name) = self.deferred_connection.take() else {
+            return false;
+        };
+        let (goal, task) = (self.goal_task.take(), self.loop_task.take());
+        if self.switch_connection(&name) {
+            // The new agent starts afresh: an early stop needs no restart.
+            self.restart_due = false;
+        }
+        if self.goal_task.is_none() {
+            self.goal_task = goal;
+        }
+        if self.loop_task.is_none() {
+            self.loop_task = task;
         }
         true
     }

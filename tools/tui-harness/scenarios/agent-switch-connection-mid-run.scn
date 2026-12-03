@@ -16,7 +16,8 @@ wait "Agent wants to run shell" 20
 # The Connection chip opens the picker during the run, not a refusal.
 click "Connection: local" -1
 wait "spare — OpenAI Compatible · spare-model" 10
-key Down Enter
+# codex, local, spare: the cursor starts on the first.
+key Down Down Enter
 wait "Connection: → spare"
 expect "Model: → spare-model"
 expect "connection: spare — from the next step"

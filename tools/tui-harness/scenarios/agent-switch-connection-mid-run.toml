@@ -1,7 +1,8 @@
-# The configuration of the agent-switch-connection-mid-run scenario: the
+# The configuration of the agent-switch-connection-mid-run scenarios: the
 # shared config.toml with a second connection on the same mock model, under
 # a model id of its own, so the mock's log (`mock-llm-asked`) tells which
-# connection a call went to. `{mock_llm_port}` is the port of the mock model.
+# connection a call went to, and a Codex one played by the ACP stand-in
+# (`mock-acp codex agent`). `{mock_llm_port}` is the port of the mock model.
 [general]
 language = "en"
 icon_mode = "unicode"
@@ -23,6 +24,9 @@ model = "qwen3-coder-30b-a3b"
 provider = "openai_compatible"
 base_url = "http://127.0.0.1:{mock_llm_port}/v1"
 model = "spare-model"
+
+[ai.connections.codex]
+provider = "codex"
 
 [ai.permissions]
 mode = "configured"

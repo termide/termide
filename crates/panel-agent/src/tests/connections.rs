@@ -609,8 +609,20 @@ fn a_grant_reaches_the_panel_rules_so_it_survives_a_rebuild() {
     );
 }
 
-/// A runtime always in a run, which keeps the connections it is moved to.
-struct Reconnecting(Arc<Mutex<Vec<Reconnect>>>);
+/// A runtime in a run until told otherwise, which keeps the connections it
+/// is moved to and counts the stops asked of it.
+#[derive(Clone, Default)]
+struct Reconnecting {
+    moved: Arc<Mutex<Vec<Reconnect>>>,
+    idle: Arc<std::sync::atomic::AtomicBool>,
+    stops: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Reconnecting {
+    fn end_run(&self) {
+        self.idle.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
 
 impl Backend for Reconnecting {
     fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
@@ -620,9 +632,11 @@ impl Backend for Reconnecting {
     fn queue_lens(&self) -> (usize, usize) {
         (0, 0)
     }
-    fn abort(&self) {}
+    fn abort(&self) {
+        self.stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
     fn is_busy(&self) -> bool {
-        true
+        !self.idle.load(std::sync::atomic::Ordering::SeqCst)
     }
     fn drain(&self) -> Vec<AgentEvent> {
         Vec::new()
@@ -631,7 +645,7 @@ impl Backend for Reconnecting {
         Ok(())
     }
     fn reconnect(&self, reconnect: Reconnect) -> Result<(), PromptError> {
-        self.0.lock().unwrap().push(reconnect);
+        self.moved.lock().unwrap().push(reconnect);
         Ok(())
     }
     fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
@@ -658,8 +672,9 @@ fn a_connection_picked_during_a_run_takes_over_from_the_next_step() {
         command: None,
         images: Vec::new(),
     });
-    let moved = Arc::new(Mutex::new(Vec::new()));
-    panel.runtime = Box::new(Reconnecting(Arc::clone(&moved)));
+    let runtime = Reconnecting::default();
+    let moved = Arc::clone(&runtime.moved);
+    panel.runtime = Box::new(runtime);
     panel.apply(AgentEvent::AgentStart);
 
     assert!(panel.switch_connection("cloud"));
@@ -686,10 +701,11 @@ fn a_connection_picked_during_a_run_takes_over_from_the_next_step() {
     let session = Session::open(panel.session_path().unwrap()).unwrap();
     assert_eq!(session.current_connection(), Some("cloud".to_string()));
 
-    // A CLI agent's connection is refused while the run goes on.
+    // A CLI agent's connection does not take over the run: it asks when.
     assert!(!panel.switch_connection("cli"));
     assert_eq!(panel.connection, "cloud");
     assert!(!panel.external);
+    panel.connection_ask = None;
 
     // The step that takes it up ends the wait.
     panel.apply(AgentEvent::Reconnected { id: 1 });
@@ -733,4 +749,114 @@ fn background_tasks_do_not_hold_back_a_switch_between_built_in_connections() {
     // Onto a CLI agent the session restarts, which the task still holds back.
     assert!(!panel.switch_connection("cli"));
     drop(background);
+}
+
+/// A run in flight on the built-in loop, and a session in the panel.
+fn running_panel(dir: &std::path::Path) -> (AgentPanel, Reconnecting) {
+    let mut panel = connected_panel(dir);
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    let runtime = Reconnecting::default();
+    panel.runtime = Box::new(runtime.clone());
+    panel.apply(AgentEvent::AgentStart);
+    (panel, runtime)
+}
+
+/// The card asking when the switch happens: its title and choices.
+fn when_card(panel: &mut AgentPanel) -> (String, Vec<String>) {
+    let events = std::mem::take(&mut panel.pending_events);
+    events
+        .into_iter()
+        .find_map(|event| match event {
+            PanelEvent::ShowSelect {
+                title,
+                options,
+                on_select: SelectAction::Custom(action),
+            } if action == CONNECTION_WHEN_ACTION => Some((title, options)),
+            _ => None,
+        })
+        .expect("the card asking when")
+}
+
+/// A connection that restarts the session — a CLI agent's — asks whether it
+/// waits for the run in flight; waiting, it takes over once the run is over.
+#[test]
+fn a_cli_agent_picked_during_a_run_takes_over_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime) = running_panel(dir.path());
+    assert!(!panel.switch_connection("cli"));
+    let (title, options) = when_card(&mut panel);
+    assert_eq!(title, "Switch to cli");
+    assert_eq!(
+        options,
+        ["After the current task", "Stop the task and switch now"]
+    );
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_WHEN_ACTION.to_string(),
+        index: 0,
+    });
+    assert_eq!(panel.connection, "local");
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "→ cli");
+    let said = notices(&panel);
+    assert!(
+        said.iter()
+            .any(|n| n == "connection: cli — after the current task"),
+        "{said:?}"
+    );
+    assert_eq!(runtime.stops.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    // Nothing moves while the run goes on.
+    panel.tick();
+    assert_eq!(panel.connection, "local");
+
+    runtime.end_run();
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+    assert!(panel.external);
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "cli");
+}
+
+/// Stopping the run is the other choice: the switch follows the stop.
+#[test]
+fn a_cli_agent_picked_during_a_run_can_stop_it_and_take_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime) = running_panel(dir.path());
+    assert!(!panel.switch_connection("cli"));
+    when_card(&mut panel);
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_WHEN_ACTION.to_string(),
+        index: 1,
+    });
+    assert_eq!(runtime.stops.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "→ cli");
+    runtime.end_run();
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+    assert!(panel.external);
+}
+
+/// A pick back to the connection in use drops the switch that waited.
+#[test]
+fn a_pick_back_drops_a_switch_waiting_for_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime) = running_panel(dir.path());
+    panel.switch_connection("cli");
+    when_card(&mut panel);
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_WHEN_ACTION.to_string(),
+        index: 0,
+    });
+    assert!(panel.switch_connection("local"));
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "local");
+    runtime.end_run();
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert_eq!(panel.connection, "local");
+    assert!(!panel.external);
 }
