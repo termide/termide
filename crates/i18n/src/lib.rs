@@ -1586,6 +1586,9 @@ pub trait Translation: Send + Sync {
     /// Settings modal: the model choice that leaves the model to the
     /// provider (its first listed; a CLI agent's own default).
     fn settings_ai_model_auto(&self) -> &str;
+    /// Settings modal: the reasoning level choice that leaves it to the CLI
+    /// agent.
+    fn settings_ai_reasoning_auto(&self) -> &str;
     /// Settings modal: what a Claude Code connection runs differently.
     fn settings_ai_connection_hint_claude_code(&self) -> &str;
     /// Settings modal: what a Codex connection runs differently.

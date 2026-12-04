@@ -30,6 +30,11 @@ pub const ACP_PROVIDER: &str = "acp";
 /// offers its models.
 pub const MODEL_OPTION: &str = "model";
 
+/// The key a configured reasoning level goes under among the settings asked
+/// of an external agent: its setting of ACP's `thought_level` category,
+/// whatever id the agent gives it. Never recorded in a session log.
+pub const THOUGHT_LEVEL_OPTION: &str = "\u{0}thought_level";
+
 /// Seconds to wait for an external agent to start when its file names none.
 pub const DEFAULT_TIMEOUT_SECS: u64 = 120;
 

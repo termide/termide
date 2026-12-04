@@ -11,7 +11,7 @@ use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use serde_json::json;
-use termide_agent_core::{choice_wanted, ChoiceOutcome, MODEL_OPTION};
+use termide_agent_core::{choice_wanted, ChoiceOutcome, MODEL_OPTION, THOUGHT_LEVEL_OPTION};
 
 use crate::Shared;
 
@@ -130,7 +130,18 @@ impl Shared {
                 // The model first: the settings offered can change with it,
                 // and each is judged by what the agent states after it.
                 choices.sort_by_key(|(id, _)| id != MODEL_OPTION);
-                for (id, value) in choices {
+                for (id, value) in choices.clone() {
+                    let id = if id == THOUGHT_LEVEL_OPTION {
+                        // The connection's level: once the model is set, the
+                        // agent's reasoning setting, unless the session
+                        // picked its own.
+                        match self.thought_level_option() {
+                            Some(real) if !choices.iter().any(|(id, _)| *id == real) => real,
+                            _ => continue,
+                        }
+                    } else {
+                        id
+                    };
                     if self.superseded(Some(after)).contains(&id) || !self.wanted(&id, &value) {
                         continue;
                     }
@@ -140,6 +151,17 @@ impl Shared {
                 }
             }
         }
+    }
+
+    /// The id of the agent's reasoning setting (ACP's `thought_level`), as
+    /// it states its settings now.
+    fn thought_level_option(&self) -> Option<String> {
+        self.options
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|option| option.is("thought_level"))
+            .map(|option| option.id.clone())
     }
 
     /// Whether a restored `id` = `value` is offered and not in effect now.

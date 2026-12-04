@@ -49,7 +49,7 @@ provider = "codex"                 # a CLI agent needs nothing else
 ```
 
 A connection carries `provider`, `base_url`, `model`, `api_key_env`,
-`context_window_fallback`, `context_window_limit`, `subagents` (see [Subagents](#subagents)),
+`context_window_fallback`, `context_window_limit`, `reasoning`, `subagents` (see [Subagents](#subagents)),
 `reviewer` (see [Auto mode](#auto-mode)), `max_concurrent_requests`,
 `reasoning_budget` and `app_attribution`; what it leaves out takes that field's default.
 
@@ -315,7 +315,13 @@ agent compacts its conversation at that window, and the panel shows
 `Context:` no larger than it. `model` is
 kept: it is the model **pre-selected** on the agent — applied over ACP once the
 session starts — and at runtime the **Model** chip lists and switches the
-agent's own models. The
+agent's own models. `reasoning` (**Reasoning level** in the modal, under **Model**)
+likewise pre-selects the agent's reasoning level in each new session, as the
+agent names it (Claude Code's `low` … `max`); the modal lists the levels the
+chosen model offers, and empty — **Default — the agent's choice** — leaves the
+agent's own. A level the model does not offer is skipped, a model changed to
+one without it resets the field, and a resumed session keeps the level picked
+in it with the **Reasoning** chip. The
 tool must be installed and signed in first (`npx` on `PATH`); termide does
 not run a sign-in itself, so start Gemini CLI once on its own
 (`npx @google/gemini-cli`) and choose how it signs in.

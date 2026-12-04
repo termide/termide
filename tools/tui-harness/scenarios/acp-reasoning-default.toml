@@ -1,0 +1,16 @@
+# acp-reasoning-default.scn: a Claude Code connection with its own
+# reasoning level.
+[general]
+language = "en"
+icon_mode = "unicode"
+resource_monitor_interval = 60000
+
+[editor]
+show_blame = false
+
+[ai]
+connection = "claude"
+
+[ai.connections.claude]
+provider = "claude_code"
+reasoning = "low"
