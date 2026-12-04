@@ -1192,12 +1192,12 @@ connections of termide's own loop.
 
 Once the conversation has begun, a pick that loses the prompt cache asks
 first: another model, connection or agent has no cache of the conversation,
-so the next request sends all of it again. The card names the switch, and
-its **Switch** row says how many tokens go again; **Cancel** or `Esc` keeps
-what you have. The reasoning level keeps the cache and switches without
-asking, and so does anything picked before the first request. A connection
-that restarts the session in the middle of a task says the same on the card
-asking when to switch.
+so the next request sends all of it again. The card names the switch and
+says, over its **Switch** and **Cancel** buttons, how many tokens go again;
+**Cancel** or `Esc` keeps what you have. The reasoning level keeps the cache
+and switches without asking, and so does anything picked before the first
+request. A connection that restarts the session in the middle of a task says
+the same on the card asking when to switch.
 
 **Context window.** When the endpoint reports a model's window (vLLM and omlx
 report `max_model_len`, OpenRouter `context_length`), the panel always adopts it — at startup and on every

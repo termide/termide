@@ -1045,7 +1045,7 @@ fn confirm_cache_loss(panel: &mut AgentPanel) {
     assert!(
         events.iter().any(|event| matches!(
             event,
-            PanelEvent::ShowSelect { on_select: SelectAction::Custom(action), .. }
+            PanelEvent::ShowChoice { on_select: SelectAction::Custom(action), .. }
                 if action == CACHE_LOSS_ACTION
         )),
         "{events:?}"

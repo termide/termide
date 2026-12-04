@@ -370,6 +370,22 @@ fn raised(panel: &mut AgentPanel, action: &str) -> Option<(String, Vec<String>)>
         })
 }
 
+/// The row of buttons the panel raised for `action`, if any: its title, its
+/// message and its buttons.
+fn raised_choice(panel: &mut AgentPanel, action: &str) -> Option<(String, String, Vec<String>)> {
+    std::mem::take(&mut panel.pending_events)
+        .into_iter()
+        .find_map(|event| match event {
+            PanelEvent::ShowChoice {
+                title,
+                message,
+                buttons,
+                on_select: SelectAction::Custom(on),
+            } if on == action => Some((title, message, buttons)),
+            _ => None,
+        })
+}
+
 fn select(panel: &mut AgentPanel, event: &PanelEvent, index: usize) -> CommandResult {
     let PanelEvent::ShowSelect {
         on_select: SelectAction::Custom(action),

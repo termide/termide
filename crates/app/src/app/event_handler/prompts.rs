@@ -27,6 +27,27 @@ impl App {
             .set_pending_action(pending_action, ActiveModal::Select(Box::new(modal)));
     }
 
+    /// Handle ShowChoice event: a message over a row of buttons, answered
+    /// as a selection is.
+    pub(super) fn event_show_choice(
+        &mut self,
+        title: String,
+        message: String,
+        buttons: Vec<String>,
+        on_select: termide_core::SelectAction,
+    ) {
+        use crate::state::{ActiveModal, PendingAction};
+        use termide_modal::ChoiceModal;
+
+        let termide_core::SelectAction::Custom(action) = on_select;
+        let message = (!message.is_empty()).then_some(message);
+        let modal = ChoiceModal::new(title, message, buttons);
+        self.state.set_pending_action(
+            PendingAction::PanelSelection { action },
+            ActiveModal::Choice(Box::new(modal)),
+        );
+    }
+
     /// Handle ShowInput event - show input modal
     pub(in crate::app) fn event_show_input(
         &mut self,

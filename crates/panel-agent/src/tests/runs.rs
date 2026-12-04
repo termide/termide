@@ -1107,7 +1107,7 @@ fn a_pick_that_loses_the_prompt_cache_asks_first() {
     };
     typed(&mut panel, "early");
     assert_eq!(panel.model.id, "early");
-    assert!(raised(&mut panel, CACHE_LOSS_ACTION).is_none());
+    assert!(raised_choice(&mut panel, CACHE_LOSS_ACTION).is_none());
 
     panel.transcript.push(Item::User {
         text: "go".into(),
@@ -1118,18 +1118,16 @@ fn a_pick_that_loses_the_prompt_cache_asks_first() {
     panel.context_tokens = 12_300;
     typed(&mut panel, "big");
     assert_eq!(panel.model.id, "early", "held for the answer");
-    let (title, options) = raised(&mut panel, CACHE_LOSS_ACTION).expect("the card");
+    let (title, message, buttons) = raised_choice(&mut panel, CACHE_LOSS_ACTION).expect("the card");
     assert_eq!(title, "Switch to big? The prompt cache is lost");
     assert_eq!(
-        options,
-        [
-            format!(
-                "Switch: the next request sends the whole conversation, {} tokens, again",
-                format_tokens(12_300)
-            ),
-            "Cancel".to_string()
-        ]
+        message,
+        format!(
+            "The next request sends the whole conversation, {} tokens, again",
+            format_tokens(12_300)
+        )
     );
+    assert_eq!(buttons, ["Switch", "Cancel"]);
     panel.handle_command(PanelCommand::SelectionMade {
         action: CACHE_LOSS_ACTION.to_string(),
         index: 1,
@@ -1137,14 +1135,14 @@ fn a_pick_that_loses_the_prompt_cache_asks_first() {
     assert_eq!(panel.model.id, "early", "cancelled");
 
     typed(&mut panel, "big");
-    assert!(raised(&mut panel, CACHE_LOSS_ACTION).is_some());
+    assert!(raised_choice(&mut panel, CACHE_LOSS_ACTION).is_some());
     panel.handle_command(PanelCommand::SelectionMade {
         action: CACHE_LOSS_ACTION.to_string(),
         index: 0,
     });
     assert_eq!(panel.model.id, "big");
     assert!(
-        raised(&mut panel, CACHE_LOSS_ACTION).is_none(),
+        raised_choice(&mut panel, CACHE_LOSS_ACTION).is_none(),
         "asked once"
     );
 }

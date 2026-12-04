@@ -784,6 +784,16 @@ pub enum PanelEvent {
         on_select: SelectAction,
     },
 
+    /// Show a message over a row of buttons, for a question with a few short
+    /// answers; the pressed button's index comes back as a selection does,
+    /// [`crate::PanelCommand::SelectionMade`], and `Esc` answers nothing.
+    ShowChoice {
+        title: String,
+        message: String,
+        buttons: Vec<String>,
+        on_select: SelectAction,
+    },
+
     /// Show a list of checkboxes; however it is closed — `Enter`, `Esc`, a
     /// click beside it, a heading button — the keys left checked go back to
     /// the focused panel as [`crate::PanelCommand::ChecklistDone`].

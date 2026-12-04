@@ -262,6 +262,14 @@ impl App {
             } => {
                 self.event_show_select(title, options, on_select);
             }
+            PanelEvent::ShowChoice {
+                title,
+                message,
+                buttons,
+                on_select,
+            } => {
+                self.event_show_choice(title, message, buttons, on_select);
+            }
             PanelEvent::ShowChecklist {
                 title,
                 prompt,

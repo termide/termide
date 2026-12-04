@@ -442,9 +442,12 @@ impl App {
                     // focused panel — the one that raised the prompt — not the
                     // first that happens to handle it, so with several panels of
                     // the same kind open the answer lands where it was asked.
+                    // A list answers with the rows picked, a row of
+                    // buttons (`ShowChoice`) with the one pressed.
                     if let Some(index) = value
                         .get::<Vec<usize>>()
                         .and_then(|picked| picked.first().copied())
+                        .or_else(|| value.get::<usize>().copied())
                     {
                         if let Some(panel) = self.asking_panel_mut() {
                             panel.handle_command(termide_core::PanelCommand::SelectionMade {

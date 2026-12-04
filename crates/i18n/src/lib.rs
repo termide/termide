@@ -830,6 +830,7 @@ pub trait Translation: Send + Sync {
     fn agent_error_stopped(&self) -> &str;
     fn agent_error_unsupported(&self) -> &str;
     fn agent_cache_loss_switch(&self) -> &str;
+    fn agent_cache_loss_resend(&self) -> &str;
     fn agent_cache_loss_cancel(&self) -> &str;
     fn agent_notice_delegates_running_fmt(&self, count: usize) -> String;
     fn agent_notice_no_log_to_name(&self) -> &str;
@@ -1302,7 +1303,7 @@ pub trait Translation: Send + Sync {
     fn agent_failure_auth_cli_fmt(&self, agent: &str, command: &str) -> String;
     /// The card asking before a switch that loses the prompt cache.
     fn agent_cache_loss_fmt(&self, name: &str) -> String;
-    fn agent_cache_loss_switch_tokens_fmt(&self, tokens: &str) -> String;
+    fn agent_cache_loss_resend_tokens_fmt(&self, tokens: &str) -> String;
     /// Agent live footer: the request waits for a free slot of its
     /// connection, first in line.
     fn agent_queued(&self) -> &str;

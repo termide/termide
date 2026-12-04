@@ -834,16 +834,20 @@ impl AgentPanel {
         self.ask_before_cache_loss = false;
         let t = termide_i18n::t();
         let title = self.switch_title(name);
-        // The row that switches says what it costs: the conversation sent
-        // again uncached, its size when known.
-        let switch = if self.context_tokens > 0 {
-            t.agent_cache_loss_switch_tokens_fmt(&format_tokens(self.context_tokens))
+        // The card says what switching costs: the conversation sent again
+        // uncached, its size when known.
+        let message = if self.context_tokens > 0 {
+            t.agent_cache_loss_resend_tokens_fmt(&format_tokens(self.context_tokens))
         } else {
-            t.agent_cache_loss_switch().to_string()
+            t.agent_cache_loss_resend().to_string()
         };
-        self.pending_events.push(PanelEvent::ShowSelect {
+        self.pending_events.push(PanelEvent::ShowChoice {
             title,
-            options: vec![switch, t.agent_cache_loss_cancel().to_string()],
+            message,
+            buttons: vec![
+                t.agent_cache_loss_switch().to_string(),
+                t.agent_cache_loss_cancel().to_string(),
+            ],
             on_select: SelectAction::Custom(CACHE_LOSS_ACTION.to_string()),
         });
         self.cache_loss = Some(change);

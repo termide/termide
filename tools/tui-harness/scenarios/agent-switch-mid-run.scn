@@ -22,6 +22,10 @@ type "other-model"
 key Enter
 # Another model has no cache of the conversation: asked first.
 wait "The prompt cache is lost" 10
+# What switching costs stands over the buttons, which only name the answers.
+expect "The next request sends the whole conversation"
+expect-not "Switch: the next request"
+snapshot cache-card
 key Enter
 wait "Model: → other-model"
 expect "model: other-model — from the next step"
