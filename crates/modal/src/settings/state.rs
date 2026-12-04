@@ -68,6 +68,8 @@ impl SettingsModal {
             confirm: None,
             model_options: Vec::new(),
             models_loading: false,
+            reasoning_options: Vec::new(),
+            reasoning_check: false,
             last_modal_area: None,
             last_sidebar_area: None,
             last_content_area: None,
@@ -86,6 +88,32 @@ impl SettingsModal {
     pub fn set_model_options(&mut self, models: Vec<(String, String)>) {
         self.model_options = models;
         self.models_loading = false;
+    }
+
+    /// Provide the reasoning levels the open connection's CLI agent offers
+    /// for its model, fetched with the models; push them before
+    /// [`Self::set_model_options`], which ends the wait. After a change of
+    /// model, a stored level the new one does not offer is cleared; an
+    /// empty list (none offered, or the agent could not be asked) clears
+    /// nothing.
+    pub fn set_reasoning_options(&mut self, mut levels: Vec<(String, String)>) {
+        // An agent's own "default" entry is what the empty value already
+        // stands for (Claude Code lists one).
+        levels.retain(|(id, _)| id != "default");
+        let check = std::mem::take(&mut self.reasoning_check);
+        if check && !levels.is_empty() {
+            let name = self.connection_edit.as_ref().map(|edit| edit.name.clone());
+            let connection = name.and_then(|name| self.config.ai.connections.get_mut(&name));
+            if let Some(connection) = connection {
+                if !connection.reasoning.is_empty()
+                    && !levels.iter().any(|(id, _)| *id == connection.reasoning)
+                {
+                    connection.reasoning.clear();
+                    self.mark_dirty();
+                }
+            }
+        }
+        self.reasoning_options = levels;
     }
 
     /// The dropdown options for a field of the tab the content shows.

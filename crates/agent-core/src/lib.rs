@@ -60,7 +60,10 @@ pub mod tool;
 pub mod tool_text;
 pub mod usage;
 
-pub use acp::{companion_tools, AcpConfig, AcpFlavor, ACP_PROVIDER, COMPANION_TOOLS, MODEL_OPTION};
+pub use acp::{
+    companion_tools, AcpConfig, AcpFlavor, ACP_PROVIDER, COMPANION_TOOLS, MODEL_OPTION,
+    THOUGHT_LEVEL_OPTION,
+};
 pub use agent::{
     execute_tool, judge_tool_call, panic_is_contained, run_judged_call, unanswered_calls, Agent,
     AgentConfig, AgentEvent, ChainedHooks, ContextNote, Hooks, JudgedCall, Judgment, NoHooks,

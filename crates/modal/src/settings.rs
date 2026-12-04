@@ -356,6 +356,14 @@ pub struct SettingsModal {
     /// Whether the open connection's models are on their way: asked for and
     /// not yet in, while the model field shows a spinner.
     pub(super) models_loading: bool,
+    /// The reasoning levels a CLI agent offers for the open connection's
+    /// model, fetched with its models and pushed in with
+    /// [`SettingsModal::set_reasoning_options`]; empty for an endpoint or an
+    /// agent that offers none. Each is its id and the name it shows.
+    pub(super) reasoning_options: Vec<(String, String)>,
+    /// The model changed: once its levels are in, a stored level it does
+    /// not offer goes back to the agent's default.
+    pub(super) reasoning_check: bool,
 
     // --- Area caches (for mouse hit-testing) ---
     last_modal_area: Option<Rect>,

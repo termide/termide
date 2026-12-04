@@ -2,7 +2,7 @@ use super::*;
 use std::io::pipe;
 use termide_agent_core::{
     permission_channel, ChecklistItem, ChecklistStatus, ForkSource, PermissionAnswer,
-    PermissionEnvelope, PermissionRules,
+    PermissionEnvelope, PermissionRules, THOUGHT_LEVEL_OPTION,
 };
 
 /// `fs/read_text_file` serves a range of a file without loading it whole
@@ -2537,6 +2537,42 @@ fn choices_reach_the_agent_in_order_and_a_pick_supersedes_the_rest_of_a_restore(
     release.send(()).unwrap();
     assert_eq!(picker.join().unwrap(), Ok(()));
     assert!(runtime.choice_outcomes().is_empty());
+}
+
+/// The connection's reasoning level goes to the agent's setting of the
+/// `thought_level` category, after the model; a level the session picked
+/// wins over it, and one the agent does not offer is not asked for.
+#[test]
+fn the_connections_reasoning_level_goes_to_the_agents_thought_level_setting() {
+    let dir = tempfile::tempdir().unwrap();
+    let (runtime, seen, release) = gated_agent(dir.path());
+    runtime.apply_choices(vec![
+        (THOUGHT_LEVEL_OPTION.to_string(), "high".to_string()),
+        (MODEL_OPTION.to_string(), "m-b".to_string()),
+    ]);
+    assert_eq!(next_seen(&seen), "model=m-b");
+    release.send(()).unwrap();
+    assert_eq!(next_seen(&seen), "effort=high");
+    release.send(()).unwrap();
+    wait_until(&runtime, "the configured level", |r| {
+        r.config_options()[0].current == "high"
+    });
+
+    // The session's own pick wins; the configured level is not asked for.
+    runtime.apply_choices(vec![
+        (THOUGHT_LEVEL_OPTION.to_string(), "mid".to_string()),
+        ("effort".to_string(), "low".to_string()),
+    ]);
+    assert_eq!(next_seen(&seen), "effort=low");
+    release.send(()).unwrap();
+    wait_until(&runtime, "the session's level", |r| {
+        r.config_options()[0].current == "low"
+    });
+
+    // A level the agent does not offer is left alone.
+    runtime.apply_choices(vec![(THOUGHT_LEVEL_OPTION.to_string(), "max".to_string())]);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(seen.try_recv().is_err(), "nothing else was asked");
 }
 
 /// The config options as an agent states them, effort at `effort`.

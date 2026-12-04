@@ -231,6 +231,12 @@ pub struct Connection {
     /// pre-select on its own login.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub model: String,
+    /// A CLI agent's reasoning level to pre-select in each new session, as
+    /// the agent names it (Claude Code's `low` … `max`); empty leaves the
+    /// agent's own. A level the session's model does not offer is skipped,
+    /// and a resumed session keeps the level its log records.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reasoning: String,
     /// Environment variable holding the API key; empty for local servers
     /// and for a key kept in the password vault.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -335,6 +341,7 @@ impl Default for Connection {
             provider: agent_defaults::provider(),
             base_url: agent_defaults::base_url(),
             model: String::new(),
+            reasoning: String::new(),
             api_key_env: String::new(),
             context_window_fallback: None,
             context_window_limit: None,

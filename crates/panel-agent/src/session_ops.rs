@@ -267,6 +267,7 @@ impl AgentPanel {
         self.pending_acp_choices = acp_choices(
             self.external,
             agent_model.or_else(|| preferred_acp_model(&self.model)),
+            &self.connection_settings.reasoning,
             self.session.as_ref(),
         );
         self.refresh_recent_sessions();

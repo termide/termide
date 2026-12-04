@@ -4108,19 +4108,45 @@ fn refresh_adapter(package: &'static str) {
 pub(crate) fn spawn_settings_model_fetch(
     connection: &Connection,
     api_key: Option<String>,
-) -> Option<std::sync::mpsc::Receiver<Result<Vec<termide_agent_core::ModelInfo>, String>>> {
-    let provider: Arc<dyn Provider> = if connection.is_cli() {
+) -> Option<std::sync::mpsc::Receiver<Result<SettingsModels, String>>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    if connection.is_cli() {
+        // A CLI agent offers reasoning levels by model: those of the model
+        // the connection pre-selects come with the list.
         let config = cli_acp_config(connection)?;
         let cwd = std::env::current_dir().unwrap_or_default();
-        Arc::new(AcpProvider::new("settings", config, cwd))
+        let provider = AcpProvider::new("settings", config, cwd);
+        let model = connection.model.clone();
+        std::thread::spawn(move || {
+            let listed = provider
+                .list_models_and_levels(&model)
+                .map(|(models, levels)| SettingsModels {
+                    models,
+                    levels: levels
+                        .into_iter()
+                        .map(|level| (level.id, level.name))
+                        .collect(),
+                });
+            let _ = tx.send(listed);
+        });
     } else {
-        build_provider(connection, api_key)
-    };
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(provider.list_models());
-    });
+        let provider = build_provider(connection, api_key);
+        std::thread::spawn(move || {
+            let listed = provider.list_models().map(|models| SettingsModels {
+                models,
+                levels: Vec::new(),
+            });
+            let _ = tx.send(listed);
+        });
+    }
     Some(rx)
+}
+
+/// What the settings window's connection page lists: the models, and a CLI
+/// agent's reasoning levels for the pre-selected model (`id`, name).
+pub(crate) struct SettingsModels {
+    pub(crate) models: Vec<termide_agent_core::ModelInfo>,
+    pub(crate) levels: Vec<(String, String)>,
 }
 
 /// The provider of connection `name` for a session or a side call: its

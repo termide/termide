@@ -115,6 +115,26 @@ impl AcpProvider {
         }
         Ok(shared)
     }
+
+    /// The models the agent offers on its login, as [`Provider::list_models`]
+    /// lists them, and the reasoning levels (`id`, name) it offers for
+    /// `model`: its own default model for an empty one. No levels when the
+    /// agent offers none, or names no model `model` matches.
+    pub fn list_models_and_levels(
+        &self,
+        model: &str,
+    ) -> Result<(Vec<ModelInfo>, Vec<BackendModel>), String> {
+        let (models, levels) = self.shared()?.list_models(self.flavor, model)?;
+        let models = models
+            .into_iter()
+            .map(|model| ModelInfo {
+                name: (model.name != model.id).then_some(model.name),
+                id: model.id,
+                context_window: None,
+            })
+            .collect();
+        Ok((models, levels))
+    }
 }
 
 impl Provider for AcpProvider {
@@ -195,15 +215,7 @@ impl Provider for AcpProvider {
     }
 
     fn list_models(&self) -> Result<Vec<ModelInfo>, String> {
-        let models = self.shared()?.list_models(self.flavor)?;
-        Ok(models
-            .into_iter()
-            .map(|model| ModelInfo {
-                name: (model.name != model.id).then_some(model.name),
-                id: model.id,
-                context_window: None,
-            })
-            .collect())
+        Ok(self.list_models_and_levels("")?.0)
     }
 }
 
@@ -283,9 +295,15 @@ impl Shared {
         })
     }
 
-    /// The models the agent offers on its login: a session is opened, as
-    /// for a side call, read and closed.
-    fn list_models(&self, flavor: AcpFlavor) -> Result<Vec<BackendModel>, String> {
+    /// The models the agent offers on its login, and the reasoning levels it
+    /// offers for `model` (its own default for an empty one): a session is
+    /// opened, as for a side call, switched to `model` when it names
+    /// another, read and closed.
+    fn list_models(
+        &self,
+        flavor: AcpFlavor,
+        model: &str,
+    ) -> Result<(Vec<BackendModel>, Vec<BackendModel>), String> {
         let mut params = json!({ "cwd": self.cwd, "mcpServers": [] });
         if flavor == AcpFlavor::ClaudeCode {
             params["_meta"] = json!({
@@ -295,8 +313,30 @@ impl Shared {
             });
         }
         let opened = self.request("session/new", params, Duration::from_secs(60))?;
+        let (offered, config_id) = offered_models(&opened);
+        let session_id = opened["sessionId"].as_str();
+        let mut levels = offered_levels(&opened);
+        if !model.trim().is_empty() {
+            levels = match (match_model(model, &offered), session_id, config_id) {
+                // The levels change with the model: a model offered through
+                // a config option is switched to, and the reply tells them.
+                (Some(id), Some(session_id), Some(config_id)) => self
+                    .request(
+                        "session/set_config_option",
+                        json!({ "sessionId": session_id, "configId": config_id, "value": id }),
+                        Duration::from_secs(30),
+                    )
+                    .map(|reply| offered_levels(&reply))
+                    .unwrap_or_else(|error| {
+                        log::warn!("acp {}: cannot switch to {id}: {error}", self.name);
+                        Vec::new()
+                    }),
+                // Not offered, or no option tells what it offers.
+                _ => Vec::new(),
+            };
+        }
         if self.can_close.load(Ordering::Acquire) {
-            if let Some(session_id) = opened["sessionId"].as_str() {
+            if let Some(session_id) = session_id {
                 let _ = self.request(
                     "session/close",
                     json!({ "sessionId": session_id }),
@@ -304,7 +344,7 @@ impl Shared {
                 );
             }
         }
-        Ok(offered_models(&opened).0)
+        Ok((offered, levels))
     }
 
     /// Switch session `session_id` to the model `wanted` names among those
@@ -366,6 +406,19 @@ impl Shared {
             }
         }
     }
+}
+
+/// The reasoning levels a reply's config options offer (ACP's
+/// `thought_level` category), in the agent's order; none without one.
+fn offered_levels(reply: &Value) -> Vec<BackendModel> {
+    reply["configOptions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(option_of)
+        .find(|option| option.is("thought_level"))
+        .map(|option| option.values)
+        .unwrap_or_default()
 }
 
 /// The models a `session/new` result `opened` offers, and the id of the
@@ -626,7 +679,22 @@ mod tests {
                             { "id": "model", "category": "model", "type": "select",
                               "currentValue": "default", "options": [
                                 { "value": "default", "name": "Default" },
-                                { "value": "claude-haiku-4-5", "name": "Haiku" } ] } ] })
+                                { "value": "claude-haiku-4-5", "name": "Haiku" } ] },
+                            { "id": "effort", "category": "thought_level", "type": "select",
+                              "currentValue": "default", "options": [
+                                { "value": "default", "name": "Default" },
+                                { "value": "low", "name": "Low" },
+                                { "value": "max", "name": "Max" } ] } ] })
+                    }
+                    // Haiku reasons at fewer levels.
+                    Some("session/set_config_option")
+                        if message["params"]["value"] == "claude-haiku-4-5" =>
+                    {
+                        json!({ "configOptions": [
+                            { "id": "effort", "category": "thought_level", "type": "select",
+                              "currentValue": "default", "options": [
+                                { "value": "default", "name": "Default" },
+                                { "value": "low", "name": "Low" } ] } ] })
                     }
                     Some("session/prompt") => {
                         // Answered from a thread of its own, after a pause.
@@ -729,6 +797,43 @@ mod tests {
             seen[1]["params"]["_meta"]["claudeCode"]["options"]["tools"],
             json!([])
         );
+    }
+
+    #[test]
+    fn the_reasoning_levels_come_with_the_models_for_the_model_named() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let for_connect = Arc::clone(&seen);
+        let provider = AcpProvider::with_connector(
+            AcpFlavor::ClaudeCode,
+            Duration::from_secs(5),
+            Box::new(move || Ok(reviewer_agent(&for_connect))),
+        );
+        let ids = |levels: &[BackendModel]| -> Vec<String> {
+            levels.iter().map(|level| level.id.clone()).collect()
+        };
+        // No model named: the agent's own model's levels, nothing switched.
+        let (models, levels) = provider.list_models_and_levels("").unwrap();
+        assert_eq!(models.len(), 2);
+        assert_eq!(ids(&levels), ["default", "low", "max"]);
+        assert_eq!(levels[2].name, "Max");
+        // A model named: the session is switched to it, its levels told.
+        let (_, levels) = provider.list_models_and_levels("haiku").unwrap();
+        assert_eq!(ids(&levels), ["default", "low"]);
+        // A model the agent does not offer has no levels to tell.
+        let (_, levels) = provider.list_models_and_levels("gpt-9").unwrap();
+        assert!(levels.is_empty());
+        let seen = seen.lock().unwrap();
+        let switches: Vec<&Value> = seen
+            .iter()
+            .filter(|m| m["method"] == "session/set_config_option")
+            .map(|m| &m["params"]["value"])
+            .collect();
+        assert_eq!(switches, [&json!("claude-haiku-4-5")]);
+        let closed = seen
+            .iter()
+            .filter(|m| m["method"] == "session/close")
+            .count();
+        assert_eq!(closed, 3, "each listing closes its session");
     }
 
     fn ask(provider: &AcpProvider, model: &str) -> AssistantMessage {

@@ -1538,8 +1538,12 @@ impl AgentPanel {
         // adopt the active model's real `max_model_len`; the configured window
         // is only a fallback (an external agent has no such endpoint).
         let context_probe = (!external).then(|| spawn_model_list(Arc::clone(&setup.provider)));
-        let pending_acp_choices =
-            acp_choices(external, preferred_acp_model(&model), session.as_ref());
+        let pending_acp_choices = acp_choices(
+            external,
+            preferred_acp_model(&model),
+            &setup.connection_settings.reasoning,
+            session.as_ref(),
+        );
         setup.catalog.set_mode(mode.get());
         let mut panel = Self {
             runtime,

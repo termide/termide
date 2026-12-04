@@ -1010,6 +1010,7 @@ settings_ai_add_connection = "+ เพิ่มการเชื่อมต่
 settings_ai_delete_connection = "ลบการเชื่อมต่อ"
 settings_ai_connection_back = "กลับไปที่รายการ"
 settings_ai_model_auto = "อัตโนมัติ — ตามผู้ให้บริการ"
+settings_ai_reasoning_auto = "ค่าเริ่มต้น — ตามเอเจนต์"
 settings_ai_connection_hint_claude_code = "Claude Code ให้บริการโมเดลผ่านการลงชื่อเข้าใช้ของตนเอง termide ส่งพรอมต์ระบบและเครื่องมือให้ และตัดสินทุกสิทธิ์เอง ส่วนการตั้งค่า, CLAUDE.md, เครื่องมือ และเซิร์ฟเวอร์ MCP ของ Claude Code จะไม่ถูกใช้ ลูปการสนทนายังเป็นของ Claude Code: บีบอัดบริบทเอง ไม่หยุดระหว่างขั้นตอน ไม่มี prefill หรือการจับเวลาการสร้าง"
 settings_ai_connection_hint_codex = "Codex ให้บริการโมเดลผ่านการลงชื่อเข้าใช้ของตนเอง และใช้พรอมต์ระบบกับเครื่องมือของตนเอง termide แปลงโหมดสิทธิ์เป็นโหมดของ Codex และตัดสินว่า Codex จะถามอะไร ลูปการสนทนายังเป็นของ Codex: บีบอัดบริบทเอง ไม่หยุดระหว่างขั้นตอน ไม่มี prefill หรือการจับเวลาการสร้าง"
 settings_ai_connection_hint_gemini_cli = "Gemini CLI ให้บริการโมเดลผ่านการลงชื่อเข้าใช้ของตนเอง และใช้พรอมต์ระบบกับเครื่องมือของตนเอง termide แปลงโหมดสิทธิ์เป็นโหมดของ Gemini CLI และตัดสินว่า Gemini CLI จะถามอะไร ลูปการสนทนายังเป็นของ Gemini CLI: บีบอัดบริบทเอง ไม่หยุดระหว่างขั้นตอน ไม่มี prefill หรือการจับเวลาการสร้าง"

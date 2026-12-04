@@ -1,0 +1,12 @@
+# A Claude Code connection's `reasoning` level: a new session starts at it
+# rather than the agent's own (the stand-in's is High), asked for after the
+# model, and the status bar's chip shows it.
+config acp-reasoning-default.toml
+mock-acp claude_code agent
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+wait "Reasoning: Low" 20
+snapshot level
+quit

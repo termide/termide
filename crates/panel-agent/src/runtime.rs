@@ -13,7 +13,7 @@ use termide_agent_core::{
     PermissionEnvelope, PermissionHooks, PermissionRules, PersistRule, PlanGuard, PlanPrompt,
     Provider, QuestionEnvelope, Refusals, ReviewerSetup, Session, ShellRunner, SideModels,
     SkillInfo, SuggestionEnvelope, TerminalSessions, Timing, ToolContext, ToolRegistry,
-    MODEL_OPTION,
+    MODEL_OPTION, THOUGHT_LEVEL_OPTION,
 };
 
 use crate::toolset::{Blocked, ToolsetGuard};
@@ -142,10 +142,14 @@ pub(crate) fn preferred_acp_model(model: &ModelSpec) -> Option<String> {
 
 /// The settings to ask an external agent for once it states its own: those
 /// the session picked for it, the `preferred` model first when the session
-/// picked none. Nothing for the built-in loop.
+/// picked none, and the connection's `reasoning` level, under
+/// [`THOUGHT_LEVEL_OPTION`], which a level the session picked wins over
+/// once the agent tells which of its settings that is. Nothing for the
+/// built-in loop.
 pub(crate) fn acp_choices(
     external: bool,
     preferred: Option<String>,
+    reasoning: &str,
     session: Option<&Session>,
 ) -> Vec<(String, String)> {
     if !external {
@@ -156,6 +160,10 @@ pub(crate) fn acp_choices(
         if !choices.iter().any(|(id, _)| id == MODEL_OPTION) {
             choices.insert(0, (MODEL_OPTION.to_string(), model));
         }
+    }
+    let reasoning = reasoning.trim();
+    if !reasoning.is_empty() {
+        choices.push((THOUGHT_LEVEL_OPTION.to_string(), reasoning.to_string()));
     }
     choices
 }
@@ -582,4 +590,25 @@ pub(crate) fn hms_from_millis(ms: u64) -> String {
 fn persist_hook(persist: &PersistFn) -> PersistRule {
     let persist = Arc::clone(persist);
     Box::new(move |tool, pattern, decision, scope| persist(tool, pattern, decision, scope))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The connection's level goes after the model, under the marker the
+    /// ACP runtime resolves; an empty one asks nothing, the built-in loop nothing.
+    #[test]
+    fn the_connections_reasoning_level_is_asked_of_an_external_agent() {
+        let pair = |id: &str, value: &str| (id.to_string(), value.to_string());
+        assert_eq!(
+            acp_choices(true, Some("opus".into()), " high ", None),
+            [
+                pair(MODEL_OPTION, "opus"),
+                pair(THOUGHT_LEVEL_OPTION, "high")
+            ]
+        );
+        assert_eq!(acp_choices(true, None, "", None), []);
+        assert_eq!(acp_choices(false, Some("opus".into()), "high", None), []);
+    }
 }

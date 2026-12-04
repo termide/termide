@@ -35,6 +35,9 @@ pub(super) const API_KEY: usize = 11;
 pub(super) const APP_ATTRIBUTION: usize = 12;
 /// How many tokens one call may spend reasoning; 0 for no bound.
 pub(super) const REASONING_BUDGET: usize = 13;
+/// A CLI agent's reasoning level for new sessions: a dropdown of the levels
+/// the agent offers for the chosen model.
+pub(super) const REASONING: usize = 14;
 
 /// The API key dropdown's entries besides the current state, stored as an
 /// empty value.
@@ -142,6 +145,10 @@ pub(super) fn connection_fields() -> Vec<FieldDescriptor> {
         FieldDescriptor {
             label: t.settings_ai_connection_reasoning_budget(),
             field_type: FieldType::Number,
+        },
+        FieldDescriptor {
+            label: t.settings_agent_reasoning(),
+            field_type: FieldType::Enum,
         },
     ]
 }
@@ -271,7 +278,9 @@ impl SettingsModal {
             }
         }
         rows.push(Field(MODEL));
-        if !cli {
+        if cli {
+            rows.push(Field(REASONING));
+        } else {
             rows.push(Field(CONTEXT_WINDOW));
         }
         if self.edited().is_some_and(Connection::takes_context_limit) {
@@ -329,6 +338,8 @@ impl SettingsModal {
         self.content_scroll = 0;
         self.field_cursor = self.first_selectable_row();
         self.model_options.clear();
+        self.reasoning_options.clear();
+        self.reasoning_check = false;
         self.request_models();
     }
 
@@ -491,7 +502,45 @@ impl SettingsModal {
             REASONING_BUDGET => connection.reasoning_budget.to_string(),
             REVIEWER => self.reviewer_label(&connection.reviewer),
             APP_ATTRIBUTION => bool_str(connection.app_attribution),
+            REASONING => {
+                let level = self.reasoning_label(&connection.reasoning);
+                if self.models_loading {
+                    format!("{} {level}", termide_config::constants::spinner_frame())
+                } else {
+                    level
+                }
+            }
             _ => String::new(),
+        }
+    }
+
+    /// How reasoning level `value` reads: the agent's own name for it, or
+    /// for an empty one the agent's default.
+    fn reasoning_label(&self, value: &str) -> String {
+        if value.is_empty() {
+            return i18n::t().settings_ai_reasoning_auto().to_string();
+        }
+        self.reasoning_options
+            .iter()
+            .find(|(id, _)| id == value)
+            .map_or_else(|| value.to_string(), |(_, name)| name.clone())
+    }
+
+    /// The reasoning dropdown: the agent's default first, then the levels it
+    /// offers for the chosen model, with the stored one kept present.
+    fn reasoning_enum_options(&self, current: &str) -> EnumOptions {
+        let mut values: Vec<String> = std::iter::once(String::new())
+            .chain(self.reasoning_options.iter().map(|(id, _)| id.clone()))
+            .collect();
+        if !values.iter().any(|v| v == current) {
+            values.push(current.to_string());
+        }
+        let labels = values.iter().map(|v| self.reasoning_label(v)).collect();
+        let current = values.iter().position(|v| v == current);
+        EnumOptions {
+            values,
+            labels,
+            current,
         }
     }
 
@@ -590,6 +639,7 @@ impl SettingsModal {
                 })
             }
             MODEL => Some(model_enum_options(&connection.model, &self.model_options)),
+            REASONING => Some(self.reasoning_enum_options(&connection.reasoning)),
             API_KEY => Some(self.api_key_options(connection)),
             REVIEWER => {
                 // Any connection reviews: a CLI agent through its subscription.
@@ -632,9 +682,10 @@ impl SettingsModal {
     pub(super) fn apply_connection_enum(&mut self, index: usize, value: &str) {
         match index {
             PROVIDER => self.set_connection_provider(value),
-            MODEL => {
+            MODEL => self.set_connection_model(value),
+            REASONING => {
                 if let Some(connection) = self.edited_mut() {
-                    connection.model = value.to_string();
+                    connection.reasoning = value.to_string();
                 }
             }
             SUBAGENTS => {
@@ -701,10 +752,31 @@ impl SettingsModal {
             BASE_URL if text.is_empty() => connection.base_url = Connection::default().base_url,
             BASE_URL => connection.base_url = text.to_string(),
             API_KEY_ENV => connection.api_key_env = text.to_string(),
-            MODEL => connection.model = text.to_string(),
+            MODEL => {
+                self.set_connection_model(text);
+                return;
+            }
             _ => {}
         }
         if changes_endpoint {
+            self.request_models();
+        }
+    }
+
+    /// Store the open connection's model. A CLI agent offers reasoning
+    /// levels by model, so its levels are asked for anew, and a stored level
+    /// the new model does not offer goes back to the agent's default once
+    /// they are in.
+    fn set_connection_model(&mut self, model: &str) {
+        let Some(connection) = self.edited_mut() else {
+            return;
+        };
+        if connection.model == model {
+            return;
+        }
+        connection.model = model.to_string();
+        if connection.is_cli() {
+            self.reasoning_check = true;
             self.request_models();
         }
     }
@@ -846,6 +918,8 @@ impl SettingsModal {
             return;
         };
         connection.provider = provider.to_string();
+        // Each agent names its levels its own way.
+        connection.reasoning.clear();
         let cli = connection.is_cli();
         if cli {
             let defaults = Connection::default();
@@ -882,6 +956,8 @@ impl SettingsModal {
             retarget_side(&mut ai.subagents, &name, "");
         }
         self.model_options.clear();
+        self.reasoning_options.clear();
+        self.reasoning_check = false;
         self.request_models();
     }
 
@@ -1448,6 +1524,44 @@ mod tests {
         assert_eq!(modal.connection_value(MODEL), "qwen");
     }
 
+    /// A CLI agent's reasoning level lists its model's levels, falls back to
+    /// the agent's own when the model changes to one without it, and goes
+    /// with a change of agent.
+    #[test]
+    fn a_cli_agents_reasoning_level_follows_its_model() {
+        let mut modal = ai_modal(with_local());
+        modal.open_connection("local".into());
+        assert!(!modal.content_rows().contains(&ContentRow::Field(REASONING)));
+        modal.apply_connection_enum(PROVIDER, "claude_code");
+        let name = modal.open_connection_name().unwrap().to_string();
+        assert!(modal.content_rows().contains(&ContentRow::Field(REASONING)));
+        modal.set_reasoning_options(vec![
+            ("default".into(), "Default".into()),
+            ("low".into(), "Low".into()),
+            ("max".into(), "Max".into()),
+        ]);
+        let options = modal.connection_enum_options(REASONING).unwrap();
+        assert_eq!(options.values, ["", "low", "max"]);
+        assert_eq!(options.current, Some(0));
+        modal.apply_connection_enum(REASONING, "max");
+        assert_eq!(modal.config.ai.connections[&name].reasoning, "max");
+        // Behind the spinner of the models list still on its way.
+        assert!(modal.connection_value(REASONING).ends_with(" Max"));
+        // A model without `max` leaves the level to the agent.
+        modal.apply_connection_enum(MODEL, "haiku");
+        modal.set_reasoning_options(vec![("low".into(), "Low".into())]);
+        assert_eq!(modal.config.ai.connections[&name].reasoning, "");
+        // A list that came back empty keeps the level.
+        modal.apply_connection_enum(REASONING, "low");
+        modal.apply_connection_enum(MODEL, "opus");
+        modal.set_reasoning_options(Vec::new());
+        assert_eq!(modal.config.ai.connections[&name].reasoning, "low");
+        // Another agent names its levels its own way.
+        modal.apply_connection_enum(PROVIDER, "codex");
+        let name = modal.open_connection_name().unwrap().to_string();
+        assert_eq!(modal.config.ai.connections[&name].reasoning, "");
+    }
+
     #[test]
     fn a_cli_agents_window_is_limited_where_it_has_a_setting_for_it() {
         let mut modal = ai_modal(with_local());
@@ -1855,11 +1969,11 @@ mod tests {
         let mut modal = ai_modal(with_local());
         modal.open_connection("local".into());
         let rows = modal.content_rows();
-        // But a CLI agent's window limit, and the identification switch: that
+        // But a CLI agent's window limit and reasoning level, and the identification switch: that
         // one shows only for an endpoint that files usage by app, and `local`
         // keeps no such breakdown (see the switch's own test).
-        for index in
-            (0..connection_fields().len()).filter(|i| *i != CONTEXT_LIMIT && *i != APP_ATTRIBUTION)
+        for index in (0..connection_fields().len())
+            .filter(|i| *i != CONTEXT_LIMIT && *i != APP_ATTRIBUTION && *i != REASONING)
         {
             assert!(rows.contains(&ContentRow::Field(index)), "field {index}");
         }

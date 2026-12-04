@@ -152,9 +152,10 @@ pub struct App {
     /// refreshed automatically (no manual Ctrl+R).
     last_focus_sig: Option<(usize, String)>,
     /// Off-thread `list_models` started when the settings modal opens, polled
-    /// each loop so the AI model field's dropdown fills in once it arrives.
+    /// each loop so the AI model field's dropdown (and a CLI agent's
+    /// reasoning levels) fills in once it arrives.
     settings_model_fetch:
-        Option<std::sync::mpsc::Receiver<Result<Vec<termide_agent_core::ModelInfo>, String>>>,
+        Option<std::sync::mpsc::Receiver<Result<agent_panel::SettingsModels, String>>>,
     /// A change the settings modal made, taken from it right after the event
     /// that made it and saved before the event handling returns.
     settings_save: Option<termide_modal::SettingsSave>,
