@@ -12,12 +12,15 @@ publish = false
 [dependencies]
 # Pure-Rust SQL access. SQLite is bundled (static); Postgres/MySQL speak the
 # wire protocol in Rust; TLS via rustls so static-musl builds keep working.
+# `mysql-rsa` is MySQL's caching_sha2_password full-auth: the password is
+# encrypted with the server's RSA public key (encrypt-only, never decrypt).
 sqlx = { workspace = true, features = [
     "runtime-tokio",
     "tls-rustls-ring",
     "sqlite",
     "postgres",
     "mysql",
+    "mysql-rsa",
 ] }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "macros"] }
 thiserror.workspace = true

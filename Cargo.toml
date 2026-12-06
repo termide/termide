@@ -77,7 +77,7 @@ nix = "0.31"
 image = { version = "0.25", default-features = false }
 zeroize = "1"
 zip = { version = "9.1", default-features = false }
-sqlx = { version = "0.8", default-features = false }
+sqlx = { version = "0.9", default-features = false }
 open = "5"
 percent-encoding = "2"
 webpki-roots = "1"

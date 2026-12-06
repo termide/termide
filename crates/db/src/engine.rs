@@ -5,6 +5,12 @@
 //! identifiers are quoted (never parameterised — they can't be), while every
 //! user-supplied *value* (filter operands, updated values, key values) is
 //! bound as a parameter.
+//!
+//! sqlx 0.9 takes `query()`'s SQL as [`sqlx::SqlSafeStr`]: a literal is
+//! accepted as-is, a runtime-built `String` has to be marked with
+//! [`sqlx::AssertSqlSafe`]. Every built statement here comes from `format!`
+//! over [`quote_ident`]ed identifiers, engine keywords and bind placeholders,
+//! so each is marked once at the call rather than re-audited per backend.
 
 use std::str::FromStr;
 
@@ -187,7 +193,7 @@ pub(crate) async fn columns(pool: &Pool, table: &str) -> Result<Vec<ColumnInfo>,
                 "PRAGMA table_info({})",
                 quote_ident(DbBackend::Sqlite, table)
             );
-            let rows = sqlx::query(&sql).fetch_all(p).await?;
+            let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).fetch_all(p).await?;
             rows.iter()
                 .map(|r| {
                     let name: String = r.try_get("name")?;
@@ -257,7 +263,7 @@ pub(crate) async fn primary_key(pool: &Pool, table: &str) -> Result<Vec<String>,
                 "PRAGMA table_info({})",
                 quote_ident(DbBackend::Sqlite, table)
             );
-            let rows = sqlx::query(&sql).fetch_all(p).await?;
+            let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).fetch_all(p).await?;
             // `pk` is the 1-based position within the key, 0 for other columns.
             let mut keyed = Vec::new();
             for r in &rows {
@@ -380,15 +386,15 @@ pub(crate) async fn update_cell(
     let (sql, binds) = build_update(backend(pool), table, key, column, value, &types);
 
     let affected = match pool {
-        Pool::Sqlite(p) => bind_values!(sqlx::query(&sql), binds)
+        Pool::Sqlite(p) => bind_values!(sqlx::query(sqlx::AssertSqlSafe(sql)), binds)
             .execute(p)
             .await?
             .rows_affected(),
-        Pool::Postgres(p) => bind_values!(sqlx::query(&sql), binds)
+        Pool::Postgres(p) => bind_values!(sqlx::query(sqlx::AssertSqlSafe(sql)), binds)
             .execute(p)
             .await?
             .rows_affected(),
-        Pool::MySql(p) => bind_values!(sqlx::query(&sql), binds)
+        Pool::MySql(p) => bind_values!(sqlx::query(sqlx::AssertSqlSafe(sql)), binds)
             .execute(p)
             .await?
             .rows_affected(),
@@ -455,15 +461,15 @@ pub(crate) async fn count_rows(
         where_sql
     );
     let n = match pool {
-        Pool::Sqlite(p) => bind_values!(sqlx::query(&sql), binds)
+        Pool::Sqlite(p) => bind_values!(sqlx::query(sqlx::AssertSqlSafe(sql)), binds)
             .fetch_one(p)
             .await?
             .try_get::<i64, _>(0)?,
-        Pool::Postgres(p) => bind_values!(sqlx::query(&sql), binds)
+        Pool::Postgres(p) => bind_values!(sqlx::query(sqlx::AssertSqlSafe(sql)), binds)
             .fetch_one(p)
             .await?
             .try_get::<i64, _>(0)?,
-        Pool::MySql(p) => bind_values!(sqlx::query(&sql), binds)
+        Pool::MySql(p) => bind_values!(sqlx::query(sqlx::AssertSqlSafe(sql)), binds)
             .fetch_one(p)
             .await?
             .try_get::<i64, _>(0)?,
@@ -496,9 +502,21 @@ pub(crate) async fn fetch_page(pool: &Pool, req: &PageRequest) -> Result<Page, D
     );
 
     let mut page = match pool {
-        Pool::Sqlite(p) => page_from(bind_values!(sqlx::query(&sql), binds).fetch_all(p).await?),
-        Pool::Postgres(p) => page_from(bind_values!(sqlx::query(&sql), binds).fetch_all(p).await?),
-        Pool::MySql(p) => page_from(bind_values!(sqlx::query(&sql), binds).fetch_all(p).await?),
+        Pool::Sqlite(p) => page_from(
+            bind_values!(sqlx::query(sqlx::AssertSqlSafe(sql)), binds)
+                .fetch_all(p)
+                .await?,
+        ),
+        Pool::Postgres(p) => page_from(
+            bind_values!(sqlx::query(sqlx::AssertSqlSafe(sql)), binds)
+                .fetch_all(p)
+                .await?,
+        ),
+        Pool::MySql(p) => page_from(
+            bind_values!(sqlx::query(sqlx::AssertSqlSafe(sql)), binds)
+                .fetch_all(p)
+                .await?,
+        ),
     };
     page.offset = req.offset;
     page.has_more = page.rows.len() as u64 > limit;
