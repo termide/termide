@@ -40,24 +40,6 @@ version = 2
 # side. `cargo update` periodically moves off yanked versions.
 yanked = "warn"
 ignore = [
-    # RUSTSEC-2023-0071 — Marvin Attack: timing sidechannel in
-    # `rsa` for RSA key decryption. One version left in the tree,
-    # `rsa 0.10.0-rc.18`, flagged as `=0.10.0-rc.18`: the 0.10 series
-    # carries the constant-time fix (crypto-bigint, draft-irtf-cfrg
-    # guidance), so what remains is that the fix has no stable release
-    # yet. Two paths, both clients:
-    # - `rsa 0.10-rc` ← `russh` ← VFS SFTP client. Termide is the SFTP
-    #   *client*, never a server, so an attacker has no opportunity to
-    #   feed crafted ciphertext and measure timing on our process.
-    # - `rsa 0.10-rc` ← `sqlx-mysql` ← termide-db. MySQL's
-    #   `caching_sha2_password`/`sha256_password` only *encrypt* the
-    #   password with the server's public key; no private-key operation
-    #   runs, so there is nothing to time. (sqlx 0.8 pulled `rsa 0.9`
-    #   here, the version GitHub's Dependabot alert named; 0.9 moved to
-    #   the same 0.10-rc as russh, and its RSA login is now the
-    #   explicit `mysql-rsa` feature.)
-    # Re-evaluate when rsa ships 0.10.0 stable, or russh moves off it.
-    "RUSTSEC-2023-0071",
     # RUSTSEC-2026-0543 — `chrono` unmaintained; no vulnerability is
     # reported. `russh-sftp` and `suppaftp` (the VFS's SFTP and FTP
     # clients) depend on it, so dropping our own uses would not take it
