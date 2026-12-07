@@ -860,6 +860,64 @@ fn background_tasks_do_not_hold_back_a_switch_between_built_in_connections() {
     drop(background);
 }
 
+/// A pause holding a task handed over in the background is left whole by a
+/// switch onto a CLI agent, which the task holds back: the run stays paused
+/// and the task stays held.
+#[test]
+fn a_held_background_task_keeps_the_pause_from_a_cli_agent_switch() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut panel = connected_panel(dir.path());
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    let background = crate::live::register(crate::live::LiveTask {
+        panel: Some(panel.panel_id()),
+        call: "call-bg-held",
+        from: "default",
+        agent: "search",
+        task: "find the loader",
+        session: None,
+        background: true,
+        in_panel: false,
+    });
+    panel.apply(AgentEvent::AgentStart);
+    crate::live::pause_all(panel.panel_id());
+    panel.apply(AgentEvent::Paused);
+    panel.apply(AgentEvent::AgentEnd);
+    assert!(!panel.switch_connection("cli"));
+    assert_eq!(panel.connection, "local");
+    assert!(panel.paused);
+    assert!(panel.pause_start.is_some());
+    assert!(crate::live::is_paused(panel.panel_id(), "call-bg-held"));
+    drop(background);
+}
+
+/// A CLI agent picked while a pause is asked for, to take over after the
+/// run: the run ends at the pause, and the switch keeps it.
+#[test]
+fn a_switch_waiting_for_the_run_keeps_the_pause_it_ends_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime) = running_panel(dir.path());
+    assert!(!panel.switch_connection("cli"));
+    when_card(&mut panel);
+    panel.handle_command(PanelCommand::SelectionMade {
+        action: CONNECTION_WHEN_ACTION.to_string(),
+        index: 0,
+    });
+    panel.apply(AgentEvent::Paused);
+    runtime.end_run();
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+    assert!(panel.external);
+    assert!(panel.paused);
+    assert_eq!(panel.restored, Some(unfinished::Restored::Prompt));
+    assert!(panel.pause_start.is_some());
+}
+
 /// A run in flight on the built-in loop, and a session in the panel.
 fn running_panel(dir: &std::path::Path) -> (AgentPanel, Reconnecting) {
     let mut panel = connected_panel(dir);
