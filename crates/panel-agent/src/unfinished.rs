@@ -585,7 +585,7 @@ impl AgentPanel {
     /// Close the restored transcript with the run's line, as a run that
     /// ended would have left it: `‖` for a pause, `✻ … cut off` for a run
     /// cut off, with how long it ran and when it stopped.
-    fn mark_run_end(&mut self, mark: RunMark) {
+    pub(crate) fn mark_run_end(&mut self, mark: RunMark) {
         let elapsed = u32::try_from(mark.stopped.saturating_sub(mark.started)).unwrap_or(u32::MAX);
         let paused = mark.state == LastRun::Paused;
         self.transcript.push(Item::RunEnd {

@@ -892,7 +892,7 @@ impl Transcript {
     /// Returns whether the shown line changed (it shows whole seconds, so a
     /// redraw a second is enough).
     pub fn set_pause_length(&mut self, ms: u32) -> bool {
-        let Some(index) = self.items.len().checked_sub(1) else {
+        let Some(index) = self.live_pause() else {
             return false;
         };
         let Item::RunEnd {
@@ -915,7 +915,7 @@ impl Transcript {
     /// End the pause the transcript ends on at `ms` long: its line keeps that
     /// length and rests, dimmed.
     pub fn finish_pause(&mut self, ms: u32) {
-        let Some(index) = self.items.len().checked_sub(1) else {
+        let Some(index) = self.live_pause() else {
             return;
         };
         if let Item::RunEnd {
@@ -933,11 +933,19 @@ impl Transcript {
     /// Whether flattened line `line` shows the pause the transcript ends on.
     #[must_use]
     pub fn is_live_pause_line(&self, line: usize) -> bool {
-        let last = self.items.len().checked_sub(1);
-        last.is_some_and(|last| {
-            self.item_at_line(line) == Some(last)
-                && matches!(self.items[last], Item::RunEnd { live: true, .. })
-        })
+        self.live_pause()
+            .is_some_and(|index| self.item_at_line(line) == Some(index))
+    }
+
+    /// The pause line the transcript ends on while the pause lasts: past
+    /// the notices said during it — a switch of model, connection or agent —,
+    /// which leave the pause standing.
+    fn live_pause(&self) -> Option<usize> {
+        let index = self
+            .items
+            .iter()
+            .rposition(|item| !matches!(item, Item::Notice { .. }))?;
+        matches!(self.items[index], Item::RunEnd { live: true, .. }).then_some(index)
     }
 
     /// Flip whether item `index` shows its detail. A small block has no detail

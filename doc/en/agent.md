@@ -268,7 +268,10 @@ cannot happen in the middle of a task: picked during one, a card asks **After
 the current task** — the chip shows `→ codex` and the session restarts there
 once the task is over, a `/goal` or `/loop` carrying on — or **Stop the task
 and switch now**. `Esc` leaves the connection as it is, and picking the one in
-use drops a switch that waits. Background tasks still hold such a switch back
+use drops a switch that waits. A paused run outlives the restart: the pause
+stands and goes on counting, a `/goal` or `/loop` with it, and `/continue`
+carries the run on with the new agent — a CLI agent is told to go on, and
+termide's own loop resumes it where it stopped. Background tasks still hold such a switch back
 until they finish.
 
 For a hosted OpenAI-compatible endpoint, keep `provider = "openai_compatible"` and point

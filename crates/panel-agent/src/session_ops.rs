@@ -18,11 +18,22 @@ use crate::runtime::{
     spawn_runtime, start_session, Spawned,
 };
 use crate::toolset::served_skills;
+use crate::unfinished::Restored;
 use crate::{
     format_tokens, shorten_path, truncate_title, AgentPanel, Item, NoticeKind, COMPACT_COMMAND,
     DELETE_RECENT_ACTION, DELETE_SESSION_ACTION, FORK_COMMANDS_GRACE, FORK_SESSION_ACTION,
     RENAME_RECENT_ACTION,
 };
+
+/// The pause a rebuild on the same session carries over to the new agent.
+struct CarriedPause {
+    /// How a pause taken up from the log was to go on, if it was one.
+    restored: Option<Restored>,
+    /// When the pause began, while its line ticks.
+    since: Option<std::time::Instant>,
+    /// The paused run's start, so its clock goes on from the request.
+    run_start: Option<std::time::Instant>,
+}
 
 /// Delete a session the panel is leaving when it holds no conversation, so
 /// empty sessions do not clutter the list or the disk. A session with any
@@ -232,8 +243,9 @@ impl AgentPanel {
         self.retry_wait = None;
         self.retry_attempts = 0;
         self.retry_ready = false;
-        // A paused run belonged to the runtime just dropped: it cannot be
-        // resumed, so the pause and the loop or goal it was part of end here.
+        // A paused run belonged to the runtime just dropped: the pause and the
+        // loop or goal it was part of end here, unless a rebuild on the same
+        // session carries them over ([`Self::rebuild_keeping_prompt`]).
         self.paused = false;
         self.run_paused = false;
         self.pause_start = None;
@@ -314,7 +326,14 @@ impl AgentPanel {
         let held = self.pending.take();
         let (wait, attempts, ready) = (self.retry_wait, self.retry_attempts, self.retry_ready);
         let waiting = matches!(held, Some(Pending::Failure { .. })) || wait.is_some();
-        let (goal, task) = if waiting {
+        // A paused run moves to the new agent where it stands, as a reopen
+        // takes it up from the log: `/continue` carries it on there.
+        let pause = self.paused.then_some(CarriedPause {
+            restored: self.restored,
+            since: self.pause_start,
+            run_start: self.run_start,
+        });
+        let (goal, task) = if waiting || pause.is_some() {
             (self.goal_task.take(), self.loop_task.take())
         } else {
             (None, None)
@@ -328,8 +347,13 @@ impl AgentPanel {
         self.paste_seq = paste_seq;
         if rebuilt && waiting {
             self.pending = held;
+        }
+        if rebuilt && (waiting || pause.is_some()) {
             self.goal_task = goal;
             self.loop_task = task;
+        }
+        if let Some(pause) = pause.filter(|_| rebuilt) {
+            self.carry_pause(pause);
         }
         if rebuilt {
             self.retry_wait = wait;
@@ -337,6 +361,28 @@ impl AgentPanel {
             self.retry_ready = ready;
         }
         rebuilt
+    }
+
+    /// Take up on the rebuilt agent the pause the dropped one stood at: its
+    /// line back at the transcript's end — ticking on from when it began if
+    /// it was ticking —, and `/continue` resuming the run on the built-in
+    /// loop or telling an external agent to carry on.
+    fn carry_pause(&mut self, pause: CarriedPause) {
+        let restored = match pause.restored {
+            Some(Restored::Autorun) => Restored::Autorun,
+            _ if self.runtime.can_pause() => Restored::Resume,
+            _ => Restored::Prompt,
+        };
+        if pause.since.is_some() {
+            self.transcript.end_run(0, "", true, true);
+            self.pause_start = pause.since;
+            self.run_paused = true;
+        } else if let Some(mark) = self.session.as_ref().and_then(Session::unfinished_run) {
+            self.mark_run_end(mark);
+        }
+        self.run_start = pause.run_start;
+        self.paused = true;
+        self.restored = Some(restored);
     }
 
     /// Re-read the sessions the welcome banner offers, the cursor back on the

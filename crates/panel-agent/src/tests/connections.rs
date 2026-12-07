@@ -202,6 +202,62 @@ fn a_cli_agent_connection_is_taken_on_mid_conversation_and_left_again() {
     assert_eq!(panel.reviewer.spent.take().input, 9);
 }
 
+/// A paused run is not given up by a switch onto or off a CLI agent, which
+/// restarts the session: the pause stands, ticking on, and `/continue`
+/// carries the run on with whoever now answers.
+#[test]
+fn a_paused_run_keeps_its_pause_across_a_cli_agent_switch() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut panel = connected_panel(dir.path());
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    panel.apply(AgentEvent::AgentStart);
+    let start = panel.run_start;
+    panel.apply(AgentEvent::Paused);
+    panel.apply(AgentEvent::AgentEnd);
+    let since = panel.pause_start.expect("the pause ticks");
+    let paused_line = |panel: &AgentPanel| {
+        // The switch's notice follows the pause, which stands above it.
+        matches!(
+            panel
+                .transcript
+                .items()
+                .iter()
+                .rfind(|item| !matches!(item, Item::Notice { .. })),
+            Some(Item::RunEnd {
+                paused: true,
+                live: true,
+                ..
+            })
+        )
+    };
+
+    // Onto the CLI agent: told to carry on at `/continue`.
+    assert!(panel.switch_connection("cli"));
+    assert!(panel.external);
+    assert!(panel.paused);
+    assert_eq!(panel.restored, Some(unfinished::Restored::Prompt));
+    assert_eq!(panel.pause_start, Some(since));
+    assert_eq!(panel.run_start, start);
+    assert!(paused_line(&panel));
+    assert_eq!(
+        panel.run_buttons(),
+        vec![RunButton::Continue, RunButton::Stop]
+    );
+
+    // Back on the built-in loop: the run resumes there.
+    assert!(panel.switch_connection("local"));
+    assert!(!panel.external);
+    assert!(panel.paused);
+    assert_eq!(panel.restored, Some(unfinished::Restored::Resume));
+    assert_eq!(panel.pause_start, Some(since));
+    assert!(paused_line(&panel));
+}
+
 #[test]
 fn the_toolset_guard_refuses_what_is_switched_off_in_context() {
     let blocked: Blocked = Arc::new(RwLock::new(
