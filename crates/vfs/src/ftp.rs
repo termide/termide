@@ -162,24 +162,7 @@ impl FtpProvider {
 
     /// Parse FTP LIST line into VfsEntry.
     fn parse_list_line(line: &str, parent_path: &VfsPath) -> Option<VfsEntry> {
-        // FTP LIST output varies by server, but common format is Unix-like:
-        // drwxr-xr-x  2 user group  4096 Jan 01 12:00 dirname
-        // -rw-r--r--  1 user group 12345 Jan 01 12:00 filename
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        if parts.len() < 9 {
-            return None;
-        }
-
-        let perms = parts[0];
-        let size: u64 = parts[4].parse().unwrap_or(0);
-        let file_type = if perms.starts_with('d') {
-            VfsFileType::Directory
-        } else if perms.starts_with('l') {
-            VfsFileType::Symlink
-        } else {
-            VfsFileType::File
-        };
-        let name = list_line_name(line, file_type)?;
+        let (file_type, size, name) = list_line_entry(line)?;
 
         // Skip . and ..
         if name == "." || name == ".." {
@@ -710,10 +693,31 @@ impl VfsProvider for FtpProvider {
         })
     }
 
+    /// FTP has no recursive delete, so the tree is walked: a directory's
+    /// listing first, its entries depth-first, then the directory itself.
+    /// The path is looked up as `symlink_metadata` does, so a link to a
+    /// directory is removed as a link and its target kept.
     fn delete_recursive(&self, path: &VfsPath) -> VfsOperation<()> {
-        // FTP doesn't support recursive delete natively
-        // Would need to implement by listing and deleting each item
-        self.delete(path)
+        let stream = match self.get_stream() {
+            Ok(s) => s,
+            Err(e) => return VfsOperation::error(e),
+        };
+        let remote_path = match Self::to_remote_path(path) {
+            Ok(p) => p,
+            Err(e) => return VfsOperation::error(e),
+        };
+        // The lookup takes the connection's lock itself, as in `create_file`.
+        let lookup = self.symlink_metadata(path);
+
+        spawn(move || {
+            let is_dir = lookup.recv()?.file_type == VfsFileType::Directory;
+            let mut ftp = lock_ftp(&stream)?;
+            if is_dir {
+                delete_tree(&mut *ftp, &remote_path, 0)
+            } else {
+                TreeOps::remove_file(&mut *ftp, &remote_path)
+            }
+        })
     }
 
     fn rename(&self, from: &VfsPath, to: &VfsPath) -> VfsOperation<()> {
@@ -777,6 +781,81 @@ impl VfsProvider for FtpProvider {
     fn home_dir(&self) -> Option<VfsPath> {
         None
     }
+}
+
+/// The calls a recursive delete makes, apart so the walk can be tested
+/// without a server.
+trait TreeOps {
+    fn remove_file(&mut self, path: &str) -> VfsResult<()>;
+    fn remove_dir(&mut self, path: &str) -> VfsResult<()>;
+    /// The `LIST` lines of the directory `dir`.
+    fn list(&mut self, dir: &str) -> VfsResult<Vec<String>>;
+}
+
+impl TreeOps for RustlsFtpStream {
+    fn remove_file(&mut self, path: &str) -> VfsResult<()> {
+        self.rm(path)
+            .map_err(|e| VfsError::Ftp(format!("dele {path}: {e}")))
+    }
+
+    fn remove_dir(&mut self, path: &str) -> VfsResult<()> {
+        self.rmdir(path)
+            .map_err(|e| VfsError::Ftp(format!("rmd {path}: {e}")))
+    }
+
+    fn list(&mut self, dir: &str) -> VfsResult<Vec<String>> {
+        // As `list_dir`: some servers take no path with spaces after LIST.
+        self.cwd(dir)
+            .map_err(|e| VfsError::Ftp(format!("cwd to {dir}: {e}")))?;
+        RustlsFtpStream::list(self, None).map_err(|e| VfsError::Ftp(format!("list {dir}: {e}")))
+    }
+}
+
+/// Delete the directory `dir` with everything under it, children first.
+/// Only what the listing marks as a directory is descended into; a link
+/// is removed as a link.
+fn delete_tree(ops: &mut impl TreeOps, dir: &str, depth: usize) -> VfsResult<()> {
+    if depth > crate::MAX_RECURSION_DEPTH {
+        return Err(VfsError::RemoteError {
+            message: format!("{dir}: nested too deep to delete"),
+        });
+    }
+    for line in ops.list(dir)? {
+        let Some((file_type, _, name)) = list_line_entry(&line) else {
+            continue;
+        };
+        if name == "." || name == ".." {
+            continue;
+        }
+        let child = format!("{}/{name}", dir.trim_end_matches('/'));
+        if file_type == VfsFileType::Directory {
+            delete_tree(ops, &child, depth + 1)?;
+        } else {
+            ops.remove_file(&child)?;
+        }
+    }
+    ops.remove_dir(dir)
+}
+
+/// The type, size and name a Unix-style `LIST` line gives, or `None` for
+/// a line of another shape.
+fn list_line_entry(line: &str) -> Option<(VfsFileType, u64, &str)> {
+    // drwxr-xr-x  2 user group  4096 Jan 01 12:00 dirname
+    // -rw-r--r--  1 user group 12345 Jan 01 12:00 filename
+    let parts: Vec<&str> = line.split_whitespace().collect();
+    if parts.len() < 9 {
+        return None;
+    }
+    let perms = parts[0];
+    let size: u64 = parts[4].parse().unwrap_or(0);
+    let file_type = if perms.starts_with('d') {
+        VfsFileType::Directory
+    } else if perms.starts_with('l') {
+        VfsFileType::Symlink
+    } else {
+        VfsFileType::File
+    };
+    Some((file_type, size, list_line_name(line, file_type)?))
 }
 
 /// The name in a Unix-style `LIST` line: everything after the eighth field,
@@ -878,6 +957,60 @@ mod tests {
         });
         assert!(matches!(result, Err(VfsError::Cancelled)), "{result:?}");
         assert_eq!(out.len(), PIECE);
+    }
+
+    /// A server's tree as `LIST` lines per directory; records the calls.
+    #[derive(Default)]
+    struct FakeTree {
+        dirs: std::collections::HashMap<String, Vec<String>>,
+        calls: Vec<String>,
+    }
+
+    impl TreeOps for FakeTree {
+        fn remove_file(&mut self, path: &str) -> VfsResult<()> {
+            self.calls.push(format!("dele {path}"));
+            Ok(())
+        }
+        fn remove_dir(&mut self, path: &str) -> VfsResult<()> {
+            self.calls.push(format!("rmd {path}"));
+            Ok(())
+        }
+        fn list(&mut self, dir: &str) -> VfsResult<Vec<String>> {
+            self.calls.push(format!("list {dir}"));
+            Ok(self.dirs.get(dir).cloned().unwrap_or_default())
+        }
+    }
+
+    #[test]
+    fn a_tree_is_deleted_children_first_and_a_link_is_not_followed() {
+        let line = |kind: &str, name: &str| format!("{kind}rwxr-xr-x 1 u g 4 Jan 01 12:00 {name}");
+        let mut tree = FakeTree::default();
+        tree.dirs.insert(
+            "/srv/x".into(),
+            vec![
+                line("d", "."),
+                line("d", ".."),
+                line("-", "a file"),
+                line("d", "sub"),
+                line("l", "www -> /var/www"),
+            ],
+        );
+        tree.dirs
+            .insert("/srv/x/sub".into(), vec![line("-", "deep.txt")]);
+
+        delete_tree(&mut tree, "/srv/x", 0).unwrap();
+        assert_eq!(
+            tree.calls,
+            [
+                "list /srv/x",
+                "dele /srv/x/a file",
+                "list /srv/x/sub",
+                "dele /srv/x/sub/deep.txt",
+                "rmd /srv/x/sub",
+                "dele /srv/x/www",
+                "rmd /srv/x",
+            ]
+        );
     }
 
     #[test]
