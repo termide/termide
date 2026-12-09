@@ -11,7 +11,6 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use suppaftp::rustls::{ClientConfig, RootCertStore};
 use suppaftp::{RustlsConnector, RustlsFtpStream};
 
 use crate::error::{VfsError, VfsResult};
@@ -447,15 +446,10 @@ impl VfsProvider for FtpProvider {
                             .map_err(suppaftp::FtpError::ConnectionError)
                     });
 
-                // Upgrade to TLS if requested (explicit FTPS / STARTTLS).
-                // Rustls + Mozilla CA bundle from webpki-roots — no system OpenSSL needed.
+                // Upgrade to TLS if requested (explicit FTPS / STARTTLS),
+                // trusting the roots termide's HTTP clients do.
                 if use_tls {
-                    let root_store =
-                        RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-                    let config = ClientConfig::builder()
-                        .with_root_certificates(root_store)
-                        .with_no_client_auth();
-                    let tls_connector = RustlsConnector::from(std::sync::Arc::new(config));
+                    let tls_connector = RustlsConnector::from(termide_http::tls_config());
                     stream = stream.into_secure(tls_connector, &host).map_err(|e| {
                         VfsError::ConnectionFailed(format!("TLS upgrade failed: {}", e))
                     })?;

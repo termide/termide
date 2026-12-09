@@ -15,7 +15,7 @@ This guide is for developers who want to contribute to Termide or understand its
 - **Optional:** Nix with flakes enabled for reproducible builds
 
 Nothing else. The workspace is pure Rust end-to-end — FTPS uses rustls with
-webpki-roots and SFTP uses russh, so there is no OpenSSL or libssh2 to install
+the bundled webpki-roots plus the system trust store, and SFTP uses russh, so there is no OpenSSL or libssh2 to install
 — which is also what makes the fully static musl build possible.
 
 ### Getting the Source Code

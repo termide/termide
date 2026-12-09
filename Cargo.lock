@@ -6165,10 +6165,10 @@ dependencies = [
  "suppaftp",
  "tar",
  "tempfile",
+ "termide-http",
  "thiserror 2.0.18",
  "tokio",
  "url",
- "webpki-roots 1.0.10",
  "windows-sys 0.59.0",
  "zip",
 ]
