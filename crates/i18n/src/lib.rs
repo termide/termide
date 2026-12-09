@@ -7,9 +7,11 @@ use std::sync::RwLock;
 mod detect;
 pub mod loader;
 pub mod runtime;
+mod thread_language;
 
 pub use detect::detect_language;
 pub use loader::{Metadata, PluralRules, TranslationData};
+pub use thread_language::{use_language_on_this_thread, ThreadLanguage};
 
 /// Supported languages with their native names (code, native_name).
 /// Sorted alphabetically by language code.
@@ -2472,6 +2474,9 @@ pub fn set_language(lang: &str) -> anyhow::Result<()> {
 /// atomic load); caches of translated strings can store the value they were
 /// built at and rebuild when it differs.
 pub fn language_generation() -> u64 {
+    if let Some(generation) = thread_language::generation() {
+        return generation;
+    }
     LANGUAGE_GENERATION.load(std::sync::atomic::Ordering::Acquire)
 }
 
@@ -2529,6 +2534,9 @@ pub fn duration(elapsed: std::time::Duration) -> String {
 /// tests, or an early code path), it lazily falls back to English rather than
 /// panicking, so callers never crash on an uninitialized translation system.
 pub fn t() -> &'static dyn Translation {
+    if let Some(t) = thread_language::translation() {
+        return t;
+    }
     if let Ok(guard) = TRANSLATION.read() {
         if let Some(t) = *guard {
             return t;
@@ -2549,6 +2557,9 @@ pub fn t() -> &'static dyn Translation {
 
 /// Get the current language code.
 pub fn current_language() -> String {
+    if let Some(code) = thread_language::code() {
+        return code;
+    }
     CURRENT_LANGUAGE
         .read()
         .map(|guard| guard.clone())

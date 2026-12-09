@@ -182,9 +182,6 @@ mod tests {
 
     #[test]
     fn test_render_deletion_content() {
-        // Initialize i18n for translation functions
-        termide_i18n::init_with_language("en").unwrap();
-
         let theme = create_test_theme();
         let mut buf = Buffer::empty(Rect::new(0, 0, 30, 10));
         let area = Rect::new(0, 0, 30, 10);
@@ -218,9 +215,6 @@ mod tests {
 
     #[test]
     fn test_render_deletion_marker_full() {
-        // Initialize i18n for translation functions
-        termide_i18n::init_with_language("en").unwrap();
-
         let theme = create_test_theme();
         let mut buf = Buffer::empty(Rect::new(0, 0, 30, 10));
         let area = Rect::new(0, 0, 30, 10);

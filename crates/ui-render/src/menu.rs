@@ -530,22 +530,12 @@ mod tests {
     /// rebuilt, so a runtime language switch left it in the old language.
     #[test]
     fn menu_labels_follow_runtime_language_switch() {
-        // This test mutates the process-global translation singleton. Restore
-        // it to English on the way out — via a drop guard so a panicking
-        // assertion below can't leave the global set to "ru" and pollute other
-        // tests in this crate that read `i18n::t()`.
-        struct RestoreLang;
-        impl Drop for RestoreLang {
-            fn drop(&mut self) {
-                let _ = i18n::set_language("en");
-            }
-        }
-        let _restore = RestoreLang;
-
-        i18n::set_language("en").unwrap();
+        // Each language on this thread only, so the tests beside it keep
+        // the process's; the menu cache is shared by every thread all the same.
+        let english = i18n::use_language_on_this_thread("en").unwrap();
         let en = get_menu_items().clone();
 
-        i18n::set_language("ru").unwrap();
+        let russian = i18n::use_language_on_this_thread("ru").unwrap();
         let ru = get_menu_items().clone();
         assert_ne!(en, ru, "menu labels must change with the language");
 
@@ -561,8 +551,9 @@ mod tests {
         }
 
         // Switching back restores the original labels.
-        i18n::set_language("en").unwrap();
+        drop(russian);
         assert_eq!(*get_menu_items(), en);
+        drop(english);
     }
 
     #[test]

@@ -839,7 +839,6 @@ mod tests {
     /// Keys and values are divided by two spaces, as in [`crate::InfoModal`].
     #[test]
     fn keys_are_divided_from_values_by_spaces() {
-        let _ = i18n::init();
         let mut modal = InfoActionModal::new(
             "Info",
             vec![("Size".into(), "4 KB".into())],

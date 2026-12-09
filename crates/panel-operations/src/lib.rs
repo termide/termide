@@ -584,8 +584,6 @@ mod tests {
     /// Cancelling is always gated behind a confirmation modal: the key must
     /// emit `ShowConfirm(CancelOperation)`, the only way to cancel.
     fn assert_requests_confirmation(code: KeyCode, id: u64) {
-        // The cancel path pulls the confirmation message from i18n.
-        let _ = termide_i18n::init();
         let mut panel = panel_with_one_op(id);
         let events = panel.handle_key(key(code));
 

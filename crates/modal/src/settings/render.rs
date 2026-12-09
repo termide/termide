@@ -1003,16 +1003,8 @@ mod label_column_tests {
     fn a_wide_label_stops_short_of_its_value() {
         use crate::Modal;
         use termide_config::Config;
-        // The language is the process's: put English back, even on a panic,
-        // or the tests run after this one draw Chinese.
-        struct RestoreLang;
-        impl Drop for RestoreLang {
-            fn drop(&mut self) {
-                let _ = termide_i18n::set_language("en");
-            }
-        }
-        let _restore = RestoreLang;
-        termide_i18n::set_language("zh").unwrap();
+        // On this thread only: the tests beside it keep drawing English.
+        let _zh = termide_i18n::use_language_on_this_thread("zh").unwrap();
         let mut modal = SettingsModal::new(Config::default(), Config::default(), false);
         let area = Rect::new(0, 0, 48, 40);
         let mut buf = Buffer::empty(area);

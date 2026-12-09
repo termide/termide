@@ -1,17 +1,8 @@
 use std::path::PathBuf;
-use std::sync::Once;
 
 use crossterm::event::{KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
 
 use super::*;
-
-static INIT_I18N: Once = Once::new();
-
-fn setup() {
-    INIT_I18N.call_once(|| {
-        let _ = i18n::init();
-    });
-}
 
 fn press(code: KeyCode) -> termide_core::KeyChord {
     termide_core::KeyChord::identity(KeyEvent {
@@ -74,7 +65,6 @@ fn sessions() -> Vec<UsageLine> {
 /// each change of scope or period asks again.
 #[test]
 fn the_window_asks_for_the_view_chosen() {
-    setup();
     let mut usage = modal(true);
     assert_eq!(usage.wants(), None);
     assert!(render(&mut usage, 100).contains("Model  big"));
@@ -113,7 +103,6 @@ fn the_window_asks_for_the_view_chosen() {
 /// Enter opens the one picked; with none picked Enter closes.
 #[test]
 fn a_picked_session_is_opened() {
-    setup();
     let mut usage = modal(false);
     let view = usage.view();
     usage.set_lines(view, sessions());
@@ -135,7 +124,6 @@ fn a_picked_session_is_opened() {
 /// that opens nothing does nothing.
 #[test]
 fn clicks_choose_tabs_and_open_sessions() {
-    setup();
     let mut usage = modal(true);
     let text = render(&mut usage, 100);
     let (row, line) = text
@@ -171,7 +159,6 @@ fn clicks_choose_tabs_and_open_sessions() {
 /// one give way to the one chosen.
 #[test]
 fn a_narrow_window_keeps_the_periods_in_sight() {
-    setup();
     let mut usage = modal(true);
     usage.handle_key(press(KeyCode::Tab)).unwrap();
     let text = render(&mut usage, 50);
