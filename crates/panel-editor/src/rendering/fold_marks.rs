@@ -1,23 +1,26 @@
 //! The marks of a fold on its header line: `▸` in the gutter's last cell, a
 //! click on which unfolds it, and after the text how many lines it hides.
 
-use ratatui::{buffer::Buffer, layout::Rect, style::Style};
+use ratatui::{buffer::Buffer, style::Style};
 
-use termide_theme::Theme;
+use super::frame::Frame;
 
 /// Mark the header of a fold hiding `hidden` lines, drawn on screen `row`;
 /// its text ends `text_end` columns into the content area.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_fold_marks(
     buf: &mut Buffer,
-    area: Rect,
+    frame: &Frame<'_>,
     row: usize,
-    line_number_width: u16,
-    content_width: usize,
     text_end: usize,
     hidden: usize,
-    theme: &Theme,
 ) {
+    let Frame {
+        area,
+        theme,
+        line_number_width,
+        content_width,
+        ..
+    } = *frame;
     let y = area.y + row as u16;
     if y >= area.y + area.height || line_number_width == 0 {
         return;
@@ -45,20 +48,16 @@ pub(crate) fn render_fold_marks(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::layout::Rect;
+    use termide_theme::Theme;
 
     fn drawn(text_end: usize, content_width: usize) -> String {
         let area = Rect::new(0, 0, 4 + content_width as u16, 1);
         let mut buf = Buffer::empty(area);
-        render_fold_marks(
-            &mut buf,
-            area,
-            0,
-            4,
-            content_width,
-            text_end,
-            12,
-            &Theme::default(),
-        );
+        let theme = Theme::default();
+        super::super::frame::with_test_frame(area, 4, content_width, &theme, |frame| {
+            render_fold_marks(&mut buf, frame, 0, text_end, 12);
+        });
         buf.content().iter().map(|c| c.symbol()).collect()
     }
 

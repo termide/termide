@@ -3,17 +3,17 @@
 //! This module provides the main rendering logic for word wrap mode,
 //! handling line breaking, syntax highlighting, and visual row management.
 
-use ratatui::{buffer::Buffer, layout::Rect, style::Style};
+use ratatui::{buffer::Buffer, style::Style};
 use unicode_segmentation::UnicodeSegmentation;
 
-use termide_buffer::{Cursor, TextBuffer, Viewport};
-use termide_git::GitDiffCache;
+use termide_buffer::{TextBuffer, Viewport};
 use termide_highlight::LineHighlighter;
-use termide_theme::Theme;
 
 use super::{
-    context::RenderContext, cursor_renderer, deletion_markers, fold_marks, highlight_renderer,
-    line_rendering,
+    context::RenderContext,
+    cursor_renderer, deletion_markers, fold_marks,
+    frame::{DiagnosticRow, Frame, LineRow},
+    highlight_renderer, line_rendering,
 };
 use crate::git;
 use crate::word_wrap::{get_line_wrap_points, WrapLayout};
@@ -26,33 +26,30 @@ use crate::word_wrap::{get_line_wrap_points, WrapLayout};
 /// - Git diff markers and line numbers
 /// - Cursor positioning tracking
 /// - Diagnostic virtual lines with error/warning messages
-#[allow(clippy::too_many_arguments)] // Complex rendering requires many parameters
 pub fn render_content_word_wrap<H: LineHighlighter>(
     buf: &mut Buffer,
-    area: Rect,
+    frame: &Frame<'_>,
     buffer: &TextBuffer,
     viewport: &Viewport,
-    cursor: &Cursor,
-    git_diff_cache: &Option<GitDiffCache>,
-    show_git_diff: bool,
-    syntax_highlighting_enabled: bool,
+    use_smart_wrap: bool,
     highlight_cache: &mut H,
     render_context: &mut RenderContext,
-    diagnostics_by_line: &std::collections::HashMap<usize, Vec<git::DiagnosticInfo>>,
-    theme: &Theme,
-    is_focused: bool,
-    content_width: usize,
-    content_height: usize,
-    line_number_width: u16,
-    use_smart_wrap: bool,
-    tab_size: usize,
-    text_style: Style,
-    cursor_line_style: Style,
-    line_number_style: Style,
-    search_match_style: Style,
-    current_match_style: Style,
-    selection_style: Style,
 ) {
+    let Frame {
+        area,
+        theme,
+        cursor,
+        git_diff_cache,
+        show_git_diff,
+        diagnostics_by_line,
+        is_focused,
+        line_number_width,
+        content_width,
+        content_height,
+        styles,
+        ..
+    } = *frame;
+    let tab_size = render_context.tab_size;
     let mut visual_row = 0;
     let mut line_idx = viewport.top_line;
 
@@ -62,9 +59,9 @@ pub fn render_content_word_wrap<H: LineHighlighter>(
     while visual_row < content_height && line_idx < buffer.line_count() {
         let is_cursor_line = line_idx == cursor.line;
         let style = if is_cursor_line {
-            cursor_line_style
+            styles.cursor_line
         } else {
-            text_style
+            styles.text
         };
 
         if let Some(line_text) = buffer.line_cow(line_idx) {
@@ -97,17 +94,14 @@ pub fn render_content_word_wrap<H: LineHighlighter>(
                 } else {
                     render_empty_line(
                         buf,
-                        area,
-                        visual_row,
-                        line_idx,
-                        is_cursor_line,
-                        git_diff_cache,
-                        show_git_diff,
-                        theme,
-                        line_number_width,
-                        content_width,
+                        frame,
+                        LineRow {
+                            row: visual_row,
+                            line_idx,
+                            text: line_text,
+                            is_cursor_line,
+                        },
                         style,
-                        cursor,
                         render_context,
                     );
                     visual_row += 1;
@@ -128,30 +122,22 @@ pub fn render_content_word_wrap<H: LineHighlighter>(
 
                     render_visual_line(
                         buf,
-                        area,
-                        visual_row,
-                        line_idx,
-                        line_text,
-                        grapheme_offset,
-                        chunk_end,
-                        line_len,
-                        is_first_visual_row,
-                        is_cursor_line,
-                        git_diff_cache,
-                        show_git_diff,
-                        syntax_highlighting_enabled,
+                        frame,
+                        LineRow {
+                            row: visual_row,
+                            line_idx,
+                            text: line_text,
+                            is_cursor_line,
+                        },
+                        Chunk {
+                            start: grapheme_offset,
+                            end: chunk_end,
+                            line_len,
+                            is_first: is_first_visual_row,
+                        },
+                        style,
                         highlight_cache,
                         render_context,
-                        theme,
-                        content_width,
-                        line_number_width,
-                        line_number_style,
-                        style,
-                        cursor_line_style,
-                        search_match_style,
-                        current_match_style,
-                        selection_style,
-                        cursor,
                     );
 
                     is_first_visual_row = false;
@@ -167,13 +153,10 @@ pub fn render_content_word_wrap<H: LineHighlighter>(
                     let last_row: String = line_text.graphemes(true).skip(last_row_start).collect();
                     fold_marks::render_fold_marks(
                         buf,
-                        area,
+                        frame,
                         visual_row - 1,
-                        line_number_width,
-                        content_width,
                         termide_buffer::display_width(&last_row, tab_size),
                         fold.hidden_lines(),
-                        theme,
                     );
                 }
             }
@@ -215,21 +198,20 @@ pub fn render_content_word_wrap<H: LineHighlighter>(
                     if visual_row >= content_height {
                         break;
                     }
+                    // No horizontal scroll in word wrap mode: the frame's
+                    // `left_column` is 0.
                     line_rendering::render_diagnostic_virtual_line(
                         buf,
-                        area,
+                        frame,
                         visual_row,
-                        diag_info.start_col,
-                        diag_info.underline_len,
-                        diag_info.severity,
-                        diag_info.code.as_deref(),
-                        &diag_info.message,
-                        theme,
-                        line_number_width,
-                        content_width,
-                        0, // No horizontal scroll in word wrap mode
-                        row_index,
-                        total_rows,
+                        DiagnosticRow {
+                            start_col: diag_info.start_col,
+                            underline_len: diag_info.underline_len,
+                            severity: diag_info.severity,
+                            code: diag_info.code.as_deref(),
+                            message: &diag_info.message,
+                            row_index,
+                        },
                     );
                     visual_row += 1;
                 }
@@ -252,22 +234,29 @@ pub fn render_content_word_wrap<H: LineHighlighter>(
 }
 
 /// Render an empty line in word wrap mode.
-#[allow(clippy::too_many_arguments)]
 fn render_empty_line(
     buf: &mut Buffer,
-    area: Rect,
-    visual_row: usize,
-    line_idx: usize,
-    is_cursor_line: bool,
-    git_diff_cache: &Option<GitDiffCache>,
-    show_git_diff: bool,
-    theme: &Theme,
-    line_number_width: u16,
-    content_width: usize,
+    frame: &Frame<'_>,
+    line: LineRow<'_>,
     style: Style,
-    cursor: &Cursor,
     render_context: &mut RenderContext,
 ) {
+    let Frame {
+        area,
+        theme,
+        cursor,
+        git_diff_cache,
+        show_git_diff,
+        line_number_width,
+        content_width,
+        ..
+    } = *frame;
+    let LineRow {
+        row: visual_row,
+        line_idx,
+        is_cursor_line,
+        ..
+    } = line;
     let diagnostic_severity = render_context.diagnostic_severity_at_line(line_idx);
     let (line_num_fg, line_num_bg) =
         git::get_line_number_git_style(line_idx, git_diff_cache, show_git_diff, theme);
@@ -332,35 +321,52 @@ fn render_empty_line(
     }
 }
 
+/// The part of a physical line one visual row of word wrap draws, in
+/// graphemes.
+#[derive(Clone, Copy)]
+struct Chunk {
+    start: usize,
+    end: usize,
+    /// The whole physical line's length.
+    line_len: usize,
+    /// The row is the line's first: it carries the line number.
+    is_first: bool,
+}
+
 /// Render a single visual line (wrapped segment) in word wrap mode.
-#[allow(clippy::too_many_arguments)]
 fn render_visual_line<H: LineHighlighter>(
     buf: &mut Buffer,
-    area: Rect,
-    visual_row: usize,
-    line_idx: usize,
-    line_text: &str,
-    char_offset: usize,
-    chunk_end: usize,
-    line_len: usize,
-    is_first_visual_row: bool,
-    is_cursor_line: bool,
-    git_diff_cache: &Option<GitDiffCache>,
-    show_git_diff: bool,
-    syntax_highlighting_enabled: bool,
+    frame: &Frame<'_>,
+    line: LineRow<'_>,
+    chunk: Chunk,
+    style: Style,
     highlight_cache: &mut H,
     render_context: &mut RenderContext,
-    theme: &Theme,
-    content_width: usize,
-    line_number_width: u16,
-    line_number_style: Style,
-    style: Style,
-    cursor_line_style: Style,
-    search_match_style: Style,
-    current_match_style: Style,
-    selection_style: Style,
-    cursor: &Cursor,
 ) {
+    let Frame {
+        area,
+        theme,
+        cursor,
+        git_diff_cache,
+        show_git_diff,
+        syntax_highlighting_enabled,
+        line_number_width,
+        content_width,
+        styles,
+        ..
+    } = *frame;
+    let LineRow {
+        row: visual_row,
+        line_idx,
+        text: line_text,
+        is_cursor_line,
+    } = line;
+    let Chunk {
+        start: char_offset,
+        end: chunk_end,
+        line_len,
+        is_first: is_first_visual_row,
+    } = chunk;
     // Render line number gutter
     if is_first_visual_row {
         let diagnostic_severity = render_context.diagnostic_severity_at_line(line_idx);
@@ -415,7 +421,7 @@ fn render_visual_line<H: LineHighlighter>(
             let y = area.y + visual_row as u16;
             if let Some(cell) = buf.cell_mut((x, y)) {
                 cell.set_char(' ');
-                cell.set_style(line_number_style);
+                cell.set_style(styles.line_number);
             }
         }
     }
@@ -465,9 +471,7 @@ fn render_visual_line<H: LineHighlighter>(
                                 *segment_style,
                                 is_cursor_line,
                                 render_context,
-                                search_match_style,
-                                current_match_style,
-                                selection_style,
+                                &styles,
                                 theme.accented_bg,
                             );
                             cell.set_style(final_style);
@@ -501,7 +505,7 @@ fn render_visual_line<H: LineHighlighter>(
             if x < area.x + area.width && y < area.y + area.height {
                 if let Some(cell) = buf.cell_mut((x, y)) {
                     cell.set_char(' ');
-                    cell.set_style(cursor_line_style);
+                    cell.set_style(styles.cursor_line);
                 }
             }
         }

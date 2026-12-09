@@ -8,6 +8,7 @@
 use ratatui::style::{Color, Style};
 
 use super::context::RenderContext;
+use super::frame::FrameStyles;
 
 /// Determine the final style for a cell at the given position.
 ///
@@ -17,16 +18,13 @@ use super::context::RenderContext;
 /// 3. Text selection
 /// 4. Cursor line (base style with accented background)
 /// 5. Base syntax highlighting style
-#[allow(clippy::too_many_arguments)] // Logical grouping of styling parameters
 pub(crate) fn determine_cell_style(
     line: usize,
     column: usize,
     base_style: Style,
     is_cursor_line: bool,
     render_context: &RenderContext,
-    search_match_style: Style,
-    current_match_style: Style,
-    selection_style: Style,
+    styles: &FrameStyles,
     cursor_line_bg: Color,
 ) -> Style {
     // Check if this is a search match (O(1) HashMap lookup)
@@ -47,13 +45,13 @@ pub(crate) fn determine_cell_style(
     if let Some(idx) = match_idx {
         // Search match - highest priority
         if Some(idx) == render_context.current_match_idx {
-            current_match_style
+            styles.current_match
         } else {
-            search_match_style
+            styles.search_match
         }
     } else if is_selected {
         // Selected text
-        selection_style
+        styles.selection
     } else if is_cursor_line {
         // Cursor line (but not search match or selection)
         base_style.bg(cursor_line_bg)
@@ -69,6 +67,17 @@ mod tests {
     use ratatui::style::{Color, Style};
     use std::collections::HashMap;
     use termide_buffer::Cursor;
+
+    fn styles(search_match: Style, current_match: Style, selection: Style) -> FrameStyles {
+        FrameStyles {
+            text: Style::default(),
+            cursor_line: Style::default(),
+            line_number: Style::default(),
+            search_match,
+            current_match,
+            selection,
+        }
+    }
 
     fn create_test_context(
         search_matches: Vec<(usize, usize)>,
@@ -108,9 +117,7 @@ mod tests {
             base_style,
             false,
             &context,
-            search_match_style,
-            current_match_style,
-            selection_style,
+            &styles(search_match_style, current_match_style, selection_style),
             Color::DarkGray,
         );
 
@@ -132,9 +139,7 @@ mod tests {
             base_style,
             false,
             &context,
-            search_match_style,
-            current_match_style,
-            selection_style,
+            &styles(search_match_style, current_match_style, selection_style),
             Color::DarkGray,
         );
 
@@ -158,9 +163,7 @@ mod tests {
             base_style,
             false,
             &context,
-            search_match_style,
-            current_match_style,
-            selection_style,
+            &styles(search_match_style, current_match_style, selection_style),
             Color::DarkGray,
         );
 
@@ -182,9 +185,7 @@ mod tests {
             base_style,
             true, // is_cursor_line = true
             &context,
-            search_match_style,
-            current_match_style,
-            selection_style,
+            &styles(search_match_style, current_match_style, selection_style),
             Color::DarkGray,
         );
 
@@ -207,9 +208,7 @@ mod tests {
             base_style,
             false,
             &context,
-            search_match_style,
-            current_match_style,
-            selection_style,
+            &styles(search_match_style, current_match_style, selection_style),
             Color::DarkGray,
         );
 
