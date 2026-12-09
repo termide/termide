@@ -19,6 +19,7 @@ use ratatui::{
 
 use termide_core::{PanelEvent, ReferenceLocation, RenderContext, ThemeColors, WidthPreference};
 use termide_theme::Theme;
+use termide_ui::ListCursor;
 
 /// A resolved reference with preview text (line contents).
 #[derive(Debug, Clone)]
@@ -35,8 +36,7 @@ struct ResolvedRef {
 /// Panel showing LSP find-references results.
 pub struct ReferencesPanel {
     items: Vec<ResolvedRef>,
-    selected: usize,
-    scroll: usize,
+    cursor: ListCursor,
     last_height: usize,
     cached_theme: Theme,
     /// Symbol name shown in panel title
@@ -52,8 +52,7 @@ impl ReferencesPanel {
         let items = resolve_locations(locations);
         Self {
             items,
-            selected: 0,
-            scroll: 0,
+            cursor: ListCursor::default(),
             last_height: 0,
             cached_theme: *theme,
             symbol_name,
@@ -63,32 +62,27 @@ impl ReferencesPanel {
     /// Replace contents with new results (panel reuse on repeated Shift+F12).
     pub fn update(&mut self, locations: Vec<ReferenceLocation>, symbol_name: Option<String>) {
         self.items = resolve_locations(locations);
-        self.selected = 0;
-        self.scroll = 0;
+        self.cursor.reset();
         self.symbol_name = symbol_name;
     }
 
     fn select_next(&mut self) {
-        if !self.items.is_empty() {
-            self.selected = (self.selected + 1).min(self.items.len() - 1);
-        }
+        self.cursor.move_by(1, self.items.len());
         self.ensure_visible();
     }
 
     fn select_prev(&mut self) {
-        if self.selected > 0 {
-            self.selected -= 1;
-        }
+        self.cursor.prev();
         self.ensure_visible();
     }
 
     fn ensure_visible(&mut self) {
         let height = self.last_height.saturating_sub(2);
-        self.scroll = termide_ui::ensure_offset_visible(self.scroll, self.selected, height);
+        self.cursor.ensure_visible(height);
     }
 
     fn open_selected(&self) -> Vec<PanelEvent> {
-        if let Some(item) = self.items.get(self.selected) {
+        if let Some(item) = self.items.get(self.cursor.selected) {
             // Reference columns are a language server's: UTF-16 units.
             vec![PanelEvent::OpenFileAtLsp {
                 path: item.path.clone(),
@@ -165,12 +159,12 @@ impl termide_core::Panel for ReferencesPanel {
             .items
             .iter()
             .enumerate()
-            .skip(self.scroll)
+            .skip(self.cursor.offset)
             .take(visible_height);
 
         for (row, (idx, item)) in items_to_show.enumerate() {
             let y = inner.y + row as u16;
-            let is_selected = idx == self.selected;
+            let is_selected = idx == self.cursor.selected;
 
             let (path_style, preview_style, indicator) = if is_selected {
                 (
@@ -228,15 +222,14 @@ impl termide_core::Panel for ReferencesPanel {
                 }
             }
             (KeyCode::Home, KeyModifiers::NONE) | (KeyCode::Char('g'), KeyModifiers::NONE) => {
-                self.selected = 0;
-                self.scroll = 0;
+                self.cursor.reset();
             }
             (KeyCode::End, KeyModifiers::NONE) => {
-                self.selected = self.items.len().saturating_sub(1);
+                self.cursor.selected = self.items.len().saturating_sub(1);
                 self.ensure_visible();
             }
             (KeyCode::Char('G'), KeyModifiers::SHIFT) => {
-                self.selected = self.items.len().saturating_sub(1);
+                self.cursor.selected = self.items.len().saturating_sub(1);
                 self.ensure_visible();
             }
             (KeyCode::Enter, KeyModifiers::NONE) => {
@@ -261,12 +254,12 @@ impl termide_core::Panel for ReferencesPanel {
             MouseEventKind::Down(MouseButton::Left) => {
                 let row = event.row.saturating_sub(inner_y) as usize;
                 if row < inner_height {
-                    let idx = self.scroll + row;
+                    let idx = self.cursor.offset + row;
                     if idx < self.items.len() {
-                        if self.selected == idx {
+                        if self.cursor.selected == idx {
                             return self.open_selected();
                         }
-                        self.selected = idx;
+                        self.cursor.selected = idx;
                     }
                 }
             }

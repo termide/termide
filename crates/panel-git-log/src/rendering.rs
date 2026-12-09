@@ -136,13 +136,13 @@ impl GitLogPanel {
             .commits
             .iter()
             .enumerate()
-            .skip(self.scroll)
+            .skip(self.cursor.offset)
             .take(commits_area_height)
         {
-            let y = commits_start_y + (i - self.scroll) as u16;
+            let y = commits_start_y + (i - self.cursor.offset) as u16;
             // Only show the selection cursor while focused (hidden otherwise).
             let is_selected =
-                is_focused && i == self.selected && self.current_section == Section::Commits;
+                is_focused && i == self.cursor.selected && self.current_section == Section::Commits;
 
             // Clear line first
             let clear_style = if is_selected {
@@ -267,7 +267,7 @@ impl GitLogPanel {
         }
 
         // Below the last row read, while history remains: the rest is coming.
-        let drawn = self.commits.len().saturating_sub(self.scroll);
+        let drawn = self.commits.len().saturating_sub(self.cursor.offset);
         if self.has_more() && drawn < commits_area_height {
             let y = commits_start_y + drawn as u16;
             buf.set_stringn(
@@ -288,7 +288,7 @@ impl GitLogPanel {
                     border_x,
                     commits_start_y,
                     commits_area_height as u16,
-                    ScrollMetrics::new(self.scroll, commits_area_height, content_rows),
+                    ScrollMetrics::new(self.cursor.offset, commits_area_height, content_rows),
                     &theme,
                     is_focused,
                 );

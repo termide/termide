@@ -28,7 +28,7 @@ use termide_core::{
     SegmentKind, StatusSegment, Theme, ThemeColors, WidthPreference,
 };
 use termide_ui::path_utils::truncate_right;
-use termide_ui::{tree_prefixes, IndexClickTracker, ScrollBar, ScrollMetrics};
+use termide_ui::{tree_prefixes, IndexClickTracker, ListCursor, ScrollBar, ScrollMetrics};
 
 use rows::{Dir, Row};
 
@@ -180,14 +180,14 @@ pub struct PluginListPanel {
     dirs: Vec<Dir>,
     /// The folded directories, as (group label, directory path).
     collapsed: HashSet<(String, String)>,
-    selected: usize,
+    /// The selected row and the first row shown.
+    cursor: ListCursor,
     /// The keys work the buttons rather than the rows.
     on_buttons: bool,
     /// The chosen button.
     button: usize,
     /// Where the last render drew each button.
     button_areas: Vec<Rect>,
-    scroll: usize,
     /// The panel's own entries of its `[≡]` menu: label and action.
     menu: Vec<(String, String)>,
     hotkeys: HotkeyTable,
@@ -213,11 +213,10 @@ impl PluginListPanel {
             prefixes: Vec::new(),
             dirs: Vec::new(),
             collapsed: HashSet::new(),
-            selected: 0,
+            cursor: ListCursor::default(),
             on_buttons: false,
             button: 0,
             button_areas: Vec::new(),
-            scroll: 0,
             menu: Vec::new(),
             hotkeys: HotkeyTable::new(),
             config: None,
@@ -264,15 +263,15 @@ impl PluginListPanel {
         self.prefixes = tree_prefixes(&layout.depths);
         let found = kept
             .and_then(|key| (0..self.rows.len()).find(|&r| self.row_key(r) == Some(key.clone())));
-        self.selected =
-            found.unwrap_or_else(|| self.selected.min(self.rows.len().saturating_sub(1)));
+        self.cursor.selected =
+            found.unwrap_or_else(|| self.cursor.selected.min(self.rows.len().saturating_sub(1)));
         self.ensure_visible();
     }
 
     /// Fold or unfold the selected directory: `open` says which, `None`
     /// turns it over. Whether it was one to change.
     fn fold(&mut self, open: Option<bool>) -> bool {
-        let Some(Row::Dir(d)) = self.rows.get(self.selected).copied() else {
+        let Some(Row::Dir(d)) = self.rows.get(self.cursor.selected).copied() else {
             return false;
         };
         let dir = &self.dirs[d];
@@ -318,7 +317,7 @@ impl PluginListPanel {
     }
 
     fn selected_key(&self) -> Option<RowKey> {
-        self.row_key(self.selected)
+        self.row_key(self.cursor.selected)
     }
 
     /// The actions of row `row`.
@@ -331,7 +330,7 @@ impl PluginListPanel {
     }
 
     fn selected_actions(&self) -> &[ListAction] {
-        self.row_actions(self.selected)
+        self.row_actions(self.cursor.selected)
     }
 
     /// The text of row `row`, as copied.
@@ -394,7 +393,7 @@ impl PluginListPanel {
             })
             .collect();
         let title = self
-            .row_text(self.selected)
+            .row_text(self.cursor.selected)
             .map_or_else(String::new, |text| truncate_right(&text, 60));
         vec![PanelEvent::ShowSelect {
             title,
@@ -405,31 +404,20 @@ impl PluginListPanel {
 
     fn ensure_visible(&mut self) {
         let height = self.last_height.max(1);
-        if self.selected < self.scroll {
-            self.scroll = self.selected;
-        } else if self.selected >= self.scroll + height {
-            self.scroll = self.selected + 1 - height;
-        }
-        self.scroll = self.scroll.min(self.rows.len().saturating_sub(height));
+        self.cursor.ensure_visible(height);
+        self.cursor.clamp_offset(self.rows.len(), height);
     }
 
     fn move_by(&mut self, delta: isize) {
         if self.rows.is_empty() {
             return;
         }
-        let last = self.rows.len() - 1;
-        self.selected = self.selected.saturating_add_signed(delta).min(last);
+        self.cursor.move_by(delta, self.rows.len());
         self.ensure_visible();
     }
 
     fn wheel(&mut self, delta: isize) {
-        let height = self.last_height.max(1);
-        let max = self.rows.len().saturating_sub(height);
-        self.scroll = self.scroll.saturating_add_signed(delta).min(max);
-        let last = self.rows.len().saturating_sub(1);
-        self.selected = self
-            .selected
-            .clamp(self.scroll, (self.scroll + height - 1).min(last));
+        self.cursor.wheel(delta, self.rows.len(), self.last_height);
     }
 
     /// Draw the buttons at the bottom of `area` under a line, when there
@@ -676,9 +664,9 @@ impl Panel for PluginListPanel {
         }
         self.ensure_visible();
         let height = area.height as usize;
-        let end = (self.scroll + height).min(self.rows.len());
-        for (line, row) in (self.scroll..end).enumerate() {
-            let selected = ctx.is_focused && row == self.selected;
+        let end = (self.cursor.offset + height).min(self.rows.len());
+        for (line, row) in (self.cursor.offset..end).enumerate() {
+            let selected = ctx.is_focused && row == self.cursor.selected;
             self.draw_row(row, area.top() + line as u16, area, buf, selected);
         }
         self.scrollbars.vertical = None;
@@ -688,7 +676,7 @@ impl Panel for PluginListPanel {
                 area.right() - 1,
                 area.top(),
                 area.height,
-                ScrollMetrics::new(self.scroll, height, self.rows.len()),
+                ScrollMetrics::new(self.cursor.offset, height, self.rows.len()),
                 &ThemeColors::from(&theme),
                 ctx.is_focused,
             );
@@ -730,10 +718,10 @@ impl Panel for PluginListPanel {
         } else if is_move_down(&key, self.vim_mode) {
             self.move_by(1);
         } else if is_go_home(&key, self.vim_mode) {
-            self.selected = 0;
+            self.cursor.selected = 0;
             self.ensure_visible();
         } else if is_go_end(&key, self.vim_mode) {
-            self.selected = self.rows.len().saturating_sub(1);
+            self.cursor.selected = self.rows.len().saturating_sub(1);
             self.ensure_visible();
         } else {
             let page = self.last_height.saturating_sub(1).max(1) as isize;
@@ -757,7 +745,7 @@ impl Panel for PluginListPanel {
         let height = self.last_height as u16;
         let row = || {
             (mouse.row >= area.top() && mouse.row < area.top() + height)
-                .then(|| self.scroll + (mouse.row - area.top()) as usize)
+                .then(|| self.cursor.offset + (mouse.row - area.top()) as usize)
                 .filter(|&row| row < self.rows.len())
         };
         if let MouseEventKind::Down(MouseButton::Left) = mouse.kind {
@@ -775,7 +763,7 @@ impl Panel for PluginListPanel {
             MouseEventKind::ScrollDown => self.wheel(3),
             MouseEventKind::Down(MouseButton::Left) => {
                 if let Some(row) = row() {
-                    self.selected = row;
+                    self.cursor.selected = row;
                     self.on_buttons = false;
                     if self.clicks.click(row) == 2 && !self.fold(None) {
                         return self.run(0);
@@ -784,7 +772,7 @@ impl Panel for PluginListPanel {
             }
             MouseEventKind::Down(MouseButton::Right) => {
                 if let Some(row) = row() {
-                    self.selected = row;
+                    self.cursor.selected = row;
                     return self.offer_actions();
                 }
             }
@@ -806,14 +794,14 @@ impl Panel for PluginListPanel {
         match cmd {
             // The global copy key: the selected row's text.
             PanelCommand::Copy => {
-                if let Some(text) = self.row_text(self.selected) {
+                if let Some(text) = self.row_text(self.cursor.selected) {
                     let _ = termide_clipboard::copy(&text);
                 }
                 CommandResult::Handled(true)
             }
             PanelCommand::GetScrollBars => CommandResult::ScrollBars(self.scrollbars),
             PanelCommand::SetScrollOffset { offset, .. } => {
-                self.scroll = offset;
+                self.cursor.offset = offset;
                 self.wheel(0);
                 CommandResult::NeedsRedraw(true)
             }
@@ -1017,14 +1005,20 @@ mod tests {
     fn an_update_keeps_the_selected_row_where_it_went() {
         let mut panel = panel();
         panel.move_by(4);
-        assert_eq!(panel.row_text(panel.selected).as_deref(), Some("c.c edit"));
+        assert_eq!(
+            panel.row_text(panel.cursor.selected).as_deref(),
+            Some("c.c edit")
+        );
         let mut shorter = list();
         shorter.groups[0].items.remove(0);
         panel.set_list(None, shorter);
-        assert_eq!(panel.row_text(panel.selected).as_deref(), Some("c.c edit"));
+        assert_eq!(
+            panel.row_text(panel.cursor.selected).as_deref(),
+            Some("c.c edit")
+        );
 
         panel.set_list(None, PanelList::default());
-        assert_eq!(panel.selected, 0);
+        assert_eq!(panel.cursor.selected, 0);
         assert!(panel.selected_actions().is_empty());
     }
 
@@ -1082,7 +1076,7 @@ mod tests {
         assert_eq!(panel.prefixes[1..4], ["└─ ", "   ├─ ", "   └─ "]);
 
         // Enter on the item runs it; on the directory it folds it.
-        panel.selected = 2;
+        panel.cursor.selected = 2;
         assert_eq!(
             sent(&press(&mut panel, KeyCode::Enter, KeyModifiers::NONE)),
             Some("open src/a.c")
@@ -1090,7 +1084,10 @@ mod tests {
         press(&mut panel, KeyCode::Up, KeyModifiers::NONE);
         assert!(press(&mut panel, KeyCode::Enter, KeyModifiers::NONE).is_empty());
         assert_eq!(panel.rows[..3], [Row::Group(0), Row::Dir(0), Row::Group(1)]);
-        assert_eq!(panel.selected, 1, "the selection stays on the directory");
+        assert_eq!(
+            panel.cursor.selected, 1,
+            "the selection stays on the directory"
+        );
 
         // The fold outlives an update; → opens it again.
         panel.set_list(None, panel.list.clone());

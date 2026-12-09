@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use unicode_width::UnicodeWidthStr;
 
 use termide_theme::Theme;
+use termide_ui::ListCursor;
 
 use crate::{calculate_modal_width, centered_rect_with_size, Modal, ModalResult, ModalWidthConfig};
 
@@ -39,8 +40,7 @@ pub struct DirectoryItem {
 pub struct DirectorySwitcherModal {
     title: String,
     items: Vec<DirectoryItem>,
-    cursor: usize,
-    scroll_offset: usize,
+    cursor: ListCursor,
     last_list_area: Option<Rect>,
 }
 
@@ -53,15 +53,14 @@ impl DirectorySwitcherModal {
         Self {
             title: title.into(),
             items,
-            cursor: 0,
-            scroll_offset: 0,
+            cursor: ListCursor::default(),
             last_list_area: None,
         }
     }
 
     /// Set initial cursor position (for selecting current directory)
     pub fn with_cursor(mut self, index: usize) -> Self {
-        self.cursor = index.min(self.items.len().saturating_sub(1));
+        self.cursor.selected = index.min(self.items.len().saturating_sub(1));
         self.adjust_scroll();
         self
     }
@@ -87,41 +86,38 @@ impl DirectorySwitcherModal {
 
     /// Move cursor up
     fn cursor_up(&mut self) {
-        if self.cursor > 0 {
-            self.cursor -= 1;
+        if self.cursor.prev() {
             self.adjust_scroll();
         }
     }
 
     /// Move cursor down
     fn cursor_down(&mut self) {
-        if self.cursor < self.items.len().saturating_sub(1) {
-            self.cursor += 1;
+        if self.cursor.next(self.items.len()) {
             self.adjust_scroll();
         }
     }
 
     /// Go to first item
     fn cursor_home(&mut self) {
-        self.cursor = 0;
+        self.cursor.selected = 0;
         self.adjust_scroll();
     }
 
     /// Go to last item
     fn cursor_end(&mut self) {
-        self.cursor = self.items.len().saturating_sub(1);
+        self.cursor.selected = self.items.len().saturating_sub(1);
         self.adjust_scroll();
     }
 
     /// Adjust scroll to keep cursor visible
     fn adjust_scroll(&mut self) {
-        self.scroll_offset =
-            termide_ui::ensure_offset_visible(self.scroll_offset, self.cursor, MAX_VISIBLE_ITEMS);
+        self.cursor.ensure_visible(MAX_VISIBLE_ITEMS);
     }
 
     /// Get the selected directory
     fn get_selected(&self) -> Option<&DirectoryItem> {
-        self.items.get(self.cursor)
+        self.items.get(self.cursor.selected)
     }
 }
 
@@ -149,10 +145,10 @@ impl Modal for DirectorySwitcherModal {
             .items
             .iter()
             .enumerate()
-            .skip(self.scroll_offset)
+            .skip(self.cursor.offset)
             .take(MAX_VISIBLE_ITEMS)
         {
-            let is_selected = idx == self.cursor;
+            let is_selected = idx == self.cursor.selected;
 
             // Line: Path with selection indicator
             let prefix = if is_selected { "▶ " } else { "  " };
@@ -266,13 +262,13 @@ impl Modal for DirectorySwitcherModal {
             mouse.row,
             None, // No modal area check for directory switcher modal
             self.last_list_area,
-            self.scroll_offset,
+            self.cursor.offset,
         ) {
             MouseClickResult::OutsideModal | MouseClickResult::OutsideList => Ok(None),
             MouseClickResult::OnListItem(clicked_index) => {
                 if clicked_index < self.items.len() {
                     let item = &self.items[clicked_index];
-                    self.cursor = clicked_index;
+                    self.cursor.selected = clicked_index;
 
                     if item.is_current {
                         // Current directory clicked - just close modal

@@ -15,6 +15,7 @@ use crate::base::{render_modal_block, render_text_input};
 use crate::input_keys::{handle_input_key, InputKeyResult};
 use termide_theme::Theme;
 use termide_ui::fuzzy::{highlight, rank, Query};
+use termide_ui::ListCursor;
 
 use crate::{
     calculate_modal_width, centered_rect_with_size, Modal, ModalResult, ModalWidthConfig,
@@ -42,8 +43,7 @@ pub struct CommandPaletteModal {
     /// The filter field; edits like any other text field.
     filter: TextInputHandler,
     filtered_indices: Vec<usize>,
-    cursor: usize,
-    scroll_offset: usize,
+    cursor: ListCursor,
     last_list_area: Option<Rect>,
 }
 
@@ -61,8 +61,7 @@ impl CommandPaletteModal {
             entries,
             filter: TextInputHandler::new(),
             filtered_indices,
-            cursor: 0,
-            scroll_offset: 0,
+            cursor: ListCursor::default(),
             last_list_area: None,
         }
     }
@@ -76,49 +75,45 @@ impl CommandPaletteModal {
                 .iter()
                 .map(|e| query.score_any(&[&e.label, e.category, &e.keybinding])),
         );
-        self.cursor = 0;
-        self.scroll_offset = 0;
+        self.cursor.reset();
         self.adjust_scroll();
     }
 
     fn cursor_up(&mut self) {
-        if self.cursor > 0 {
-            self.cursor -= 1;
+        if self.cursor.prev() {
             self.adjust_scroll();
         }
     }
 
     fn cursor_down(&mut self) {
-        if self.cursor < self.filtered_indices.len().saturating_sub(1) {
-            self.cursor += 1;
+        if self.cursor.next(self.filtered_indices.len()) {
             self.adjust_scroll();
         }
     }
 
     fn cursor_home(&mut self) {
-        self.cursor = 0;
+        self.cursor.selected = 0;
         self.adjust_scroll();
     }
 
     fn cursor_end(&mut self) {
-        self.cursor = self.filtered_indices.len().saturating_sub(1);
+        self.cursor.selected = self.filtered_indices.len().saturating_sub(1);
         self.adjust_scroll();
     }
 
     fn cursor_page_up(&mut self) {
-        self.cursor = self.cursor.saturating_sub(MAX_VISIBLE_ITEMS);
+        self.cursor.page_up(MAX_VISIBLE_ITEMS);
         self.adjust_scroll();
     }
 
     fn cursor_page_down(&mut self) {
-        let last = self.filtered_indices.len().saturating_sub(1);
-        self.cursor = (self.cursor + MAX_VISIBLE_ITEMS).min(last);
+        self.cursor
+            .page_down(MAX_VISIBLE_ITEMS, self.filtered_indices.len());
         self.adjust_scroll();
     }
 
     fn adjust_scroll(&mut self) {
-        self.scroll_offset =
-            termide_ui::ensure_offset_visible(self.scroll_offset, self.cursor, MAX_VISIBLE_ITEMS);
+        self.cursor.ensure_visible(MAX_VISIBLE_ITEMS);
     }
 
     fn calculate_modal_width(&self, screen_width: u16) -> u16 {
@@ -222,11 +217,11 @@ impl Modal for CommandPaletteModal {
             .filtered_indices
             .iter()
             .enumerate()
-            .skip(self.scroll_offset)
+            .skip(self.cursor.offset)
             .take(MAX_VISIBLE_ITEMS)
         {
             let entry = &self.entries[entry_idx];
-            let is_selected = pos == self.cursor;
+            let is_selected = pos == self.cursor.selected;
 
             let prefix = if is_selected { "▶ " } else { "  " };
 
@@ -313,7 +308,7 @@ impl Modal for CommandPaletteModal {
             KeyCode::Enter => {
                 return Ok(self
                     .filtered_indices
-                    .get(self.cursor)
+                    .get(self.cursor.selected)
                     .map(|&idx| ModalResult::Confirmed(idx)));
             }
             KeyCode::Up => self.cursor_up(),
@@ -371,14 +366,14 @@ impl Modal for CommandPaletteModal {
             mouse.row,
             None,
             self.last_list_area,
-            self.scroll_offset,
+            self.cursor.offset,
             1, // single-line items
         ) {
             MouseClickResult::OutsideModal | MouseClickResult::OutsideList => Ok(None),
             MouseClickResult::OnListItem(clicked_pos) => {
                 if clicked_pos < self.filtered_indices.len() {
                     let idx = self.filtered_indices[clicked_pos];
-                    self.cursor = clicked_pos;
+                    self.cursor.selected = clicked_pos;
                     Ok(Some(ModalResult::Confirmed(idx)))
                 } else {
                     Ok(None)
@@ -450,7 +445,7 @@ mod tests {
         let mut modal = palette();
         modal.cursor_end();
         type_text(&mut modal, "git");
-        assert_eq!(modal.cursor, 0);
+        assert_eq!(modal.cursor.selected, 0);
         assert!(labels(&modal).iter().all(|l| l.contains("Git")));
     }
 
@@ -515,13 +510,13 @@ mod tests {
     fn up_and_down_still_move_the_list_and_ctrl_home_end_jump() {
         let mut modal = palette();
         press(&mut modal, KeyCode::Down, KeyModifiers::NONE);
-        assert_eq!(modal.cursor, 1);
+        assert_eq!(modal.cursor.selected, 1);
         press(&mut modal, KeyCode::End, KeyModifiers::CONTROL);
-        assert_eq!(modal.cursor, 3);
+        assert_eq!(modal.cursor.selected, 3);
         press(&mut modal, KeyCode::Up, KeyModifiers::NONE);
-        assert_eq!(modal.cursor, 2);
+        assert_eq!(modal.cursor.selected, 2);
         press(&mut modal, KeyCode::Home, KeyModifiers::CONTROL);
-        assert_eq!(modal.cursor, 0);
+        assert_eq!(modal.cursor.selected, 0);
     }
 
     #[test]

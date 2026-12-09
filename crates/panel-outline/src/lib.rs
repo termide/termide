@@ -21,7 +21,7 @@ use termide_core::{
     CommandResult, Panel, PanelCommand, PanelEvent, RenderContext, ThemeColors, WidthPreference,
 };
 use termide_theme::Theme;
-use termide_ui::{ScrollBar, ScrollMetrics};
+use termide_ui::{ListCursor, ScrollBar, ScrollMetrics};
 
 pub use symbols::{SymbolInfo, SymbolKind};
 
@@ -43,10 +43,8 @@ pub struct OutlinePanel {
     /// Language of the tracked file.
     tracked_language: Option<String>,
 
-    /// Currently selected index.
-    selected_index: usize,
-    /// Scroll offset (top visible item).
-    scroll_offset: usize,
+    /// Selected item and top visible item.
+    cursor: ListCursor,
     /// Last rendered area height.
     last_height: usize,
 
@@ -78,9 +76,8 @@ impl OutlinePanel {
             symbols: Vec::new(),
             tracked_file: None,
             tracked_language: None,
-            selected_index: 0,
+            cursor: ListCursor::default(),
             scrollbars: termide_core::ScrollBars::default(),
-            scroll_offset: 0,
             last_height: 10,
             cached_theme: theme,
             vim_mode: false,
@@ -110,8 +107,7 @@ impl OutlinePanel {
             if file_changed {
                 self.symbols.clear();
                 self.tree_prefixes.clear();
-                self.selected_index = 0;
-                self.scroll_offset = 0;
+                self.cursor.reset();
             }
             return false;
         }
@@ -130,13 +126,12 @@ impl OutlinePanel {
 
         // Reset selection when file changes
         if file_changed {
-            self.selected_index = 0;
-            self.scroll_offset = 0;
+            self.cursor.reset();
         }
 
         // Clamp selection
-        if !self.symbols.is_empty() && self.selected_index >= self.symbols.len() {
-            self.selected_index = self.symbols.len() - 1;
+        if !self.symbols.is_empty() && self.cursor.selected >= self.symbols.len() {
+            self.cursor.selected = self.symbols.len() - 1;
         }
         true
     }
@@ -148,17 +143,13 @@ impl OutlinePanel {
 
     /// Move selection up.
     fn select_prev(&mut self) {
-        if self.selected_index > 0 {
-            self.selected_index -= 1;
-        }
+        self.cursor.prev();
         self.ensure_visible();
     }
 
     /// Move selection down.
     fn select_next(&mut self) {
-        if self.selected_index + 1 < self.symbols.len() {
-            self.selected_index += 1;
-        }
+        self.cursor.next(self.symbols.len());
         self.ensure_visible();
     }
 
@@ -175,15 +166,15 @@ impl OutlinePanel {
             .symbols
             .partition_point(|s| s.line <= cursor_line)
             .saturating_sub(1);
-        if self.selected_index != best {
-            self.selected_index = best;
+        if self.cursor.selected != best {
+            self.cursor.selected = best;
             self.ensure_visible();
         }
     }
 
     /// Store pending navigation for the currently selected symbol.
     fn navigate_to_selected(&mut self) {
-        if let Some(symbol) = self.symbols.get(self.selected_index) {
+        if let Some(symbol) = self.symbols.get(self.cursor.selected) {
             if let Some(ref path) = self.tracked_file {
                 self.pending_navigation = Some(OutlineNavigation {
                     path: path.clone(),
@@ -215,8 +206,7 @@ impl OutlinePanel {
         self.tracked_language = None;
         self.symbols.clear();
         self.tree_prefixes.clear();
-        self.selected_index = 0;
-        self.scroll_offset = 0;
+        self.cursor.reset();
         self.needs_repopulate = false;
     }
 
@@ -227,23 +217,14 @@ impl OutlinePanel {
 
     /// Mouse wheel: scroll the list by `rows` and pull the selection along.
     fn wheel(&mut self, rows: isize) {
-        (self.scroll_offset, self.selected_index) = termide_ui::wheel_scroll(
-            self.scroll_offset,
-            self.selected_index,
-            self.symbols.len(),
-            self.last_height,
-            rows,
-        );
+        self.cursor
+            .wheel(rows, self.symbols.len(), self.last_height);
     }
 
     /// Ensure selected item is visible.
     fn ensure_visible(&mut self) {
         let content_height = self.last_height;
-        self.scroll_offset = termide_ui::ensure_offset_visible(
-            self.scroll_offset,
-            self.selected_index,
-            content_height,
-        );
+        self.cursor.ensure_visible(content_height);
     }
 }
 
@@ -306,7 +287,7 @@ impl Panel for OutlinePanel {
         match cmd {
             // The global copy key: the selected symbol's name.
             PanelCommand::Copy => {
-                if let Some(symbol) = self.symbols.get(self.selected_index) {
+                if let Some(symbol) = self.symbols.get(self.cursor.selected) {
                     let _ = termide_clipboard::copy(&symbol.name);
                 }
                 CommandResult::Handled(true)
@@ -330,14 +311,10 @@ impl Panel for OutlinePanel {
             }
             PanelCommand::GetScrollBars => CommandResult::ScrollBars(self.scrollbars),
             PanelCommand::SetScrollOffset { offset, .. } => {
-                self.scroll_offset = offset;
                 // A thumb drag moves the window, so pull the selection into
                 // it, as the wheel does, to keep the two consistent.
-                let visible = self.scrollbars.vertical.map_or(1, |bar| bar.visible).max(1);
-                let last = self.symbols.len().saturating_sub(1);
-                let low = offset.min(last);
-                let high = (offset + visible - 1).min(last);
-                self.selected_index = self.selected_index.clamp(low, high);
+                let visible = self.scrollbars.vertical.map_or(1, |bar| bar.visible);
+                self.cursor.set_offset(offset, self.symbols.len(), visible);
                 CommandResult::NeedsRedraw(true)
             }
             _ => CommandResult::None,
@@ -386,14 +363,14 @@ impl Panel for OutlinePanel {
 
             // Render symbol entries
             for display_idx in 0..content_height {
-                let sym_idx = self.scroll_offset + display_idx;
+                let sym_idx = self.cursor.offset + display_idx;
                 if sym_idx >= self.symbols.len() {
                     break;
                 }
                 let symbol = &self.symbols[sym_idx];
                 let y = content_top + display_idx as u16;
                 // Selection cursor hidden when the panel isn't focused.
-                let is_selected = ctx.is_focused && sym_idx == self.selected_index;
+                let is_selected = ctx.is_focused && sym_idx == self.cursor.selected;
 
                 // Determine styles
                 let line_style = if is_selected {
@@ -510,7 +487,7 @@ impl Panel for OutlinePanel {
                 scrollbar_x,
                 content_top,
                 content_height as u16,
-                ScrollMetrics::new(self.scroll_offset, content_height, self.symbols.len()),
+                ScrollMetrics::new(self.cursor.offset, content_height, self.symbols.len()),
                 &theme_colors,
                 true,
             );
@@ -539,13 +516,12 @@ impl Panel for OutlinePanel {
             return vec![];
         }
         if is_go_home(&key, self.vim_mode) {
-            self.selected_index = 0;
-            self.scroll_offset = 0;
+            self.cursor.reset();
             self.navigate_to_selected();
             return vec![];
         }
         if is_go_end(&key, self.vim_mode) {
-            self.selected_index = self.symbols.len().saturating_sub(1);
+            self.cursor.selected = self.symbols.len().saturating_sub(1);
             self.ensure_visible();
             self.navigate_to_selected();
             return vec![];
@@ -587,9 +563,9 @@ impl Panel for OutlinePanel {
                 if mouse.row >= content_top && mouse.row < content_bottom =>
             {
                 let click_offset = (mouse.row - content_top) as usize;
-                let new_idx = self.scroll_offset + click_offset;
+                let new_idx = self.cursor.offset + click_offset;
                 if new_idx < self.symbols.len() {
-                    self.selected_index = new_idx;
+                    self.cursor.selected = new_idx;
                     self.navigate_to_selected();
                 }
             }

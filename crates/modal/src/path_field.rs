@@ -464,7 +464,7 @@ impl PathField {
         match key.code {
             KeyCode::Esc => self.roll_back(),
             KeyCode::Enter | KeyCode::Tab => self.close(),
-            KeyCode::Up if tree.cursor == 0 => self.in_tree = false,
+            KeyCode::Up if tree.cursor.selected == 0 => self.in_tree = false,
             KeyCode::Up => {
                 tree.cursor_up();
                 self.take_selection();
