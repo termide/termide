@@ -157,33 +157,33 @@ nix run github:termide/termide                     # Nix，无需安装
 
 ```bash
 # Linux x86_64（也适用于 WSL）
-wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-gnu.tar.gz
-tar xzf termide-0.51.0-x86_64-unknown-linux-gnu.tar.gz
+wget https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-x86_64-unknown-linux-gnu.tar.gz
+tar xzf termide-0.52.0-x86_64-unknown-linux-gnu.tar.gz
 ./termide
 
 # Linux x86_64（静态 musl — Alpine、distroless 容器、任何无 glibc 的系统）
-wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
-tar xzf termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-x86_64-unknown-linux-musl.tar.gz
+tar xzf termide-0.52.0-x86_64-unknown-linux-musl.tar.gz
 ./termide
 
 # macOS Intel (x86_64)
-curl -LO https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-apple-darwin.tar.gz
-tar xzf termide-0.51.0-x86_64-apple-darwin.tar.gz
+curl -LO https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-x86_64-apple-darwin.tar.gz
+tar xzf termide-0.52.0-x86_64-apple-darwin.tar.gz
 ./termide
 
 # macOS Apple Silicon (ARM64)
-curl -LO https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-apple-darwin.tar.gz
-tar xzf termide-0.51.0-aarch64-apple-darwin.tar.gz
+curl -LO https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-aarch64-apple-darwin.tar.gz
+tar xzf termide-0.52.0-aarch64-apple-darwin.tar.gz
 ./termide
 
 # Linux ARM64（树莓派、ARM 服务器）
-wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-gnu.tar.gz
-tar xzf termide-0.51.0-aarch64-unknown-linux-gnu.tar.gz
+wget https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-aarch64-unknown-linux-gnu.tar.gz
+tar xzf termide-0.52.0-aarch64-unknown-linux-gnu.tar.gz
 ./termide
 
 # Linux ARM64（静态 musl —— Android/Termux、Alpine ARM、任何无 glibc 的 ARM64）
-wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
-tar xzf termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-aarch64-unknown-linux-musl.tar.gz
+tar xzf termide-0.52.0-aarch64-unknown-linux-musl.tar.gz
 ./termide
 
 # Windows x86_64（一行安装，或从 Releases 下载 .zip）
@@ -207,7 +207,7 @@ irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
 安装到 `%LOCALAPPDATA%\Programs\termide` 并添加到 PATH。
 在 ARM64 Windows 11 上，x64 版本通过模拟运行。
 
-**手动安装：** 从 [GitHub Releases](https://github.com/termide/termide/releases) 下载 `termide-0.51.0-x86_64-pc-windows-msvc.zip`，解压后运行 `termide.exe`。
+**手动安装：** 从 [GitHub Releases](https://github.com/termide/termide/releases) 下载 `termide-0.52.0-x86_64-pc-windows-msvc.zip`，解压后运行 `termide.exe`。
 
 Windows 二进制文件通过 SignPath Foundation 签名：参见 [Code signing policy](doc/zh/code-signing.md)。
 
@@ -224,8 +224,8 @@ Windows 二进制文件通过 SignPath Foundation 签名：参见 [Code signing 
 
 ```bash
 # 仅限 x86_64（ARM64 请使用上面的 tar.gz）
-wget https://github.com/termide/termide/releases/download/0.51.0/termide_0.51.0-1_amd64.deb
-sudo apt install ./termide_0.51.0-1_amd64.deb
+wget https://github.com/termide/termide/releases/download/0.52.0/termide_0.52.0-1_amd64.deb
+sudo apt install ./termide_0.52.0-1_amd64.deb
 ```
 
 </details>
@@ -237,8 +237,8 @@ sudo apt install ./termide_0.51.0-1_amd64.deb
 
 ```bash
 # 仅限 x86_64（ARM64 请使用上面的 tar.gz）
-wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-1.x86_64.rpm
-sudo rpm -i termide-0.51.0-1.x86_64.rpm
+wget https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-1.x86_64.rpm
+sudo rpm -i termide-0.52.0-1.x86_64.rpm
 ```
 
 </details>
@@ -309,8 +309,8 @@ nix profile install github:termide/termide
 
 ```bash
 pkg install git openssh   # termide 会调用的工具（以及所需的 LSP 服务器）
-wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
-tar xzf termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-aarch64-unknown-linux-musl.tar.gz
+tar xzf termide-0.52.0-aarch64-unknown-linux-musl.tar.gz
 ./termide
 ```
 
@@ -369,8 +369,8 @@ russh-sftp —— 无 OpenSSL、无 libssh2），因此这与普通构建是相�
 最简单的方式是从发行版下载预编译的 tarball：
 
 ```bash
-wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
-tar xzf termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-x86_64-unknown-linux-musl.tar.gz
+tar xzf termide-0.52.0-x86_64-unknown-linux-musl.tar.gz
 ./termide
 
 # 验证完全静态 —— 无共享库

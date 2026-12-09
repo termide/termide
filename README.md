@@ -157,33 +157,33 @@ Download the latest release for your platform from [GitHub Releases](https://git
 
 ```bash
 # Linux x86_64 (also works in WSL)
-wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-gnu.tar.gz
-tar xzf termide-0.51.0-x86_64-unknown-linux-gnu.tar.gz
+wget https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-x86_64-unknown-linux-gnu.tar.gz
+tar xzf termide-0.52.0-x86_64-unknown-linux-gnu.tar.gz
 ./termide
 
 # Linux x86_64 (static musl — Alpine, distroless containers, any glibc-free system)
-wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
-tar xzf termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-x86_64-unknown-linux-musl.tar.gz
+tar xzf termide-0.52.0-x86_64-unknown-linux-musl.tar.gz
 ./termide
 
 # macOS Intel (x86_64)
-curl -LO https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-apple-darwin.tar.gz
-tar xzf termide-0.51.0-x86_64-apple-darwin.tar.gz
+curl -LO https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-x86_64-apple-darwin.tar.gz
+tar xzf termide-0.52.0-x86_64-apple-darwin.tar.gz
 ./termide
 
 # macOS Apple Silicon (ARM64)
-curl -LO https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-apple-darwin.tar.gz
-tar xzf termide-0.51.0-aarch64-apple-darwin.tar.gz
+curl -LO https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-aarch64-apple-darwin.tar.gz
+tar xzf termide-0.52.0-aarch64-apple-darwin.tar.gz
 ./termide
 
 # Linux ARM64 (Raspberry Pi, ARM servers)
-wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-gnu.tar.gz
-tar xzf termide-0.51.0-aarch64-unknown-linux-gnu.tar.gz
+wget https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-aarch64-unknown-linux-gnu.tar.gz
+tar xzf termide-0.52.0-aarch64-unknown-linux-gnu.tar.gz
 ./termide
 
 # Linux ARM64 (static musl — Android/Termux, Alpine ARM, any glibc-free ARM64)
-wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
-tar xzf termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-aarch64-unknown-linux-musl.tar.gz
+tar xzf termide-0.52.0-aarch64-unknown-linux-musl.tar.gz
 ./termide
 
 # Windows x86_64 (one-line installer, or download .zip from Releases)
@@ -207,7 +207,7 @@ irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
 Installs to `%LOCALAPPDATA%\Programs\termide` and adds it to PATH.
 On ARM64 Windows 11, the x64 build runs under emulation.
 
-**Manual:** download `termide-0.51.0-x86_64-pc-windows-msvc.zip` from [GitHub Releases](https://github.com/termide/termide/releases), extract and run `termide.exe`.
+**Manual:** download `termide-0.52.0-x86_64-pc-windows-msvc.zip` from [GitHub Releases](https://github.com/termide/termide/releases), extract and run `termide.exe`.
 
 Windows binaries are signed through SignPath Foundation: see the [Code signing policy](doc/en/code-signing.md).
 
@@ -224,8 +224,8 @@ Download and install the `.deb` package from [GitHub Releases](https://github.co
 
 ```bash
 # x86_64 only (ARM64 use tar.gz above)
-wget https://github.com/termide/termide/releases/download/0.51.0/termide_0.51.0-1_amd64.deb
-sudo apt install ./termide_0.51.0-1_amd64.deb
+wget https://github.com/termide/termide/releases/download/0.52.0/termide_0.52.0-1_amd64.deb
+sudo apt install ./termide_0.52.0-1_amd64.deb
 ```
 
 </details>
@@ -237,8 +237,8 @@ Download and install the `.rpm` package from [GitHub Releases](https://github.co
 
 ```bash
 # x86_64 only (ARM64 use tar.gz above)
-wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-1.x86_64.rpm
-sudo rpm -i termide-0.51.0-1.x86_64.rpm
+wget https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-1.x86_64.rpm
+sudo rpm -i termide-0.52.0-1.x86_64.rpm
 ```
 
 </details>
@@ -309,8 +309,8 @@ glibc `aarch64-unknown-linux-gnu` build won't run on Android's Bionic libc):
 
 ```bash
 pkg install git openssh   # tools termide shells out to (plus any LSP servers)
-wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
-tar xzf termide-0.51.0-aarch64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-aarch64-unknown-linux-musl.tar.gz
+tar xzf termide-0.52.0-aarch64-unknown-linux-musl.tar.gz
 ./termide
 ```
 
@@ -371,8 +371,8 @@ the same code, just compiled against musl.
 The easiest way is to grab the pre-built tarball from the release:
 
 ```bash
-wget https://github.com/termide/termide/releases/download/0.51.0/termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
-tar xzf termide-0.51.0-x86_64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.52.0/termide-0.52.0-x86_64-unknown-linux-musl.tar.gz
+tar xzf termide-0.52.0-x86_64-unknown-linux-musl.tar.gz
 ./termide
 
 # Verify it's fully static — no shared libraries

@@ -1,1 +1,0 @@
-- **A switch that cannot be made says so before the list, in your language.** The Agent and Connection chips of an external agent with tasks still running in the background now say why at once instead of opening a list whose every pick would be refused. The reasons the agent gives for refusing — busy, stopped, not available for an external agent — are no longer left in English.

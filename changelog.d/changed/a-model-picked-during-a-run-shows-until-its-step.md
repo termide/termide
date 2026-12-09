@@ -1,1 +1,0 @@
-- **A model or reasoning level picked during a run shows that it waits.** The run takes it from its next step, as before; until then the Model or Reasoning chip shows the new value after an arrow (`→ big`), and the notice says `— from the next step`.

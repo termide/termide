@@ -1,1 +1,0 @@
-- **The database viewer's status line stays, and says when an edit is saved.** The rows shown, the total, the sort and the filters no longer give way to the bare panel title after a filter or a table switch, and `✓ Saved` now shows after an edit until the next key; it used to be overwritten before it was drawn.

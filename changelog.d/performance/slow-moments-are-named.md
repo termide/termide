@@ -1,1 +1,0 @@
-- **Quitting with plugins and opening the vault say what they wait for.** Quitting while plugins run, and unlocking or creating the password vault, hold the interface for a moment; the status bar now shows `✻ Stopping plugins…` or `✻ Opening the vault…` meanwhile instead of a frozen screen.

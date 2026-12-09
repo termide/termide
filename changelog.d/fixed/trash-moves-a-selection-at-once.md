@@ -1,1 +1,0 @@
-- **Moving a selection to the trash plays one sound.** `Delete` hands the whole selection to the system trash in one call, so on macOS the Finder plays its trash sound once rather than once per file. A selection naming a file that is gone fails before any is moved.

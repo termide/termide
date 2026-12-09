@@ -1,1 +1,0 @@
-- **Searching a long line keeps up with typing.** The find bar searches again on every key, and each match on a line counted the characters from the start of that line, so a long line with many matches — minified code, a log, a data file — took longer the more it matched, up to seconds a key. Each line is now walked once for all its matches.
