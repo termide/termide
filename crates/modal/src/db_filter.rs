@@ -136,6 +136,16 @@ impl DbFilterModal {
         }
     }
 
+    /// Start in the value of column `col`'s row — the grid cursor's — so the
+    /// filter on the current column is typed at once.
+    pub fn focus_column(mut self, col: usize) -> Self {
+        if col < self.rows.len() {
+            self.focus = col;
+            self.field = Field::Value;
+        }
+        self
+    }
+
     fn buttons_focused(&self) -> bool {
         self.focus >= self.rows.len()
     }
@@ -492,6 +502,31 @@ mod tests {
         assert_eq!(modal.field, Field::Value, "still walking the value");
         press(&mut modal, KeyCode::Left, KeyModifiers::NONE);
         assert_eq!(modal.field, Field::Operator);
+    }
+
+    /// Opened on a column, the modal is in that row's value: typing filters
+    /// that column, its operator picked by the typing.
+    #[test]
+    fn it_opens_in_the_value_of_the_cursor_column() {
+        let column = |name: &str| DbFilterColumn {
+            name: name.into(),
+            operators: vec!["contains".into(), "=".into()],
+            op: None,
+            value: String::new(),
+        };
+        let mut modal = DbFilterModal::new(vec![column("sku"), column("name"), column("category")])
+            .focus_column(2);
+        type_text(&mut modal, "paint");
+        assert_eq!(modal.rows[2].value.text(), "paint");
+        assert_eq!(modal.rows[2].op_label(), "contains");
+        assert_eq!(modal.rows[0].op_label(), "—");
+
+        let modal = DbFilterModal::new(vec![column("sku")]).focus_column(5);
+        assert_eq!(
+            (modal.focus, modal.field),
+            (0, Field::Operator),
+            "out of range"
+        );
     }
 
     #[test]

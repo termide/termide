@@ -151,6 +151,9 @@ pub struct DbPanel {
     pending_value: Option<termide_db::DbValue>,
     /// Message about the last edit, drained by `tick` into a status update.
     edit_status: Option<(String, bool)>,
+    /// Good news about the last edit ("Saved"), shown after the status
+    /// summary until the next key, so it is seen rather than flashed.
+    notice: Option<String>,
     /// Remaining column updates from the row editor, applied one at a time —
     /// the connection runs one statement at a time, and in-order application
     /// means a failure stops the rest instead of half-writing a row.
@@ -250,6 +253,7 @@ impl DbPanel {
             edit: None,
             pending_value: None,
             edit_status: None,
+            notice: None,
             edit_queue: std::collections::VecDeque::new(),
             edit_row: None,
             edit_key: None,
@@ -399,24 +403,44 @@ impl DbPanel {
                 } else {
                     t.db_filter_count_fmt(self.filters.len())
                 };
-                // A non-fatal query error (bad filter) is appended as a warning.
-                let err = match &self.query_error {
-                    Some(e) => format!(" · ⚠ {e}"),
-                    None => String::new(),
-                };
                 format!(
-                    "{} · {} · {}{}{}{}{}",
-                    self.label, table, range, total, sort, filter, err
+                    "{} · {} · {}{}{}{}",
+                    self.label, table, range, total, sort, filter
                 )
             }
         }
     }
 
-    fn status_event(&self) -> PanelEvent {
-        PanelEvent::SetStatusMessage {
-            message: self.status_text(),
-            is_error: matches!(self.conn, ConnState::Failed(_)) || self.query_error.is_some(),
+    /// The status summary with what follows it: the last edit's notice, or
+    /// a non-fatal query error (a bad filter) as a warning.
+    fn status_segments_impl(&self) -> Vec<termide_core::StatusSegment> {
+        use termide_core::{SegmentKind, StatusSegment};
+        let mut segments = vec![StatusSegment::new(
+            format!(" {}", self.status_text()),
+            SegmentKind::Value,
+        )];
+        if let Some(e) = &self.query_error {
+            segments.push(StatusSegment::new(format!(" · ⚠ {e}"), SegmentKind::Warn));
+        } else if let Some(notice) = &self.notice {
+            segments.push(StatusSegment::new(
+                format!(" · ✓ {notice}"),
+                SegmentKind::Success,
+            ));
         }
+        segments
+    }
+
+    /// The summary lives in the panel's status segments, redrawn with it;
+    /// only a failure is reported as a message of its own.
+    fn status_event(&self) -> Option<PanelEvent> {
+        let failed = matches!(self.conn, ConnState::Failed(_)) || self.query_error.is_some();
+        failed.then(|| PanelEvent::SetStatusMessage {
+            message: match &self.query_error {
+                Some(e) => format!("{} · ⚠ {e}", self.status_text()),
+                None => self.status_text(),
+            },
+            is_error: true,
+        })
     }
 
     /// Switch to a different database: reconnect with the chosen DB in the URL,
@@ -1007,7 +1031,17 @@ impl Panel for DbPanel {
     }
 
     fn handle_key(&mut self, chord: KeyChord) -> Vec<PanelEvent> {
-        self.handle_key_impl(chord)
+        // The last edit's "Saved" stays until the next key.
+        let had_notice = self.notice.take().is_some();
+        let mut events = self.handle_key_impl(chord);
+        if had_notice && !events.iter().any(|e| matches!(e, PanelEvent::NeedsRedraw)) {
+            events.push(PanelEvent::NeedsRedraw);
+        }
+        events
+    }
+
+    fn status_segments(&self) -> Vec<termide_core::StatusSegment> {
+        self.status_segments_impl()
     }
 
     fn handle_mouse(
@@ -1030,12 +1064,18 @@ impl Panel for DbPanel {
     fn tick(&mut self) -> Vec<PanelEvent> {
         let changed = self.poll_async();
         let mut events = std::mem::take(&mut self.login.events);
+        let mut redraw = changed;
         if let Some((message, is_error)) = self.edit_status.take() {
-            events.push(PanelEvent::SetStatusMessage { message, is_error });
+            if is_error {
+                events.push(PanelEvent::SetStatusMessage { message, is_error });
+            } else {
+                self.notice = Some(message);
+                redraw = true;
+            }
         }
-        if changed {
+        if redraw {
             events.push(PanelEvent::NeedsRedraw);
-            events.push(self.status_event());
+            events.extend(self.status_event());
         }
         events
     }
@@ -1246,7 +1286,26 @@ mod tests {
         let edit = panel.edit.as_ref().expect("editor should be open");
         assert_eq!(edit.input.text(), "alpha");
         assert_eq!(edit.input.cursor_pos(), "alpha".chars().count());
+        assert_eq!(edit.input.selected_text(), Some("alpha"));
         assert!(!edit.is_dirty());
+    }
+
+    /// The value comes selected: typing replaces it, as in a spreadsheet,
+    /// and an arrow drops the selection to edit the value instead.
+    #[test]
+    fn typing_in_a_fresh_cell_editor_replaces_the_value() {
+        let (_dir, url) = fixture();
+        let mut panel = open_table(&url, "keyed");
+        panel.grid.cursor_col = 1; // name: "alpha"
+        press(&mut panel, KeyCode::Enter);
+        press(&mut panel, KeyCode::Char('Z'));
+        assert_eq!(edit_text(&panel), "Z");
+
+        press(&mut panel, KeyCode::Esc);
+        press(&mut panel, KeyCode::Enter);
+        press(&mut panel, KeyCode::End);
+        press(&mut panel, KeyCode::Char('Z'));
+        assert_eq!(edit_text(&panel), "alphaZ");
     }
 
     /// The wheel moves the grid's cursor (columns with Shift), stopping at
@@ -1314,6 +1373,7 @@ mod tests {
         let mut panel = open_table(&url, "keyed");
         panel.grid.cursor_col = 1; // name: "alpha"
         press(&mut panel, KeyCode::Enter);
+        press(&mut panel, KeyCode::End);
         // A stand-in clipboard, so the user's is never read or written.
         termide_ui::clipboard::use_fake_clipboard("PASTE");
         let clip = "PASTE";
@@ -1330,11 +1390,11 @@ mod tests {
         let mut panel = open_table(&url, "keyed");
         panel.grid.cursor_col = 1; // name: "alpha"
         press(&mut panel, KeyCode::Enter);
+        press(&mut panel, KeyCode::Home);
         assert!(matches!(
             panel.handle_command(PanelCommand::Copy),
             CommandResult::Handled(false)
         ));
-        press(&mut panel, KeyCode::Home);
         assert!(matches!(
             panel.handle_command(PanelCommand::PasteText { text: "my ".into() }),
             CommandResult::Handled(true)
@@ -1369,6 +1429,7 @@ mod tests {
         panel.grid.cursor_col = 1;
 
         press(&mut panel, KeyCode::Enter);
+        press(&mut panel, KeyCode::End);
         press(&mut panel, KeyCode::Backspace);
         press(&mut panel, KeyCode::Char('X'));
         press(&mut panel, KeyCode::Enter);
@@ -1399,6 +1460,43 @@ mod tests {
             .rows
             .iter()
             .any(|r| r[1] == termide_db::DbValue::Text("alphX".into())));
+    }
+
+    /// The summary is the panel's status segments, so it stays whatever the
+    /// app's messages do; a saved edit adds "Saved" until the next key.
+    #[test]
+    fn the_status_summary_stays_and_saved_shows_until_the_next_key() {
+        let texts = |p: &DbPanel| {
+            p.status_segments()
+                .iter()
+                .map(|s| s.text.clone())
+                .collect::<String>()
+        };
+        let (_dir, url) = fixture();
+        let mut panel = open_table(&url, "keyed");
+        assert!(texts(&panel).contains("keyed"), "{}", texts(&panel));
+        panel.grid.cursor_col = 1;
+
+        press(&mut panel, KeyCode::Enter);
+        press(&mut panel, KeyCode::Char('X'));
+        press(&mut panel, KeyCode::Enter);
+        settle(&mut panel, |p| p.edit.is_none() && p.update_rx.is_none());
+        let events = panel.tick();
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, PanelEvent::SetStatusMessage { .. })),
+            "good news is not a message of its own"
+        );
+        let saved = termide_i18n::t().db_edit_saved().to_string();
+        assert!(texts(&panel).contains(&saved), "{}", texts(&panel));
+
+        let events = Panel::handle_key(
+            &mut panel,
+            KeyChord::identity(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+        );
+        assert!(!texts(&panel).contains(&saved), "{}", texts(&panel));
+        assert!(events.iter().any(|e| matches!(e, PanelEvent::NeedsRedraw)));
     }
 
     /// An unchanged value closes the editor without touching the database.

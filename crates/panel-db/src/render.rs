@@ -149,6 +149,12 @@ impl DbPanel {
             input: &mut e.input,
             saving: e.saving,
         });
+        let filtered: Vec<usize> = names
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| self.filters.iter().any(|f| &f.column == *n))
+            .map(|(i, _)| i)
+            .collect();
         let rows = PageRows(&self.page);
         Grid::new(&names, &rows)
             .window(GridWindow {
@@ -156,6 +162,7 @@ impl DbPanel {
                 total: self.total_rows.map(|t| t.max(0) as usize),
             })
             .sort(sort)
+            .filtered(&filtered)
             .show_cursor(is_focused && self.section == Section::Grid)
             .editor(editor)
             .borders(border_right_x, border_bottom_y)
