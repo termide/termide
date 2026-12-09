@@ -19,7 +19,7 @@ use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEven
 use ratatui::{buffer::Buffer, layout::Rect, style::Style};
 use termide_core::{
     CommandResult, Config, HotkeyTable, KeyChord, PanelCommand, PanelEvent, RenderContext,
-    ScrollBars, Theme, ThemeColors,
+    ScrollBars, SegmentKind, StatusSegment, Theme, ThemeColors,
 };
 use termide_modal::FindBar;
 use termide_ui::text_utils::{char_col_to_display, display_to_char_col, url_fragment};
@@ -296,6 +296,27 @@ impl Viewer {
         let total = self.line_count().max(1);
         let pos = (self.cursor.0 + 1).min(total);
         format!("{pos}/{total}")
+    }
+
+    /// The status line: `View: rendered │ Edit: no │ Line: n/m`; nothing
+    /// while an error shows.
+    pub fn status_segments(&self) -> Vec<StatusSegment> {
+        if self.error.is_some() {
+            return vec![];
+        }
+        let t = termide_i18n::t();
+        let mut segs = StatusSegment::viewer_fields(
+            t.status_view(),
+            t.status_view_rendered(),
+            t.status_edit(),
+            t.ui_no(),
+        );
+        segs.push(StatusSegment::new(
+            format!("{} ", t.status_line()),
+            SegmentKind::Label,
+        ));
+        segs.push(StatusSegment::new(self.line_position(), SegmentKind::Value));
+        segs
     }
 
     pub fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {

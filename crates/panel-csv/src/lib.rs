@@ -34,8 +34,9 @@ use unicode_width::UnicodeWidthStr;
 
 use csv::StringRecord;
 use termide_core::{
-    CommandResult, Config, HotkeyTable, KeyChord, Panel, PanelCommand, PanelEvent, PanelState,
-    RenderContext, ScrollAxis, SegmentKind, StatusSegment, Theme, ThemeColors, WidthPreference,
+    edit_source_event, CommandResult, Config, HotkeyTable, KeyChord, Panel, PanelCommand,
+    PanelEvent, PanelState, RenderContext, ScrollAxis, SegmentKind, StatusSegment, Theme,
+    ThemeColors, WidthPreference,
 };
 use termide_ui::{ColumnSort, Grid, GridCell, GridHit, GridRows, GridState, GridWindow};
 
@@ -669,25 +670,20 @@ impl Panel for CsvPanel {
         if self.error.is_some() {
             return vec![];
         }
-        let sep = || StatusSegment::new(" │ ", SegmentKind::Label);
+        let sep = StatusSegment::separator;
         let delimiter = self.delimiter.unwrap_or(self.index.delimiter);
         let rows = self.row_count();
         let row = if rows == 0 { 0 } else { self.cursor + 1 };
         // More rows are on their way while the file is being indexed.
         let more = if self.indexing.is_some() { "…" } else { "" };
         // Same field order as the editor and the other viewers: View, Edit.
-        vec![
-            StatusSegment::new(" ", SegmentKind::Label),
-            StatusSegment::new(format!("{} ", t.status_view()), SegmentKind::Label),
-            StatusSegment::new(t.status_view_table(), SegmentKind::Value),
-            sep(),
-            StatusSegment::clickable(
-                format!("{} ", t.status_edit()),
-                SegmentKind::Label,
-                "edit_source",
-            ),
-            StatusSegment::clickable(t.ui_no(), SegmentKind::Active, "edit_source"),
-            sep(),
+        let mut segs = StatusSegment::viewer_fields(
+            t.status_view(),
+            t.status_view_table(),
+            t.status_edit(),
+            t.ui_no(),
+        );
+        segs.extend([
             StatusSegment::clickable(
                 format!("{} ", t.status_delimiter()),
                 SegmentKind::Label,
@@ -716,12 +712,15 @@ impl Panel for CsvPanel {
             sep(),
             StatusSegment::new(format!("{} ", t.status_row()), SegmentKind::Label),
             StatusSegment::new(format!("{row}/{rows}{more}"), SegmentKind::Value),
-        ]
+        ]);
+        segs
     }
 
     fn handle_status_action(&mut self, action: &str) -> Vec<PanelEvent> {
+        if let Some(events) = edit_source_event(action, &self.path) {
+            return events;
+        }
         match action {
-            "edit_source" => vec![PanelEvent::SwapActiveToText(self.path.clone())],
             "cycle_delimiter" => {
                 self.cycle_delimiter();
                 Self::redraw()

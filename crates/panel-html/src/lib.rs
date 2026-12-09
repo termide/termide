@@ -18,7 +18,7 @@ use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::{buffer::Buffer, layout::Rect};
 
 use termide_core::{
-    KeyChord, Panel, PanelEvent, PanelState, RenderContext, SegmentKind, StatusSegment,
+    edit_source_event, KeyChord, Panel, PanelEvent, PanelState, RenderContext, StatusSegment,
 };
 use termide_html::render_html;
 use termide_viewer::{Viewer, ViewerPanel};
@@ -173,32 +173,14 @@ impl Panel for HtmlPanel {
     }
 
     fn status_segments(&self) -> Vec<StatusSegment> {
-        let t = termide_i18n::t();
-        if self.view.error.is_some() {
-            return vec![];
-        }
-        let sep = || StatusSegment::new(" │ ", SegmentKind::Label);
-        // Same field order as the editor: View first, then Edit.
-        vec![
-            StatusSegment::new(" ", SegmentKind::Label),
-            StatusSegment::new(format!("{} ", t.status_view()), SegmentKind::Label),
-            StatusSegment::new(t.status_view_rendered(), SegmentKind::Value),
-            sep(),
-            StatusSegment::clickable(
-                format!("{} ", t.status_edit()),
-                SegmentKind::Label,
-                "edit_source",
-            ),
-            StatusSegment::clickable(t.ui_no(), SegmentKind::Active, "edit_source"),
-            sep(),
-            StatusSegment::new(format!("{} ", t.status_line()), SegmentKind::Label),
-            StatusSegment::new(self.view.line_position(), SegmentKind::Value),
-        ]
+        self.view.status_segments()
     }
 
     fn handle_status_action(&mut self, action: &str) -> Vec<PanelEvent> {
+        if let Some(events) = edit_source_event(action, &self.view.file_path) {
+            return events;
+        }
         match action {
-            "edit_source" => vec![PanelEvent::SwapActiveToText(self.view.file_path.clone())],
             "save_markdown" => self.save_markdown_event(),
             _ => vec![],
         }

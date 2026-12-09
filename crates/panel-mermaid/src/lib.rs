@@ -17,8 +17,9 @@ use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEven
 use ratatui::{buffer::Buffer, layout::Rect, style::Modifier, style::Style};
 
 use termide_core::{
-    CommandResult, Config, HotkeyTable, KeyChord, Panel, PanelCommand, PanelEvent, PanelState,
-    RenderContext, ScrollAxis, SegmentKind, StatusSegment, Theme, ThemeColors, WidthPreference,
+    edit_source_event, CommandResult, Config, HotkeyTable, KeyChord, Panel, PanelCommand,
+    PanelEvent, PanelState, RenderContext, ScrollAxis, SegmentKind, StatusSegment, Theme,
+    ThemeColors, WidthPreference,
 };
 use termide_mermaid::parser::{self, DiagramKind};
 use termide_ui::ScrollBar;
@@ -454,27 +455,24 @@ impl Panel for MermaidPanel {
         if self.error.is_some() {
             return vec![];
         }
-        let sep = || StatusSegment::new(" │ ", SegmentKind::Label);
-        vec![
-            StatusSegment::new(" ", SegmentKind::Label),
-            StatusSegment::new(format!("{} ", t.status_view()), SegmentKind::Label),
-            StatusSegment::new(t.status_view_rendered(), SegmentKind::Value),
-            sep(),
-            StatusSegment::clickable(
-                format!("{} ", t.status_edit()),
-                SegmentKind::Label,
-                "edit_source",
-            ),
-            StatusSegment::clickable(t.ui_no(), SegmentKind::Active, "edit_source"),
-            sep(),
+        let mut segs = StatusSegment::viewer_fields(
+            t.status_view(),
+            t.status_view_rendered(),
+            t.status_edit(),
+            t.ui_no(),
+        );
+        segs.extend([
             StatusSegment::new(format!("{} ", t.status_type()), SegmentKind::Label),
             StatusSegment::new(self.type_label(), SegmentKind::Value),
-        ]
+        ]);
+        segs
     }
 
     fn handle_status_action(&mut self, action: &str) -> Vec<PanelEvent> {
+        if let Some(events) = edit_source_event(action, &self.file_path) {
+            return events;
+        }
         match action {
-            "edit_source" => vec![PanelEvent::SwapActiveToText(self.file_path.clone())],
             "copy_diagram" => self.copy_to_clipboard(),
             "save_diagram" => self.save_as_event(),
             _ => vec![],

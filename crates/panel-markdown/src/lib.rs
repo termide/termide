@@ -23,7 +23,8 @@ use std::path::{Path, PathBuf};
 use ratatui::{buffer::Buffer, layout::Rect};
 
 use termide_core::{
-    KeyChord, Panel, PanelEvent, PanelState, RenderContext, SegmentKind, StatusSegment,
+    edit_source_event, KeyChord, Panel, PanelEvent, PanelState, RenderContext, SegmentKind,
+    StatusSegment,
 };
 use termide_viewer::{Viewer, ViewerPanel};
 
@@ -159,31 +160,14 @@ impl Panel for MarkdownPanel {
         if self.view.error.is_some() {
             return vec![];
         }
-        let sep = || StatusSegment::new(" │ ", SegmentKind::Label);
-        let line = StatusSegment::new(self.view.line_position(), SegmentKind::Value);
         if self.plugin_panel.is_some() {
             return vec![
                 StatusSegment::new(" ", SegmentKind::Label),
                 StatusSegment::new(format!("{} ", t.status_line()), SegmentKind::Label),
-                line,
+                StatusSegment::new(self.view.line_position(), SegmentKind::Value),
             ];
         }
-        // Same field order as the editor: View first, then Edit.
-        vec![
-            StatusSegment::new(" ", SegmentKind::Label),
-            StatusSegment::new(format!("{} ", t.status_view()), SegmentKind::Label),
-            StatusSegment::new(t.status_view_rendered(), SegmentKind::Value),
-            sep(),
-            StatusSegment::clickable(
-                format!("{} ", t.status_edit()),
-                SegmentKind::Label,
-                "edit_source",
-            ),
-            StatusSegment::clickable(t.ui_no(), SegmentKind::Active, "edit_source"),
-            sep(),
-            StatusSegment::new(format!("{} ", t.status_line()), SegmentKind::Label),
-            line,
-        ]
+        self.view.status_segments()
     }
 
     fn context_menu_items(&self) -> Vec<(String, String)> {
@@ -202,12 +186,10 @@ impl Panel for MarkdownPanel {
                 action: action.to_string(),
             }];
         }
-        match action {
-            "edit_source" if self.plugin_panel.is_none() => {
-                vec![PanelEvent::SwapActiveToText(self.view.file_path.clone())]
-            }
-            _ => vec![],
+        if self.plugin_panel.is_some() {
+            return vec![];
         }
+        edit_source_event(action, &self.view.file_path).unwrap_or_default()
     }
 
     fn to_state(&self, _project_dir: &Path) -> Option<PanelState> {

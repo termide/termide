@@ -347,6 +347,38 @@ impl StatusSegment {
             action: Some(action),
         }
     }
+
+    /// The ` │ ` between two fields.
+    pub fn separator() -> Self {
+        Self::new(" │ ", SegmentKind::Label)
+    }
+
+    /// The fields a read-only viewer's status line starts with, in the
+    /// editor's order: ` View: <mode> │ Edit: no │ `. The labels come
+    /// translated: `view` and `edit` the field names, `no` the value. The
+    /// `Edit` field is a chip that sends [`EDIT_SOURCE_ACTION`], which
+    /// [`edit_source_event`] answers.
+    pub fn viewer_fields(view: &str, mode: &str, edit: &str, no: &str) -> Vec<Self> {
+        vec![
+            Self::new(" ", SegmentKind::Label),
+            Self::new(format!("{view} "), SegmentKind::Label),
+            Self::new(mode, SegmentKind::Value),
+            Self::separator(),
+            Self::clickable(format!("{edit} "), SegmentKind::Label, EDIT_SOURCE_ACTION),
+            Self::clickable(no, SegmentKind::Active, EDIT_SOURCE_ACTION),
+            Self::separator(),
+        ]
+    }
+}
+
+/// The status action of a read-only viewer's `Edit: no` chip (see
+/// [`StatusSegment::viewer_fields`]).
+pub const EDIT_SOURCE_ACTION: &str = "edit_source";
+
+/// What a viewer of `path` answers a status `action` with when it is
+/// [`EDIT_SOURCE_ACTION`]: swap the viewer in place for the editable source.
+pub fn edit_source_event(action: &str, path: &Path) -> Option<Vec<PanelEvent>> {
+    (action == EDIT_SOURCE_ACTION).then(|| vec![PanelEvent::SwapActiveToText(path.to_path_buf())])
 }
 
 /// Trait for all termide panels.
@@ -631,3 +663,24 @@ macro_rules! panel_downcasts {
 }
 
 panel_downcasts!(dyn Panel, dyn Panel + Send);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn viewer_fields_read_like_the_editor_and_edit_swaps_to_the_source() {
+        let segs = StatusSegment::viewer_fields("View:", "rendered", "Edit:", "no");
+        let text: String = segs.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(text, " View: rendered │ Edit: no │ ");
+        let chips: Vec<_> = segs.iter().filter_map(|s| s.action).collect();
+        assert_eq!(chips, [EDIT_SOURCE_ACTION, EDIT_SOURCE_ACTION]);
+
+        let path = Path::new("/x/a.md");
+        assert!(matches!(
+            edit_source_event(EDIT_SOURCE_ACTION, path).as_deref(),
+            Some([PanelEvent::SwapActiveToText(p)]) if p == path
+        ));
+        assert!(edit_source_event("other", path).is_none());
+    }
+}
