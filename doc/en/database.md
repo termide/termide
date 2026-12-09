@@ -72,7 +72,8 @@ and copying. A **vertical scrollbar** on the right shows how far through the
 whole table you are (across pages), and a **horizontal scrollbar** along the
 bottom appears when the columns are wider than the panel. The shared status bar
 shows the current range, total row count, active sort and filter, e.g.
-`app.db · users · rows 1–200 of 1203 · sort: name ↑ · filter: 1`.
+`app.db · users · rows 1–200 of 1203 · sort: name ↑ · filter: 1`, followed by
+`✓ Saved` after an edit until the next key.
 
 ## Keys
 
@@ -86,7 +87,7 @@ shows the current range, total row count, active sort and filter, e.g.
 | `S` | Sort by the current column — cycles ascending → descending → unsorted |
 | `Ctrl+F` / `F3` | Filter the current column (opens the filter dialog) |
 | `Shift+F3` | Clear all filters |
-| `Enter` (on grid) | Edit the current cell in place (`Enter` saves, `Escape` discards) |
+| `Enter` (on grid) | Edit the current cell in place, its value selected (`Enter` saves, `Escape` discards) |
 | `Space` / `F12` (on grid) | Open the row dialog: edit any value, or copy the row |
 | `Ctrl+C` | Copy the current cell value |
 | `Ctrl+Y` | Copy the current row as tab-separated values |
@@ -116,7 +117,8 @@ its header. One column at a time.
 
 ## Filtering
 
-`Ctrl+F` (or `F3`) opens the filter dialog, which lists **every column** — one
+`Ctrl+F` (or `F3`) opens the filter dialog in the value of the current column,
+so a filter on it is typed at once. The dialog lists **every column** — one
 row each with the column name, an **operator selectbox** and a value. Within a
 row, ←/→ switch focus between the operator and the value, and ↑/↓ move between
 rows; press Enter on the operator to open its dropdown (the first option means
@@ -128,7 +130,8 @@ rows; press Enter on the operator to open its dropdown (the first option means
 
 Typing a value auto-selects a default operator if the column was still `—`, so
 you can just type. Bottom buttons: **Apply**, **Clear filters**, **Cancel**.
-Applying replaces the whole filter set; conditions on different columns combine
+Applying replaces the whole filter set, and each filtered column shows a `▽`
+in its header (after the sort arrow, if any); conditions on different columns combine
 with **AND**; an operator left without a value is ignored. `contains`/`starts
 with`/`ends with` are case-insensitive. `Shift+F3` clears all filters without
 opening the dialog. Values are always sent as bound parameters; if a filter
@@ -140,7 +143,9 @@ shown as a non-fatal warning in the status bar and the current data stays.
 Press `Space` on a row to open the row dialog: every column on its own line,
 with the value in full — useful for long text, JSON or wide rows that don't fit
 the grid. Values are editable there, and the dialog can also copy the row as
-**TSV**, **JSON**, or an **INSERT** statement.
+**TSV**, **JSON**, or an **INSERT** statement. It opens on the field of the
+current column, or on the first editable field when that column is part of the
+primary key.
 
 Move between fields with `Tab` / arrow keys, type to change a value, and press
 `Enter` to jump to the button bar — then `Save` writes every changed column.
@@ -151,7 +156,8 @@ shown but not editable: they are the address the update is sent to.
 ## Editing values
 
 Press `Enter` on a cell to edit it in place. The cell turns into a text field
-with a caret; `Enter` again saves, `Escape` discards. An unchanged value runs no
+with its value selected, as in a spreadsheet: typing replaces it, and an arrow,
+`Home` or `End` drops the selection to edit the value instead. `Enter` again saves, `Escape` discards. An unchanged value runs no
 query at all. The typed text is interpreted against the column's type, so a
 numeric column stores a number rather than digits as text.
 

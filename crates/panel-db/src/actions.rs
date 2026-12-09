@@ -552,10 +552,14 @@ impl DbPanel {
             value.display()
         };
         self.query_error = None;
+        // The value comes selected, as in a spreadsheet's editor: typing
+        // replaces it, an arrow or Home/End drops the selection to edit it.
+        let mut input = termide_ui::TextInput::with_text(text.clone());
+        input.select_all();
         self.edit = Some(crate::CellEdit {
             row: self.grid.cursor_row,
             col: self.grid.cursor_col,
-            input: termide_ui::TextInput::with_text(text.clone()),
+            input,
             original: text,
             saving: false,
         });
@@ -725,7 +729,8 @@ impl DbPanel {
             .primary_key
             .is_empty()
             .then(|| t.db_edit_needs_primary_key().to_string());
-        let modal = DbRowEditModal::new(t.db_row_title_fmt(&table), columns, notice);
+        let modal = DbRowEditModal::new(t.db_row_title_fmt(&table), columns, notice)
+            .focus_column(self.grid.cursor_col);
         self.modal_request = Some((
             PendingAction::DbRowEdit {
                 row: self.grid.cursor_row,
@@ -802,7 +807,7 @@ impl DbPanel {
                 }
             })
             .collect();
-        let modal = DbFilterModal::new(columns);
+        let modal = DbFilterModal::new(columns).focus_column(self.grid.cursor_col);
         self.modal_request = Some((
             PendingAction::DbFilter,
             ActiveModal::DbFilter(Box::new(modal)),
@@ -860,6 +865,8 @@ impl DbPanel {
 
     /// Standard "something changed" response: redraw + refresh the status bar.
     fn redraw(&self) -> Vec<PanelEvent> {
-        vec![PanelEvent::NeedsRedraw, self.status_event()]
+        let mut events = vec![PanelEvent::NeedsRedraw];
+        events.extend(self.status_event());
+        events
     }
 }

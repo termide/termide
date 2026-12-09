@@ -135,6 +135,21 @@ impl DbRowEditModal {
         }
     }
 
+    /// Start on the field of column `col` — the grid cursor's — or, when that
+    /// one cannot be edited (a key column), on the first field that can, so
+    /// typing changes a value at once. A row with nothing editable starts on
+    /// `col` all the same, for reading and copying.
+    pub fn focus_column(mut self, col: usize) -> Self {
+        let col = col.min(self.fields.len().saturating_sub(1));
+        let editable = |i: usize| self.fields.get(i).is_some_and(|f| !f.read_only);
+        self.focus = if editable(col) {
+            col
+        } else {
+            (0..self.fields.len()).find(|&i| editable(i)).unwrap_or(col)
+        };
+        self
+    }
+
     fn on_buttons(&self) -> bool {
         self.focus >= self.fields.len()
     }
@@ -464,6 +479,19 @@ mod tests {
         modal
             .handle_key(KeyChord::identity(KeyEvent::new(code, KeyModifiers::NONE)))
             .unwrap()
+    }
+
+    /// The editor starts on the grid cursor's column, but never on a key
+    /// column while another can be edited; a read-only row starts there
+    /// anyway.
+    #[test]
+    fn it_starts_on_the_cursor_column_unless_that_is_a_key() {
+        let modal = DbRowEditModal::new("row", columns(), None).focus_column(2);
+        assert_eq!(modal.focus, 2);
+        let modal = DbRowEditModal::new("row", columns(), None).focus_column(0);
+        assert_eq!(modal.focus, 1, "id is the key: name is the first editable");
+        let modal = DbRowEditModal::new("row", columns(), Some("no key".into())).focus_column(2);
+        assert_eq!(modal.focus, 2);
     }
 
     #[test]
