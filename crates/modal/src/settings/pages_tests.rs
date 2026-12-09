@@ -75,7 +75,7 @@ fn focus_buttons(modal: &mut SettingsModal) {
 }
 
 fn chosen(modal: &SettingsModal) -> usize {
-    modal.page_buttons().1
+    modal.page_buttons().expect("a page is open").1
 }
 
 fn title(modal: &mut SettingsModal) -> String {

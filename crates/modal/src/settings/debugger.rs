@@ -9,9 +9,9 @@ use std::collections::HashMap;
 use termide_config::DebuggerSettings;
 use termide_i18n as i18n;
 
-use super::connection::{BACK, DELETE};
 use super::fields::{ContentRow, FieldDescriptor, FieldType};
-use super::SettingsModal;
+use super::page::PageKind;
+use super::{SettingsModal, SettingsTab};
 
 /// The debuggers termide knows, as `commands.toml` and `[debug.debuggers]`
 /// name them: the adapters first, then the command-line debuggers.
@@ -29,18 +29,6 @@ pub(super) const ARGS: usize = 1;
 
 /// Where a debug adapter can run the program.
 pub(super) const CONSOLES: [&str; 2] = ["terminal", "panel"];
-
-/// The debugger page, while one is open.
-#[derive(Debug, Clone)]
-pub(super) struct DebuggerEdit {
-    /// Its name, one of [`DEBUGGERS`].
-    pub name: String,
-    /// Why the value typed last was refused, and the field it was typed in.
-    pub error: Option<(usize, String)>,
-    /// The button chosen on the buttons row: [`BACK`] or [`DELETE`], which
-    /// here resets the debugger to its defaults.
-    pub button: usize,
-}
 
 /// The Debug tab's fields.
 pub(super) fn debug_fields() -> Vec<FieldDescriptor> {
@@ -67,15 +55,6 @@ pub(super) fn debugger_fields() -> Vec<FieldDescriptor> {
             field_type: FieldType::OptionalText,
         })
         .collect()
-}
-
-/// The page's buttons as they are drawn, `[ label ]`, left to right.
-pub(super) fn debugger_buttons() -> [String; 2] {
-    let t = i18n::t();
-    [
-        format!("[ {} ]", t.settings_ai_connection_back()),
-        format!("[ {} ]", t.settings_debugger_reset()),
-    ]
 }
 
 /// A console value as the user reads it.
@@ -132,7 +111,7 @@ impl SettingsModal {
 
     /// The name of the debugger the page has open.
     pub(super) fn open_debugger_name(&self) -> Option<&str> {
-        self.debugger_edit.as_ref().map(|e| e.name.as_str())
+        self.open_page_key(SettingsTab::DebuggerPage)
     }
 
     /// The settings of debugger `name`, empty when it has none.
@@ -179,13 +158,13 @@ impl SettingsModal {
 
     /// The rows of the debugger page.
     pub(super) fn debugger_page_rows(&self) -> Vec<ContentRow> {
-        use ContentRow::{DebuggerButtons, Field, Header, Spacer};
+        use ContentRow::{Field, Header, PageButtons, Spacer};
         vec![
             Header(i18n::t().settings_header_debugger()),
             Field(COMMAND),
             Field(ARGS),
             Spacer,
-            DebuggerButtons,
+            PageButtons,
         ]
     }
 
@@ -215,69 +194,30 @@ impl SettingsModal {
         if !DEBUGGERS.contains(&name) {
             return;
         }
-        self.debugger_edit = Some(DebuggerEdit {
-            name: name.to_string(),
-            error: None,
-            button: BACK,
-        });
-        self.enum_picker = None;
-        self.editing = false;
-        self.content_scroll = 0;
-        self.field_cursor = self.first_selectable_row();
+        self.show_page(PageKind::Debugger, name.to_string());
     }
 
-    /// Back from the page to the list, on the row of the debugger it had
-    /// open.
-    pub(super) fn close_debugger(&mut self) {
-        let Some(edit) = self.debugger_edit.take() else {
+    /// Reset the open debugger — as the settings' Reset does, to the global
+    /// settings in a project (a project file cannot unset what the global
+    /// one sets) and to the defaults in the global file.
+    pub(super) fn reset_debugger(&mut self) {
+        let Some(edit) = self.open_page_mut(SettingsTab::DebuggerPage) else {
             return;
         };
-        self.enum_picker = None;
-        self.editing = false;
-        let rows = self.content_rows();
-        self.field_cursor = DEBUGGERS
-            .iter()
-            .position(|name| *name == edit.name)
-            .and_then(|index| {
-                rows.iter()
-                    .position(|row| *row == ContentRow::Debugger(index))
-            })
-            .unwrap_or_else(|| self.first_selectable_row());
-    }
-
-    /// Choose the button to the left or right on the buttons row.
-    pub(super) fn step_debugger_button(&mut self, forward: bool) {
-        if let Some(edit) = self.debugger_edit.as_mut() {
-            edit.button = if forward { DELETE } else { BACK };
-        }
-    }
-
-    /// Press the chosen button: back to the list, or reset the debugger —
-    /// as the settings' Reset does, to the global settings in a project
-    /// (a project file cannot unset what the global one sets) and to the
-    /// defaults in the global file.
-    pub(super) fn press_debugger_button(&mut self) {
-        let Some(edit) = self.debugger_edit.as_mut() else {
-            return;
-        };
-        if edit.button == DELETE {
-            edit.error = None;
-            let name = edit.name.clone();
-            let target = self
-                .in_project
-                .then(|| self.global_layer.debug.debuggers.get(&name).cloned())
-                .flatten();
-            let changed = match target {
-                Some(global) => {
-                    self.config.debug.debuggers.insert(name, global.clone()) != Some(global)
-                }
-                None => self.config.debug.debuggers.remove(&name).is_some(),
-            };
-            if changed {
-                self.mark_dirty();
+        edit.error = None;
+        let name = edit.key.clone();
+        let target = self
+            .in_project
+            .then(|| self.global_layer.debug.debuggers.get(&name).cloned())
+            .flatten();
+        let changed = match target {
+            Some(global) => {
+                self.config.debug.debuggers.insert(name, global.clone()) != Some(global)
             }
-        } else {
-            self.close_debugger();
+            None => self.config.debug.debuggers.remove(&name).is_some(),
+        };
+        if changed {
+            self.mark_dirty();
         }
     }
 
@@ -333,13 +273,13 @@ impl SettingsModal {
             }
             ARGS => match termide_config::split_words(text) {
                 Some(flags) => {
-                    if let Some(edit) = self.debugger_edit.as_mut() {
+                    if let Some(edit) = self.open_page_mut(SettingsTab::DebuggerPage) {
                         edit.error = None;
                     }
                     self.update_debugger(|s| s.args = Some(flags));
                 }
                 None => {
-                    if let Some(edit) = self.debugger_edit.as_mut() {
+                    if let Some(edit) = self.open_page_mut(SettingsTab::DebuggerPage) {
                         edit.error =
                             Some((ARGS, i18n::t().settings_debugger_bad_args().to_string()));
                     }
@@ -364,7 +304,7 @@ impl SettingsModal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{FocusArea, SettingsTab};
+    use crate::settings::FocusArea;
     use crate::Modal;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use ratatui::{buffer::Buffer, layout::Rect};
@@ -509,13 +449,13 @@ mod tests {
 
         // Reset drops the entry: back to the program on PATH and the
         // defaults.
-        focus(&mut modal, ContentRow::DebuggerButtons);
-        modal.step_debugger_button(true);
+        focus(&mut modal, ContentRow::PageButtons);
+        modal.step_page_button(true);
         press(&mut modal, KeyCode::Enter);
         assert!(!modal.config.debug.debuggers.contains_key("dlv-dap"));
 
         press(&mut modal, KeyCode::Esc);
-        assert!(modal.debugger_edit.is_none());
+        assert!(modal.open_debugger_name().is_none());
         assert_eq!(modal.current_row(), Some(dlv_row()));
     }
 
@@ -538,8 +478,8 @@ mod tests {
         modal.open_debugger("lldb-dap");
         edit(&mut modal, COMMAND, "/usr/bin/lldb-dap");
 
-        focus(&mut modal, ContentRow::DebuggerButtons);
-        modal.step_debugger_button(true);
+        focus(&mut modal, ContentRow::PageButtons);
+        modal.step_page_button(true);
         press(&mut modal, KeyCode::Enter);
         assert_eq!(modal.config.debug.debugger("lldb-dap"), global_entry);
     }

@@ -6,8 +6,8 @@
 use termide_config::LspServerSettings;
 use termide_i18n as i18n;
 
-use super::connection::{BACK, DELETE};
 use super::fields::{empty_or, ContentRow, FieldDescriptor, FieldType};
+use super::page::PageKind;
 use super::{SettingsModal, SettingsTab};
 
 /// The server page's fields, as indices into [`lsp_server_fields`].
@@ -16,31 +16,8 @@ pub(super) const COMMAND: usize = 1;
 pub(super) const ARGS: usize = 2;
 pub(super) const ROOT_MARKERS: usize = 3;
 
-/// The server page, while one is open.
-#[derive(Debug, Clone)]
-pub(super) struct LspServerEdit {
-    /// The server's language: its key in `config.lsp.servers`.
-    pub language: String,
-    /// Added from the list and not given a command yet: going back drops
-    /// it, so an abandoned "add" leaves nothing behind.
-    pub added: bool,
-    /// Why the value typed last was refused, and the field it was typed in.
-    pub error: Option<(usize, String)>,
-    /// The button chosen on the buttons row: [`BACK`] or [`DELETE`].
-    pub button: usize,
-}
-
 /// The language an added server starts under, until the user names it.
 const NEW_SERVER: &str = "new";
-
-/// The page's buttons as they are drawn, `[ label ]`, left to right.
-pub(super) fn lsp_server_buttons() -> [String; 2] {
-    let t = i18n::t();
-    [
-        format!("[ {} ]", t.settings_ai_connection_back()),
-        format!("[ {} ]", t.settings_lsp_delete_server()),
-    ]
-}
 
 /// The fields of the server page.
 pub(super) fn lsp_server_fields() -> Vec<FieldDescriptor> {
@@ -62,7 +39,7 @@ pub(super) fn lsp_server_fields() -> Vec<FieldDescriptor> {
 impl SettingsModal {
     /// The language of the server the page has open.
     pub(super) fn open_lsp_server_name(&self) -> Option<&str> {
-        self.lsp_server_edit.as_ref().map(|e| e.language.as_str())
+        self.open_page_key(SettingsTab::LspServer)
     }
 
     fn edited_server(&self) -> Option<&LspServerSettings> {
@@ -70,55 +47,13 @@ impl SettingsModal {
     }
 
     fn edited_server_mut(&mut self) -> Option<&mut LspServerSettings> {
-        let language = self.lsp_server_edit.as_ref()?.language.clone();
+        let language = self.open_lsp_server_name()?.to_string();
         self.config.lsp.servers.get_mut(&language)
-    }
-
-    /// Why the value typed last on the open page — a connection's or a
-    /// server's — was refused, and the field it was typed in.
-    pub(super) fn page_error(&self) -> Option<&(usize, String)> {
-        match self.field_tab() {
-            SettingsTab::Connection => self.connection_edit.as_ref()?.error.as_ref(),
-            SettingsTab::LspServer => self.lsp_server_edit.as_ref()?.error.as_ref(),
-            SettingsTab::DebuggerPage => self.debugger_edit.as_ref()?.error.as_ref(),
-            _ => None,
-        }
-    }
-
-    /// The open page's buttons as drawn, and the one chosen.
-    pub(super) fn page_buttons(&self) -> ([String; 2], usize) {
-        match self.field_tab() {
-            SettingsTab::LspServer => (
-                lsp_server_buttons(),
-                self.lsp_server_edit.as_ref().map_or(BACK, |e| e.button),
-            ),
-            SettingsTab::DebuggerPage => (
-                super::debugger::debugger_buttons(),
-                self.debugger_edit.as_ref().map_or(BACK, |e| e.button),
-            ),
-            _ => (
-                super::connection::connection_buttons(),
-                self.connection_edit.as_ref().map_or(BACK, |e| e.button),
-            ),
-        }
-    }
-
-    /// Choose button `button` of the open page.
-    pub(super) fn choose_page_button(&mut self, button: usize) {
-        if let Some(edit) = self.connection_edit.as_mut() {
-            edit.button = button;
-        }
-        if let Some(edit) = self.lsp_server_edit.as_mut() {
-            edit.button = button;
-        }
-        if let Some(edit) = self.debugger_edit.as_mut() {
-            edit.button = button;
-        }
     }
 
     /// The rows of the server page.
     pub(super) fn lsp_server_page_rows(&self) -> Vec<ContentRow> {
-        use ContentRow::{Field, Header, LspServerButtons, Spacer};
+        use ContentRow::{Field, Header, PageButtons, Spacer};
         vec![
             Header(i18n::t().settings_header_server()),
             Field(LANGUAGE),
@@ -126,7 +61,7 @@ impl SettingsModal {
             Field(ARGS),
             Field(ROOT_MARKERS),
             Spacer,
-            LspServerButtons,
+            PageButtons,
         ]
     }
 
@@ -160,67 +95,22 @@ impl SettingsModal {
     }
 
     fn show_lsp_server(&mut self, language: String, added: bool) {
-        self.lsp_server_edit = Some(LspServerEdit {
-            language,
-            added,
-            error: None,
-            button: BACK,
-        });
-        self.enum_picker = None;
-        self.editing = false;
-        self.content_scroll = 0;
-        self.field_cursor = self.first_selectable_row();
+        self.show_page(PageKind::LspServer { added }, language);
     }
 
-    /// Back from the page to the list, on the row of the server it had open.
-    /// A server added and still without a command is dropped.
-    pub(super) fn close_lsp_server(&mut self) {
-        let Some(edit) = self.lsp_server_edit.take() else {
-            return;
-        };
-        self.enum_picker = None;
-        self.editing = false;
+    /// Drop server `language`, added on its page, when it is left there
+    /// still without a command.
+    pub(super) fn drop_unused_server(&mut self, language: &str) {
         let unused = self
             .config
             .lsp
             .servers
-            .get(&edit.language)
+            .get(language)
             .is_some_and(|server| server.command.trim().is_empty());
-        if edit.added && unused {
-            self.config.lsp.servers.remove(&edit.language);
+        if unused {
+            self.config.lsp.servers.remove(language);
             self.refresh_server_keys();
             self.mark_dirty();
-        }
-        let rows = self.content_rows();
-        self.field_cursor = self
-            .lsp_server_keys
-            .iter()
-            .position(|name| *name == edit.language)
-            .and_then(|index| {
-                rows.iter()
-                    .position(|row| *row == ContentRow::LspServer(index))
-            })
-            .or_else(|| rows.iter().position(|row| *row == ContentRow::LspAddServer))
-            .unwrap_or_else(|| self.first_selectable_row());
-    }
-
-    /// Choose the button to the left or right on the buttons row.
-    pub(super) fn step_lsp_server_button(&mut self, forward: bool) {
-        if let Some(edit) = self.lsp_server_edit.as_mut() {
-            edit.button = if forward { DELETE } else { BACK };
-        }
-    }
-
-    /// Press the chosen button: back to the list, or delete the server.
-    pub(super) fn press_lsp_server_button(&mut self) {
-        let Some(edit) = self.lsp_server_edit.as_ref() else {
-            return;
-        };
-        if edit.button == DELETE {
-            let language = edit.language.clone();
-            self.delete_lsp_server(&language);
-        } else {
-            self.close_lsp_server();
         }
     }
 
@@ -232,23 +122,20 @@ impl SettingsModal {
         let index = self.lsp_server_keys.iter().position(|k| k == language);
         self.refresh_server_keys();
         if self.open_lsp_server_name() == Some(language) {
-            self.lsp_server_edit = None;
+            self.page = None;
             self.enum_picker = None;
             self.editing = false;
         }
         self.mark_dirty();
         // On the server that took its place, or the last one, or the add row.
-        let rows = self.content_rows();
         let last = self.lsp_server_keys.len().checked_sub(1);
-        self.field_cursor = index
-            .zip(last)
-            .map(|(index, last)| index.min(last))
-            .and_then(|index| {
-                rows.iter()
-                    .position(|row| *row == ContentRow::LspServer(index))
-            })
-            .or_else(|| rows.iter().position(|row| *row == ContentRow::LspAddServer))
-            .unwrap_or_else(|| self.first_selectable_row());
+        let index = index.zip(last).map(|(index, last)| index.min(last));
+        self.field_cursor = self.cursor_on(
+            index
+                .map(ContentRow::LspServer)
+                .into_iter()
+                .chain([ContentRow::LspAddServer]),
+        );
     }
 
     /// A server page field's value as the row shows it.
@@ -302,7 +189,7 @@ impl SettingsModal {
             return;
         }
         let refused = language.is_empty() || self.config.lsp.servers.contains_key(language);
-        let Some(edit) = self.lsp_server_edit.as_mut() else {
+        let Some(edit) = self.open_page_mut(SettingsTab::LspServer) else {
             return;
         };
         if refused {
@@ -313,7 +200,7 @@ impl SettingsModal {
             return;
         }
         edit.error = None;
-        edit.language = language.to_string();
+        edit.key = language.to_string();
         if let Some(server) = self.config.lsp.servers.remove(&old) {
             self.config.lsp.servers.insert(language.to_string(), server);
         }
@@ -410,7 +297,7 @@ mod tests {
         assert!(modal.save_pending);
         // Esc goes back to the list, on the server's row.
         press(&mut modal, KeyCode::Esc);
-        assert!(modal.lsp_server_edit.is_none());
+        assert!(modal.open_lsp_server_name().is_none());
         let index = modal.lsp_server_keys.iter().position(|k| k == "python");
         assert_eq!(modal.current_row(), index.map(ContentRow::LspServer));
     }
@@ -457,19 +344,19 @@ mod tests {
         assert_eq!(modal.edit_input.text(), "rust-analyzer");
         press(&mut modal, KeyCode::Esc);
 
-        let [back, delete] = lsp_server_buttons();
+        let [back, delete] = PageKind::LspServer { added: false }.buttons();
         let shown = screen(&mut modal);
         let y = shown.iter().position(|row| row.contains(&back)).unwrap();
         let column_of = |label: &str| shown[y][..shown[y].find(label).unwrap()].chars().count();
         click(&mut modal, column_of(&back) + 1, y);
-        assert!(modal.lsp_server_edit.is_none());
+        assert!(modal.open_lsp_server_name().is_none());
         assert_eq!(modal.current_row(), Some(ContentRow::LspServer(0)));
 
         modal.open_lsp_server("rust".into());
         screen(&mut modal);
         click(&mut modal, column_of(&delete) + 1, y);
         assert!(modal.config.lsp.servers.is_empty());
-        assert!(modal.lsp_server_edit.is_none());
+        assert!(modal.open_lsp_server_name().is_none());
     }
 
     #[test]

@@ -7,12 +7,12 @@ use std::collections::BTreeSet;
 use termide_config::{Connection, SideModel};
 use termide_core::SecretText;
 use termide_i18n as i18n;
-use unicode_width::UnicodeWidthStr;
 
 use super::fields::{
     bool_str, empty_or, provider_label, step_value, ContentRow, EnumOptions, FieldDescriptor,
     FieldType, MODEL_TYPE_SENTINEL, PROVIDER_VALUES,
 };
+use super::page::PageKind;
 use super::{ApiKeyChange, SettingsModal, SettingsTab};
 
 /// The connection page's fields, as indices into [`connection_fields`].
@@ -48,45 +48,6 @@ pub(super) const REVIEWER_MODEL: usize = 16;
 pub(super) const API_KEY_ENTER: &str = "\u{0}api-key-enter";
 pub(super) const API_KEY_REMOVE: &str = "\u{0}api-key-remove";
 pub(super) const API_KEY_MOVE_ENV: &str = "\u{0}api-key-move-env";
-
-/// The connection page, while one is open.
-#[derive(Debug, Clone)]
-pub(super) struct ConnectionEdit {
-    /// The connection's name: its key in `config.ai.connections`.
-    pub name: String,
-    /// Named after its provider until the user names it, so choosing another
-    /// provider renames it too.
-    pub auto_named: bool,
-    /// Why the value typed last was refused, and the field it was typed in.
-    pub error: Option<(usize, String)>,
-    /// The button chosen on the buttons row: [`BACK`] or [`DELETE`].
-    pub button: usize,
-}
-
-/// The page's buttons, left to right.
-pub(super) const BACK: usize = 0;
-pub(super) const DELETE: usize = 1;
-
-/// Blank columns between the page's buttons.
-const BUTTON_GAP: usize = 2;
-
-/// The page's buttons as they are drawn, `[ label ]`, left to right.
-pub(super) fn connection_buttons() -> [String; 2] {
-    let t = i18n::t();
-    [
-        format!("[ {} ]", t.settings_ai_connection_back()),
-        format!("[ {} ]", t.settings_ai_delete_connection()),
-    ]
-}
-
-/// The column span of each of a page's two buttons, `labels` as drawn, on a
-/// row starting at `x`.
-pub(super) fn page_button_spans(labels: &[String; 2], x: usize) -> [(usize, usize); 2] {
-    let [back, delete] = [labels[0].width(), labels[1].width()];
-    let back = (x, x + back);
-    let delete_x = back.1 + BUTTON_GAP;
-    [back, (delete_x, delete_x + delete)]
-}
 
 /// The fields of the connection page.
 pub(super) fn connection_fields() -> Vec<FieldDescriptor> {
@@ -276,23 +237,9 @@ fn provider_slug(provider: &str) -> &str {
 }
 
 impl SettingsModal {
-    /// Which tab's fields the content shows: the connection page's or the
-    /// LSP server page's while one is open, the active tab's otherwise.
-    pub(super) fn field_tab(&self) -> SettingsTab {
-        if self.active_tab == SettingsTab::Ai && self.connection_edit.is_some() {
-            SettingsTab::Connection
-        } else if self.active_tab == SettingsTab::Lsp && self.lsp_server_edit.is_some() {
-            SettingsTab::LspServer
-        } else if self.active_tab == SettingsTab::Debug && self.debugger_edit.is_some() {
-            SettingsTab::DebuggerPage
-        } else {
-            self.active_tab
-        }
-    }
-
     /// The name of the connection the page has open.
     pub(super) fn open_connection_name(&self) -> Option<&str> {
-        self.connection_edit.as_ref().map(|edit| edit.name.as_str())
+        self.open_page_key(SettingsTab::Connection)
     }
 
     fn edited(&self) -> Option<&Connection> {
@@ -300,7 +247,7 @@ impl SettingsModal {
     }
 
     fn edited_mut(&mut self) -> Option<&mut Connection> {
-        let name = self.connection_edit.as_ref()?.name.clone();
+        let name = self.open_connection_name()?.to_string();
         self.config.ai.connections.get_mut(&name)
     }
 
@@ -323,7 +270,7 @@ impl SettingsModal {
     /// it has a setting for it, a smaller window apply; prefill progress is
     /// an OpenAI-compatible request field.
     pub(super) fn connection_page_rows(&self) -> Vec<ContentRow> {
-        use ContentRow::{ConnectionButtons, Field, Header, Spacer};
+        use ContentRow::{Field, Header, PageButtons, Spacer};
         let cli = self.edited().is_some_and(Connection::is_cli);
         let mut rows = vec![
             Header(i18n::t().settings_header_connection()),
@@ -367,7 +314,7 @@ impl SettingsModal {
             Field(REVIEWER_MODEL),
             Field(DEFAULT),
             Spacer,
-            ConnectionButtons,
+            PageButtons,
         ]);
         rows
     }
@@ -397,63 +344,11 @@ impl SettingsModal {
     }
 
     fn show_connection(&mut self, name: String, auto_named: bool) {
-        self.connection_edit = Some(ConnectionEdit {
-            name,
-            auto_named,
-            error: None,
-            button: BACK,
-        });
-        self.enum_picker = None;
-        self.editing = false;
-        self.content_scroll = 0;
-        self.field_cursor = self.first_selectable_row();
+        self.show_page(PageKind::Connection { auto_named }, name);
         self.model_options.clear();
         self.reasoning_options.clear();
         self.reasoning_check = false;
         self.request_models();
-    }
-
-    /// Back from the page to the list, on the row of the connection it had
-    /// open.
-    pub(super) fn close_connection(&mut self) {
-        let Some(edit) = self.connection_edit.take() else {
-            return;
-        };
-        self.enum_picker = None;
-        self.editing = false;
-        let index = self
-            .config
-            .ai
-            .connections
-            .keys()
-            .position(|name| *name == edit.name);
-        let rows = self.content_rows();
-        self.field_cursor = index
-            .and_then(|index| {
-                rows.iter()
-                    .position(|row| *row == ContentRow::Connection(index))
-            })
-            .unwrap_or_else(|| self.first_selectable_row());
-    }
-
-    /// Choose the button to the left or right on the buttons row.
-    pub(super) fn step_connection_button(&mut self, forward: bool) {
-        if let Some(edit) = self.connection_edit.as_mut() {
-            edit.button = if forward { DELETE } else { BACK };
-        }
-    }
-
-    /// Press the chosen button: back to the list, or delete the connection.
-    pub(super) fn press_connection_button(&mut self) {
-        let Some(edit) = self.connection_edit.as_ref() else {
-            return;
-        };
-        if edit.button == DELETE {
-            let name = edit.name.clone();
-            self.delete_connection(&name);
-        } else {
-            self.close_connection();
-        }
     }
 
     /// Remove connection `name`; new sessions then start on the first left.
@@ -478,7 +373,7 @@ impl SettingsModal {
                 .unwrap_or_default();
         }
         if self.open_connection_name() == Some(name) {
-            self.connection_edit = None;
+            self.page = None;
             self.enum_picker = None;
             self.editing = false;
         }
@@ -896,7 +791,7 @@ impl SettingsModal {
                 None
             }
         };
-        if let Some(edit) = self.connection_edit.as_mut() {
+        if let Some(edit) = self.open_page_mut(SettingsTab::Connection) {
             edit.error = error;
         }
     }
@@ -910,7 +805,7 @@ impl SettingsModal {
             return;
         }
         if name.is_empty() || self.config.ai.connections.contains_key(name) {
-            if let Some(edit) = self.connection_edit.as_mut() {
+            if let Some(edit) = self.open_page_mut(SettingsTab::Connection) {
                 edit.error = Some((
                     NAME,
                     i18n::t().settings_ai_connection_name_taken().to_string(),
@@ -919,8 +814,8 @@ impl SettingsModal {
             return;
         }
         self.move_connection(&old, name);
-        if let Some(edit) = self.connection_edit.as_mut() {
-            edit.auto_named = false;
+        if let Some(edit) = self.open_page_mut(SettingsTab::Connection) {
+            edit.kind = PageKind::Connection { auto_named: false };
             edit.error = None;
         }
     }
@@ -945,8 +840,8 @@ impl SettingsModal {
             self.config.ai.connection = new.to_string();
         }
         self.retarget_side_models(old, new);
-        if let Some(edit) = self.connection_edit.as_mut() {
-            edit.name = new.to_string();
+        if let Some(edit) = self.open_page_mut(SettingsTab::Connection) {
+            edit.key = new.to_string();
         }
     }
 
@@ -1014,7 +909,8 @@ impl SettingsModal {
         if !limit_taken {
             connection.context_window_limit = None;
         }
-        let auto = self.connection_edit.as_ref().is_some_and(|e| e.auto_named);
+        let auto = self.page.as_ref().map(|page| page.kind)
+            == Some(PageKind::Connection { auto_named: true });
         if let (true, Some(old)) = (auto, self.open_connection_name().map(str::to_string)) {
             let new = self.unused_name(provider_slug(provider), Some(&old));
             self.move_connection(&old, &new);
@@ -1338,7 +1234,7 @@ mod tests {
         assert_eq!(modal.config.ai.default_connection(), Some("mine"));
         // Backspace, like Esc, goes back to the list.
         press(&mut modal, KeyCode::Backspace);
-        assert!(modal.connection_edit.is_none());
+        assert!(modal.open_connection_name().is_none());
     }
 
     /// The identification switch is on the page only for an endpoint that
@@ -1417,7 +1313,7 @@ mod tests {
         modal.open_connection("cloud".into());
         edit(&mut modal, NAME, "local");
         assert_eq!(modal.open_connection_name(), Some("cloud"));
-        assert!(modal.connection_edit.as_ref().unwrap().error.is_some());
+        assert!(modal.page_error().is_some());
         let shown = screen(&mut modal).join("\n");
         assert!(
             shown.contains(i18n::t().settings_ai_connection_name_taken()),
@@ -1429,7 +1325,7 @@ mod tests {
         modal.toggle_connection_field(DEFAULT);
         edit(&mut modal, NAME, "hosted");
         assert_eq!(modal.config.ai.connection, "hosted");
-        assert!(modal.connection_edit.as_ref().unwrap().error.is_none());
+        assert!(modal.page_error().is_none());
     }
 
     #[test]
@@ -1466,7 +1362,7 @@ mod tests {
         );
         // Esc goes back to the list, on the connection's row.
         press(&mut modal, KeyCode::Esc);
-        assert!(modal.connection_edit.is_none());
+        assert!(modal.open_connection_name().is_none());
         assert_eq!(modal.current_row(), Some(ContentRow::Connection(0)));
     }
 
@@ -1494,10 +1390,10 @@ mod tests {
         press(&mut modal, KeyCode::Enter);
         assert_eq!(modal.config.ai.connection, "cloud");
         // Deleted from the page, the default falls back to what is left.
-        focus(&mut modal, ContentRow::ConnectionButtons);
+        focus(&mut modal, ContentRow::PageButtons);
         press(&mut modal, KeyCode::Right);
         press(&mut modal, KeyCode::Enter);
-        assert!(modal.connection_edit.is_none());
+        assert!(modal.open_connection_name().is_none());
         assert_eq!(modal.config.ai.connection, "local");
         // And from the list with Del.
         focus(&mut modal, ContentRow::Connection(0));
@@ -1673,7 +1569,7 @@ mod tests {
             modal.config.ai.connections[&name].context_window_limit,
             None
         );
-        let error = modal.connection_edit.as_ref().unwrap().error.clone();
+        let error = modal.page_error().cloned();
         assert_eq!(error.map(|(field, _)| field), Some(CONTEXT_LIMIT));
         assert!(screen(&mut modal)
             .iter()
@@ -1683,7 +1579,7 @@ mod tests {
             modal.config.ai.connections[&name].context_window_limit,
             Some(150_000)
         );
-        assert!(modal.connection_edit.as_ref().unwrap().error.is_none());
+        assert!(modal.page_error().is_none());
         // Emptied, it is the agent's own again.
         edit(&mut modal, CONTEXT_LIMIT, "");
         assert_eq!(
@@ -1699,7 +1595,7 @@ mod tests {
 
     #[test]
     fn the_page_buttons_go_back_or_delete_by_key_and_by_click() {
-        let [back, delete] = connection_buttons();
+        let [back, delete] = PageKind::Connection { auto_named: false }.buttons();
         let mut modal = ai_modal(with_local());
         modal.open_connection("local".into());
         let shown = screen(&mut modal);
@@ -1716,18 +1612,18 @@ mod tests {
         // The gap between them does nothing; the back button leaves the page.
         let gap = column_of(&shown[y], &delete) - 1;
         modal.handle_mouse(click(gap), Rect::default()).unwrap();
-        assert!(modal.connection_edit.is_some());
+        assert!(modal.open_connection_name().is_some());
         modal
             .handle_mouse(click(column_of(&shown[y], &back) + 1), Rect::default())
             .unwrap();
-        assert!(modal.connection_edit.is_none());
+        assert!(modal.open_connection_name().is_none());
         assert_eq!(modal.current_row(), Some(ContentRow::Connection(0)));
 
         // From the keyboard the row starts on the back button.
         modal.open_connection("local".into());
-        focus(&mut modal, ContentRow::ConnectionButtons);
+        focus(&mut modal, ContentRow::PageButtons);
         press(&mut modal, KeyCode::Enter);
-        assert!(modal.connection_edit.is_none());
+        assert!(modal.open_connection_name().is_none());
         assert!(modal.config.ai.connections.contains_key("local"));
 
         // A click on delete removes it.
@@ -1829,7 +1725,7 @@ mod tests {
         let shown = screen(&mut modal);
         let buttons = shown
             .iter()
-            .position(|row| row.contains(&connection_buttons()[0]))
+            .position(|row| row.contains(&PageKind::Connection { auto_named: false }.buttons()[0]))
             .unwrap();
         let hint_row = shown
             .iter()
@@ -2132,7 +2028,7 @@ mod tests {
         }
         // The sidebar leaves the page.
         modal.preview_sidebar_row(crate::settings::SidebarRow::Leaf(SettingsTab::General));
-        assert!(modal.connection_edit.is_none());
+        assert!(modal.open_connection_name().is_none());
     }
 
     /// The changes asked, with each key shown as the test can compare it.

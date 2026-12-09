@@ -146,20 +146,18 @@ impl SettingsModal {
                     self.open_connection(name);
                 }
             }
-            Some(ContentRow::ConnectionButtons) => self.press_connection_button(),
+            Some(ContentRow::PageButtons) => self.press_page_button(),
             Some(ContentRow::LspAddServer) => self.add_lsp_server(),
             Some(ContentRow::LspServer(index)) => {
                 if let Some(language) = self.lsp_server_keys.get(index).cloned() {
                     self.open_lsp_server(language);
                 }
             }
-            Some(ContentRow::LspServerButtons) => self.press_lsp_server_button(),
             Some(ContentRow::Debugger(index)) => {
                 if let Some(name) = super::debugger::DEBUGGERS.get(index) {
                     self.open_debugger(name);
                 }
             }
-            Some(ContentRow::DebuggerButtons) => self.press_debugger_button(),
             Some(ContentRow::Plugin(index)) => self.cycle_plugin(index),
             _ => {}
         }
@@ -298,18 +296,8 @@ impl SettingsModal {
             KeyCode::Tab => {
                 self.focus = FocusArea::Buttons;
             }
-            // The connection page goes back to the list it was opened from.
-            KeyCode::Esc | KeyCode::Backspace if self.connection_edit.is_some() => {
-                self.close_connection();
-            }
-            // So does the LSP server page.
-            KeyCode::Esc | KeyCode::Backspace if self.lsp_server_edit.is_some() => {
-                self.close_lsp_server();
-            }
-            // And the debugger page.
-            KeyCode::Esc | KeyCode::Backspace if self.debugger_edit.is_some() => {
-                self.close_debugger();
-            }
+            // A page goes back to the list it was opened from.
+            KeyCode::Esc | KeyCode::Backspace if self.page.is_some() => self.close_page(),
             KeyCode::BackTab | KeyCode::Esc => {
                 self.focus = FocusArea::Sidebar;
             }
@@ -332,14 +320,8 @@ impl SettingsModal {
                     }
                 }
             }
-            KeyCode::Left | KeyCode::Right if current == Some(ContentRow::ConnectionButtons) => {
-                self.step_connection_button(key.code == KeyCode::Right);
-            }
-            KeyCode::Left | KeyCode::Right if current == Some(ContentRow::LspServerButtons) => {
-                self.step_lsp_server_button(key.code == KeyCode::Right);
-            }
-            KeyCode::Left | KeyCode::Right if current == Some(ContentRow::DebuggerButtons) => {
-                self.step_debugger_button(key.code == KeyCode::Right);
+            KeyCode::Left | KeyCode::Right if current == Some(ContentRow::PageButtons) => {
+                self.step_page_button(key.code == KeyCode::Right);
             }
             KeyCode::Left => {
                 if let (Some(ContentRow::Field(field_idx)), Some(d)) = (current, field_desc) {
