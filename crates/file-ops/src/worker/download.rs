@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use termide_vfs::{VfsManager, VfsPath};
 
 use super::OperationWorker;
-use crate::retry::{is_retryable_error, RetryPolicy, RetryState};
+use crate::retry::{with_retry, RetryPolicy};
 use crate::types::{
     OperationControl, OperationError, OperationPhase, OperationProgress, OperationResult,
 };
@@ -142,7 +142,6 @@ impl OperationWorker for DownloadWorker {
                 source,
                 &dest_path,
                 control,
-                progress_tx,
                 |sub_progress, file_total_ref| {
                     // Update total bytes as we learn it
                     *file_total_ref = sub_progress.total_bytes;
@@ -229,7 +228,6 @@ impl DownloadWorker {
             source,
             &dest_path,
             control,
-            progress_tx,
             |progress, _| {
                 let _ = progress_tx.send(progress);
             },
@@ -255,39 +253,19 @@ impl DownloadWorker {
         source: &VfsPath,
         dest: &Path,
         control: &OperationControl,
-        _progress_tx: &mpsc::Sender<OperationProgress>,
         on_progress: F,
         file_total: &mut u64,
     ) -> OperationResult
     where
         F: Fn(OperationProgress, &mut u64),
     {
-        let mut retry_state = RetryState::new(self.retry_policy.clone());
-
-        loop {
-            if control.is_cancelled() {
-                return OperationResult::Cancelled;
-            }
-
-            // Wait for retry delay if this is a retry attempt
-            if retry_state.attempt() > 0 {
-                let delay = retry_state.next_delay();
-                std::thread::sleep(delay);
-            }
-
-            let result =
-                self.execute_download_attempt(source, dest, control, &on_progress, file_total);
-
-            match &result {
-                OperationResult::Failed(error_msg) => {
-                    if is_retryable_error(error_msg) && retry_state.record_failure(error_msg) {
-                        continue; // Retry
-                    }
-                    return result;
-                }
-                _ => return result,
-            }
-        }
+        with_retry(
+            &self.retry_policy,
+            control,
+            || OperationResult::Cancelled,
+            super::failure_message,
+            || self.execute_download_attempt(source, dest, control, &on_progress, file_total),
+        )
     }
 
     /// Execute a single download attempt.
@@ -302,48 +280,14 @@ impl DownloadWorker {
     where
         F: Fn(OperationProgress, &mut u64),
     {
-        // Use VFS download_with_progress
         let operation = self.vfs_manager.download_with_progress(source, dest);
-
-        // Speed/ETA tracking
-        let mut speed_tracker = super::SpeedTracker::new();
-
-        loop {
-            // Check for cancellation
-            if control.is_cancelled() {
-                operation.cancel();
-                return OperationResult::Cancelled;
-            }
-
-            // Handle pause
-            if control.is_paused() {
-                operation.set_paused(true);
-            } else {
-                operation.set_paused(false);
-            }
-
-            // Check for completion
-            if let Some(result) = operation.try_recv() {
-                return match result {
-                    Ok(path) => OperationResult::SuccessWithPath(path),
-                    Err(e) => {
-                        if matches!(e, termide_vfs::VfsError::Cancelled) {
-                            OperationResult::Cancelled
-                        } else {
-                            OperationResult::Failed(e.to_string())
-                        }
-                    }
-                };
-            }
-
-            // Forward progress with speed/ETA calculation
-            if let Some(progress) = operation.drain_progress() {
+        super::poll_transfer(
+            &operation,
+            control,
+            |progress, speed_bps, eta_seconds| {
                 let bytes_transferred = progress.bytes_downloaded;
                 let total_bytes = progress.total_bytes;
                 *file_total = total_bytes;
-
-                let current_speed = speed_tracker.update(bytes_transferred);
-                let eta_seconds = speed_tracker.eta(bytes_transferred, total_bytes);
 
                 // Detect scanning phase: VFS sends progress with 0 bytes
                 // downloaded and 0 files downloaded during file counting
@@ -364,17 +308,16 @@ impl DownloadWorker {
                         files_completed: progress.files_downloaded,
                         total_files: progress.total_files,
                         current_item: progress.current_file,
-                        speed_bps: current_speed,
+                        speed_bps,
                         eta_seconds,
                         individual_file_bytes: bytes_transferred,
                         individual_file_total: total_bytes,
                     },
                     file_total,
                 );
-            }
-
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
+            },
+            OperationResult::SuccessWithPath,
+        )
     }
 
     /// Delete remote source after successful download.

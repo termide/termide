@@ -5,7 +5,7 @@ use std::sync::mpsc;
 use termide_vfs::{VfsManager, VfsPath};
 
 use super::OperationWorker;
-use crate::retry::{is_retryable_error, RetryPolicy, RetryState};
+use crate::retry::{with_retry, RetryPolicy};
 use crate::types::{
     OperationControl, OperationError, OperationPhase, OperationProgress, OperationResult,
 };
@@ -251,53 +251,18 @@ impl RemoteDeleteWorker {
         path: &VfsPath,
         control: &OperationControl,
     ) -> Result<(), OperationError> {
-        let mut retry_state = RetryState::new(self.retry_policy.clone());
-
-        loop {
-            if control.is_cancelled() {
-                return Err(OperationError::Cancelled);
-            }
-
-            // Wait for retry delay if this is a retry attempt
-            if retry_state.attempt() > 0 {
-                let delay = retry_state.next_delay();
-                std::thread::sleep(delay);
-            }
-
-            // Attempt the delete — use VFS delete (non-recursive for files/empty dirs)
-            let operation = self.vfs_manager.delete(path);
-
-            let result = loop {
-                if control.is_cancelled() {
-                    break Err(OperationError::Cancelled);
-                }
-                if let Some(result) = operation.try_recv() {
-                    break match result {
-                        Ok(()) => Ok(()),
-                        Err(e) => {
-                            if matches!(e, termide_vfs::VfsError::Cancelled) {
-                                Err(OperationError::Cancelled)
-                            } else {
-                                Err(OperationError::Vfs(e))
-                            }
-                        }
-                    };
-                }
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            };
-
-            let retryable_msg: Option<String> = match &result {
+        with_retry(
+            &self.retry_policy,
+            control,
+            || Err(OperationError::Cancelled),
+            |result| match result {
                 Err(OperationError::Vfs(e)) => Some(e.to_string()),
                 Err(OperationError::Io(e)) => Some(e.to_string()),
                 _ => None,
-            };
-            if let Some(msg) = retryable_msg {
-                if is_retryable_error(&msg) && retry_state.record_failure(&msg) {
-                    continue;
-                }
-            }
-            return result;
-        }
+            },
+            // VFS delete: non-recursive, for files and empty directories.
+            || super::poll_vfs_delete(self.vfs_manager.delete(path), control),
+        )
     }
 }
 
