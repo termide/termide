@@ -1,7 +1,6 @@
 //! OpenAI-compatible streaming chat completions over blocking HTTP.
 
 use std::collections::{BTreeSet, HashMap};
-use std::io::{BufRead, BufReader};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -11,9 +10,11 @@ use termide_agent_core::{
     Request, StopReason, StreamEvent, ThinkingLevel,
 };
 
-use crate::attribution;
+use crate::http::{
+    error_text, read_sse, transport_builders, Auth, Line, StreamAccumulator, Transport,
+};
 use crate::retry::{with_retries, Failure, RetryPolicy};
-use crate::sse::{Accumulator, UNFINISHED_STREAM};
+use crate::sse::Accumulator;
 
 /// The fields termide adds to a request beyond the plain chat completion, any
 /// of which a server may refuse: the top-level ones and, on assistant
@@ -86,18 +87,9 @@ pub enum ReasoningParam {
 
 pub struct OpenAiCompatProvider {
     name: String,
-    /// Base URL including the API prefix, e.g. `http://127.0.0.1:10000/v1`.
-    base_url: String,
-    api_key: Option<String>,
-    /// How to identify termide to this endpoint, when it files usage by app
-    /// and the user asked for it; `None` sends no such header.
-    attribution: Option<Attribution>,
+    /// Its base URL includes the API prefix, e.g. `http://127.0.0.1:10000/v1`.
+    transport: Transport,
     pub compat: Compat,
-    pub retry: RetryPolicy,
-    /// Idle limit between two SSE reads; a stalled server fails the request.
-    pub read_timeout: Duration,
-    pub connect_timeout: Duration,
-    agent: ureq::Agent,
     /// Optional fields this server refused, left out of its requests since;
     /// shared by every provider on the same base URL in the process.
     refused: Refusals,
@@ -106,55 +98,21 @@ pub struct OpenAiCompatProvider {
 impl OpenAiCompatProvider {
     #[must_use]
     pub fn new(name: impl Into<String>, base_url: impl Into<String>) -> Self {
-        let read_timeout = Duration::from_secs(120);
-        let connect_timeout = Duration::from_secs(15);
         let base_url = base_url.into().trim_end_matches('/').to_string();
         Self {
             name: name.into(),
             refused: refusals_of(&base_url),
-            base_url,
-            api_key: None,
-            attribution: None,
+            // The key goes in `Authorization`, so no redirect may be followed.
+            transport: Transport::new(base_url, Auth::Bearer, &[]),
             compat: Compat::default(),
-            retry: RetryPolicy::default(),
-            read_timeout,
-            connect_timeout,
-            agent: build_agent(connect_timeout, read_timeout),
         }
     }
 
-    #[must_use]
-    pub fn with_api_key(mut self, key: Option<String>) -> Self {
-        self.api_key = key.filter(|k| !k.is_empty());
-        self
-    }
-
-    /// Identify termide to the endpoint with `attribution`'s headers; `None`
-    /// leaves the request unattributed, as any server that has no per-app
-    /// notion sees it.
-    #[must_use]
-    pub fn with_attribution(mut self, attribution: Option<Attribution>) -> Self {
-        self.attribution = attribution;
-        self
-    }
+    transport_builders!();
 
     #[must_use]
     pub fn with_compat(mut self, compat: Compat) -> Self {
         self.compat = compat;
-        self
-    }
-
-    #[must_use]
-    pub fn with_retry(mut self, retry: RetryPolicy) -> Self {
-        self.retry = retry;
-        self
-    }
-
-    #[must_use]
-    pub fn with_timeouts(mut self, connect: Duration, read: Duration) -> Self {
-        self.connect_timeout = connect;
-        self.read_timeout = read;
-        self.agent = build_agent(connect, read);
         self
     }
 
@@ -376,96 +334,37 @@ impl OpenAiCompatProvider {
         on_event: &mut dyn FnMut(StreamEvent),
         cancel: &CancelToken,
     ) -> Result<AssistantMessage, Failure> {
-        let url = format!("{}/chat/completions", self.base_url);
-        let mut http = self
-            .agent
-            .post(&url)
-            .set("Content-Type", "application/json")
-            .set("Accept", "text/event-stream");
-        if let Some(key) = &self.api_key {
-            http = http.set("Authorization", &format!("Bearer {key}"));
-        }
-        let http = attribution::apply(http, self.attribution);
-
-        let response = match http.send_string(body) {
-            Ok(response) => {
-                if let Some(message) = crate::retry::redirect(&response) {
-                    return Err(Failure::http(response.status(), "", None, message));
-                }
-                response
-            }
-            Err(ureq::Error::Status(code, response)) => {
-                let retry_after = response.header("retry-after").map(str::to_string);
-                let text = response.into_string().unwrap_or_default();
-                return Err(Failure::http(
-                    code,
-                    &text,
-                    retry_after.as_deref(),
-                    error_text(&text),
-                ));
-            }
-            Err(ureq::Error::Transport(transport)) => {
-                return Err(Failure::transport(format!("transport error: {transport}")));
-            }
-        };
-
-        let mut acc = Accumulator::default();
-        let mut reader = BufReader::new(response.into_reader());
-        let mut line = String::new();
-        loop {
-            if cancel.is_cancelled() {
-                return Ok(acc.finish(&self.name, model, Some(StopReason::Aborted), on_event));
-            }
-            line.clear();
-            match reader.read_line(&mut line) {
-                Ok(0) => break,
-                // Data that arrives after an abort is dropped, not appended.
-                Ok(_) if cancel.is_cancelled() => {
-                    return Ok(acc.finish(&self.name, model, Some(StopReason::Aborted), on_event));
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    if acc.received_content {
-                        return Ok(failed_after_content(
-                            acc,
-                            &self.name,
-                            model,
-                            format!("stream interrupted: {error}"),
-                            on_event,
-                        ));
-                    }
-                    return Err(Failure::transport(format!("stream error: {error}")));
-                }
-            }
-            let Some(payload) = Accumulator::payload(line.trim_end()) else {
-                continue;
-            };
-            let Some(data) = payload else {
-                acc.mark_done();
-                break;
-            };
-            match serde_json::from_str::<Value>(data) {
-                Ok(chunk) => {
-                    if let Some(error) = chunk.get("error") {
-                        let message = error_text(&error.to_string());
-                        if acc.received_content {
-                            return Ok(failed_after_content(
-                                acc, &self.name, model, message, on_event,
-                            ));
+        let response = self.transport.send_json("/chat/completions", body)?;
+        read_sse(
+            response,
+            Accumulator::default(),
+            &self.name,
+            model,
+            on_event,
+            cancel,
+            |acc, line, on_event| {
+                let Some(payload) = Accumulator::payload(line) else {
+                    return Line::Continue;
+                };
+                let Some(data) = payload else {
+                    acc.mark_done();
+                    return Line::Done;
+                };
+                match serde_json::from_str::<Value>(data) {
+                    Ok(chunk) => {
+                        if let Some(error) = chunk.get("error") {
+                            return Line::Error {
+                                raw: chunk.to_string(),
+                                message: error_text(&error.to_string()),
+                            };
                         }
-                        return Err(Failure::in_stream(&chunk.to_string(), message));
+                        acc.feed(&chunk, on_event);
                     }
-                    acc.feed(&chunk, on_event);
+                    Err(error) => log::warn!("skipping malformed SSE chunk ({error}): {data}"),
                 }
-                Err(error) => log::warn!("skipping malformed SSE chunk ({error}): {data}"),
-            }
-        }
-        // A stream that closed before it said the answer was complete broke
-        // off: asked again while nothing came, an error after that.
-        if !acc.ended() && !acc.received_content {
-            return Err(Failure::transport(UNFINISHED_STREAM.to_string()));
-        }
-        Ok(acc.finish(&self.name, model, None, on_event))
+                Line::Continue
+            },
+        )
     }
 }
 
@@ -479,12 +378,7 @@ impl Provider for OpenAiCompatProvider {
     /// The host (and port) of the base URL: `127.0.0.1:10000`,
     /// `openrouter.ai`.
     fn endpoint(&self) -> Option<String> {
-        let rest = self
-            .base_url
-            .split_once("://")
-            .map_or(self.base_url.as_str(), |(_, rest)| rest);
-        let host = rest.split('/').next().unwrap_or("");
-        (!host.is_empty()).then(|| host.to_string())
+        self.transport.endpoint()
     }
 
     fn thinking_levels(&self, model: &str) -> Vec<ThinkingLevel> {
@@ -496,29 +390,7 @@ impl Provider for OpenAiCompatProvider {
     }
 
     fn list_models(&self) -> Result<Vec<ModelInfo>, String> {
-        let url = format!("{}/models", self.base_url);
-        let mut http = self.agent.get(&url).set("Accept", "application/json");
-        if let Some(key) = &self.api_key {
-            http = http.set("Authorization", &format!("Bearer {key}"));
-        }
-        let http = attribution::apply(http, self.attribution);
-        let body = match http.call() {
-            Ok(response) => {
-                if let Some(message) = crate::retry::redirect(&response) {
-                    return Err(message);
-                }
-                response
-                    .into_string()
-                    .map_err(|error| format!("cannot read the model list: {error}"))?
-            }
-            Err(ureq::Error::Status(code, response)) => {
-                let text = response.into_string().unwrap_or_default();
-                return Err(format!("HTTP {code}: {}", error_text(&text)));
-            }
-            Err(ureq::Error::Transport(transport)) => {
-                return Err(format!("transport error: {transport}"));
-            }
-        };
+        let body = self.transport.get_json("/models")?;
         parse_model_list(&body)
     }
 
@@ -533,7 +405,7 @@ impl Provider for OpenAiCompatProvider {
         with_retries(
             &self.name,
             model,
-            self.retry,
+            self.transport.retry,
             cancel,
             on_event,
             |on_event| loop {
@@ -640,16 +512,24 @@ pub(crate) fn names_field(text: &str, field: &str) -> bool {
     })
 }
 
-fn failed_after_content(
-    acc: Accumulator,
-    provider: &str,
-    model: &str,
-    message: String,
-    on_event: &mut dyn FnMut(StreamEvent),
-) -> AssistantMessage {
-    let mut partial = acc.finish(provider, model, Some(StopReason::Error), on_event);
-    partial.error_message = Some(message);
-    partial
+impl StreamAccumulator for Accumulator {
+    fn received_content(&self) -> bool {
+        self.received_content
+    }
+
+    fn ended(&self) -> bool {
+        Self::ended(self)
+    }
+
+    fn finish(
+        self,
+        provider: &str,
+        model: &str,
+        stop_override: Option<StopReason>,
+        on_event: &mut dyn FnMut(StreamEvent),
+    ) -> AssistantMessage {
+        Self::finish(self, provider, model, stop_override, on_event)
+    }
 }
 
 /// An image as an OpenAI content part: a data URL.
@@ -670,17 +550,6 @@ fn flush_tool_images(messages: &mut Vec<Value>, images: &mut Vec<Value>) {
         vec![json!({ "type": "text", "text": "The images the tool results above returned." })];
     parts.append(images);
     messages.push(json!({ "role": "user", "content": parts }));
-}
-
-/// The client of the API. It follows no redirect: one would carry the key
-/// (`Authorization`) to wherever the `Location` points.
-fn build_agent(connect: Duration, read: Duration) -> ureq::Agent {
-    termide_http::agent_builder()
-        .redirects(0)
-        .timeout_connect(connect)
-        .timeout_read(read)
-        .user_agent(concat!("termide-agent/", env!("CARGO_PKG_VERSION")))
-        .build()
 }
 
 /// Whether a gateway's `model` caches its prompt only when asked: Anthropic's
@@ -773,34 +642,18 @@ fn parse_model_list(body: &str) -> Result<Vec<ModelInfo>, String> {
     Ok(models)
 }
 
-/// Pull the human-readable message out of an error body when it is the usual
-/// `{"error": {"message": ...}}` envelope; otherwise return the body trimmed.
-fn error_text(body: &str) -> String {
-    let parsed: Option<Value> = serde_json::from_str(body).ok();
-    let message = parsed
-        .as_ref()
-        .and_then(|v| v.get("error").unwrap_or(v).get("message"))
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let text = message.unwrap_or_else(|| body.trim().to_string());
-    if text.is_empty() {
-        "no error body".to_string()
-    } else {
-        text.chars().take(500).collect()
-    }
-}
-
 #[cfg(test)]
-pub(crate) mod tests {
-    use std::io::{Read, Write};
-    use std::net::{TcpListener, TcpStream};
-    use std::sync::{Arc, Mutex};
+mod tests {
+    use std::io::Write;
+    use std::net::TcpListener;
 
     use termide_agent_core::{
         AssistantContent, ModelSpec, ToolCall, ToolResultMessage, ToolSpec, Usage, UserMessage,
     };
 
     use super::*;
+    use crate::sse::UNFINISHED_STREAM;
+    use crate::test_server::{read_request, serve, serve_raw, sse, status};
 
     #[test]
     fn a_message_with_images_goes_as_parts() {
@@ -864,81 +717,6 @@ pub(crate) mod tests {
             max_tokens: Some(512),
             thinking: ThinkingLevel::Off,
         }
-    }
-
-    /// One-shot HTTP responder: each entry answers one request in order and
-    /// records the request bodies.
-    pub(crate) fn serve(responses: Vec<String>) -> (String, Arc<Mutex<Vec<String>>>) {
-        serve_recording(responses, false)
-    }
-
-    /// The same, recording whole requests so their headers can be asserted.
-    fn serve_raw(responses: Vec<String>) -> (String, Arc<Mutex<Vec<String>>>) {
-        serve_recording(responses, true)
-    }
-
-    fn serve_recording(responses: Vec<String>, whole: bool) -> (String, Arc<Mutex<Vec<String>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/v1", listener.local_addr().unwrap());
-        let bodies = Arc::new(Mutex::new(Vec::new()));
-        let seen = bodies.clone();
-        std::thread::spawn(move || {
-            for response in responses {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    return;
-                };
-                let raw = read_request(&mut stream);
-                seen.lock()
-                    .unwrap()
-                    .push(if whole { raw.clone() } else { body_of(&raw) });
-                let _ = stream.write_all(response.as_bytes());
-                let _ = stream.flush();
-            }
-        });
-        (url, bodies)
-    }
-
-    /// The body of a raw HTTP request: what follows its blank line.
-    fn body_of(raw: &str) -> String {
-        raw.find("\r\n\r\n")
-            .map_or_else(String::new, |end| raw[end + 4..].to_string())
-    }
-
-    /// The whole request, headers included: the caller takes its body.
-    fn read_request(stream: &mut TcpStream) -> String {
-        let mut raw = Vec::new();
-        let mut buffer = [0u8; 4096];
-        let (header_end, content_length) = loop {
-            let n = stream.read(&mut buffer).unwrap();
-            raw.extend_from_slice(&buffer[..n]);
-            let text = String::from_utf8_lossy(&raw).into_owned();
-            if let Some(end) = text.find("\r\n\r\n") {
-                let length = text
-                    .lines()
-                    .find_map(|l| l.strip_prefix("Content-Length: "))
-                    .map(|v| v.trim().parse::<usize>().unwrap())
-                    .unwrap_or(0);
-                break (end + 4, length);
-            }
-        };
-        while raw.len() < header_end + content_length {
-            let n = stream.read(&mut buffer).unwrap();
-            raw.extend_from_slice(&buffer[..n]);
-        }
-        String::from_utf8_lossy(&raw).into_owned()
-    }
-
-    pub(crate) fn sse(body: &str) -> String {
-        format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{body}"
-        )
-    }
-
-    pub(crate) fn status(code: u16, body: &str) -> String {
-        format!(
-            "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        )
     }
 
     fn provider(url: &str) -> OpenAiCompatProvider {
