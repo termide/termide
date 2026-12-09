@@ -225,6 +225,32 @@ fn retarget_side(side: &mut SideModel, old: &str, new: &str) {
     }
 }
 
+/// The side model field `index` of the page edits on `connection`: the
+/// subagents' or the reviewer's.
+fn side_mut(connection: &mut Connection, index: usize) -> Option<&mut SideModel> {
+    match index {
+        SUBAGENTS => Some(&mut connection.subagents),
+        REVIEWER => Some(&mut connection.reviewer),
+        _ => None,
+    }
+}
+
+/// The providers, as the config names them. OpenAI/Anthropic compatible
+/// are wire protocols the built-in loop speaks (base_url picks the actual
+/// server); Claude Code, Codex and Gemini CLI drive their CLI over ACP.
+fn provider_values() -> Vec<String> {
+    PROVIDER_VALUES.iter().map(|s| s.to_string()).collect()
+}
+
+/// A bound as its row reads: the number, or no limit for 0.
+fn limit_value(n: u64) -> String {
+    if n == 0 {
+        i18n::t().settings_value_no_limit().to_string()
+    } else {
+        n.to_string()
+    }
+}
+
 /// The name a connection gets from its provider until the user names it.
 fn provider_slug(provider: &str) -> &str {
     match provider {
@@ -345,10 +371,7 @@ impl SettingsModal {
 
     fn show_connection(&mut self, name: String, auto_named: bool) {
         self.show_page(PageKind::Connection { auto_named }, name);
-        self.model_options.clear();
-        self.reasoning_options.clear();
-        self.reasoning_check = false;
-        self.request_models();
+        self.refetch_models();
     }
 
     /// Remove connection `name`; new sessions then start on the first left.
@@ -437,11 +460,7 @@ impl SettingsModal {
                         .find(|(id, _)| *id == connection.model)
                         .map_or_else(|| connection.model.clone(), |(_, name)| name.clone())
                 };
-                if self.models_loading {
-                    format!("{} {model}", termide_config::constants::spinner_frame())
-                } else {
-                    model
-                }
+                self.while_loading(model)
             }
             CONTEXT_WINDOW => connection.context_window_fallback.map_or_else(
                 || {
@@ -459,25 +478,24 @@ impl SettingsModal {
             SUBAGENTS => subagents_value(connection, &self.config.ai.subagents),
             SUBAGENTS_MODEL => side_model_value(&connection.subagents, &self.config.ai.subagents),
             REVIEWER_MODEL => side_model_value(&connection.reviewer, &self.config.ai.auto_reviewer),
-            MAX_REQUESTS if connection.max_concurrent_requests == 0 => {
-                i18n::t().settings_value_no_limit().to_string()
-            }
-            MAX_REQUESTS => connection.max_concurrent_requests.to_string(),
-            REASONING_BUDGET if connection.reasoning_budget == 0 => {
-                i18n::t().settings_value_no_limit().to_string()
-            }
-            REASONING_BUDGET => connection.reasoning_budget.to_string(),
+            MAX_REQUESTS => limit_value(connection.max_concurrent_requests.into()),
+            REASONING_BUDGET => limit_value(connection.reasoning_budget),
             REVIEWER => self.reviewer_label(&connection.reviewer),
             APP_ATTRIBUTION => bool_str(connection.app_attribution),
             REASONING => {
                 let level = self.reasoning_label(&connection.reasoning);
-                if self.models_loading {
-                    format!("{} {level}", termide_config::constants::spinner_frame())
-                } else {
-                    level
-                }
+                self.while_loading(level)
             }
             _ => String::new(),
+        }
+    }
+
+    /// `value` behind a spinner while the models are on their way.
+    fn while_loading(&self, value: String) -> String {
+        if self.models_loading {
+            format!("{} {value}", termide_config::constants::spinner_frame())
+        } else {
+            value
         }
     }
 
@@ -594,10 +612,8 @@ impl SettingsModal {
         let connection = self.edited()?;
         match index {
             PROVIDER => {
-                // OpenAI/Anthropic compatible are wire protocols the built-in
-                // loop speaks (base_url picks the actual server); Claude Code,
-                // Codex and Gemini CLI drive their CLI over ACP. Listed by label.
-                let values: Vec<String> = PROVIDER_VALUES.iter().map(|s| s.to_string()).collect();
+                // Listed by label.
+                let values = provider_values();
                 let labels = PROVIDER_VALUES.iter().map(|v| provider_label(v)).collect();
                 let current = values.iter().position(|v| *v == connection.provider);
                 Some(EnumOptions {
@@ -610,10 +626,7 @@ impl SettingsModal {
             REASONING => Some(self.reasoning_enum_options(&connection.reasoning)),
             API_KEY => Some(self.api_key_options(connection)),
             REVIEWER => {
-                // Any connection reviews: a CLI agent through its subscription.
-                let values: Vec<String> = std::iter::once(String::new())
-                    .chain(self.config.ai.connections.keys().cloned())
-                    .collect();
+                let values = self.reviewer_choices();
                 let labels = values
                     .iter()
                     .map(|v| self.reviewer_label(&SideModel::from(v.as_str())))
@@ -655,14 +668,9 @@ impl SettingsModal {
                     connection.reasoning = value.to_string();
                 }
             }
-            SUBAGENTS => {
-                if let Some(connection) = self.edited_mut() {
-                    point_side(&mut connection.subagents, value);
-                }
-            }
-            REVIEWER => {
-                if let Some(connection) = self.edited_mut() {
-                    point_side(&mut connection.reviewer, value);
+            SUBAGENTS | REVIEWER => {
+                if let Some(side) = self.edited_mut().and_then(|c| side_mut(c, index)) {
+                    point_side(side, value);
                 }
             }
             API_KEY => self.apply_api_key_choice(value),
@@ -673,35 +681,24 @@ impl SettingsModal {
     /// Step the provider, the subagents' connection or the reviewer with
     /// Left/Right, wrapping.
     pub(super) fn cycle_connection_field(&mut self, index: usize, forward: bool) {
-        if index == SUBAGENTS {
-            let choices = self.subagents_choices();
-            if let Some(connection) = self.edited_mut() {
-                let mut name = connection.subagents.connection.clone();
-                step_value(&mut name, &choices, forward);
-                point_side(&mut connection.subagents, &name);
+        let choices = match index {
+            SUBAGENTS => self.subagents_choices(),
+            REVIEWER => self.reviewer_choices(),
+            PROVIDER => {
+                let Some(mut provider) = self.edited().map(|c| c.provider.clone()) else {
+                    return;
+                };
+                step_value(&mut provider, &provider_values(), forward);
+                self.set_connection_provider(&provider);
+                return;
             }
-            return;
-        }
-        if index == REVIEWER {
-            let choices: Vec<String> = std::iter::once(String::new())
-                .chain(self.config.ai.connections.keys().cloned())
-                .collect();
-            if let Some(connection) = self.edited_mut() {
-                let mut name = connection.reviewer.connection.clone();
-                step_value(&mut name, &choices, forward);
-                point_side(&mut connection.reviewer, &name);
-            }
-            return;
-        }
-        if index != PROVIDER {
-            return;
-        }
-        let Some(mut provider) = self.edited().map(|c| c.provider.clone()) else {
-            return;
+            _ => return,
         };
-        let values: Vec<String> = PROVIDER_VALUES.iter().map(|s| s.to_string()).collect();
-        step_value(&mut provider, &values, forward);
-        self.set_connection_provider(&provider);
+        if let Some(side) = self.edited_mut().and_then(|c| side_mut(c, index)) {
+            let mut name = side.connection.clone();
+            step_value(&mut name, &choices, forward);
+            point_side(side, &name);
+        }
     }
 
     /// Store a text field typed on the page.
@@ -864,6 +861,15 @@ impl SettingsModal {
         }
     }
 
+    /// What the open connection's reviewer can run on: the default,
+    /// `[ai.auto_reviewer]` (empty), or any connection — a CLI agent reviews
+    /// through its subscription.
+    fn reviewer_choices(&self) -> Vec<String> {
+        std::iter::once(String::new())
+            .chain(self.config.ai.connections.keys().cloned())
+            .collect()
+    }
+
     /// What the open connection's subagents can run on: the default,
     /// `[ai.subagents]` (empty), or a connection that runs them, itself
     /// included — termide's loop on a model, or a copy of Claude Code; Codex
@@ -927,6 +933,12 @@ impl SettingsModal {
             }
             retarget_side(&mut ai.subagents, &name, "");
         }
+        self.refetch_models();
+    }
+
+    /// Drop the models and levels listed for the connection the page had,
+    /// and ask for those of the one it has now.
+    fn refetch_models(&mut self) {
         self.model_options.clear();
         self.reasoning_options.clear();
         self.reasoning_check = false;
