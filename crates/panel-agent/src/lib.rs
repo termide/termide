@@ -68,7 +68,7 @@ use crate::input::MentionSpan;
 use crate::pending::Pending;
 use crate::runtime::{
     acp_choices, checkpoint_store, preferred_acp_model, session_agent, session_model,
-    spawn_model_list, spawn_runtime, start_session, Spawned,
+    spawn_model_list, spawn_runtime, start_session, RuntimeConfig, SpawnRequest, Spawned,
 };
 use crate::session_ops::discard_if_empty;
 use crate::toolset::{served_skills, Blocked, TOOLSET_ACTION};
@@ -874,11 +874,6 @@ pub struct AgentPanel {
     question_rx: Receiver<QuestionEnvelope>,
     /// Commands the `suggest_command` tool offers, awaiting a card.
     suggestion_rx: Receiver<SuggestionEnvelope>,
-    /// How a hand-run command and a confirmed card reach the shell; `None`
-    /// refuses both.
-    shell_run: Option<ShellRunner>,
-    /// The agent sessions' terminals; the session's end with it here.
-    terminals: Option<Arc<dyn termide_agent_core::TerminalSessions>>,
     /// A command the user ran by hand, on a thread: the command with what it
     /// printed, or why it could not run, and how long it took in ms.
     shell_job: Option<Receiver<ShellJobDone>>,
@@ -1081,7 +1076,8 @@ pub struct AgentPanel {
     pending_events: Vec<PanelEvent>,
 
     // Kept to rebuild the agent when switching sessions.
-    hooks: Option<HooksFactory>,
+    /// What every agent the panel spawns runs with.
+    runtime_config: RuntimeConfig,
     backend: Option<BackendFactory>,
     /// The connection's CLI agent, kept apart from `backend` so a
     /// rebuilt agent profile does not drop it.
@@ -1105,23 +1101,11 @@ pub struct AgentPanel {
     /// are never written to the configuration; "allow always" goes to `rules`.
     session_rules: PermissionRules,
     system_prompt: String,
-    compaction: CompactionPolicy,
-    compaction_prompts: CompactionPrompts,
-    plan_prompt: PlanPrompt,
-    /// The goal-judge texts, kept so `/goal` can start a judge call; passed to
-    /// the agent so the judge prompt comes from the `system/` files.
-    goal_prompt: GoalPrompt,
-    /// The handoff-brief texts, passed to the agent for `/handoff`.
-    handoff_prompt: HandoffPrompt,
-    /// The nudge after a looped call, passed to each agent spawned.
-    loop_prompt: LoopPrompt,
     /// Builds the `auto` mode reviewer of each agent the panel spawns.
     reviewer: ReviewerSetup,
     /// The models of the goal judge and the handoff brief of each agent the
     /// panel spawns.
     side_models: SideModels,
-    /// The refusal texts every agent the panel spawns uses.
-    refusals: Refusals,
     /// When blocks fold now; passed to each transcript. `Ctrl+O` switches
     /// it between `Never` and the configured mode, so fresh blocks follow
     /// what it last did to the finished ones.
@@ -1134,7 +1118,6 @@ pub struct AgentPanel {
     /// The system prompt last shown as a `#` block, so a new one is surfaced
     /// (before the next message) only when it actually changed.
     shown_system: String,
-    persist_rule: Option<PersistFn>,
 
     transcript: Transcript,
     /// The prompt box: one multi-line [`InputBar`] field, no border or
@@ -1495,6 +1478,19 @@ impl AgentPanel {
         let blocked: Blocked = Arc::new(RwLock::new(
             toolset_off.difference(&context_off).cloned().collect(),
         ));
+        let runtime_config = RuntimeConfig {
+            compaction: setup.compaction,
+            compaction_prompts: setup.compaction_prompts,
+            plan_prompt: setup.plan_prompt,
+            goal_prompt: setup.goal_prompt,
+            handoff_prompt: setup.handoff_prompt,
+            loop_prompt: setup.loop_prompt,
+            refusals: setup.refusals,
+            persist_rule: setup.persist_rule,
+            hooks: setup.hooks,
+            shell_run: setup.shell_run,
+            terminals: setup.terminals,
+        };
         let Spawned {
             runtime,
             permission_rx,
@@ -1504,35 +1500,27 @@ impl AgentPanel {
             mode,
             external,
         } = spawn_runtime(
-            &setup.provider,
-            &tools,
-            &model,
-            &setup.cwd,
-            &system_prompt,
-            setup.rules.clone(),
-            setup.compaction,
-            &setup.compaction_prompts,
-            &setup.plan_prompt,
-            &setup.goal_prompt,
-            &setup.handoff_prompt,
-            &setup.loop_prompt,
-            &setup.reviewer,
-            &setup.side_models,
-            &setup.refusals,
-            setup.persist_rule.clone(),
-            setup.hooks.as_ref(),
-            // No agent runs on another termide's session: an external one
-            // would resume it beside the one running there.
-            backend.as_ref().filter(|_| held.is_none()),
-            checkpoints.clone(),
-            setup.fold,
-            session.as_ref(),
-            &blocked,
-            setup.shell_run.clone(),
-            setup.terminals.as_ref(),
-            served_skills(setup.catalog.as_ref(), &offered_skills, &context_off),
-            panel_id,
-            setup.fork_from.take(),
+            &runtime_config,
+            SpawnRequest {
+                provider: &setup.provider,
+                tools: &tools,
+                model: &model,
+                cwd: &setup.cwd,
+                system_prompt: &system_prompt,
+                rules: setup.rules.clone(),
+                reviewer: &setup.reviewer,
+                side_models: &setup.side_models,
+                // No agent runs on another termide's session: an external one
+                // would resume it beside the one running there.
+                backend: backend.as_ref().filter(|_| held.is_none()),
+                checkpoints: checkpoints.clone(),
+                fold: setup.fold,
+                session: session.as_ref(),
+                blocked: &blocked,
+                skills: served_skills(setup.catalog.as_ref(), &offered_skills, &context_off),
+                panel: panel_id,
+                fork: setup.fork_from.take(),
+            },
         );
         // Learn the context window from the provider in the background and
         // adopt the active model's real `max_model_len`; the configured window
@@ -1551,8 +1539,6 @@ impl AgentPanel {
             permission_rx,
             question_rx,
             suggestion_rx,
-            shell_run: setup.shell_run,
-            terminals: setup.terminals,
             shell_job: None,
             shell_cancel: None,
             shell_mode: false,
@@ -1627,7 +1613,7 @@ impl AgentPanel {
             model_fetch: None,
             context_probe,
             pending_events: Vec::new(),
-            hooks: setup.hooks,
+            runtime_config,
             backend,
             provider_backend: setup.provider_backend.clone(),
             connections: setup.connections.clone(),
@@ -1641,20 +1627,12 @@ impl AgentPanel {
             rules: setup.rules,
             session_rules: PermissionRules::default(),
             system_prompt,
-            compaction: setup.compaction,
-            compaction_prompts: setup.compaction_prompts,
-            plan_prompt: setup.plan_prompt,
-            goal_prompt: setup.goal_prompt,
-            handoff_prompt: setup.handoff_prompt,
-            loop_prompt: setup.loop_prompt,
             reviewer: setup.reviewer,
             side_models: setup.side_models,
-            refusals: setup.refusals,
             fold: setup.fold,
             fold_setting: setup.fold,
             prompt_stale: false,
             shown_system: String::new(),
-            persist_rule: setup.persist_rule,
             transcript,
             input: InputBar::new(vec![])
                 .with_multiline_field("")
@@ -1894,7 +1872,7 @@ impl AgentPanel {
     /// End the terminal sessions `session`'s agent left open: they live as
     /// long as the session is open in a panel.
     fn release_terminals(&mut self, session: &Session) {
-        if let Some(terminals) = &self.terminals {
+        if let Some(terminals) = &self.runtime_config.terminals {
             terminals.release(session.id());
         }
         self.terminal_list.clear();
@@ -1911,7 +1889,7 @@ impl AgentPanel {
             return false;
         }
         self.terminals_polled = Some(Instant::now());
-        let list = match (&self.terminals, &self.session) {
+        let list = match (&self.runtime_config.terminals, &self.session) {
             (Some(terminals), Some(session)) => terminals.list(session.id()),
             _ => Vec::new(),
         };
@@ -1928,7 +1906,7 @@ impl AgentPanel {
 
     /// Close the session's terminal `name`, as the user asked from its row.
     fn close_terminal(&mut self, name: &str) {
-        if let (Some(terminals), Some(session)) = (&self.terminals, &self.session) {
+        if let (Some(terminals), Some(session)) = (&self.runtime_config.terminals, &self.session) {
             if let Err(error) = terminals.close(session.id(), name) {
                 log::warn!("cannot close terminal {name}: {error}");
             }

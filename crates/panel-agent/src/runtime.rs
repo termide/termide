@@ -180,41 +180,96 @@ pub(crate) struct Spawned {
     pub(crate) external: bool,
 }
 
+/// The configuration every agent a panel spawns runs with, the same from one
+/// spawn to the next: the `system/` texts, the compaction policy, the hooks
+/// and the ways to the shell and the terminals.
+pub(crate) struct RuntimeConfig {
+    pub(crate) compaction: CompactionPolicy,
+    pub(crate) compaction_prompts: CompactionPrompts,
+    pub(crate) plan_prompt: PlanPrompt,
+    /// The goal-judge texts, kept so `/goal` can start a judge call; passed to
+    /// the agent so the judge prompt comes from the `system/` files.
+    pub(crate) goal_prompt: GoalPrompt,
+    /// The handoff-brief texts, passed to the agent for `/handoff`.
+    pub(crate) handoff_prompt: HandoffPrompt,
+    /// The nudge after a looped call, passed to each agent spawned.
+    pub(crate) loop_prompt: LoopPrompt,
+    /// The refusal texts every agent the panel spawns uses.
+    pub(crate) refusals: Refusals,
+    /// Where "allow always" rules go; `None` keeps them in memory only.
+    pub(crate) persist_rule: Option<PersistFn>,
+    /// Builds the hooks that run before the permission rules.
+    pub(crate) hooks: Option<HooksFactory>,
+    /// How a hand-run command and a confirmed card reach the shell; `None`
+    /// refuses both.
+    pub(crate) shell_run: Option<ShellRunner>,
+    /// The agent sessions' terminals; the session's end with it here.
+    pub(crate) terminals: Option<Arc<dyn TerminalSessions>>,
+}
+
+/// What one spawn of [`spawn_runtime`] runs on, beside the panel's
+/// [`RuntimeConfig`].
+pub(crate) struct SpawnRequest<'a> {
+    pub(crate) provider: &'a Arc<dyn Provider>,
+    pub(crate) tools: &'a ToolRegistry,
+    pub(crate) model: &'a ModelSpec,
+    pub(crate) cwd: &'a std::path::Path,
+    pub(crate) system_prompt: &'a str,
+    pub(crate) rules: PermissionRules,
+    pub(crate) reviewer: &'a ReviewerSetup,
+    pub(crate) side_models: &'a SideModels,
+    pub(crate) backend: Option<&'a BackendFactory>,
+    pub(crate) checkpoints: Option<Arc<Mutex<CheckpointStore>>>,
+    pub(crate) fold: FoldMode,
+    pub(crate) session: Option<&'a Session>,
+    pub(crate) blocked: &'a Blocked,
+    pub(crate) skills: Vec<SkillInfo>,
+    pub(crate) panel: u64,
+    pub(crate) fork: Option<ForkSource>,
+}
+
 /// Spawn the agent — the built-in loop on a worker thread, or the external
 /// agent `backend` makes — with its permission channel, a transcript
 /// mirroring `session`'s history and the live mode handle. An external agent
 /// that cannot start is reported in the transcript and the built-in loop
 /// runs instead.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn spawn_runtime(
-    provider: &Arc<dyn Provider>,
-    tools: &ToolRegistry,
-    model: &ModelSpec,
-    cwd: &std::path::Path,
-    system_prompt: &str,
-    rules: PermissionRules,
-    compaction: CompactionPolicy,
-    compaction_prompts: &CompactionPrompts,
-    plan_prompt: &PlanPrompt,
-    goal_prompt: &GoalPrompt,
-    handoff_prompt: &HandoffPrompt,
-    loop_prompt: &LoopPrompt,
-    reviewer: &ReviewerSetup,
-    side_models: &SideModels,
-    refusals: &Refusals,
-    persist_rule: Option<PersistFn>,
-    extra_hooks: Option<&HooksFactory>,
-    backend: Option<&BackendFactory>,
-    checkpoints: Option<Arc<Mutex<CheckpointStore>>>,
-    fold: FoldMode,
-    session: Option<&Session>,
-    blocked: &Blocked,
-    shell_run: Option<ShellRunner>,
-    terminals: Option<&Arc<dyn TerminalSessions>>,
-    skills: Vec<SkillInfo>,
-    panel: u64,
-    fork: Option<ForkSource>,
-) -> Spawned {
+pub(crate) fn spawn_runtime(config: &RuntimeConfig, request: SpawnRequest<'_>) -> Spawned {
+    let RuntimeConfig {
+        compaction,
+        compaction_prompts,
+        plan_prompt,
+        goal_prompt,
+        handoff_prompt,
+        loop_prompt,
+        refusals,
+        persist_rule,
+        hooks: extra_hooks,
+        shell_run,
+        terminals,
+    } = config;
+    let compaction = *compaction;
+    let persist_rule = persist_rule.clone();
+    let extra_hooks = extra_hooks.as_ref();
+    let shell_run = shell_run.clone();
+    let terminals = terminals.as_ref();
+    let SpawnRequest {
+        provider,
+        tools,
+        model,
+        cwd,
+        system_prompt,
+        rules,
+        reviewer,
+        side_models,
+        backend,
+        checkpoints,
+        fold,
+        session,
+        blocked,
+        skills,
+        panel,
+        fork,
+    } = request;
     let cancel = CancelToken::new();
     let (prompter, permission_rx) = permission_channel(cancel.clone());
     // The `question` tool asks through this, from the built-in loop or from
