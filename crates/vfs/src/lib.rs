@@ -111,8 +111,6 @@ pub struct VfsManager {
     remote_providers: Arc<RwLock<HashMap<String, Box<dyn VfsProvider>>>>,
     /// Directory cache for all providers.
     cache: DirCache,
-    /// Pending authentication requests.
-    pending_auth: Arc<RwLock<Vec<AuthRequest>>>,
     /// The connection each view (a panel sharing this manager) shows, by
     /// view id: a panel cloned from a remote one shares its manager, so a
     /// connection is only closed when no other view still shows it.
@@ -155,7 +153,6 @@ impl VfsManager {
             local: LocalFileSystem::new(),
             remote_providers: Arc::new(RwLock::new(HashMap::new())),
             cache: DirCache::new(),
-            pending_auth: Arc::new(RwLock::new(Vec::new())),
             views: std::sync::Mutex::new(HashMap::new()),
             next_view: std::sync::atomic::AtomicU64::new(0),
         }
@@ -442,34 +439,6 @@ impl VfsManager {
 
         // Invalidate cache for this connection
         self.cache.invalidate_connection(connection_key);
-    }
-
-    /// Disconnect all remote providers, as [`VfsManager::disconnect`] does
-    /// each.
-    pub fn disconnect_all(&self) {
-        let removed: Vec<_> = self
-            .remote_providers
-            .write()
-            .map(|mut providers| providers.drain().map(|(_, p)| p).collect())
-            .unwrap_or_default();
-        disconnect_in_background(removed);
-
-        self.cache.clear();
-    }
-
-    /// Check for pending authentication requests.
-    pub fn pending_auth_requests(&self) -> Vec<AuthRequest> {
-        self.pending_auth
-            .read()
-            .map(|v| v.clone())
-            .unwrap_or_default()
-    }
-
-    /// Clear pending authentication requests.
-    pub fn clear_pending_auth(&self) {
-        if let Ok(mut pending) = self.pending_auth.write() {
-            pending.clear();
-        }
     }
 
     /// Get list of active connections.

@@ -7,6 +7,7 @@
 //! certificate the user has trusted on the machine is thus accepted, while a
 //! machine whose store is missing or unreadable still reaches public hosts
 //! through the bundled set. There is no switch to disable verification.
+//! The FTPS client takes the same config through [`tls_config`].
 
 use std::sync::{Arc, OnceLock};
 
@@ -17,8 +18,9 @@ pub fn agent_builder() -> ureq::AgentBuilder {
 }
 
 /// The shared client config, built once: loading the system store costs
-/// tens of milliseconds on some platforms.
-fn tls_config() -> Arc<rustls::ClientConfig> {
+/// tens of milliseconds on some platforms. For a TLS client other than
+/// `ureq`'s, such as FTPS.
+pub fn tls_config() -> Arc<rustls::ClientConfig> {
     static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
     CONFIG
         .get_or_init(|| {

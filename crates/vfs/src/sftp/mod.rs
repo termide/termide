@@ -18,10 +18,10 @@
 //! authentication; see [`known_hosts`].
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{mpsc as std_mpsc, Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc as async_mpsc;
@@ -115,7 +115,6 @@ struct SftpInner {
     state: ConnectionState,
     handle: Option<SftpHandle>,
     home_dir: Option<String>,
-    connect_started: Option<Instant>,
     cancelled: Arc<AtomicBool>,
     /// Last `ConnectOptions` used to bring the session up. Cached so
     /// the actor can transparently reconnect — for example after a
@@ -135,7 +134,6 @@ impl SftpInner {
             state: ConnectionState::Disconnected,
             handle: None,
             home_dir: None,
-            connect_started: None,
             cancelled: Arc::new(AtomicBool::new(false)),
             cached_options: None,
             cached_username: None,
@@ -188,21 +186,6 @@ impl SftpProvider {
             .lock()
             .map(|i| i.state == ConnectionState::Connecting)
             .unwrap_or(false)
-    }
-
-    /// Time elapsed since the current connect attempt started.
-    pub fn connection_elapsed(&self) -> Option<Duration> {
-        self.inner
-            .lock()
-            .ok()
-            .and_then(|i| i.connect_started.map(|t| t.elapsed()))
-    }
-
-    /// Signal cancellation of the in-flight connect attempt.
-    pub fn cancel_connection(&self) {
-        if let Ok(i) = self.inner.lock() {
-            i.cancelled.store(true, Ordering::SeqCst);
-        }
     }
 
     fn get_handle(&self) -> VfsResult<SftpHandle> {
@@ -293,7 +276,6 @@ impl VfsProvider for SftpProvider {
                 }));
             }
             inner.state = ConnectionState::Connecting;
-            inner.connect_started = Some(Instant::now());
             inner.cancelled = Arc::new(AtomicBool::new(false));
             inner.home_dir = None;
             inner.handle = None;

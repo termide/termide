@@ -11,7 +11,6 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use suppaftp::rustls::{ClientConfig, RootCertStore};
 use suppaftp::{RustlsConnector, RustlsFtpStream};
 
 use crate::error::{VfsError, VfsResult};
@@ -67,6 +66,19 @@ fn lock_ftp(
     })
 }
 
+/// Run `f` on a thread of its own; the operation hears its result.
+fn spawn<T, F>(f: F) -> VfsOperation<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> VfsResult<T> + Send + 'static,
+{
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    VfsOperation::new(rx)
+}
+
 /// FTP filesystem provider.
 pub struct FtpProvider {
     /// FTP host.
@@ -118,26 +130,38 @@ impl FtpProvider {
         }
     }
 
-    /// Parse FTP LIST line into VfsEntry.
-    fn parse_list_line(&self, line: &str, parent_path: &VfsPath) -> Option<VfsEntry> {
-        // FTP LIST output varies by server, but common format is Unix-like:
-        // drwxr-xr-x  2 user group  4096 Jan 01 12:00 dirname
-        // -rw-r--r--  1 user group 12345 Jan 01 12:00 filename
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        if parts.len() < 9 {
-            return None;
-        }
-
-        let perms = parts[0];
-        let size: u64 = parts[4].parse().unwrap_or(0);
-        let file_type = if perms.starts_with('d') {
-            VfsFileType::Directory
-        } else if perms.starts_with('l') {
-            VfsFileType::Symlink
-        } else {
-            VfsFileType::File
+    /// Run `f` on the control connection on a thread of its own, holding
+    /// the connection's lock for the whole call.
+    fn run<T, F>(&self, f: F) -> VfsOperation<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut RustlsFtpStream) -> VfsResult<T> + Send + 'static,
+    {
+        let stream = match self.get_stream() {
+            Ok(s) => s,
+            Err(e) => return VfsOperation::error(e),
         };
-        let name = list_line_name(line, file_type)?;
+        spawn(move || f(&mut *lock_ftp(&stream)?))
+    }
+
+    /// [`run`](Self::run) on the remote form of `path`.
+    fn run_at<T, F>(&self, path: &VfsPath, f: F) -> VfsOperation<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut RustlsFtpStream, &str) -> VfsResult<T> + Send + 'static,
+    {
+        if self.stream.is_none() {
+            return VfsOperation::error(VfsError::NotConnected);
+        }
+        match Self::to_remote_path(path) {
+            Ok(remote) => self.run(move |ftp| f(ftp, &remote)),
+            Err(e) => VfsOperation::error(e),
+        }
+    }
+
+    /// Parse FTP LIST line into VfsEntry.
+    fn parse_list_line(line: &str, parent_path: &VfsPath) -> Option<VfsEntry> {
+        let (file_type, size, name) = list_line_entry(line)?;
 
         // Skip . and ..
         if name == "." || name == ".." {
@@ -422,15 +446,10 @@ impl VfsProvider for FtpProvider {
                             .map_err(suppaftp::FtpError::ConnectionError)
                     });
 
-                // Upgrade to TLS if requested (explicit FTPS / STARTTLS).
-                // Rustls + Mozilla CA bundle from webpki-roots — no system OpenSSL needed.
+                // Upgrade to TLS if requested (explicit FTPS / STARTTLS),
+                // trusting the roots termide's HTTP clients do.
                 if use_tls {
-                    let root_store =
-                        RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-                    let config = ClientConfig::builder()
-                        .with_root_certificates(root_store)
-                        .with_no_client_auth();
-                    let tls_connector = RustlsConnector::from(std::sync::Arc::new(config));
+                    let tls_connector = RustlsConnector::from(termide_http::tls_config());
                     stream = stream.into_secure(tls_connector, &host).map_err(|e| {
                         VfsError::ConnectionFailed(format!("TLS upgrade failed: {}", e))
                     })?;
@@ -482,74 +501,30 @@ impl VfsProvider for FtpProvider {
     }
 
     fn list_dir(&self, path: &VfsPath) -> VfsOperation<Vec<VfsEntry>> {
-        let stream = match self.get_stream() {
-            Ok(s) => s,
-            Err(e) => return VfsOperation::error(e),
-        };
-        let remote_path = match Self::to_remote_path(path) {
-            Ok(p) => p,
-            Err(e) => return VfsOperation::error(e),
-        };
         let parent_path = path.clone();
+        self.run_at(path, move |ftp, remote_path| {
+            // Change to directory
+            ftp.cwd(remote_path)
+                .map_err(|e| VfsError::Ftp(format!("cwd to {remote_path}: {e}")))?;
 
-        let (tx, rx) = std::sync::mpsc::channel();
+            // Get directory listing
+            let listing = ftp.list(None).map_err(|e| VfsError::RemoteError {
+                message: format!("Failed to list directory: {}", e),
+            })?;
 
-        thread::spawn(move || {
-            let result = (|| -> VfsResult<Vec<VfsEntry>> {
-                let mut ftp = lock_ftp(&stream)?;
-
-                // Change to directory
-                ftp.cwd(&remote_path)
-                    .map_err(|e| VfsError::Ftp(format!("cwd to {remote_path}: {e}")))?;
-
-                // Get directory listing
-                let listing = ftp.list(None).map_err(|e| VfsError::RemoteError {
-                    message: format!("Failed to list directory: {}", e),
-                })?;
-
-                // Parse listing into entries
-                let provider = FtpProvider::new("", None, None, false);
-                let entries: Vec<VfsEntry> = listing
-                    .iter()
-                    .filter_map(|line| provider.parse_list_line(line, &parent_path))
-                    .collect();
-
-                Ok(entries)
-            })();
-
-            let _ = tx.send(result);
-        });
-
-        VfsOperation::new(rx)
+            Ok(listing
+                .iter()
+                .filter_map(|line| Self::parse_list_line(line, &parent_path))
+                .collect())
+        })
     }
 
     fn create_dir(&self, path: &VfsPath) -> VfsOperation<()> {
-        let stream = match self.get_stream() {
-            Ok(s) => s,
-            Err(e) => return VfsOperation::error(e),
-        };
-        let remote_path = match Self::to_remote_path(path) {
-            Ok(p) => p,
-            Err(e) => return VfsOperation::error(e),
-        };
-
-        let (tx, rx) = std::sync::mpsc::channel();
-
-        thread::spawn(move || {
-            let result = (|| -> VfsResult<()> {
-                let mut ftp = lock_ftp(&stream)?;
-
-                ftp.mkdir(&remote_path).map_err(|e| VfsError::RemoteError {
-                    message: format!("Failed to create directory: {}", e),
-                })?;
-
-                Ok(())
-            })();
-
-            let _ = tx.send(result);
-        });
-
-        VfsOperation::new(rx)
+        self.run_at(path, |ftp, remote_path| {
+            ftp.mkdir(remote_path).map_err(|e| VfsError::RemoteError {
+                message: format!("Failed to create directory: {}", e),
+            })
+        })
     }
 
     fn create_dir_all(&self, path: &VfsPath) -> VfsOperation<()> {
@@ -559,99 +534,61 @@ impl VfsProvider for FtpProvider {
     }
 
     fn exists(&self, path: &VfsPath) -> VfsOperation<bool> {
-        let stream = match self.get_stream() {
-            Ok(s) => s,
-            Err(e) => return VfsOperation::error(e),
-        };
-        let remote_path = match Self::to_remote_path(path) {
-            Ok(p) => p,
-            Err(e) => return VfsOperation::error(e),
-        };
+        self.run_at(path, |ftp, remote_path| {
+            // Try to get size - if it works, file exists
+            if ftp.size(remote_path).is_ok() {
+                return Ok(true);
+            }
 
-        let (tx, rx) = std::sync::mpsc::channel();
-
-        thread::spawn(move || {
-            let result = (|| -> VfsResult<bool> {
-                let mut ftp = lock_ftp(&stream)?;
-
-                // Try to get size - if it works, file exists
-                if ftp.size(&remote_path).is_ok() {
-                    return Ok(true);
+            // Try to CWD - if it works, directory exists
+            let cwd = ftp.pwd().ok();
+            if ftp.cwd(remote_path).is_ok() {
+                // Restore original directory
+                if let Some(dir) = cwd {
+                    let _ = ftp.cwd(&dir);
                 }
+                return Ok(true);
+            }
 
-                // Try to CWD - if it works, directory exists
-                let cwd = ftp.pwd().ok();
-                if ftp.cwd(&remote_path).is_ok() {
-                    // Restore original directory
-                    if let Some(dir) = cwd {
-                        let _ = ftp.cwd(&dir);
-                    }
-                    return Ok(true);
-                }
-
-                Ok(false)
-            })();
-
-            let _ = tx.send(result);
-        });
-
-        VfsOperation::new(rx)
+            Ok(false)
+        })
     }
 
     fn metadata(&self, path: &VfsPath) -> VfsOperation<VfsMetadata> {
-        let stream = match self.get_stream() {
-            Ok(s) => s,
-            Err(e) => return VfsOperation::error(e),
-        };
-        let remote_path = match Self::to_remote_path(path) {
-            Ok(p) => p,
-            Err(e) => return VfsOperation::error(e),
-        };
+        self.run_at(path, |ftp, remote_path| {
+            // Try to get file size first
+            if let Ok(size) = ftp.size(remote_path) {
+                // Try to get modification time
+                let modified = ftp.mdtm(remote_path).ok().map(|dt| {
+                    SystemTime::UNIX_EPOCH
+                        + std::time::Duration::from_secs(dt.and_utc().timestamp() as u64)
+                });
 
-        let (tx, rx) = std::sync::mpsc::channel();
+                return Ok(VfsMetadata {
+                    file_type: VfsFileType::File,
+                    size: size as u64,
+                    modified,
+                    created: None,
+                    accessed: None,
+                    readonly: false,
+                    permissions: None,
+                });
+            }
 
-        thread::spawn(move || {
-            let result = (|| -> VfsResult<VfsMetadata> {
-                let mut ftp = lock_ftp(&stream)?;
-
-                // Try to get file size first
-                if let Ok(size) = ftp.size(&remote_path) {
-                    // Try to get modification time
-                    let modified = ftp.mdtm(&remote_path).ok().map(|dt| {
-                        SystemTime::UNIX_EPOCH
-                            + std::time::Duration::from_secs(dt.and_utc().timestamp() as u64)
-                    });
-
-                    return Ok(VfsMetadata {
-                        file_type: VfsFileType::File,
-                        size: size as u64,
-                        modified,
-                        created: None,
-                        accessed: None,
-                        readonly: false,
-                        permissions: None,
-                    });
+            // Check if it's a directory
+            let cwd = ftp.pwd().ok();
+            if ftp.cwd(remote_path).is_ok() {
+                // Restore original directory
+                if let Some(dir) = cwd {
+                    let _ = ftp.cwd(&dir);
                 }
+                return Ok(VfsMetadata::directory());
+            }
 
-                // Check if it's a directory
-                let cwd = ftp.pwd().ok();
-                if ftp.cwd(&remote_path).is_ok() {
-                    // Restore original directory
-                    if let Some(dir) = cwd {
-                        let _ = ftp.cwd(&dir);
-                    }
-                    return Ok(VfsMetadata::directory());
-                }
-
-                Err(VfsError::NotFound {
-                    path: PathBuf::from(&remote_path),
-                })
-            })();
-
-            let _ = tx.send(result);
-        });
-
-        VfsOperation::new(rx)
+            Err(VfsError::NotFound {
+                path: PathBuf::from(remote_path),
+            })
+        })
     }
 
     /// FTP has no lstat: `SIZE` and `CWD` both follow a link. The parent's
@@ -665,85 +602,42 @@ impl VfsProvider for FtpProvider {
         let listing = self.list_dir(&parent);
         let followed = self.metadata(path);
 
-        let (tx, rx) = std::sync::mpsc::channel();
-        thread::spawn(move || {
+        spawn(move || {
             let link = listing.recv().ok().and_then(|entries| {
                 entries.into_iter().find(|entry| {
                     entry.name == name && entry.metadata.file_type == VfsFileType::Symlink
                 })
             });
-            let result = match link {
+            match link {
                 Some(entry) => Ok(entry.metadata),
                 None => followed.recv(),
-            };
-            let _ = tx.send(result);
-        });
-
-        VfsOperation::new(rx)
+            }
+        })
     }
 
     fn read_file(&self, path: &VfsPath) -> VfsOperation<Vec<u8>> {
-        let stream = match self.get_stream() {
-            Ok(s) => s,
-            Err(e) => return VfsOperation::error(e),
-        };
-        let remote_path = match Self::to_remote_path(path) {
-            Ok(p) => p,
-            Err(e) => return VfsOperation::error(e),
-        };
+        self.run_at(path, |ftp, remote_path| {
+            let mut data = Vec::new();
+            let mut reader = ftp
+                .retr_as_buffer(remote_path)
+                .map_err(|e| VfsError::Ftp(format!("retr {remote_path}: {e}")))?;
 
-        let (tx, rx) = std::sync::mpsc::channel();
+            reader.read_to_end(&mut data).map_err(VfsError::Io)?;
 
-        thread::spawn(move || {
-            let result = (|| -> VfsResult<Vec<u8>> {
-                let mut ftp = lock_ftp(&stream)?;
-
-                let mut data = Vec::new();
-                let mut reader = ftp
-                    .retr_as_buffer(&remote_path)
-                    .map_err(|e| VfsError::Ftp(format!("retr {remote_path}: {e}")))?;
-
-                reader.read_to_end(&mut data).map_err(VfsError::Io)?;
-
-                Ok(data)
-            })();
-
-            let _ = tx.send(result);
-        });
-
-        VfsOperation::new(rx)
+            Ok(data)
+        })
     }
 
     fn write_file(&self, path: &VfsPath, data: &[u8]) -> VfsOperation<()> {
-        let stream = match self.get_stream() {
-            Ok(s) => s,
-            Err(e) => return VfsOperation::error(e),
-        };
-        let remote_path = match Self::to_remote_path(path) {
-            Ok(p) => p,
-            Err(e) => return VfsOperation::error(e),
-        };
         let data = data.to_vec();
-
-        let (tx, rx) = std::sync::mpsc::channel();
-
-        thread::spawn(move || {
-            let result = (|| -> VfsResult<()> {
-                let mut ftp = lock_ftp(&stream)?;
-
-                let mut reader = std::io::Cursor::new(data);
-                ftp.put_file(&remote_path, &mut reader)
-                    .map_err(|e| VfsError::RemoteError {
-                        message: format!("Failed to upload file: {}", e),
-                    })?;
-
-                Ok(())
-            })();
-
-            let _ = tx.send(result);
-        });
-
-        VfsOperation::new(rx)
+        self.run_at(path, move |ftp, remote_path| {
+            let mut reader = std::io::Cursor::new(data);
+            ftp.put_file(remote_path, &mut reader)
+                .map_err(|e| VfsError::RemoteError {
+                    message: format!("Failed to upload file: {}", e),
+                })?;
+            Ok(())
+        })
     }
 
     /// FTP has no exclusive create (`STOU` picks a name of its own), so the
@@ -759,31 +653,45 @@ impl VfsProvider for FtpProvider {
             Ok(p) => p,
             Err(e) => return VfsOperation::error(e),
         };
+        // The lookup takes the connection's lock itself, so this waits for
+        // it before locking rather than going through `run`.
         let lookup = self.symlink_metadata(path);
         let shown = path.path.clone();
 
-        let (tx, rx) = std::sync::mpsc::channel();
-        thread::spawn(move || {
-            let result = (|| -> VfsResult<()> {
-                match lookup.recv() {
-                    Ok(_) => return Err(VfsError::AlreadyExists { path: shown }),
-                    Err(VfsError::NotFound { .. }) => {}
-                    Err(e) => return Err(e),
-                }
-                let mut ftp = lock_ftp(&stream)?;
-                ftp.put_file(&remote_path, &mut std::io::empty())
-                    .map_err(|e| VfsError::RemoteError {
-                        message: format!("Failed to upload file: {}", e),
-                    })?;
-                Ok(())
-            })();
-            let _ = tx.send(result);
-        });
-
-        VfsOperation::new(rx)
+        spawn(move || {
+            match lookup.recv() {
+                Ok(_) => return Err(VfsError::AlreadyExists { path: shown }),
+                Err(VfsError::NotFound { .. }) => {}
+                Err(e) => return Err(e),
+            }
+            let mut ftp = lock_ftp(&stream)?;
+            ftp.put_file(&remote_path, &mut std::io::empty())
+                .map_err(|e| VfsError::RemoteError {
+                    message: format!("Failed to upload file: {}", e),
+                })?;
+            Ok(())
+        })
     }
 
     fn delete(&self, path: &VfsPath) -> VfsOperation<()> {
+        self.run_at(path, |ftp, remote_path| {
+            // Try to delete as file first
+            if ftp.rm(remote_path).is_ok() {
+                return Ok(());
+            }
+
+            // Try to delete as directory
+            ftp.rmdir(remote_path).map_err(|e| VfsError::RemoteError {
+                message: format!("Failed to delete: {}", e),
+            })
+        })
+    }
+
+    /// FTP has no recursive delete, so the tree is walked: a directory's
+    /// listing first, its entries depth-first, then the directory itself.
+    /// The path is looked up as `symlink_metadata` does, so a link to a
+    /// directory is removed as a link and its target kept.
+    fn delete_recursive(&self, path: &VfsPath) -> VfsOperation<()> {
         let stream = match self.get_stream() {
             Ok(s) => s,
             Err(e) => return VfsOperation::error(e),
@@ -792,70 +700,31 @@ impl VfsProvider for FtpProvider {
             Ok(p) => p,
             Err(e) => return VfsOperation::error(e),
         };
+        // The lookup takes the connection's lock itself, as in `create_file`.
+        let lookup = self.symlink_metadata(path);
 
-        let (tx, rx) = std::sync::mpsc::channel();
-
-        thread::spawn(move || {
-            let result = (|| -> VfsResult<()> {
-                let mut ftp = lock_ftp(&stream)?;
-
-                // Try to delete as file first
-                if ftp.rm(&remote_path).is_ok() {
-                    return Ok(());
-                }
-
-                // Try to delete as directory
-                ftp.rmdir(&remote_path).map_err(|e| VfsError::RemoteError {
-                    message: format!("Failed to delete: {}", e),
-                })?;
-
-                Ok(())
-            })();
-
-            let _ = tx.send(result);
-        });
-
-        VfsOperation::new(rx)
-    }
-
-    fn delete_recursive(&self, path: &VfsPath) -> VfsOperation<()> {
-        // FTP doesn't support recursive delete natively
-        // Would need to implement by listing and deleting each item
-        self.delete(path)
+        spawn(move || {
+            let is_dir = lookup.recv()?.file_type == VfsFileType::Directory;
+            let mut ftp = lock_ftp(&stream)?;
+            if is_dir {
+                delete_tree(&mut *ftp, &remote_path, 0)
+            } else {
+                TreeOps::remove_file(&mut *ftp, &remote_path)
+            }
+        })
     }
 
     fn rename(&self, from: &VfsPath, to: &VfsPath) -> VfsOperation<()> {
-        let stream = match self.get_stream() {
-            Ok(s) => s,
-            Err(e) => return VfsOperation::error(e),
-        };
-        let from_path = match Self::to_remote_path(from) {
-            Ok(p) => p,
-            Err(e) => return VfsOperation::error(e),
-        };
         let to_path = match Self::to_remote_path(to) {
             Ok(p) => p,
             Err(e) => return VfsOperation::error(e),
         };
-
-        let (tx, rx) = std::sync::mpsc::channel();
-
-        thread::spawn(move || {
-            let result = (|| -> VfsResult<()> {
-                let mut ftp = lock_ftp(&stream)?;
-
-                ftp.rename(&from_path, &to_path)
-                    .map_err(|e| VfsError::RemoteError {
-                        message: format!("Failed to rename: {}", e),
-                    })?;
-
-                Ok(())
-            })();
-
-            let _ = tx.send(result);
-        });
-
-        VfsOperation::new(rx)
+        self.run_at(from, move |ftp, from_path| {
+            ftp.rename(from_path, &to_path)
+                .map_err(|e| VfsError::RemoteError {
+                    message: format!("Failed to rename: {}", e),
+                })
+        })
     }
 
     fn copy(&self, from: &VfsPath, to: &VfsPath) -> VfsOperation<()> {
@@ -906,6 +775,81 @@ impl VfsProvider for FtpProvider {
     fn home_dir(&self) -> Option<VfsPath> {
         None
     }
+}
+
+/// The calls a recursive delete makes, apart so the walk can be tested
+/// without a server.
+trait TreeOps {
+    fn remove_file(&mut self, path: &str) -> VfsResult<()>;
+    fn remove_dir(&mut self, path: &str) -> VfsResult<()>;
+    /// The `LIST` lines of the directory `dir`.
+    fn list(&mut self, dir: &str) -> VfsResult<Vec<String>>;
+}
+
+impl TreeOps for RustlsFtpStream {
+    fn remove_file(&mut self, path: &str) -> VfsResult<()> {
+        self.rm(path)
+            .map_err(|e| VfsError::Ftp(format!("dele {path}: {e}")))
+    }
+
+    fn remove_dir(&mut self, path: &str) -> VfsResult<()> {
+        self.rmdir(path)
+            .map_err(|e| VfsError::Ftp(format!("rmd {path}: {e}")))
+    }
+
+    fn list(&mut self, dir: &str) -> VfsResult<Vec<String>> {
+        // As `list_dir`: some servers take no path with spaces after LIST.
+        self.cwd(dir)
+            .map_err(|e| VfsError::Ftp(format!("cwd to {dir}: {e}")))?;
+        RustlsFtpStream::list(self, None).map_err(|e| VfsError::Ftp(format!("list {dir}: {e}")))
+    }
+}
+
+/// Delete the directory `dir` with everything under it, children first.
+/// Only what the listing marks as a directory is descended into; a link
+/// is removed as a link.
+fn delete_tree(ops: &mut impl TreeOps, dir: &str, depth: usize) -> VfsResult<()> {
+    if depth > crate::MAX_RECURSION_DEPTH {
+        return Err(VfsError::RemoteError {
+            message: format!("{dir}: nested too deep to delete"),
+        });
+    }
+    for line in ops.list(dir)? {
+        let Some((file_type, _, name)) = list_line_entry(&line) else {
+            continue;
+        };
+        if name == "." || name == ".." {
+            continue;
+        }
+        let child = format!("{}/{name}", dir.trim_end_matches('/'));
+        if file_type == VfsFileType::Directory {
+            delete_tree(ops, &child, depth + 1)?;
+        } else {
+            ops.remove_file(&child)?;
+        }
+    }
+    ops.remove_dir(dir)
+}
+
+/// The type, size and name a Unix-style `LIST` line gives, or `None` for
+/// a line of another shape.
+fn list_line_entry(line: &str) -> Option<(VfsFileType, u64, &str)> {
+    // drwxr-xr-x  2 user group  4096 Jan 01 12:00 dirname
+    // -rw-r--r--  1 user group 12345 Jan 01 12:00 filename
+    let parts: Vec<&str> = line.split_whitespace().collect();
+    if parts.len() < 9 {
+        return None;
+    }
+    let perms = parts[0];
+    let size: u64 = parts[4].parse().unwrap_or(0);
+    let file_type = if perms.starts_with('d') {
+        VfsFileType::Directory
+    } else if perms.starts_with('l') {
+        VfsFileType::Symlink
+    } else {
+        VfsFileType::File
+    };
+    Some((file_type, size, list_line_name(line, file_type)?))
 }
 
 /// The name in a Unix-style `LIST` line: everything after the eighth field,
@@ -971,9 +915,8 @@ mod tests {
     fn list_line_name_drops_a_symlink_target() {
         let line = "lrwxrwxrwx  1 user group 4 Jan 01 12:00 www -> /var/www";
         assert_eq!(list_line_name(line, VfsFileType::Symlink), Some("www"));
-        let provider = FtpProvider::new("", None, None, false);
         let parent = VfsPath::remote(VfsProtocol::Ftp, "host", "/home");
-        let entry = provider.parse_list_line(line, &parent).unwrap();
+        let entry = FtpProvider::parse_list_line(line, &parent).unwrap();
         assert_eq!(entry.name, "www");
         assert_eq!(entry.metadata.file_type, VfsFileType::Symlink);
         assert_eq!(entry.path, parent.join("www"));
@@ -1008,6 +951,60 @@ mod tests {
         });
         assert!(matches!(result, Err(VfsError::Cancelled)), "{result:?}");
         assert_eq!(out.len(), PIECE);
+    }
+
+    /// A server's tree as `LIST` lines per directory; records the calls.
+    #[derive(Default)]
+    struct FakeTree {
+        dirs: std::collections::HashMap<String, Vec<String>>,
+        calls: Vec<String>,
+    }
+
+    impl TreeOps for FakeTree {
+        fn remove_file(&mut self, path: &str) -> VfsResult<()> {
+            self.calls.push(format!("dele {path}"));
+            Ok(())
+        }
+        fn remove_dir(&mut self, path: &str) -> VfsResult<()> {
+            self.calls.push(format!("rmd {path}"));
+            Ok(())
+        }
+        fn list(&mut self, dir: &str) -> VfsResult<Vec<String>> {
+            self.calls.push(format!("list {dir}"));
+            Ok(self.dirs.get(dir).cloned().unwrap_or_default())
+        }
+    }
+
+    #[test]
+    fn a_tree_is_deleted_children_first_and_a_link_is_not_followed() {
+        let line = |kind: &str, name: &str| format!("{kind}rwxr-xr-x 1 u g 4 Jan 01 12:00 {name}");
+        let mut tree = FakeTree::default();
+        tree.dirs.insert(
+            "/srv/x".into(),
+            vec![
+                line("d", "."),
+                line("d", ".."),
+                line("-", "a file"),
+                line("d", "sub"),
+                line("l", "www -> /var/www"),
+            ],
+        );
+        tree.dirs
+            .insert("/srv/x/sub".into(), vec![line("-", "deep.txt")]);
+
+        delete_tree(&mut tree, "/srv/x", 0).unwrap();
+        assert_eq!(
+            tree.calls,
+            [
+                "list /srv/x",
+                "dele /srv/x/a file",
+                "list /srv/x/sub",
+                "dele /srv/x/sub/deep.txt",
+                "rmd /srv/x/sub",
+                "dele /srv/x/www",
+                "rmd /srv/x",
+            ]
+        );
     }
 
     #[test]

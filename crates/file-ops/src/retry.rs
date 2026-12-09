@@ -120,11 +120,6 @@ impl RetryState {
         }
     }
 
-    /// Create a retry state with default policy.
-    pub fn with_default_policy() -> Self {
-        Self::new(RetryPolicy::default())
-    }
-
     /// Get the current attempt number (0-indexed).
     pub fn attempt(&self) -> usize {
         self.attempt
@@ -163,6 +158,33 @@ impl RetryState {
     /// Get the policy.
     pub fn policy(&self) -> &RetryPolicy {
         &self.policy
+    }
+}
+
+/// Run `attempt` until it gives anything but a retryable failure or the
+/// policy runs out of retries, waiting out the backoff between tries.
+/// `failure` gives the message of a result that failed; a cancel seen
+/// before a try ends the loop with `cancelled()`.
+pub(crate) fn with_retry<T>(
+    policy: &RetryPolicy,
+    control: &crate::types::OperationControl,
+    cancelled: impl Fn() -> T,
+    failure: impl Fn(&T) -> Option<String>,
+    mut attempt: impl FnMut() -> T,
+) -> T {
+    let mut state = RetryState::new(policy.clone());
+    loop {
+        if control.is_cancelled() {
+            return cancelled();
+        }
+        if state.attempt() > 0 {
+            std::thread::sleep(state.next_delay());
+        }
+        let result = attempt();
+        match failure(&result) {
+            Some(message) if is_retryable_error(&message) && state.record_failure(&message) => {}
+            _ => return result,
+        }
     }
 }
 

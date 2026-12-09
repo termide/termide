@@ -43,10 +43,109 @@ pub(super) fn poll_vfs_delete(
         if let Some(result) = operation.try_recv() {
             return match result {
                 Ok(()) => Ok(()),
+                Err(termide_vfs::VfsError::Cancelled) => Err(OperationError::Cancelled),
                 Err(e) => Err(OperationError::Vfs(e)),
             };
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// A VFS transfer a worker drives: polled for its end and its progress,
+/// paused and cancelled along with the operation.
+pub(super) trait Transfer {
+    type Done;
+    type Progress;
+    fn cancel(&self);
+    fn set_paused(&self, paused: bool);
+    fn try_recv(&self) -> Option<termide_vfs::VfsResult<Self::Done>>;
+    fn drain_progress(&self) -> Option<Self::Progress>;
+    /// The bytes moved so far and the bytes to move, from a report.
+    fn bytes(progress: &Self::Progress) -> (u64, u64);
+}
+
+impl Transfer for termide_vfs::VfsUploadOperation {
+    type Done = ();
+    type Progress = termide_vfs::UploadProgress;
+    fn cancel(&self) {
+        self.cancel();
+    }
+    fn set_paused(&self, paused: bool) {
+        self.set_paused(paused);
+    }
+    fn try_recv(&self) -> Option<termide_vfs::VfsResult<()>> {
+        self.try_recv()
+    }
+    fn drain_progress(&self) -> Option<Self::Progress> {
+        self.drain_progress()
+    }
+    fn bytes(progress: &Self::Progress) -> (u64, u64) {
+        (progress.bytes_uploaded, progress.total_bytes)
+    }
+}
+
+impl Transfer for termide_vfs::VfsDownloadOperation {
+    type Done = std::path::PathBuf;
+    type Progress = termide_vfs::DownloadProgress;
+    fn cancel(&self) {
+        self.cancel();
+    }
+    fn set_paused(&self, paused: bool) {
+        self.set_paused(paused);
+    }
+    fn try_recv(&self) -> Option<termide_vfs::VfsResult<Self::Done>> {
+        self.try_recv()
+    }
+    fn drain_progress(&self) -> Option<Self::Progress> {
+        self.drain_progress()
+    }
+    fn bytes(progress: &Self::Progress) -> (u64, u64) {
+        (progress.bytes_downloaded, progress.total_bytes)
+    }
+}
+
+/// Poll `transfer` every 50 ms until it ends, pausing and cancelling it
+/// with `control`. The latest progress goes to `on_progress` with the
+/// speed and the ETA; a success becomes `done`'s result, a cancel either
+/// side `Cancelled`, any other error `Failed`.
+pub(super) fn poll_transfer<T: Transfer>(
+    transfer: &T,
+    control: &OperationControl,
+    mut on_progress: impl FnMut(T::Progress, f64, Option<u64>),
+    done: impl FnOnce(T::Done) -> OperationResult,
+) -> OperationResult {
+    let mut speed_tracker = SpeedTracker::new();
+    loop {
+        if control.is_cancelled() {
+            transfer.cancel();
+            return OperationResult::Cancelled;
+        }
+        transfer.set_paused(control.is_paused());
+
+        if let Some(result) = transfer.try_recv() {
+            return match result {
+                Ok(value) => done(value),
+                Err(termide_vfs::VfsError::Cancelled) => OperationResult::Cancelled,
+                Err(e) => OperationResult::Failed(e.to_string()),
+            };
+        }
+
+        if let Some(progress) = transfer.drain_progress() {
+            let (moved, total) = T::bytes(&progress);
+            let speed = speed_tracker.update(moved);
+            let eta = speed_tracker.eta(moved, total);
+            on_progress(progress, speed, eta);
+        }
+
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// The message of a failed attempt, for the retry to judge.
+pub(super) fn failure_message(result: &OperationResult) -> Option<String> {
+    match result {
+        OperationResult::Failed(message) => Some(message.clone()),
+        _ => None,
     }
 }
 

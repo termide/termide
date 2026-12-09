@@ -14,7 +14,7 @@
 - **可选：** 启用 flakes 的 Nix，用于可重复构建
 
 除此之外无需其他依赖。整个工作区端到端都是纯 Rust——FTPS 使用 rustls 与
-webpki-roots，SFTP 使用 russh，因此无需安装 OpenSSL 或 libssh2——这也是完全静态的
+内置的 webpki-roots 及系统证书存储，SFTP 使用 russh，因此无需安装 OpenSSL 或 libssh2——这也是完全静态的
 musl 构建得以实现的原因。
 
 ### 获取源代码

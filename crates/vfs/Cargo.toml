@@ -31,7 +31,8 @@ tokio = { workspace = true, features = ["rt-multi-thread", "sync", "io-util", "m
 # `rustls-ring` keeps the TLS stack pure Rust (ring, not aws-lc-rs) so
 # musl-static builds need no cmake/C toolchain.
 suppaftp = { version = "10.0.2", features = ["rustls-ring"], optional = true }
-webpki-roots = { workspace = true, optional = true }
+# The TLS roots every termide client trusts: bundled and system.
+termide-http = { path = "../http", optional = true }
 
 # SMB2/3 — pure Rust on tokio, crypto from RustCrypto: no libsmbclient
 # (GPL, not linkable statically) and no C toolchain.
@@ -59,7 +60,7 @@ dirs.workspace = true
 [features]
 default = ["sftp", "ftp", "smb", "nfs", "archive"]
 sftp = ["dep:russh", "dep:russh-sftp", "dep:hmac", "dep:sha1", "dep:getrandom"]
-ftp = ["dep:suppaftp", "dep:webpki-roots"]
+ftp = ["dep:suppaftp", "dep:termide-http"]
 smb = ["dep:smb2"]
 nfs = ["dep:nfs3_client"]
 archive = ["dep:zip", "dep:tar", "dep:flate2", "dep:bzip2", "dep:lzma-rust2", "dep:ruzstd"]
