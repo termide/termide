@@ -90,4 +90,5 @@ termide-panel-db = { path = "../panel-db" }
 termide-walk = { path = "../walk" }
 
 [dev-dependencies]
+termide-agent-core = { path = "../agent-core", features = ["test-support"] }
 tempfile.workspace = true

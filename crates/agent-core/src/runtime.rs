@@ -895,14 +895,14 @@ impl std::fmt::Debug for AgentRuntime {
 mod tests {
     use std::path::PathBuf;
     use std::sync::mpsc;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
     use super::*;
     use crate::agent::test_support::*;
     use crate::agent::NoHooks;
-    use crate::message::{AssistantMessage, StopReason};
-    use crate::provider::{Provider, Request, StreamEvent};
+    use crate::message::StopReason;
+    use crate::provider::StreamEvent;
     use crate::tool::ToolRegistry;
 
     fn wait_for_end(runtime: &AgentRuntime) -> Vec<AgentEvent> {
@@ -950,16 +950,6 @@ mod tests {
         assert_eq!(roles(agent.messages()), vec!["user", "assistant"]);
     }
 
-    /// Blocks inside `stream` until the test releases it, so the runtime is
-    /// observably busy.
-    struct GatedProvider {
-        gate: Mutex<Option<mpsc::Receiver<()>>>,
-        cancelled: Arc<AtomicBool>,
-        /// Set once `stream` is entered, so a test can steer only after the
-        /// loop has passed its pre-call queue check.
-        entered: Arc<AtomicBool>,
-    }
-
     fn wait_until(flag: &AtomicBool) {
         let deadline = Instant::now() + Duration::from_secs(5);
         while !flag.load(Ordering::Acquire) {
@@ -968,45 +958,14 @@ mod tests {
         }
     }
 
-    impl Provider for GatedProvider {
-        fn name(&self) -> &str {
-            "gated"
-        }
-        fn stream(
-            &self,
-            request: &Request<'_>,
-            _on_event: &mut dyn FnMut(StreamEvent),
-            cancel: &CancelToken,
-        ) -> AssistantMessage {
-            self.entered.store(true, Ordering::Release);
-            if let Some(gate) = self.gate.lock().unwrap().take() {
-                let _ = gate.recv();
-            }
-            if cancel.is_cancelled() {
-                self.cancelled.store(true, Ordering::Release);
-                return AssistantMessage::failed(
-                    "gated",
-                    &request.model.id,
-                    StopReason::Aborted,
-                    "aborted",
-                );
-            }
-            text_reply("released")
-        }
-    }
-
     #[test]
     fn second_prompt_while_busy_is_rejected_and_abort_reaches_the_provider() {
+        // Blocks inside `stream` until the test releases it, so the runtime
+        // is observably busy.
         let (release, gate) = mpsc::channel::<()>();
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let entered = Arc::new(AtomicBool::new(false));
-        let provider = Arc::new(GatedProvider {
-            gate: Mutex::new(Some(gate)),
-            cancelled: cancelled.clone(),
-            entered: entered.clone(),
-        });
+        let provider = Arc::new(ScriptedProvider::new(vec![text_reply("released")]).gated(gate));
         let agent = Agent::new(
-            provider,
+            provider.clone(),
             ToolRegistry::new(),
             model(),
             PathBuf::from("/tmp"),
@@ -1022,7 +981,7 @@ mod tests {
 
         // Steering before the model call would be delivered at once; the
         // queue is only observable once the provider blocks.
-        wait_until(&entered);
+        wait_until(&provider.entered);
         runtime.steer(UserMessage::text("queued"));
         assert_eq!(runtime.queues().lens(), (1, 0));
         let (steering, _) = runtime.clear_queue();
@@ -1033,7 +992,7 @@ mod tests {
         let events = wait_for_end(&runtime);
         wait_until_idle(&runtime);
 
-        assert!(cancelled.load(Ordering::Acquire));
+        assert!(provider.aborted.load(Ordering::Acquire));
         assert!(events.iter().any(|e| matches!(
             e,
             AgentEvent::MessageEnd(crate::Message::Assistant(a)) if a.stop_reason == StopReason::Aborted
@@ -1062,53 +1021,23 @@ mod tests {
             AgentEvent::MessageEnd(crate::Message::Assistant(a)) if a.stop_reason == StopReason::Stop
         )));
     }
-    /// Holds its first call until released, answers it with a call of an
-    /// unknown tool so the run takes another step, and records the model and
-    /// reasoning level each call ran on.
-    struct TwoStepProvider {
-        gate: Mutex<Option<mpsc::Receiver<()>>>,
-        entered: Arc<AtomicBool>,
-        seen: Arc<Mutex<Vec<(String, crate::provider::ThinkingLevel)>>>,
-    }
-
-    impl Provider for TwoStepProvider {
-        fn name(&self) -> &str {
-            "two-step"
-        }
-        fn stream(
-            &self,
-            request: &Request<'_>,
-            _on_event: &mut dyn FnMut(StreamEvent),
-            _cancel: &CancelToken,
-        ) -> AssistantMessage {
-            self.seen
-                .lock()
-                .unwrap()
-                .push((request.model.id.clone(), request.thinking));
-            self.entered.store(true, Ordering::Release);
-            if let Some(gate) = self.gate.lock().unwrap().take() {
-                let _ = gate.recv();
-                return tool_reply(
-                    vec![("c1", "missing", serde_json::json!({}))],
-                    StopReason::ToolUse,
-                );
-            }
-            text_reply("done")
-        }
-    }
-
     #[test]
     fn set_model_applies_from_the_next_step_of_a_run_and_between_runs() {
+        // Holds its first call until released, answering it with a call of
+        // an unknown tool so the run takes another step.
         let (release, gate) = mpsc::channel::<()>();
-        let entered = Arc::new(AtomicBool::new(false));
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let provider = Arc::new(TwoStepProvider {
-            gate: Mutex::new(Some(gate)),
-            entered: Arc::clone(&entered),
-            seen: Arc::clone(&seen),
-        });
+        let provider = Arc::new(
+            ScriptedProvider::new(vec![
+                tool_reply(
+                    vec![("c1", "missing", serde_json::json!({}))],
+                    StopReason::ToolUse,
+                ),
+                text_reply("done"),
+            ])
+            .gated(gate),
+        );
         let agent = Agent::new(
-            provider,
+            provider.clone(),
             ToolRegistry::new(),
             model(),
             PathBuf::from("/tmp"),
@@ -1123,7 +1052,7 @@ mod tests {
         // During the run: the step in flight keeps its model, the next one
         // runs on the new model and level.
         runtime.prompt(UserMessage::text("first")).unwrap();
-        wait_until(&entered);
+        wait_until(&provider.entered);
         runtime.set_model(other.clone()).unwrap();
         release.send(()).unwrap();
         let events = wait_for_end(&runtime);
@@ -1139,8 +1068,16 @@ mod tests {
                 model: other.clone()
             }]
         );
+        let seen: Vec<_> = provider
+            .models_seen
+            .lock()
+            .unwrap()
+            .iter()
+            .cloned()
+            .zip(provider.thinking_seen.lock().unwrap().iter().copied())
+            .collect();
         assert_eq!(
-            *seen.lock().unwrap(),
+            seen,
             vec![
                 ("test".to_string(), crate::provider::ThinkingLevel::Off),
                 ("other".to_string(), crate::provider::ThinkingLevel::High),

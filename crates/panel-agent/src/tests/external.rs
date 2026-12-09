@@ -731,28 +731,13 @@ struct ForkCopy {
 }
 
 impl Backend for ForkCopy {
+    termide_agent_core::null_backend!(except prompt, steer);
     fn prompt(&self, message: UserMessage) -> Result<(), PromptError> {
         self.asked.lock().unwrap().push(message.plain_text());
         Ok(())
     }
     fn steer(&self, message: UserMessage) {
         self.asked.lock().unwrap().push(message.plain_text());
-    }
-    fn queue_lens(&self) -> (usize, usize) {
-        (0, 0)
-    }
-    fn abort(&self) {}
-    fn is_busy(&self) -> bool {
-        false
-    }
-    fn drain(&self) -> Vec<AgentEvent> {
-        Vec::new()
-    }
-    fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
-    }
-    fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
     }
     fn is_starting(&self) -> bool {
         self.starting.load(Ordering::SeqCst)
@@ -769,9 +754,6 @@ impl Backend for ForkCopy {
             description: "compact it".into(),
             hint: String::new(),
         }]
-    }
-    fn into_agent(self: Box<Self>) -> Option<Agent> {
-        None
     }
 }
 

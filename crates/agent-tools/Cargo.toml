@@ -22,4 +22,5 @@ termide-clipboard = { path = "../clipboard" }
 libc.workspace = true
 
 [dev-dependencies]
+termide-agent-core = { path = "../agent-core", features = ["test-support"] }
 tempfile.workspace = true

@@ -32,6 +32,7 @@ termide-ui = { path = "../ui" }
 termide-walk = { path = "../walk" }
 
 [dev-dependencies]
+termide-agent-core = { path = "../agent-core", features = ["test-support"] }
 base64.workspace = true
 image = { workspace = true, features = ["png"] }
 tempfile.workspace = true

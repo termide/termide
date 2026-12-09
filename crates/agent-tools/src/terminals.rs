@@ -441,26 +441,11 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
     use std::time::Duration;
+    use termide_agent_core::test_support::ScriptedProvider;
     use termide_agent_core::{
         IntentLog, ModelSpec, SessionView, TerminalEntry, TerminalRun, TerminalRunOutcome,
         TerminalSendOutcome,
     };
-
-    struct NoProvider;
-
-    impl termide_agent_core::Provider for NoProvider {
-        fn name(&self) -> &str {
-            "none"
-        }
-        fn stream(
-            &self,
-            _request: &termide_agent_core::Request<'_>,
-            _on_event: &mut dyn FnMut(termide_agent_core::StreamEvent),
-            _cancel: &CancelToken,
-        ) -> termide_agent_core::AssistantMessage {
-            unreachable!("no model is called")
-        }
-    }
 
     #[derive(Default)]
     struct Fake {
@@ -555,7 +540,7 @@ mod tests {
         ctx.session = session.map(|id| SessionView {
             id: Some(id.into()),
             intent: IntentLog::new(),
-            provider: Arc::new(NoProvider),
+            provider: Arc::new(ScriptedProvider::never_called().named("none")),
             model: ModelSpec {
                 reasoning_budget: None,
                 provider: "none".into(),
