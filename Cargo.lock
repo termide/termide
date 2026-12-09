@@ -6098,6 +6098,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "termide-test-support"
+version = "0.52.0"
+dependencies = [
+ "dunce",
+ "tempfile",
+]
+
+[[package]]
 name = "termide-theme"
 version = "0.52.0"
 dependencies = [
