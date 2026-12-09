@@ -19,7 +19,7 @@ use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEven
 use ratatui::{buffer::Buffer, layout::Rect, style::Style};
 use termide_core::{
     CommandResult, Config, HotkeyTable, KeyChord, PanelCommand, PanelEvent, RenderContext,
-    ScrollBars, Theme, ThemeColors,
+    ScrollBars, SegmentKind, StatusSegment, Theme, ThemeColors,
 };
 use termide_modal::FindBar;
 use termide_ui::text_utils::{char_col_to_display, display_to_char_col, url_fragment};
@@ -197,9 +197,15 @@ impl Viewer {
         self.file_path = path;
         self.top = 0;
         self.cursor = (0, 0);
+        let read = std::fs::read_to_string(&self.file_path);
+        self.set_content(read);
+    }
+
+    /// Take `read` as the content: the text, or the error reading it.
+    fn set_content(&mut self, read: std::io::Result<String>) {
         self.anchor = None;
         self.matches.clear();
-        match std::fs::read_to_string(&self.file_path) {
+        match read {
             Ok(s) => {
                 self.source = s;
                 self.error = None;
@@ -212,13 +218,47 @@ impl Viewer {
         self.layout_width = 0; // force re-layout
     }
 
-    /// Re-read the file; URL-backed content has no file and stays as it is.
+    /// Whether the content comes from a file that can be read again.
+    fn is_file_backed(&self) -> bool {
+        self.source_url.is_none() && !self.file_path.as_os_str().is_empty()
+    }
+
+    /// Take `read` as the content, keeping the cursor and the scroll position
+    /// as far as the new content reaches.
+    fn replace_keeping_position(&mut self, read: std::io::Result<String>) {
+        let (top, cursor) = (self.top, self.cursor);
+        self.set_content(read);
+        self.cursor = cursor;
+        self.clamp_cursor();
+        self.top = top.min(self.max_top());
+    }
+
+    /// Re-read the file (Ctrl+R), keeping the position; URL-backed content
+    /// has no file and stays as it is.
     pub fn reload(&mut self) {
-        if self.source_url.is_some() {
-            return;
+        if self.is_file_backed() {
+            let read = std::fs::read_to_string(&self.file_path);
+            self.replace_keeping_position(read);
         }
-        let path = self.file_path.clone();
-        self.set_file(path);
+    }
+
+    /// Re-read the file if it changed on disk (`PanelCommand::Reload`),
+    /// keeping the position; whether it did. Unchanged content keeps the
+    /// selection and the search matches.
+    pub fn reload_if_changed(&mut self) -> bool {
+        if !self.is_file_backed() {
+            return false;
+        }
+        let read = std::fs::read_to_string(&self.file_path);
+        let unchanged = match &read {
+            Ok(s) => self.error.is_none() && *s == self.source,
+            Err(e) => self.error.as_deref() == Some(e.to_string().as_str()),
+        };
+        if unchanged {
+            return false;
+        }
+        self.replace_keeping_position(read);
+        true
     }
 
     /// The directory of the source file.
@@ -256,6 +296,27 @@ impl Viewer {
         let total = self.line_count().max(1);
         let pos = (self.cursor.0 + 1).min(total);
         format!("{pos}/{total}")
+    }
+
+    /// The status line: `View: rendered │ Edit: no │ Line: n/m`; nothing
+    /// while an error shows.
+    pub fn status_segments(&self) -> Vec<StatusSegment> {
+        if self.error.is_some() {
+            return vec![];
+        }
+        let t = termide_i18n::t();
+        let mut segs = StatusSegment::viewer_fields(
+            t.status_view(),
+            t.status_view_rendered(),
+            t.status_edit(),
+            t.ui_no(),
+        );
+        segs.push(StatusSegment::new(
+            format!("{} ", t.status_line()),
+            SegmentKind::Label,
+        ));
+        segs.push(StatusSegment::new(self.line_position(), SegmentKind::Value));
+        segs
     }
 
     pub fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
@@ -466,6 +527,17 @@ pub trait ViewerPanel {
         self.view_mut().activate_link(href)
     }
 
+    /// The panel commands every viewer handles: [`Viewer::handle_command`],
+    /// and `Reload` (a watcher rescan, a git pull), which re-reads a source
+    /// file that changed.
+    fn handle_viewer_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
+        if let PanelCommand::Reload = cmd {
+            let changed = self.has_source_file() && self.view_mut().reload_if_changed();
+            return CommandResult::NeedsRedraw(changed);
+        }
+        self.view_mut().handle_command(cmd)
+    }
+
     /// The keys every viewer handles; `None` for a key that is none of them,
     /// which the panel may take or drop.
     fn handle_viewer_key(&mut self, chord: KeyChord) -> Option<Vec<PanelEvent>> {
@@ -514,12 +586,7 @@ pub trait ViewerPanel {
 
         // Ctrl+R: re-read from disk (pick up external edits), keeping position.
         if from_file && ctrl && key.code == KeyCode::Char('r') {
-            let view = self.view_mut();
-            let (top, cursor) = (view.top, view.cursor);
-            view.reload();
-            view.cursor = cursor;
-            view.clamp_cursor();
-            view.top = top.min(view.max_top());
+            self.view_mut().reload();
             return Some(vec![PanelEvent::NeedsRedraw]);
         }
 
@@ -656,6 +723,75 @@ pub trait ViewerPanel {
         }
         vec![PanelEvent::NeedsRedraw]
     }
+}
+
+#[doc(hidden)]
+pub mod __private {
+    pub use crossterm::event::MouseEvent;
+    pub use ratatui::layout::Rect;
+    pub use termide_core::{
+        CommandResult, Config, PanelCommand, PanelEvent, Theme, WidthPreference,
+    };
+}
+
+/// The [`Panel`](termide_core::Panel) methods a [`ViewerPanel`] passes
+/// straight to its [`Viewer`]: commands, width, title, tick, theme and
+/// config, scrolling, the mouse, `Esc` and the working directory. Expand it
+/// inside the panel's `impl Panel`, next to what is its own.
+#[macro_export]
+macro_rules! forward_panel_to_viewer {
+    () => {
+        fn handle_command(
+            &mut self,
+            cmd: $crate::__private::PanelCommand<'_>,
+        ) -> $crate::__private::CommandResult {
+            $crate::ViewerPanel::handle_viewer_command(self, cmd)
+        }
+
+        fn width_preference(&self) -> $crate::__private::WidthPreference {
+            $crate::__private::WidthPreference::PreferWide
+        }
+
+        fn title(&self) -> String {
+            $crate::ViewerPanel::view(self).title()
+        }
+
+        fn tick(&mut self) -> Vec<$crate::__private::PanelEvent> {
+            $crate::ViewerPanel::view_mut(self).tick()
+        }
+
+        fn prepare_render(
+            &mut self,
+            theme: &$crate::__private::Theme,
+            config: &::std::sync::Arc<$crate::__private::Config>,
+        ) {
+            $crate::ViewerPanel::view_mut(self).prepare_render(theme, config);
+        }
+
+        fn handle_scroll(
+            &mut self,
+            delta: i32,
+            _panel_area: $crate::__private::Rect,
+        ) -> Vec<$crate::__private::PanelEvent> {
+            $crate::ViewerPanel::view_mut(self).handle_scroll(delta)
+        }
+
+        fn handle_mouse(
+            &mut self,
+            event: $crate::__private::MouseEvent,
+            _panel_area: $crate::__private::Rect,
+        ) -> Vec<$crate::__private::PanelEvent> {
+            $crate::ViewerPanel::handle_viewer_mouse(self, event)
+        }
+
+        fn captures_escape(&self) -> bool {
+            $crate::ViewerPanel::view(self).captures_escape()
+        }
+
+        fn get_working_directory(&self) -> Option<::std::path::PathBuf> {
+            $crate::ViewerPanel::view(self).working_directory()
+        }
+    };
 }
 
 #[cfg(test)]

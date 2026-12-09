@@ -767,11 +767,6 @@ impl Panel for FileManager {
         vec![]
     }
 
-    fn reload(&mut self) -> anyhow::Result<()> {
-        // Reload directory contents (preserving selection)
-        self.reload_directory()
-    }
-
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
         if let Some(result) = self.search_bar_clipboard(&cmd) {
             return result;

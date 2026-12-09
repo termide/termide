@@ -19,14 +19,12 @@ pub use render::{render_markdown, render_markdown_with};
 pub use stream::{render_streamed, StreamedHead};
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use crossterm::event::MouseEvent;
 use ratatui::{buffer::Buffer, layout::Rect};
 
 use termide_core::{
-    CommandResult, Config, KeyChord, Panel, PanelCommand, PanelEvent, PanelState, RenderContext,
-    SegmentKind, StatusSegment, Theme, WidthPreference,
+    edit_source_event, KeyChord, Panel, PanelEvent, PanelState, RenderContext, SegmentKind,
+    StatusSegment,
 };
 use termide_viewer::{Viewer, ViewerPanel};
 
@@ -139,17 +137,7 @@ impl Panel for MarkdownPanel {
         "markdown"
     }
 
-    fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
-        self.view.handle_command(cmd)
-    }
-
-    fn width_preference(&self) -> WidthPreference {
-        WidthPreference::PreferWide
-    }
-
-    fn title(&self) -> String {
-        self.view.title()
-    }
+    termide_viewer::forward_panel_to_viewer!();
 
     fn icon(&self) -> Option<&str> {
         if self.plugin_panel.is_some() {
@@ -157,14 +145,6 @@ impl Panel for MarkdownPanel {
         }
         // A globe for a fetched web page (matching the bookmark icon).
         self.view.source_url.as_ref().map(|_| "🌐")
-    }
-
-    fn tick(&mut self) -> Vec<PanelEvent> {
-        self.view.tick()
-    }
-
-    fn prepare_render(&mut self, theme: &Theme, config: &Arc<Config>) {
-        self.view.prepare_render(theme, config);
     }
 
     fn render(&mut self, area: Rect, buf: &mut Buffer, ctx: &RenderContext) {
@@ -175,48 +155,19 @@ impl Panel for MarkdownPanel {
         self.handle_viewer_key(chord).unwrap_or_default()
     }
 
-    fn handle_scroll(&mut self, delta: i32, _panel_area: Rect) -> Vec<PanelEvent> {
-        self.view.handle_scroll(delta)
-    }
-
-    fn handle_mouse(&mut self, event: MouseEvent, _panel_area: Rect) -> Vec<PanelEvent> {
-        self.handle_viewer_mouse(event)
-    }
-
-    fn captures_escape(&self) -> bool {
-        self.view.captures_escape()
-    }
-
     fn status_segments(&self) -> Vec<StatusSegment> {
         let t = termide_i18n::t();
         if self.view.error.is_some() {
             return vec![];
         }
-        let sep = || StatusSegment::new(" │ ", SegmentKind::Label);
-        let line = StatusSegment::new(self.view.line_position(), SegmentKind::Value);
         if self.plugin_panel.is_some() {
             return vec![
                 StatusSegment::new(" ", SegmentKind::Label),
                 StatusSegment::new(format!("{} ", t.status_line()), SegmentKind::Label),
-                line,
+                StatusSegment::new(self.view.line_position(), SegmentKind::Value),
             ];
         }
-        // Same field order as the editor: View first, then Edit.
-        vec![
-            StatusSegment::new(" ", SegmentKind::Label),
-            StatusSegment::new(format!("{} ", t.status_view()), SegmentKind::Label),
-            StatusSegment::new(t.status_view_rendered(), SegmentKind::Value),
-            sep(),
-            StatusSegment::clickable(
-                format!("{} ", t.status_edit()),
-                SegmentKind::Label,
-                "edit_source",
-            ),
-            StatusSegment::clickable(t.ui_no(), SegmentKind::Active, "edit_source"),
-            sep(),
-            StatusSegment::new(format!("{} ", t.status_line()), SegmentKind::Label),
-            line,
-        ]
+        self.view.status_segments()
     }
 
     fn context_menu_items(&self) -> Vec<(String, String)> {
@@ -235,17 +186,10 @@ impl Panel for MarkdownPanel {
                 action: action.to_string(),
             }];
         }
-        match action {
-            "edit_source" if self.plugin_panel.is_none() => {
-                vec![PanelEvent::SwapActiveToText(self.view.file_path.clone())]
-            }
-            _ => vec![],
+        if self.plugin_panel.is_some() {
+            return vec![];
         }
-    }
-
-    fn reload(&mut self) -> anyhow::Result<()> {
-        self.view.reload();
-        Ok(())
+        edit_source_event(action, &self.view.file_path).unwrap_or_default()
     }
 
     fn to_state(&self, _project_dir: &Path) -> Option<PanelState> {
@@ -258,15 +202,12 @@ impl Panel for MarkdownPanel {
             path: self.view.file_path.clone(),
         })
     }
-
-    fn get_working_directory(&self) -> Option<PathBuf> {
-        self.view.working_directory()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use termide_core::{CommandResult, PanelCommand};
 
     fn panel_from(src: &str) -> MarkdownPanel {
         let mut view = Viewer::new(render_markdown);
@@ -386,6 +327,12 @@ mod tests {
             },
         );
         assert_eq!(p.view.source, "body", "Ctrl+R did not read a file");
+        assert_eq!(p.view.error, None);
+        assert!(matches!(
+            p.handle_command(PanelCommand::Reload),
+            CommandResult::NeedsRedraw(false)
+        ));
+        assert_eq!(p.view.source, "body", "a reload did not read a file");
         assert_eq!(p.view.error, None);
     }
 }

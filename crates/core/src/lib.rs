@@ -50,8 +50,9 @@ pub use key_chord::KeyChord;
 pub use links::LinkTarget;
 pub use operation_id::OperationId;
 pub use panel::{
-    AgentSetupState, CommandContext, HeightMode, Panel, PanelConfig, PanelState, RenderContext,
-    Searchable, SegmentKind, StatusSegment, ThemeColors, TitleCut, WidthPreference,
+    edit_source_event, AgentSetupState, CommandContext, HeightMode, Panel, PanelConfig, PanelState,
+    RenderContext, Searchable, SegmentKind, StatusSegment, ThemeColors, TitleCut, WidthPreference,
+    EDIT_SOURCE_ACTION,
 };
 pub use scrollbar::{ScrollAxis, ScrollBarGeometry, ScrollBars};
 pub use seen_arc::SeenArc;
