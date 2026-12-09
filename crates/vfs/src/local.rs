@@ -69,6 +69,17 @@ pub struct LocalFileSystem {
     connected: bool,
 }
 
+/// One copy with progress: its pause and cancel flags, where it reports,
+/// and the totals it reports against.
+#[derive(Clone, Copy)]
+struct CopyRun<'a> {
+    pause_flag: &'a Arc<AtomicBool>,
+    cancel_flag: &'a Arc<AtomicBool>,
+    progress_tx: &'a mpsc::Sender<CopyProgress>,
+    total_bytes: u64,
+    total_files: usize,
+}
+
 impl LocalFileSystem {
     /// Create a new local filesystem provider.
     pub fn new() -> Self {
@@ -201,18 +212,20 @@ impl LocalFileSystem {
     }
 
     /// Copy file with chunked I/O, progress reporting, and pause/cancel support.
-    #[allow(clippy::too_many_arguments)]
     fn copy_file_chunked(
         src: &Path,
         dst: &Path,
-        pause_flag: &Arc<AtomicBool>,
-        cancel_flag: &Arc<AtomicBool>,
-        progress_tx: &mpsc::Sender<CopyProgress>,
+        run: &CopyRun<'_>,
         bytes_offset: u64,
-        total_bytes: u64,
         files_copied: usize,
-        total_files: usize,
     ) -> VfsResult<u64> {
+        let CopyRun {
+            pause_flag,
+            cancel_flag,
+            progress_tx,
+            total_bytes,
+            total_files,
+        } = *run;
         const CHUNK_SIZE: usize = 1024 * 1024; // 1MB chunks
 
         let mut src_file = fs::File::open(src)?;
@@ -266,19 +279,15 @@ impl LocalFileSystem {
     }
 
     /// Copy directory with progress reporting and pause/cancel support.
-    #[allow(clippy::too_many_arguments)]
     fn copy_dir_with_progress(
         src: &Path,
         dst: &Path,
-        pause_flag: &Arc<AtomicBool>,
-        cancel_flag: &Arc<AtomicBool>,
-        progress_tx: &mpsc::Sender<CopyProgress>,
+        run: &CopyRun<'_>,
         bytes_offset: &mut u64,
-        total_bytes: u64,
         files_copied: &mut usize,
-        total_files: usize,
         depth: usize,
     ) -> VfsResult<()> {
+        let cancel_flag = run.cancel_flag;
         if depth > MAX_RECURSION_DEPTH {
             return Err(VfsError::RemoteError {
                 message: format!("Directory nesting too deep (> {})", MAX_RECURSION_DEPTH),
@@ -316,13 +325,9 @@ impl LocalFileSystem {
                 Self::copy_dir_with_progress(
                     &entry_path,
                     &dest_path,
-                    pause_flag,
-                    cancel_flag,
-                    progress_tx,
+                    run,
                     bytes_offset,
-                    total_bytes,
                     files_copied,
-                    total_files,
                     depth + 1,
                 )?;
             } else {
@@ -330,13 +335,9 @@ impl LocalFileSystem {
                 let file_size = Self::copy_file_chunked(
                     &entry_path,
                     &dest_path,
-                    pause_flag,
-                    cancel_flag,
-                    progress_tx,
+                    run,
                     *bytes_offset,
-                    total_bytes,
                     *files_copied,
-                    total_files,
                 )?;
                 *bytes_offset += file_size;
                 *files_copied += 1;
@@ -626,16 +627,19 @@ impl VfsProvider for LocalFileSystem {
                         let mut bytes_offset = 0u64;
                         let mut files_copied = 0usize;
 
+                        let run = CopyRun {
+                            pause_flag: &pause_flag_clone,
+                            cancel_flag: &cancel_flag_clone,
+                            progress_tx: &tx_progress,
+                            total_bytes,
+                            total_files,
+                        };
                         Self::copy_dir_with_progress(
                             &from_path,
                             &to_path,
-                            &pause_flag_clone,
-                            &cancel_flag_clone,
-                            &tx_progress,
+                            &run,
                             &mut bytes_offset,
-                            total_bytes,
                             &mut files_copied,
-                            total_files,
                             0,
                         )
                     }
@@ -651,18 +655,14 @@ impl VfsProvider for LocalFileSystem {
                     }
                 };
 
-                Self::copy_file_chunked(
-                    &from_path,
-                    &to_path,
-                    &pause_flag_clone,
-                    &cancel_flag_clone,
-                    &tx_progress,
-                    0,
-                    file_size,
-                    0,
-                    1,
-                )
-                .map(|_| ())
+                let run = CopyRun {
+                    pause_flag: &pause_flag_clone,
+                    cancel_flag: &cancel_flag_clone,
+                    progress_tx: &tx_progress,
+                    total_bytes: file_size,
+                    total_files: 1,
+                };
+                Self::copy_file_chunked(&from_path, &to_path, &run, 0, 0).map(|_| ())
             };
 
             let _ = tx_complete.send(result);

@@ -19,6 +19,7 @@ pub mod context;
 pub mod cursor_renderer;
 pub mod deletion_markers;
 mod fold_marks;
+pub mod frame;
 pub mod highlight_renderer;
 pub mod inline_diff;
 pub mod line_rendering;
@@ -196,59 +197,53 @@ pub fn render_editor_content<H: LineHighlighter>(
         highlight_cache.sync_document(&syntax_document::BufferDocument(buffer), visible_lines);
     }
 
+    let frame = frame::Frame {
+        area,
+        theme,
+        cursor,
+        git_diff_cache,
+        show_git_diff,
+        diagnostics_by_line: &diagnostics_by_line,
+        syntax_highlighting_enabled,
+        is_focused,
+        line_number_width,
+        content_width,
+        content_height,
+        left_column: 0,
+        styles: frame::FrameStyles {
+            text: text_style,
+            cursor_line: cursor_line_style,
+            line_number: line_number_style,
+            search_match: search_match_style,
+            current_match: current_match_style,
+            selection: selection_style,
+        },
+    };
+
     // Select rendering mode
     if word_wrap_enabled && content_width > 0 {
-        // Word wrap mode
+        // Word wrap mode: no horizontal scroll
         wrap_rendering::render_content_word_wrap(
             buf,
-            area,
+            &frame,
             buffer,
             viewport,
-            cursor,
-            git_diff_cache,
-            show_git_diff,
-            syntax_highlighting_enabled,
+            use_smart_wrap,
             highlight_cache,
             &mut render_context,
-            &diagnostics_by_line,
-            theme,
-            is_focused,
-            content_width,
-            content_height,
-            line_number_width,
-            use_smart_wrap,
-            tab_size,
-            text_style,
-            cursor_line_style,
-            line_number_style,
-            search_match_style,
-            current_match_style,
-            selection_style,
         );
     } else {
         // No-wrap mode
         line_rendering::render_content_no_wrap(
             buf,
-            area,
+            &frame::Frame {
+                left_column: viewport.left_column,
+                ..frame
+            },
             buffer,
             viewport,
-            cursor,
-            git_diff_cache,
-            show_git_diff,
-            syntax_highlighting_enabled,
             highlight_cache,
             &mut render_context,
-            &diagnostics_by_line,
-            theme,
-            is_focused,
-            content_width,
-            content_height,
-            line_number_width,
-            text_style,
-            cursor_line_style,
-            search_match_style,
-            current_match_style,
-            selection_style,
         );
     }
 

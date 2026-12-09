@@ -15,7 +15,7 @@ use termide_ui::ChoiceForm;
 use crate::pending::Pending;
 use crate::runtime::{
     acp_choices, checkpoint_store, preferred_acp_model, session_agent, session_model,
-    spawn_runtime, start_session, Spawned,
+    spawn_runtime, start_session, SpawnRequest, Spawned,
 };
 use crate::toolset::served_skills;
 use crate::unfinished::Restored;
@@ -155,37 +155,29 @@ impl AgentPanel {
             mode,
             external,
         } = spawn_runtime(
-            &self.provider,
-            &tools,
-            &model,
-            &self.cwd,
-            &system_prompt,
-            self.effective_rules(),
-            self.compaction,
-            &self.compaction_prompts,
-            &self.plan_prompt,
-            &self.goal_prompt,
-            &self.handoff_prompt,
-            &self.loop_prompt,
-            &self.reviewer,
-            &self.side_models,
-            &self.refusals,
-            self.persist_rule.clone(),
-            self.hooks.as_ref(),
-            self.backend.as_ref(),
-            self.checkpoints.clone(),
-            self.fold,
-            session.as_ref(),
-            &blocked,
-            self.shell_run.clone(),
-            self.terminals.as_ref(),
-            served_skills(
-                self.catalog.as_ref(),
-                &self.offered_skills,
-                &self.context_off,
-            ),
-            self.panel_id,
-            None,
+            &self.runtime_config,
+            SpawnRequest {
+                provider: &self.provider,
+                tools: &tools,
+                model: &model,
+                cwd: &self.cwd,
+                system_prompt: &system_prompt,
+                rules: self.effective_rules(),
+                reviewer: &self.reviewer,
+                side_models: &self.side_models,
+                backend: self.backend.as_ref(),
+                checkpoints: self.checkpoints.clone(),
+                fold: self.fold,
+                session: session.as_ref(),
+                blocked: &blocked,
+                skills: served_skills(
+                    self.catalog.as_ref(),
+                    &self.offered_skills,
+                    &self.context_off,
+                ),
+                panel: self.panel_id,
+                fork: None,
+            },
         );
         // Dropping the old runtime cancels it and asks its worker to stop.
         self.runtime = runtime;
@@ -1011,7 +1003,7 @@ impl AgentPanel {
             breakdown.extend(crate::spending::spending_rows(&spending, |id| {
                 self.model_name(id)
             }));
-            let load = ContextLoad::of(session, &self.compaction_prompts);
+            let load = ContextLoad::of(session, &self.runtime_config.compaction_prompts);
             let (system, tools) = self.context_head();
             // An external agent's fill, when it told it, holds its own part
             // too; the built-in loop's is all the parts above.

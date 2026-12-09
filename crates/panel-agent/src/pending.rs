@@ -996,7 +996,12 @@ impl AgentPanel {
             // Known again with the next reply, as after a session switch.
             self.context_tokens = 0;
         }
-        let request = self.plan_prompt.request(clean).trim().to_string();
+        let request = self
+            .runtime_config
+            .plan_prompt
+            .request(clean)
+            .trim()
+            .to_string();
         if request.is_empty() {
             self.notice(
                 termide_i18n::t().agent_notice_plan_no_request(),
@@ -1098,7 +1103,7 @@ impl AgentPanel {
                     }
                     2 => {
                         self.rules.add("command", &script.name, Decision::Allow);
-                        if let Some(persist) = &self.persist_rule {
+                        if let Some(persist) = &self.runtime_config.persist_rule {
                             persist(
                                 "command",
                                 &script.name,

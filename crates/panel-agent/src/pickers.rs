@@ -554,7 +554,9 @@ impl AgentPanel {
         self.deferred_agent = None;
         let mode_after = profile.mode.unwrap_or(self.mode.get());
         let prompt = if mode_after == Mode::Plan {
-            self.plan_prompt.apply(&profile.system_prompt)
+            self.runtime_config
+                .plan_prompt
+                .apply(&profile.system_prompt)
         } else {
             profile.system_prompt.clone()
         };

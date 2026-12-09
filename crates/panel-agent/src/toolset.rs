@@ -133,7 +133,7 @@ impl AgentPanel {
     /// instructions while that mode is on.
     pub(crate) fn effective_system_prompt(&self) -> String {
         if self.mode.get() == Mode::Plan {
-            self.plan_prompt.apply(&self.system_prompt)
+            self.runtime_config.plan_prompt.apply(&self.system_prompt)
         } else {
             self.system_prompt.clone()
         }
@@ -189,7 +189,7 @@ impl AgentPanel {
     /// that mode is on.
     fn worker_prompt(&self, prompt: &str) -> String {
         if self.mode.get() == Mode::Plan {
-            self.plan_prompt.apply(prompt)
+            self.runtime_config.plan_prompt.apply(prompt)
         } else {
             prompt.to_string()
         }

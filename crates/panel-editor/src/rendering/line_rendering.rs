@@ -3,16 +3,19 @@
 //! This module provides functions for rendering individual lines in the editor
 //! when word wrap is disabled. Handles horizontal scrolling and syntax highlighting.
 
-use ratatui::{buffer::Buffer, layout::Rect, style::Style};
+use ratatui::{buffer::Buffer, style::Style};
 use unicode_segmentation::UnicodeSegmentation;
 
-use termide_buffer::{Cursor, TextBuffer, Viewport};
-use termide_git::{GitDiffCache, InlineChangeType};
+use termide_buffer::{TextBuffer, Viewport};
+use termide_git::InlineChangeType;
 use termide_highlight::LineHighlighter;
-use termide_theme::Theme;
 use termide_ui::path_utils::truncate_right;
 
-use super::{context::RenderContext, highlight_renderer, inline_diff};
+use super::{
+    context::RenderContext,
+    frame::{DiagnosticRow, Frame, LineRow},
+    highlight_renderer, inline_diff,
+};
 use crate::git;
 
 /// Render a single line in no-wrap mode.
@@ -22,80 +25,47 @@ use crate::git;
 /// - Syntax-highlighted content with horizontal scrolling
 /// - Search matches, selection, and cursor line styling
 /// - Background fill for cursor line
-#[allow(clippy::too_many_arguments)] // Complex rendering requires many parameters
 pub fn render_line_no_wrap<H: LineHighlighter>(
     buf: &mut Buffer,
-    area: Rect,
-    row: usize,
-    line_idx: usize,
-    line_text: &str,
-    is_cursor_line: bool,
-    text_style: Style,
-    cursor_line_style: Style,
-    git_diff_cache: &Option<GitDiffCache>,
-    show_git_diff: bool,
-    theme: &Theme,
-    line_number_width: u16,
-    content_width: usize,
-    left_column: usize,
-    syntax_highlighting_enabled: bool,
+    frame: &Frame<'_>,
+    line: LineRow<'_>,
     highlight_cache: &mut H,
     render_context: &RenderContext,
-    search_match_style: Style,
-    current_match_style: Style,
-    selection_style: Style,
 ) {
+    let LineRow {
+        row,
+        line_idx,
+        text: line_text,
+        is_cursor_line,
+    } = line;
     let style = if is_cursor_line {
-        cursor_line_style
+        frame.styles.cursor_line
     } else {
-        text_style
+        frame.styles.text
     };
 
     // Render line number gutter with git status (or diagnostic marker if present)
     let diagnostic_severity = render_context.diagnostic_severity_at_line(line_idx);
     render_line_gutter(
         buf,
-        area,
+        frame,
         row,
         line_idx,
-        git_diff_cache,
-        show_git_diff,
         diagnostic_severity,
         render_context.breakpoint_at(line_idx),
         render_context.is_execution_line(line_idx),
-        theme,
-        line_number_width,
     );
 
     // Render line content with horizontal scrolling
-    render_line_content_horizontal_scroll(
-        buf,
-        area,
-        row,
-        line_idx,
-        line_text,
-        is_cursor_line,
-        style,
-        line_number_width,
-        content_width,
-        left_column,
-        syntax_highlighting_enabled,
-        highlight_cache,
-        render_context,
-        search_match_style,
-        current_match_style,
-        selection_style,
-        theme,
-        git_diff_cache,
-        show_git_diff,
-    );
+    render_line_content_horizontal_scroll(buf, frame, line, style, highlight_cache, render_context);
 
     // Fill remainder of line with cursor line background
     if is_cursor_line {
         // Calculate visual line width (including deleted text from inline diff)
         let tab_size = render_context.tab_size;
-        let visual_line_width = if show_git_diff {
-            git_diff_cache
+        let visual_line_width = if frame.show_git_diff {
+            frame
+                .git_diff_cache
                 .as_ref()
                 .and_then(|cache| cache.get_inline_diff(line_idx, line_text))
                 .map(|changes| {
@@ -112,16 +82,7 @@ pub fn render_line_no_wrap<H: LineHighlighter>(
             termide_buffer::display_width(line_text, tab_size)
         };
 
-        fill_line_remainder(
-            buf,
-            area,
-            row,
-            visual_line_width,
-            line_number_width,
-            content_width,
-            left_column,
-            cursor_line_style,
-        );
+        fill_line_remainder(buf, frame, row, visual_line_width);
     }
 }
 
@@ -131,25 +92,25 @@ pub fn render_line_no_wrap<H: LineHighlighter>(
 /// - Leading digit cells: line number (color = git status)
 /// - Penultimate cell: LSP marker (▶ for error/warning, space otherwise)
 /// - Last cell: space separator
-#[allow(clippy::too_many_arguments)]
 fn render_line_gutter(
     buf: &mut Buffer,
-    area: Rect,
+    frame: &Frame<'_>,
     row: usize,
     line_idx: usize,
-    git_diff_cache: &Option<GitDiffCache>,
-    show_git_diff: bool,
     diagnostic_severity: Option<lsp_types::DiagnosticSeverity>,
     breakpoint: git::BreakpointMark,
     execution: bool,
-    theme: &Theme,
-    line_number_width: u16,
 ) {
+    let Frame {
+        area,
+        theme,
+        line_number_width,
+        ..
+    } = *frame;
     // Get separate colors for line number and LSP marker
     let (line_num_fg, line_num_bg) =
-        git::get_line_number_git_style(line_idx, git_diff_cache, show_git_diff, theme);
+        git::get_line_number_git_style(line_idx, frame.git_diff_cache, frame.show_git_diff, theme);
     let lsp_marker = git::get_lsp_marker(diagnostic_severity, breakpoint, execution, theme);
-
     // Render the line number with git bg color — write digits directly to avoid format!()
     let mut line_num_style = Style::default().fg(line_num_fg);
     if let Some(bg) = line_num_bg {
@@ -187,33 +148,20 @@ fn render_line_gutter(
 }
 
 /// Render line content with horizontal scrolling.
-#[allow(clippy::too_many_arguments)]
 fn render_line_content_horizontal_scroll<H: LineHighlighter>(
     buf: &mut Buffer,
-    area: Rect,
-    row: usize,
-    line_idx: usize,
-    line_text: &str,
-    is_cursor_line: bool,
+    frame: &Frame<'_>,
+    line: LineRow<'_>,
     style: Style,
-    line_number_width: u16,
-    content_width: usize,
-    left_column: usize,
-    syntax_highlighting_enabled: bool,
     highlight_cache: &mut H,
     render_context: &RenderContext,
-    search_match_style: Style,
-    current_match_style: Style,
-    selection_style: Style,
-    theme: &Theme,
-    git_diff_cache: &Option<GitDiffCache>,
-    show_git_diff: bool,
 ) {
     // Check if this line has inline diff (modified line with original content)
-    let inline_changes = if show_git_diff {
-        git_diff_cache
+    let inline_changes = if frame.show_git_diff {
+        frame
+            .git_diff_cache
             .as_ref()
-            .and_then(|cache| cache.get_inline_diff(line_idx, line_text))
+            .and_then(|cache| cache.get_inline_diff(line.line_idx, line.text))
     } else {
         None
     };
@@ -222,71 +170,45 @@ fn render_line_content_horizontal_scroll<H: LineHighlighter>(
         // Render with inline diff highlighting
         render_line_with_inline_diff(
             buf,
-            area,
-            row,
-            line_idx,
+            frame,
+            line,
             changes,
-            is_cursor_line,
             style,
-            line_number_width,
-            content_width,
-            left_column,
-            syntax_highlighting_enabled,
             highlight_cache,
             render_context,
-            search_match_style,
-            current_match_style,
-            selection_style,
-            theme,
         );
     } else {
         // Regular rendering without inline diff
-        render_line_regular(
-            buf,
-            area,
-            row,
-            line_idx,
-            line_text,
-            is_cursor_line,
-            style,
-            line_number_width,
-            content_width,
-            left_column,
-            syntax_highlighting_enabled,
-            highlight_cache,
-            render_context,
-            search_match_style,
-            current_match_style,
-            selection_style,
-            theme,
-        );
+        render_line_regular(buf, frame, line, style, highlight_cache, render_context);
     }
 }
 
 /// Render line content without inline diff (regular mode).
-#[allow(clippy::too_many_arguments)]
 fn render_line_regular<H: LineHighlighter>(
     buf: &mut Buffer,
-    area: Rect,
-    row: usize,
-    line_idx: usize,
-    line_text: &str,
-    is_cursor_line: bool,
+    frame: &Frame<'_>,
+    line: LineRow<'_>,
     style: Style,
-    line_number_width: u16,
-    content_width: usize,
-    left_column: usize,
-    syntax_highlighting_enabled: bool,
     highlight_cache: &mut H,
     render_context: &RenderContext,
-    search_match_style: Style,
-    current_match_style: Style,
-    selection_style: Style,
-    theme: &Theme,
 ) {
+    let LineRow {
+        row,
+        line_idx,
+        text: line_text,
+        is_cursor_line,
+    } = line;
+    let Frame {
+        area,
+        theme,
+        line_number_width,
+        content_width,
+        left_column,
+        ..
+    } = *frame;
     // Get syntax highlighting segments
     let no_syntax_segment;
-    let segments = if syntax_highlighting_enabled && highlight_cache.has_syntax() {
+    let segments = if frame.syntax_highlighting_enabled && highlight_cache.has_syntax() {
         highlight_cache.get_line_segments(line_idx, line_text)
     } else {
         // No syntax highlighting - borrow line_text directly, no allocation per frame
@@ -330,9 +252,7 @@ fn render_line_regular<H: LineHighlighter>(
                             *segment_style,
                             is_cursor_line,
                             render_context,
-                            search_match_style,
-                            current_match_style,
-                            selection_style,
+                            &frame.styles,
                             theme.accented_bg,
                         );
                         cell.set_style(final_style);
@@ -349,26 +269,29 @@ fn render_line_regular<H: LineHighlighter>(
 ///
 /// Shows deleted text with red background and inserted text with green background.
 /// Visual line is longer than buffer line due to deleted text being shown.
-#[allow(clippy::too_many_arguments)]
 fn render_line_with_inline_diff<H: LineHighlighter>(
     buf: &mut Buffer,
-    area: Rect,
-    row: usize,
-    line_idx: usize,
+    frame: &Frame<'_>,
+    line: LineRow<'_>,
     inline_changes: &[termide_git::InlineChange],
-    is_cursor_line: bool,
     style: Style,
-    line_number_width: u16,
-    content_width: usize,
-    left_column: usize,
-    syntax_highlighting_enabled: bool,
     highlight_cache: &mut H,
     render_context: &RenderContext,
-    search_match_style: Style,
-    current_match_style: Style,
-    selection_style: Style,
-    theme: &Theme,
 ) {
+    let LineRow {
+        row,
+        line_idx,
+        is_cursor_line,
+        ..
+    } = line;
+    let Frame {
+        area,
+        theme,
+        line_number_width,
+        content_width,
+        left_column,
+        ..
+    } = *frame;
     // Build visual segments from inline changes
     let visual_segments = inline_diff::build_visual_line(inline_changes);
 
@@ -384,7 +307,7 @@ fn render_line_with_inline_diff<H: LineHighlighter>(
 
     // Get syntax highlighting for the current text
     let no_syntax_seg;
-    let syntax_segments = if syntax_highlighting_enabled && highlight_cache.has_syntax() {
+    let syntax_segments = if frame.syntax_highlighting_enabled && highlight_cache.has_syntax() {
         highlight_cache.get_line_segments(line_idx, &current_text)
     } else {
         no_syntax_seg = [(std::borrow::Cow::Owned(current_text), style)];
@@ -463,9 +386,7 @@ fn render_line_with_inline_diff<H: LineHighlighter>(
                                 diff_style,
                                 is_cursor_line,
                                 render_context,
-                                search_match_style,
-                                current_match_style,
-                                selection_style,
+                                &frame.styles,
                                 theme.accented_bg,
                             );
                             // If unchanged and no highlight, apply diff style if inserted
@@ -499,17 +420,14 @@ fn render_line_with_inline_diff<H: LineHighlighter>(
 }
 
 /// Fill remainder of line with cursor line background.
-#[allow(clippy::too_many_arguments)] // Helper for render_line_no_wrap
-fn fill_line_remainder(
-    buf: &mut Buffer,
-    area: Rect,
-    row: usize,
-    visual_line_width: usize,
-    line_number_width: u16,
-    content_width: usize,
-    left_column: usize,
-    cursor_line_style: Style,
-) {
+fn fill_line_remainder(buf: &mut Buffer, frame: &Frame<'_>, row: usize, visual_line_width: usize) {
+    let Frame {
+        area,
+        line_number_width,
+        content_width,
+        left_column,
+        ..
+    } = *frame;
     for col in visual_line_width..content_width {
         if col >= left_column {
             let x = area.x + line_number_width + (col - left_column) as u16;
@@ -518,7 +436,7 @@ fn fill_line_remainder(
             if x < area.x + area.width && y < area.y + area.height {
                 if let Some(cell) = buf.cell_mut((x, y)) {
                     cell.set_char(' ');
-                    cell.set_style(cursor_line_style);
+                    cell.set_style(frame.styles.cursor_line);
                 }
             }
         }
@@ -535,24 +453,30 @@ fn fill_line_remainder(
 /// - Row 1+: Indented message continuation
 ///
 /// Used by both no-wrap and word-wrap rendering modes.
-#[allow(clippy::too_many_arguments)]
 pub fn render_diagnostic_virtual_line(
     buf: &mut Buffer,
-    area: Rect,
+    frame: &Frame<'_>,
     row: usize,
-    start_col: usize,
-    underline_len: usize,
-    severity: lsp_types::DiagnosticSeverity,
-    code: Option<&str>,
-    message: &str,
-    theme: &Theme,
-    line_number_width: u16,
-    content_width: usize,
-    left_column: usize,
-    row_index: usize,
-    _total_rows: usize,
+    diagnostic: DiagnosticRow<'_>,
 ) {
     use lsp_types::DiagnosticSeverity;
+
+    let Frame {
+        area,
+        theme,
+        line_number_width,
+        content_width,
+        left_column,
+        ..
+    } = *frame;
+    let DiagnosticRow {
+        start_col,
+        underline_len,
+        severity,
+        code,
+        message,
+        row_index,
+    } = diagnostic;
 
     if row >= area.height as usize {
         return;
@@ -736,36 +660,31 @@ fn get_message_part(message: &str, char_offset: usize, max_width: usize) -> Stri
 /// - Virtual lines (real lines + deletion markers + diagnostics)
 /// - Horizontal scrolling
 /// - Cursor positioning accounting for virtual lines
-#[allow(clippy::too_many_arguments)]
 pub fn render_content_no_wrap<H: LineHighlighter>(
     buf: &mut Buffer,
-    area: Rect,
+    frame: &Frame<'_>,
     buffer: &TextBuffer,
     viewport: &Viewport,
-    cursor: &Cursor,
-    git_diff_cache: &Option<GitDiffCache>,
-    show_git_diff: bool,
-    syntax_highlighting_enabled: bool,
     highlight_cache: &mut H,
     render_context: &mut RenderContext,
-    diagnostics_by_line: &std::collections::HashMap<usize, Vec<git::DiagnosticInfo>>,
-    theme: &Theme,
-    is_focused: bool,
-    content_width: usize,
-    content_height: usize,
-    line_number_width: u16,
-    text_style: Style,
-    cursor_line_style: Style,
-    search_match_style: Style,
-    current_match_style: Style,
-    selection_style: Style,
 ) {
+    let Frame {
+        area,
+        theme,
+        cursor,
+        line_number_width,
+        content_width,
+        content_height,
+        left_column,
+        is_focused,
+        ..
+    } = *frame;
     // Build only the virtual lines visible in the viewport
     let virtual_lines = git::build_virtual_lines_for_viewport(
         buffer,
-        git_diff_cache,
-        show_git_diff,
-        diagnostics_by_line,
+        frame.git_diff_cache,
+        frame.show_git_diff,
+        frame.diagnostics_by_line,
         viewport.top_line,
         content_height,
         content_width,
@@ -783,38 +702,25 @@ pub fn render_content_no_wrap<H: LineHighlighter>(
 
                     render_line_no_wrap(
                         buf,
-                        area,
-                        row,
-                        *line_idx,
-                        line_text,
-                        is_cursor_line,
-                        text_style,
-                        cursor_line_style,
-                        git_diff_cache,
-                        show_git_diff,
-                        theme,
-                        line_number_width,
-                        content_width,
-                        viewport.left_column,
-                        syntax_highlighting_enabled,
+                        frame,
+                        LineRow {
+                            row,
+                            line_idx: *line_idx,
+                            text: line_text,
+                            is_cursor_line,
+                        },
                         highlight_cache,
                         render_context,
-                        search_match_style,
-                        current_match_style,
-                        selection_style,
                     );
                     if let Some(fold) = buffer.fold_at(*line_idx) {
                         let width =
                             termide_buffer::display_width(line_text, render_context.tab_size);
                         super::fold_marks::render_fold_marks(
                             buf,
-                            area,
+                            frame,
                             row,
-                            line_number_width,
-                            content_width,
-                            width.saturating_sub(viewport.left_column),
+                            width.saturating_sub(left_column),
                             fold.hidden_lines(),
-                            theme,
                         );
                     }
                 }
@@ -838,25 +744,21 @@ pub fn render_content_no_wrap<H: LineHighlighter>(
                 code,
                 message,
                 row_index,
-                total_rows,
                 ..
             } => {
                 // Render diagnostic virtual line
                 render_diagnostic_virtual_line(
                     buf,
-                    area,
+                    frame,
                     row,
-                    *start_col,
-                    *underline_len,
-                    *severity,
-                    code.as_deref(),
-                    message,
-                    theme,
-                    line_number_width,
-                    content_width,
-                    viewport.left_column,
-                    *row_index,
-                    *total_rows,
+                    DiagnosticRow {
+                        start_col: *start_col,
+                        underline_len: *underline_len,
+                        severity: *severity,
+                        code: code.as_deref(),
+                        message,
+                        row_index: *row_index,
+                    },
                 );
             }
         }
@@ -878,7 +780,7 @@ pub fn render_content_no_wrap<H: LineHighlighter>(
         };
 
         // `left_column` is a display column, the one the rows are drawn from.
-        let left_display_col = viewport.left_column;
+        let left_display_col = left_column;
 
         if cursor_display_col >= left_display_col {
             let viewport_col = cursor_display_col - left_display_col;
@@ -898,7 +800,9 @@ pub fn render_content_no_wrap<H: LineHighlighter>(
 mod tests {
     use super::*;
     use crate::git::BreakpointMark;
+    use ratatui::layout::Rect;
     use ratatui::style::Color;
+    use termide_theme::Theme;
 
     fn test_theme() -> Theme {
         Theme {
@@ -929,19 +833,10 @@ mod tests {
     ) -> String {
         let area = Rect::new(0, 0, 20, 3);
         let mut buf = Buffer::empty(area);
-        render_line_gutter(
-            &mut buf,
-            area,
-            0,
-            line_idx,
-            &None,
-            false,
-            severity,
-            breakpoint,
-            false,
-            &test_theme(),
-            line_number_width,
-        );
+        let theme = test_theme();
+        super::super::frame::with_test_frame(area, line_number_width, 0, &theme, |frame| {
+            render_line_gutter(&mut buf, frame, 0, line_idx, severity, breakpoint, false);
+        });
         (0..line_number_width)
             .map(|x| buf.cell((x, 0)).map(|c| c.symbol()).unwrap_or(""))
             .collect()

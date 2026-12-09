@@ -475,6 +475,8 @@ fn render_overlay(
         area,
     );
     let params = ExpandedPanelParams {
+        is_focused: true,
+        panel_index: usize::MAX,
         tab_size: state.config.editor.tab_size,
         word_wrap: state.config.editor.word_wrap,
         terminal_width: state.terminal.width,
@@ -488,12 +490,9 @@ fn render_overlay(
         panel,
         area,
         frame.buffer_mut(),
-        true,
-        usize::MAX,
         state.theme,
         &state.config,
         params,
-        1,
     );
 }
 
@@ -758,6 +757,8 @@ fn render_panel_group(
 
         if !is_accordion {
             let params = ExpandedPanelParams {
+                is_focused,
+                panel_index: global_panel_index,
                 tab_size: state.config.editor.tab_size,
                 word_wrap: state.config.editor.word_wrap,
                 terminal_width: state.terminal.width,
@@ -771,12 +772,9 @@ fn render_panel_group(
                 panel,
                 panel_area,
                 frame.buffer_mut(),
-                is_focused,
-                global_panel_index,
                 state.theme,
                 &state.config,
                 params,
-                group_size,
             );
 
             // Patch the top corners — ratatui drew `┌`/`┐` and we

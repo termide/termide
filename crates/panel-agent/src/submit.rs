@@ -484,7 +484,7 @@ impl AgentPanel {
     /// non-zero exit both land in `poll_shell_job`; only the first is red.
     pub(crate) fn run_confirmed_command(&mut self, command: String) -> Vec<PanelEvent> {
         let t = termide_i18n::t();
-        let Some(runner) = self.shell_run.clone() else {
+        let Some(runner) = self.runtime_config.shell_run.clone() else {
             self.notice(t.agent_notice_bang_unavailable(), NoticeKind::Warn);
             return vec![PanelEvent::NeedsRedraw];
         };

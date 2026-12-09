@@ -226,7 +226,7 @@ impl AgentPanel {
         transcript.set_fold(self.fold);
         push_steps(
             &mut transcript,
-            &session.history_with_times(&self.compaction_prompts),
+            &session.history_with_times(&self.runtime_config.compaction_prompts),
         );
         self.transcript = transcript;
         self.selected = self

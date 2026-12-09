@@ -18,7 +18,7 @@ use crate::parser::{EdgeLine, Flowchart};
 
 use layout::layout;
 use ranking::assign_ranks;
-use render::{corners, draw_edge};
+use render::{corners, draw_edge, EdgeMarks};
 
 /// Placed node box (top-left `(x, y)`, size `w`×`h`).
 #[derive(Clone, Copy)]
@@ -319,21 +319,15 @@ pub fn render_flowchart(fc: &Flowchart) -> Vec<String> {
     }
 
     let mut c = Canvas::new();
-    let mut ticks: Vec<(usize, usize, char)> = Vec::new();
-    let mut heads: Vec<(usize, usize, char)> = Vec::new();
-    let mut labels: Vec<(usize, usize, String)> = Vec::new();
+    let mut marks = EdgeMarks::default();
 
     for (k, s) in segs.iter().enumerate() {
         draw_edge(
             &mut c,
-            &mut ticks,
-            &mut heads,
-            &mut labels,
+            &mut marks,
             &rects[s.from],
             &rects[s.to],
-            s.line,
-            s.arrow,
-            &s.label,
+            s,
             vertical,
             Fan {
                 op: out_pos[k],
@@ -362,7 +356,7 @@ pub fn render_flowchart(fc: &Flowchart) -> Vec<String> {
     }
 
     // Attach edges to box borders with T-junctions (over the box outline).
-    for (x, y, g) in ticks {
+    for (x, y, g) in marks.ticks {
         c.put(x, y, g);
     }
 
@@ -379,12 +373,12 @@ pub fn render_flowchart(fc: &Flowchart) -> Vec<String> {
 
     // Arrowheads after lines (including dummy pass-throughs) so a sibling edge
     // sharing the target column can't overwrite a head with its own line.
-    for (x, y, g) in heads {
+    for (x, y, g) in marks.heads {
         c.put(x, y, g);
     }
 
     // Edge labels last, so a crossing line never overwrites the text.
-    for (x, y, text) in labels {
+    for (x, y, text) in marks.labels {
         c.text(x, y, &text);
     }
 

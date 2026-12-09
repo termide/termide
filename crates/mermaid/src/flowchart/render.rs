@@ -3,7 +3,7 @@
 use crate::canvas::Canvas;
 use crate::parser::{EdgeLine, NodeShape};
 
-use super::{Fan, Rect};
+use super::{Fan, Rect, Seg};
 
 pub(super) fn corners(shape: NodeShape) -> [char; 4] {
     match shape {
@@ -16,6 +16,15 @@ pub(super) fn corners(shape: NodeShape) -> [char; 4] {
 }
 
 type Ticks = Vec<(usize, usize, char)>;
+
+/// What the edges leave to draw over the boxes and lines, each in its turn:
+/// the T-junctions on box borders, the arrowheads and the labels.
+#[derive(Default)]
+pub(super) struct EdgeMarks {
+    pub(super) ticks: Ticks,
+    pub(super) heads: Ticks,
+    pub(super) labels: Vec<(usize, usize, String)>,
+}
 
 fn line_glyphs(line: EdgeLine) -> (char, char) {
     match line {
@@ -35,25 +44,26 @@ fn corner(up: bool, right: bool) -> char {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_edge(
     c: &mut Canvas,
-    ticks: &mut Ticks,
-    heads: &mut Ticks,
-    labels: &mut Vec<(usize, usize, String)>,
+    marks: &mut EdgeMarks,
     from: &Rect,
     to: &Rect,
-    line: EdgeLine,
-    arrow: bool,
-    label: &str,
+    seg: &Seg,
     vertical: bool,
     fan: Fan,
 ) {
+    let (line, arrow, label) = (seg.line, seg.arrow, seg.label.as_str());
+    let EdgeMarks {
+        ticks,
+        heads,
+        labels,
+    } = marks;
     let (vch, hch) = line_glyphs(line);
 
     if vertical {
         if from.y == to.y {
-            return side_edge(c, ticks, heads, labels, from, to, line, arrow, label, true);
+            return side_edge(c, marks, from, to, seg, true);
         }
         let down = to.y > from.y;
         let head = if down { '▼' } else { '▲' };
@@ -164,7 +174,7 @@ pub(super) fn draw_edge(
         label_at(labels, label, lx, sy);
     } else {
         if from.x == to.x {
-            return side_edge(c, ticks, heads, labels, from, to, line, arrow, label, false);
+            return side_edge(c, marks, from, to, seg, false);
         }
         let right = to.x > from.x;
         let head = if right { '▶' } else { '◀' };
@@ -263,19 +273,20 @@ fn label_at(labels: &mut Vec<(usize, usize, String)>, label: &str, x: usize, y: 
 
 /// A same-rank edge: a short straight arrow between facing box sides, attached
 /// with T-junctions.
-#[allow(clippy::too_many_arguments)]
 fn side_edge(
     c: &mut Canvas,
-    ticks: &mut Ticks,
-    heads: &mut Ticks,
-    labels: &mut Vec<(usize, usize, String)>,
+    marks: &mut EdgeMarks,
     from: &Rect,
     to: &Rect,
-    line: EdgeLine,
-    arrow: bool,
-    label: &str,
+    seg: &Seg,
     vertical: bool,
 ) {
+    let (line, arrow, label) = (seg.line, seg.arrow, seg.label.as_str());
+    let EdgeMarks {
+        ticks,
+        heads,
+        labels,
+    } = marks;
     let (vch, hch) = line_glyphs(line);
     if vertical {
         let y = from.cy();
