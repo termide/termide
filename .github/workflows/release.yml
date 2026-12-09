@@ -47,8 +47,20 @@ jobs:
       - name: Run clippy (strict mode)
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      # nextest as in ci.yml: each test in a process of its own, so one that
+      # changes process state cannot fail another, and a failure is retried
+      # once (profile `ci`) before it stops the release. The doctests, which
+      # nextest does not run, separately.
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
       - name: Run tests
-        run: cargo test --workspace
+        run: cargo nextest run --workspace --profile ci
+
+      - name: Run doctests
+        run: cargo test --workspace --doc
 
       - name: Install cargo-deny
         # install-action fetches a prebuilt cargo-deny binary instead of
@@ -91,12 +103,13 @@ jobs:
             os: ubuntu-22.04
             archive: tar.gz
             use_cross: true
-          # macOS x86_64 (Intel Macs)
-          - target: x86_64-apple-darwin
-            os: macos-latest
-            archive: tar.gz
-          # macOS Apple Silicon (M1/M2/M3)
-          - target: aarch64-apple-darwin
+          # macOS, Apple Silicon and Intel in one job: macOS runners are
+          # scarce, and a second job waiting for one was cancelled unstarted
+          # (a release went out without Intel). `targets` lists what a job
+          # builds when it is more than its `target`; each gets its own
+          # archive.
+          - target: apple-darwin
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
             os: macos-latest
             archive: tar.gz
           # Windows x86_64 (native)
@@ -111,7 +124,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.100.0
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.targets || matrix.target }}
 
       - name: Install cross-compilation tools (Linux aarch64)
         if: matrix.cross
@@ -144,7 +157,13 @@ jobs:
         # VFS uses rustls / russh — fully pure-Rust, no native OpenSSL —
         # so no extra features are required for static builds.
         if: ${{ !matrix.use_cross }}
-        run: cargo build --release --locked --target ${{ matrix.target }}
+        shell: bash
+        env:
+          TARGETS: ${{ matrix.targets || matrix.target }}
+        run: |
+          for target in ${TARGETS//,/ }; do
+            cargo build --release --locked --target "$target"
+          done
 
       - name: Build (cross)
         if: matrix.use_cross
@@ -152,14 +171,16 @@ jobs:
 
       - name: Package (Unix)
         if: matrix.archive == 'tar.gz'
+        env:
+          TARGETS: ${{ matrix.targets || matrix.target }}
         run: |
-          mkdir -p package
-          cp target/${{ matrix.target }}/release/termide package/
-          cp README.md LICENSE package/
-          cp -r completions package/
-          cd package
-          tar czvf ../termide-${{ github.ref_name }}-${{ matrix.target }}.tar.gz *
-          cd ..
+          for target in ${TARGETS//,/ }; do
+            rm -rf package && mkdir package
+            cp "target/$target/release/termide" package/
+            cp README.md LICENSE package/
+            cp -r completions package/
+            (cd package && tar czvf "../termide-${{ github.ref_name }}-$target.tar.gz" *)
+          done
 
       - name: Upload unsigned exe (Windows)
         if: matrix.archive == 'zip'
@@ -181,7 +202,7 @@ jobs:
       - name: Checksum
         shell: pwsh
         run: |
-          foreach ($f in (Get-ChildItem "termide-${{ github.ref_name }}-${{ matrix.target }}.*" -Exclude *.sha256)) {
+          foreach ($f in (Get-ChildItem "termide-${{ github.ref_name }}-*" -Exclude *.sha256)) {
             (Get-FileHash $f -Algorithm SHA256).Hash.ToLower() | Out-File -NoNewline "$f.sha256"
           }
 
@@ -189,7 +210,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: termide-${{ matrix.target }}
-          path: termide-${{ github.ref_name }}-${{ matrix.target }}.*
+          path: termide-${{ github.ref_name }}-*
 
   # Build Debian packages
   build-deb:
@@ -335,11 +356,18 @@ jobs:
     name: Create Release
     needs: [build, build-deb, build-rpm, sign-windows]
     runs-on: ubuntu-latest
-    # Only create release when triggered by tag (not workflow_dispatch).
+    # Only create release when triggered by tag (not workflow_dispatch), and
+    # only with every package built. Each result is checked by name:
+    # `!failure()` lets through a job GitHub cancelled because no runner took
+    # it, which once published a release without its macOS archives.
     # sign-windows may be skipped (secrets not yet configured), so allow that.
     if: >-
       github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-      && !failure() && !cancelled()
+      && !cancelled()
+      && needs.build.result == 'success'
+      && needs.build-deb.result == 'success'
+      && needs.build-rpm.result == 'success'
+      && (needs.sign-windows.result == 'success' || needs.sign-windows.result == 'skipped')
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -390,7 +418,7 @@ jobs:
     # too: a job's implicit success() covers every job upstream of it.
     if: >-
       github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-      && !failure() && !cancelled()
+      && !cancelled() && needs.release.result == 'success'
     # AUR git/SSH backend is intermittently locked read-only (malware-incident
     # maintenance on the AUR side). Keep publishing on every tag, but don't let
     # an AUR-side outage fail the whole release workflow — it self-heals once
@@ -494,7 +522,7 @@ jobs:
     # too: a job's implicit success() covers every job upstream of it.
     if: >-
       github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-      && !failure() && !cancelled()
+      && !cancelled() && needs.release.result == 'success'
     steps:
       - name: Setup SSH for Homebrew tap
         run: |
@@ -554,7 +582,7 @@ jobs:
     # too: a job's implicit success() covers every job upstream of it.
     if: >-
       github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-      && !failure() && !cancelled()
+      && !cancelled() && needs.release.result == 'success'
     steps:
       - name: Setup SSH for the website repository
         env:

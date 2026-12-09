@@ -473,15 +473,6 @@ mod tests {
     use super::*;
     use crate::Modal;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-    use std::sync::Once;
-
-    static INIT_I18N: Once = Once::new();
-
-    fn setup_i18n() {
-        INIT_I18N.call_once(|| {
-            let _ = i18n::init();
-        });
-    }
 
     fn edit_modal(is_project: bool) -> CommandConfigModal {
         CommandConfigModal::new_edit(
@@ -560,7 +551,6 @@ mod tests {
 
     #[test]
     fn space_and_a_click_move_the_cwd_box() {
-        setup_i18n();
         use crate::base::test_mouse::press;
         use ratatui::buffer::Buffer;
         let mut modal = edit_modal(false);
@@ -647,7 +637,6 @@ mod tests {
     /// is said, yet allowed: it may be what the user wants.
     #[test]
     fn a_panel_key_is_warned_about_but_saved() {
-        setup_i18n();
         let mut modal = CommandConfigModal::new_create("Create command", vec![])
             .with_reserved_hotkeys(vec![ReservedHotkey {
                 binding: "F3".to_string(),
@@ -664,7 +653,6 @@ mod tests {
 
     #[test]
     fn reserved_hotkey_conflict_is_detected() {
-        setup_i18n();
         let mut modal = CommandConfigModal::new_create("Create command", vec![])
             .with_reserved_hotkeys(vec![ReservedHotkey {
                 binding: "Ctrl+B".to_string(),
@@ -684,7 +672,6 @@ mod tests {
     fn a_click_places_the_cursor_and_a_drag_selects_in_each_field() {
         use crate::base::test_mouse::{drag, press, release};
         use ratatui::buffer::Buffer;
-        setup_i18n();
         let mut modal = edit_modal(false);
         modal.command_input.set_text("cargo build");
         modal.display_name_input.set_text("Build all");

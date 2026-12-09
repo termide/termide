@@ -1,15 +1,8 @@
-use std::sync::Once;
-
 use crossterm::event::{KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
 
 use super::*;
 
-static INIT_I18N: Once = Once::new();
-
 fn config() -> Config {
-    INIT_I18N.call_once(|| {
-        let _ = i18n::init();
-    });
     let mut config = Config::default();
     config.normalize();
     config
