@@ -13,14 +13,12 @@
 //! and the export of a page as Markdown.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use crossterm::event::{KeyCode, KeyModifiers, MouseEvent};
+use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::{buffer::Buffer, layout::Rect};
 
 use termide_core::{
-    CommandResult, Config, KeyChord, Panel, PanelCommand, PanelEvent, PanelState, RenderContext,
-    SegmentKind, StatusSegment, Theme, WidthPreference,
+    KeyChord, Panel, PanelEvent, PanelState, RenderContext, SegmentKind, StatusSegment,
 };
 use termide_html::render_html;
 use termide_viewer::{Viewer, ViewerPanel};
@@ -148,29 +146,11 @@ impl Panel for HtmlPanel {
         "html"
     }
 
-    fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
-        self.handle_viewer_command(cmd)
-    }
-
-    fn width_preference(&self) -> WidthPreference {
-        WidthPreference::PreferWide
-    }
-
-    fn title(&self) -> String {
-        self.view.title()
-    }
+    termide_viewer::forward_panel_to_viewer!();
 
     fn icon(&self) -> Option<&str> {
         // A globe for a fetched web page (matching the bookmark icon).
         self.view.source_url.as_ref().map(|_| "🌐")
-    }
-
-    fn tick(&mut self) -> Vec<PanelEvent> {
-        self.view.tick()
-    }
-
-    fn prepare_render(&mut self, theme: &Theme, config: &Arc<Config>) {
-        self.view.prepare_render(theme, config);
     }
 
     fn render(&mut self, area: Rect, buf: &mut Buffer, ctx: &RenderContext) {
@@ -190,18 +170,6 @@ impl Panel for HtmlPanel {
             return self.save_markdown_event();
         }
         vec![]
-    }
-
-    fn handle_scroll(&mut self, delta: i32, _panel_area: Rect) -> Vec<PanelEvent> {
-        self.view.handle_scroll(delta)
-    }
-
-    fn handle_mouse(&mut self, event: MouseEvent, _panel_area: Rect) -> Vec<PanelEvent> {
-        self.handle_viewer_mouse(event)
-    }
-
-    fn captures_escape(&self) -> bool {
-        self.view.captures_escape()
     }
 
     fn status_segments(&self) -> Vec<StatusSegment> {
@@ -255,10 +223,6 @@ impl Panel for HtmlPanel {
         Some(PanelState::Html {
             path: self.view.file_path.clone(),
         })
-    }
-
-    fn get_working_directory(&self) -> Option<PathBuf> {
-        self.view.working_directory()
     }
 }
 

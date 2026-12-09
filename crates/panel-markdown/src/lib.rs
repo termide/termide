@@ -19,14 +19,11 @@ pub use render::{render_markdown, render_markdown_with};
 pub use stream::{render_streamed, StreamedHead};
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use crossterm::event::MouseEvent;
 use ratatui::{buffer::Buffer, layout::Rect};
 
 use termide_core::{
-    CommandResult, Config, KeyChord, Panel, PanelCommand, PanelEvent, PanelState, RenderContext,
-    SegmentKind, StatusSegment, Theme, WidthPreference,
+    KeyChord, Panel, PanelEvent, PanelState, RenderContext, SegmentKind, StatusSegment,
 };
 use termide_viewer::{Viewer, ViewerPanel};
 
@@ -139,17 +136,7 @@ impl Panel for MarkdownPanel {
         "markdown"
     }
 
-    fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
-        self.handle_viewer_command(cmd)
-    }
-
-    fn width_preference(&self) -> WidthPreference {
-        WidthPreference::PreferWide
-    }
-
-    fn title(&self) -> String {
-        self.view.title()
-    }
+    termide_viewer::forward_panel_to_viewer!();
 
     fn icon(&self) -> Option<&str> {
         if self.plugin_panel.is_some() {
@@ -159,32 +146,12 @@ impl Panel for MarkdownPanel {
         self.view.source_url.as_ref().map(|_| "🌐")
     }
 
-    fn tick(&mut self) -> Vec<PanelEvent> {
-        self.view.tick()
-    }
-
-    fn prepare_render(&mut self, theme: &Theme, config: &Arc<Config>) {
-        self.view.prepare_render(theme, config);
-    }
-
     fn render(&mut self, area: Rect, buf: &mut Buffer, ctx: &RenderContext) {
         self.view.render(area, buf, ctx, None);
     }
 
     fn handle_key(&mut self, chord: KeyChord) -> Vec<PanelEvent> {
         self.handle_viewer_key(chord).unwrap_or_default()
-    }
-
-    fn handle_scroll(&mut self, delta: i32, _panel_area: Rect) -> Vec<PanelEvent> {
-        self.view.handle_scroll(delta)
-    }
-
-    fn handle_mouse(&mut self, event: MouseEvent, _panel_area: Rect) -> Vec<PanelEvent> {
-        self.handle_viewer_mouse(event)
-    }
-
-    fn captures_escape(&self) -> bool {
-        self.view.captures_escape()
     }
 
     fn status_segments(&self) -> Vec<StatusSegment> {
@@ -253,15 +220,12 @@ impl Panel for MarkdownPanel {
             path: self.view.file_path.clone(),
         })
     }
-
-    fn get_working_directory(&self) -> Option<PathBuf> {
-        self.view.working_directory()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use termide_core::{CommandResult, PanelCommand};
 
     fn panel_from(src: &str) -> MarkdownPanel {
         let mut view = Viewer::new(render_markdown);

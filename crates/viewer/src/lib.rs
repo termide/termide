@@ -704,5 +704,74 @@ pub trait ViewerPanel {
     }
 }
 
+#[doc(hidden)]
+pub mod __private {
+    pub use crossterm::event::MouseEvent;
+    pub use ratatui::layout::Rect;
+    pub use termide_core::{
+        CommandResult, Config, PanelCommand, PanelEvent, Theme, WidthPreference,
+    };
+}
+
+/// The [`Panel`](termide_core::Panel) methods a [`ViewerPanel`] passes
+/// straight to its [`Viewer`]: commands, width, title, tick, theme and
+/// config, scrolling, the mouse, `Esc` and the working directory. Expand it
+/// inside the panel's `impl Panel`, next to what is its own.
+#[macro_export]
+macro_rules! forward_panel_to_viewer {
+    () => {
+        fn handle_command(
+            &mut self,
+            cmd: $crate::__private::PanelCommand<'_>,
+        ) -> $crate::__private::CommandResult {
+            $crate::ViewerPanel::handle_viewer_command(self, cmd)
+        }
+
+        fn width_preference(&self) -> $crate::__private::WidthPreference {
+            $crate::__private::WidthPreference::PreferWide
+        }
+
+        fn title(&self) -> String {
+            $crate::ViewerPanel::view(self).title()
+        }
+
+        fn tick(&mut self) -> Vec<$crate::__private::PanelEvent> {
+            $crate::ViewerPanel::view_mut(self).tick()
+        }
+
+        fn prepare_render(
+            &mut self,
+            theme: &$crate::__private::Theme,
+            config: &::std::sync::Arc<$crate::__private::Config>,
+        ) {
+            $crate::ViewerPanel::view_mut(self).prepare_render(theme, config);
+        }
+
+        fn handle_scroll(
+            &mut self,
+            delta: i32,
+            _panel_area: $crate::__private::Rect,
+        ) -> Vec<$crate::__private::PanelEvent> {
+            $crate::ViewerPanel::view_mut(self).handle_scroll(delta)
+        }
+
+        fn handle_mouse(
+            &mut self,
+            event: $crate::__private::MouseEvent,
+            _panel_area: $crate::__private::Rect,
+        ) -> Vec<$crate::__private::PanelEvent> {
+            $crate::ViewerPanel::handle_viewer_mouse(self, event)
+        }
+
+        fn captures_escape(&self) -> bool {
+            $crate::ViewerPanel::view(self).captures_escape()
+        }
+
+        fn get_working_directory(&self) -> Option<::std::path::PathBuf> {
+            $crate::ViewerPanel::view(self).working_directory()
+        }
+    };
+}
+
 #[cfg(test)]
 mod tests;
