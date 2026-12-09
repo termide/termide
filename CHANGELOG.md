@@ -5,6 +5,12 @@ All notable changes to Termide will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **A connection's page names the model of its reviewer and subagents, and says what the default is.** **Subagent model** and **Reviewer model** join **Subagents** and **Auto mode reviewer** on a connection's settings page, so the model no longer has to be written in the file. Left empty, both fields show the AI tab's default they fall back to, model included — `(default cloud · haiku)` — instead of a bare connection name, and on the AI tab they read **Default subagents** and **Default auto mode reviewer**. What a connection names takes the place of the default whole; a model typed while the page shows the default goes with the default's connection, and the **(default …)** entry of the dropdown clears both. A connection can now pick itself to run its subagents.
+
 ## [0.52.0] - 2026-12-09
 
 [0.52.0]: https://github.com/termide/termide/releases/tag/0.52.0

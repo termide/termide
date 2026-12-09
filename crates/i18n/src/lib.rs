@@ -1606,6 +1606,9 @@ pub trait Translation: Send + Sync {
     fn settings_ai_connection_subagents(&self) -> &str;
     /// Settings modal: subagents left on the connection itself.
     fn settings_ai_connection_subagents_own(&self) -> &str;
+    /// Settings modal: the connection page's `auto` mode reviewer, which
+    /// stands in for the AI tab's default one.
+    fn settings_ai_connection_reviewer(&self) -> &str;
     /// Settings modal: the context window a CLI agent is limited to.
     fn settings_ai_connection_context_limit(&self) -> &str;
     /// Settings modal: how many requests a connection serves at once.

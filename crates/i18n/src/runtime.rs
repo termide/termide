@@ -1011,6 +1011,7 @@ impl Translation for RuntimeTranslation {
         settings_ai_connection_default,
         settings_ai_connection_subagents,
         settings_ai_connection_subagents_own,
+        settings_ai_connection_reviewer,
         settings_ai_connection_context_limit,
         settings_ai_connection_max_requests,
         settings_ai_connection_reasoning_budget,

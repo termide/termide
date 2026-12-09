@@ -172,7 +172,7 @@ provider and model, the one new sessions start on marked `●`. `Enter` or a
 click opens a connection on a page of its own — name, provider, base URL, API
 key, API key variable, **Identify as Termide** (only for an endpoint that keeps
 a breakdown of usage by app, see `app_attribution` above), model, context window (for a CLI agent, **Context window
-limit**, see below), **Requests at once** and **Reasoning budget, tokens** (not for a CLI agent), **Subagents**, **Auto mode reviewer** and **Use by default** (new sessions start
+limit**, see below), **Requests at once** and **Reasoning budget, tokens** (not for a CLI agent), **Subagents** and **Subagent model**, **Auto mode reviewer** and **Reviewer model** (left empty, they read the AI tab's default they fall to: `(default cloud · haiku)`) and **Use by default** (new sessions start
 on it) — and **[ Back to list ]**, `Esc` or `Backspace` returns to the list;
 **+ Add connection** adds an OpenAI-compatible one, and
 **[ Delete connection ]** on the page, or `Del` on its row, removes one.
@@ -2195,7 +2195,7 @@ default the session's own model reviews; on a Claude Code or Codex
 connection it is the cheapest model the subscription offers instead — the
 first whose name has `haiku` for Claude Code, `luna` or else `mini` for Codex
 — or, when the CLI offers none, the model the agent runs on. `[ai.auto_reviewer]` (in the
-settings modal, **Auto mode reviewer** and **Reviewer model** under
+settings modal, **Default auto mode reviewer** and **Reviewer model** under
 Permissions) names another connection, another model, or both, a small fast
 model being the usual choice. A review is one more model call before each
 action it decides; reads, edits inside the project and look-only commands
@@ -2208,9 +2208,14 @@ model = "haiku"         # a model of it; empty: the connection's model
 ```
 
 A connection can name its own reviewer: `reviewer` in its table (**Auto mode
-reviewer** on its settings page) is a connection whose model reviews the calls
-of sessions on it, wherever its subagents run — or, in the file, a table with
-a model of it too; left empty, `[ai.auto_reviewer]` does. So a local connection can be reviewed by a small local model and a
+reviewer** and **Reviewer model** on its settings page) is a connection whose
+model reviews the calls of sessions on it, wherever its subagents run — or a
+table with a model of it too; left empty, `[ai.auto_reviewer]` does, and the
+page says which with its model, `(default claude · haiku)`. Set there, it
+takes the place of `[ai.auto_reviewer]` whole: a connection named without a
+model reviews on that connection's own model. A model typed on a page left
+to the default goes with the default's connection; the default entry of the
+connection dropdown drops both. So a local connection can be reviewed by a small local model and a
 Claude Code one by Haiku through the subscription, and switching the session's
 connection switches its reviewer with it. The choice follows a renamed
 connection, and a deleted one hands the review back to the default.
@@ -2529,9 +2534,11 @@ session in a panel.
 
 A delegate runs on the connection the session's connection names under
 **Subagents** on its settings page (`subagents` in the file), else on the one
-`[ai.subagents]` names (**Subagents** on the AI tab), or on the session's own
-when neither names one; a model named with it runs in place of the
-connection's. On a connection termide talks to a model on,
+`[ai.subagents]` names (**Default subagents** on the AI tab), or on the
+session's own when neither names one; a model named with it (**Subagent
+model**) runs in place of the connection's. What the page names takes the
+place of the default whole, the default's model too; left empty, the page
+says what the default is, `(default this connection)`. On a connection termide talks to a model on,
 it runs termide's own loop, on that connection's model; the `model` its
 `AGENT.md` names applies on the session's connection, whose endpoint the id is
 for. On a Claude Code connection it is a copy of Claude Code: a session of its

@@ -38,6 +38,10 @@ pub(super) const REASONING_BUDGET: usize = 13;
 /// A CLI agent's reasoning level for new sessions: a dropdown of the levels
 /// the agent offers for the chosen model.
 pub(super) const REASONING: usize = 14;
+/// The model of the subagents' connection, in place of its own.
+pub(super) const SUBAGENTS_MODEL: usize = 15;
+/// The model of the reviewer's connection, in place of its own.
+pub(super) const REVIEWER_MODEL: usize = 16;
 
 /// The API key dropdown's entries besides the current state, stored as an
 /// empty value.
@@ -127,7 +131,7 @@ pub(super) fn connection_fields() -> Vec<FieldDescriptor> {
             field_type: FieldType::Number,
         },
         FieldDescriptor {
-            label: t.settings_agent_auto_reviewer(),
+            label: t.settings_ai_connection_reviewer(),
             field_type: FieldType::Enum,
         },
         FieldDescriptor {
@@ -150,22 +154,75 @@ pub(super) fn connection_fields() -> Vec<FieldDescriptor> {
             label: t.settings_agent_reasoning(),
             field_type: FieldType::Enum,
         },
+        FieldDescriptor {
+            label: t.settings_agent_subagents_model(),
+            field_type: FieldType::OptionalText,
+        },
+        FieldDescriptor {
+            label: t.settings_agent_auto_reviewer_model(),
+            field_type: FieldType::OptionalText,
+        },
     ]
 }
 
-/// How the subagents' connection `value` of `connection` reads: a name, or
+/// How the subagents' `side` of `connection` reads: a connection's name, or
 /// for an empty one the connection itself — none, for a CLI agent on tools
-/// of its own, which cannot run them.
+/// of its own, which cannot run them — followed by the model it names.
 fn subagents_label(connection: &Connection, side: &SideModel) -> String {
     let t = i18n::t();
-    let label = match side.connection.as_str() {
-        "" if !connection.runs_subagents() && side.model.is_empty() => {
-            t.settings_value_none().to_string()
-        }
-        "" => t.settings_ai_connection_subagents_own().to_string(),
-        name => name.to_string(),
+    match side.connection.as_str() {
+        "" if !connection.runs_subagents() => t.settings_value_none().to_string(),
+        "" => with_model(t.settings_ai_connection_subagents_own().to_string(), side),
+        name => with_model(name.to_string(), side),
+    }
+}
+
+/// How the subagents of `connection` read on its page: what it names, or
+/// for nothing named the default, `[ai.subagents]`, it falls to — none, as
+/// it is, when that runs nothing here.
+fn subagents_value(connection: &Connection, default: &SideModel) -> String {
+    if !connection.subagents.is_unset() {
+        return subagents_label(connection, &connection.subagents);
+    }
+    subagents_default(connection, default)
+}
+
+/// How the default subagents, `default`, read on `connection`'s page.
+fn subagents_default(connection: &Connection, default: &SideModel) -> String {
+    let t = i18n::t();
+    if default.connection.trim().is_empty() && !connection.runs_subagents() {
+        return t.settings_value_none().to_string();
+    }
+    t.settings_value_default_fmt(&subagents_label(connection, default))
+}
+
+/// How the model of a connection's `side` reads: the model it names, the
+/// model of its connection for none, or for a side left unset the model of
+/// `default`, the `[ai]` one it falls to.
+fn side_model_value(side: &SideModel, default: &SideModel) -> String {
+    let t = i18n::t();
+    let of = |side: &SideModel| match side.model.trim() {
+        "" => t.settings_agent_auto_reviewer_model_default().to_string(),
+        model => model.to_string(),
     };
-    with_model(label, side)
+    if side.is_unset() {
+        t.settings_value_default_fmt(&of(default))
+    } else {
+        of(side)
+    }
+}
+
+/// Name `model` on `side`. A side left unset takes the connection of the
+/// default it showed, `default`, so a model typed there is one of that
+/// connection's.
+fn set_side_model(side: &mut SideModel, default: &SideModel, model: &str) {
+    if side.is_unset() {
+        if model.is_empty() {
+            return;
+        }
+        side.connection = default.connection.trim().to_string();
+    }
+    side.model = model.to_string();
 }
 
 /// `label` of a side model, followed by the model it names, when it names
@@ -177,10 +234,21 @@ fn with_model(label: String, side: &SideModel) -> String {
     }
 }
 
-/// Point `side` at connection `name`; a model named for the connection it
-/// was on does not carry over to another.
+/// Which of the dropdown's `values` `side` is: the first, the default, for
+/// one left unset; none for a model named without a connection.
+fn side_choice(values: &[String], side: &SideModel) -> Option<usize> {
+    if side.is_unset() {
+        return Some(0);
+    }
+    let name = side.connection.trim();
+    values.iter().position(|v| !name.is_empty() && v == name)
+}
+
+/// Point `side` at connection `name`, or for an empty one leave it to the
+/// default; a model named for the connection it was on does not carry over
+/// to another.
 fn point_side(side: &mut SideModel, name: &str) {
-    if side.connection != name {
+    if name.is_empty() || side.connection != name {
         *side = SideModel::from(name);
     }
 }
@@ -294,7 +362,9 @@ impl SettingsModal {
         }
         rows.extend([
             Field(SUBAGENTS),
+            Field(SUBAGENTS_MODEL),
             Field(REVIEWER),
+            Field(REVIEWER_MODEL),
             Field(DEFAULT),
             Spacer,
             ConnectionButtons,
@@ -491,7 +561,9 @@ impl SettingsModal {
                 |n| n.to_string(),
             ),
             DEFAULT => bool_str(self.config.ai.default_connection() == self.open_connection_name()),
-            SUBAGENTS => subagents_label(connection, &connection.subagents),
+            SUBAGENTS => subagents_value(connection, &self.config.ai.subagents),
+            SUBAGENTS_MODEL => side_model_value(&connection.subagents, &self.config.ai.subagents),
+            REVIEWER_MODEL => side_model_value(&connection.reviewer, &self.config.ai.auto_reviewer),
             MAX_REQUESTS if connection.max_concurrent_requests == 0 => {
                 i18n::t().settings_value_no_limit().to_string()
             }
@@ -544,25 +616,24 @@ impl SettingsModal {
         }
     }
 
-    /// How the reviewer `side` of a connection reads: a connection's name,
-    /// or for an unset one the default, `[ai.auto_reviewer]`, it falls to.
+    /// How the reviewer `side` of a connection reads: a connection's name
+    /// and the model it names, or for an unset one the default,
+    /// `[ai.auto_reviewer]`, it falls to.
     fn reviewer_label(&self, side: &SideModel) -> String {
         let t = i18n::t();
-        if !side.is_unset() {
+        let named = |side: &SideModel| {
             let name = if side.connection.is_empty() {
                 t.settings_agent_auto_reviewer_session()
             } else {
                 &side.connection
             };
-            return with_model(name.to_string(), side);
-        }
-        let default = &self.config.ai.auto_reviewer.connection;
-        let default = if default.is_empty() {
-            t.settings_agent_auto_reviewer_session()
-        } else {
-            default
+            with_model(name.to_string(), side)
         };
-        t.settings_value_default_fmt(default)
+        if side.is_unset() {
+            t.settings_value_default_fmt(&named(&self.config.ai.auto_reviewer))
+        } else {
+            named(side)
+        }
     }
 
     /// A text field's value as it is edited: the stored text, without the
@@ -586,6 +657,8 @@ impl SettingsModal {
                 .unwrap_or_default(),
             MAX_REQUESTS => connection.max_concurrent_requests.to_string(),
             REASONING_BUDGET => connection.reasoning_budget.to_string(),
+            SUBAGENTS_MODEL => connection.subagents.model.clone(),
+            REVIEWER_MODEL => connection.reviewer.model.clone(),
             _ => String::new(),
         }
     }
@@ -650,9 +723,7 @@ impl SettingsModal {
                     .iter()
                     .map(|v| self.reviewer_label(&SideModel::from(v.as_str())))
                     .collect();
-                let current = values
-                    .iter()
-                    .position(|v| *v == connection.reviewer.connection);
+                let current = side_choice(&values, &connection.reviewer);
                 Some(EnumOptions {
                     values,
                     labels,
@@ -663,11 +734,12 @@ impl SettingsModal {
                 let values = self.subagents_choices();
                 let labels = values
                     .iter()
-                    .map(|value| subagents_label(connection, &SideModel::from(value.as_str())))
+                    .map(|value| match value.as_str() {
+                        "" => subagents_default(connection, &self.config.ai.subagents),
+                        name => name.to_string(),
+                    })
                     .collect();
-                let current = values
-                    .iter()
-                    .position(|v| *v == connection.subagents.connection);
+                let current = side_choice(&values, &connection.subagents);
                 Some(EnumOptions {
                     values,
                     labels,
@@ -745,6 +817,10 @@ impl SettingsModal {
             return;
         }
         let changes_endpoint = matches!(index, BASE_URL | API_KEY_ENV);
+        let (subagents, reviewer) = (
+            self.config.ai.subagents.clone(),
+            self.config.ai.auto_reviewer.clone(),
+        );
         let Some(connection) = self.edited_mut() else {
             return;
         };
@@ -752,6 +828,8 @@ impl SettingsModal {
             BASE_URL if text.is_empty() => connection.base_url = Connection::default().base_url,
             BASE_URL => connection.base_url = text.to_string(),
             API_KEY_ENV => connection.api_key_env = text.to_string(),
+            SUBAGENTS_MODEL => set_side_model(&mut connection.subagents, &subagents, text),
+            REVIEWER_MODEL => set_side_model(&mut connection.reviewer, &reviewer, text),
             MODEL => {
                 self.set_connection_model(text);
                 return;
@@ -891,20 +969,18 @@ impl SettingsModal {
         }
     }
 
-    /// What the open connection's subagents can run on: itself (empty), or
-    /// another connection that runs them — termide's loop on a model, or a
-    /// copy of Claude Code; Codex and Gemini CLI keep tools of their own.
+    /// What the open connection's subagents can run on: the default,
+    /// `[ai.subagents]` (empty), or a connection that runs them, itself
+    /// included — termide's loop on a model, or a copy of Claude Code; Codex
+    /// and Gemini CLI keep tools of their own.
     fn subagents_choices(&self) -> Vec<String> {
-        let own = self.open_connection_name();
         std::iter::once(String::new())
             .chain(
                 self.config
                     .ai
                     .connections
                     .iter()
-                    .filter(|(name, connection)| {
-                        Some(name.as_str()) != own && connection.runs_subagents()
-                    })
+                    .filter(|(_, connection)| connection.runs_subagents())
                     .map(|(name, _)| name.clone()),
             )
             .collect()
@@ -1805,14 +1881,18 @@ mod tests {
             "cloud"
         );
 
-        // Claude Code and a model connection run their own when left empty.
+        // Claude Code and a model connection run their own when left empty,
+        // by default, and may name themselves to.
+        let t = i18n::t();
         for own in ["claude", "local"] {
             modal.open_connection(own.into());
             assert_eq!(
                 modal.connection_value(SUBAGENTS),
-                i18n::t().settings_ai_connection_subagents_own(),
+                t.settings_value_default_fmt(t.settings_ai_connection_subagents_own()),
                 "{own}"
             );
+            let options = modal.connection_enum_options(SUBAGENTS).unwrap();
+            assert!(options.values.iter().any(|v| v == own), "{own}");
         }
         // The choice follows a rename, and goes with a deletion or a switch
         // to Codex; a switch to Claude Code keeps it.
@@ -1860,6 +1940,75 @@ mod tests {
         );
     }
 
+    /// The page names the model of the reviewer and of the subagents too:
+    /// typed on a side left to the default, it goes with the connection the
+    /// default showed; the default entry of the dropdown drops both.
+    #[test]
+    fn the_page_names_the_model_of_its_reviewer_and_subagents() {
+        let mut config = with_local();
+        config
+            .ai
+            .connections
+            .insert("cloud".into(), Connection::default());
+        config.ai.auto_reviewer = SideModel {
+            connection: "cloud".into(),
+            model: "haiku".into(),
+        };
+        let mut modal = ai_modal(config);
+        modal.open_connection("local".into());
+        let t = i18n::t();
+        assert!(modal
+            .content_rows()
+            .contains(&ContentRow::Field(REVIEWER_MODEL)));
+        assert!(modal
+            .content_rows()
+            .contains(&ContentRow::Field(SUBAGENTS_MODEL)));
+        assert_eq!(
+            modal.connection_value(SUBAGENTS_MODEL),
+            t.settings_value_default_fmt(t.settings_agent_auto_reviewer_model_default())
+        );
+
+        edit(&mut modal, REVIEWER_MODEL, "sonnet");
+        let reviewer = &modal.config.ai.connections["local"].reviewer;
+        assert_eq!(
+            (reviewer.connection.as_str(), reviewer.model.as_str()),
+            ("cloud", "sonnet")
+        );
+        assert_eq!(modal.connection_value(REVIEWER), "cloud · sonnet");
+        assert_eq!(modal.connection_value(REVIEWER_MODEL), "sonnet");
+        // Cleared, the connection stays, on its own model.
+        edit(&mut modal, REVIEWER_MODEL, "");
+        assert_eq!(
+            modal.config.ai.connections["local"].reviewer,
+            SideModel::from("cloud")
+        );
+        assert_eq!(
+            modal.connection_value(REVIEWER_MODEL),
+            t.settings_agent_auto_reviewer_model_default()
+        );
+        // The default entry leaves it all to `[ai.auto_reviewer]` again.
+        edit(&mut modal, REVIEWER_MODEL, "sonnet");
+        modal.apply_connection_enum(REVIEWER, "");
+        assert!(modal.config.ai.connections["local"].reviewer.is_unset());
+
+        // Subagents on the default, the session's connection, take a model
+        // of their own there.
+        edit(&mut modal, SUBAGENTS_MODEL, "small");
+        let subagents = &modal.config.ai.connections["local"].subagents;
+        assert_eq!(
+            (subagents.connection.as_str(), subagents.model.as_str()),
+            ("", "small")
+        );
+        assert_eq!(
+            modal.connection_value(SUBAGENTS),
+            format!("{} · small", t.settings_ai_connection_subagents_own())
+        );
+        assert_eq!(
+            modal.connection_enum_options(SUBAGENTS).unwrap().current,
+            None
+        );
+    }
+
     #[test]
     fn a_connection_names_its_reviewer_or_leaves_it_to_the_default() {
         let mut config = with_local();
@@ -1875,10 +2024,14 @@ mod tests {
         let mut modal = ai_modal(config);
         modal.open_connection("local".into());
         let t = i18n::t();
-        // Left empty, it says what the default is.
+        // Left empty, it says what the default is, model and all.
         assert_eq!(
             modal.connection_value(REVIEWER),
-            t.settings_value_default_fmt("claude")
+            t.settings_value_default_fmt("claude · haiku")
+        );
+        assert_eq!(
+            modal.connection_value(REVIEWER_MODEL),
+            t.settings_value_default_fmt("haiku")
         );
         let options = modal.connection_enum_options(REVIEWER).unwrap();
         assert_eq!(options.values, ["", "claude", "local"]);
