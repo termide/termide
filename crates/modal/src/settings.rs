@@ -21,6 +21,8 @@ mod fields;
 mod input;
 mod kb;
 mod lsp_server;
+#[cfg(test)]
+mod pages_tests;
 mod plugins;
 mod render;
 mod state;
