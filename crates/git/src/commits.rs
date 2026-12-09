@@ -193,18 +193,7 @@ pub fn get_file_diff_stats(repo: &Path, file: &Path, staged: bool) -> DiffStats 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
-
-    fn git(dir: &Path, args: &[&str]) {
-        let out = Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-            .args(["-c", "commit.gpgsign=false"])
-            .args(args)
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}: {out:?}");
-    }
+    use termide_test_support::git;
 
     #[test]
     fn numstat_sums_files_and_lines_whatever_the_language() {

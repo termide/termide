@@ -507,31 +507,8 @@ fn connector(graph: String) -> CommitInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
     use std::time::{Duration, Instant};
-
-    fn git(dir: &Path, args: &[&str]) {
-        let out = Command::new("git")
-            .args([
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "-c",
-                "commit.gpgsign=false",
-            ])
-            .args(args)
-            // Under a commit's hook git exports the committer's identity,
-            // which would win over the names set above.
-            .env_remove("GIT_AUTHOR_NAME")
-            .env_remove("GIT_AUTHOR_EMAIL")
-            .env_remove("GIT_COMMITTER_NAME")
-            .env_remove("GIT_COMMITTER_EMAIL")
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}: {out:?}");
-    }
+    use termide_test_support::git;
 
     /// A repository with `n` commits on `main`, a side branch merged back in
     /// the middle so the graph has connector rows.
@@ -774,12 +751,7 @@ mod tests {
         );
         // The e-mail too: every commit here is t@t.
         assert_eq!(found(dir.path(), "t@t", false, false, false).len(), 5);
-        let out = Command::new("git")
-            .args(["rev-parse", "HEAD~1"])
-            .current_dir(dir.path())
-            .output()
-            .unwrap();
-        let hash = String::from_utf8(out.stdout).unwrap();
+        let hash = git(dir.path(), &["rev-parse", "HEAD~1"]);
         // A prefix longer than the abbreviated hash shown still finds it.
         assert_eq!(
             found(dir.path(), &hash[..16], false, false, false),

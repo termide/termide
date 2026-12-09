@@ -509,6 +509,7 @@ fn parse_git_status_output(output: &str, is_repo_root: bool) -> (usize, usize, u
 #[cfg(test)]
 mod tests {
     use super::*;
+    use termide_test_support::{git, git_command};
 
     #[test]
     fn test_parse_git_status_branch_with_tracking() {
@@ -559,16 +560,6 @@ mod tests {
         assert_eq!(ahead, 0);
         assert_eq!(behind, 0);
         assert_eq!(changes, 2); // M and ?? lines
-    }
-
-    fn git(dir: &Path, args: &[&str]) {
-        let out = std::process::Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-            .args(args)
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}: {out:?}");
     }
 
     fn touch(root: &Path, relative: &str) {
@@ -659,12 +650,10 @@ mod tests {
         git(root, &["checkout", "-q", "main"]);
         std::fs::write(root.join("src/a.rs"), "main\n").unwrap();
         commit("main");
-        // With an identity, as `git` gives every command: without one git
-        // refuses the merge before it conflicts where none can be guessed.
-        let merge = std::process::Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        // With an identity, as `git_command` gives: without one git refuses
+        // the merge before it conflicts where none can be guessed.
+        let merge = git_command(root)
             .args(["merge", "-q", "side"])
-            .current_dir(root)
             .output()
             .unwrap();
         assert!(!merge.status.success(), "the merge must conflict");
