@@ -5,10 +5,10 @@
 //! left unanswered runs out of time.
 
 use std::sync::PoisonError;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 use chrono::{Local, TimeZone};
-use termide_agent_core::{Failure, FailureKind, LimitPolicy, PromptError, Session};
+use termide_agent_core::{now_secs, Failure, FailureKind, LimitPolicy, PromptError, Session};
 use termide_core::PanelEvent;
 use termide_ui::ChoiceForm;
 
@@ -50,12 +50,6 @@ pub(crate) enum FailureChoice {
     Compact,
 }
 
-pub(crate) fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
-}
-
 /// `21:50` today, or `2026-10-09 17:00` on another day, local time.
 pub fn clock(wall: u64) -> String {
     let Some(at) = i64::try_from(wall)
@@ -73,7 +67,7 @@ pub fn clock(wall: u64) -> String {
 
 /// How long until `wall`, as the transcript writes durations.
 pub(crate) fn left_until(wall: u64) -> String {
-    let secs = wall.saturating_sub(unix_now());
+    let secs = wall.saturating_sub(now_secs());
     transcript::fmt_dur(u32::try_from(secs.saturating_mul(1000)).unwrap_or(u32::MAX))
 }
 
@@ -107,7 +101,7 @@ impl AgentPanel {
             );
             self.retry_wait = Some(RetryWait {
                 at: Instant::now(),
-                wall: unix_now(),
+                wall: now_secs(),
                 since: Instant::now(),
                 failure,
                 restart: true,
@@ -133,7 +127,7 @@ impl AgentPanel {
     /// the log left held; see [`crate::unfinished`].
     pub(crate) fn offer_failure(&mut self, failure: Failure) {
         let t = termide_i18n::t();
-        let now = unix_now();
+        let now = now_secs();
         // Unanswered, the card does what a wait would: tries again at the
         // reset, or after the backoff when none is stated.
         let auto_at = if self.on_limit == LimitPolicy::AskElseWait {
@@ -284,7 +278,7 @@ impl AgentPanel {
         }
         // The text moves by whole seconds, so it is rebuilt once a second at
         // most, however often the panel ticks.
-        let now = unix_now();
+        let now = now_secs();
         if self.failure_card_shown.is_some_and(|shown| shown >= now) {
             return false;
         }
@@ -315,7 +309,7 @@ impl AgentPanel {
     fn retry_unanswered(&mut self) -> bool {
         let due = matches!(
             &self.pending,
-            Some(Pending::Failure { auto_at: Some(at), .. }) if *at <= unix_now()
+            Some(Pending::Failure { auto_at: Some(at), .. }) if *at <= now_secs()
         );
         if !due || self.is_busy() {
             return false;
@@ -385,7 +379,7 @@ impl AgentPanel {
     /// Wait as `failure` says — for its reset, or a backoff that grows with
     /// each try — then try again. `false` when waiting does not cure it.
     pub(crate) fn schedule_retry(&mut self, failure: Failure) -> bool {
-        let now = unix_now();
+        let now = now_secs();
         let Some(delay) = failure.retry_delay(self.retry_attempts, now) else {
             return false;
         };
@@ -488,7 +482,7 @@ impl AgentPanel {
         // while the machine sleeps, which would put the try off by as long.
         let due = self
             .retry_wait
-            .filter(|wait| wait.at <= Instant::now() || wait.wall <= unix_now());
+            .filter(|wait| wait.at <= Instant::now() || wait.wall <= now_secs());
         if let Some(wait) = due.filter(|_| !self.is_busy() && self.pending.is_none()) {
             if wait.restart {
                 self.restart_and_retry();

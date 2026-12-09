@@ -49,14 +49,6 @@ pub enum DebugAction {
     },
 }
 
-impl DebugAction {
-    /// Whether the action only reads the session.
-    #[must_use]
-    pub fn reads_only(&self) -> bool {
-        matches!(self, Self::State)
-    }
-}
-
 /// Runs an action and waits for its outcome: the session's state as text,
 /// or why the action could not be taken.
 pub type DebugRun =

@@ -1746,7 +1746,7 @@ fn offer_in_worker(
 
 /// A reply that failed on a usage limit resetting in an hour.
 fn limited() -> AssistantMessage {
-    let resets_at = crate::failure::unix_now() + 3_600;
+    let resets_at = termide_agent_core::now_secs() + 3_600;
     AssistantMessage::failed(
         "scripted",
         "m",

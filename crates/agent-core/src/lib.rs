@@ -108,8 +108,8 @@ pub use mcp::{
     McpSignIn, McpStatus, McpTarget, MCP_FILE, MCP_JSON_FILE,
 };
 pub use message::{
-    now_millis, AssistantContent, AssistantMessage, Message, MessageOrigin, OriginKind, StopReason,
-    ToolCall, ToolResultContent, ToolResultMessage, Usage, UserContent, UserMessage,
+    now_millis, now_secs, AssistantContent, AssistantMessage, Message, MessageOrigin, OriginKind,
+    StopReason, ToolCall, ToolResultContent, ToolResultMessage, Usage, UserContent, UserMessage,
     SUBAGENT_SESSION_KEY,
 };
 pub use permissions::{

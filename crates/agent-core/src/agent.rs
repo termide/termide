@@ -1088,6 +1088,7 @@ impl Agent {
         self
     }
 
+    #[cfg(test)]
     pub fn set_compaction(&mut self, policy: CompactionPolicy) {
         self.compaction = policy;
     }
@@ -1187,10 +1188,6 @@ impl Agent {
         }
     }
 
-    pub fn set_cwd(&mut self, cwd: PathBuf) {
-        self.cwd = cwd;
-    }
-
     pub fn set_config(&mut self, config: AgentConfig) {
         self.config = config;
     }
@@ -1228,13 +1225,6 @@ impl Agent {
     #[must_use]
     pub fn queues(&self) -> QueueHandle {
         self.queues.clone()
-    }
-
-    /// Drop the transcript; queued messages are kept.
-    pub fn clear_messages(&mut self) {
-        self.messages.clear();
-        self.intent.clear();
-        self.intent_seeded = true;
     }
 
     /// Clear a plan's exploration from the transcript, see

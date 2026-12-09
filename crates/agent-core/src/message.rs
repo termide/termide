@@ -22,6 +22,14 @@ pub fn now_millis() -> u64 {
         .unwrap_or(0)
 }
 
+/// Seconds since the Unix epoch, for wall-clock deadlines.
+#[must_use]
+pub fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
 /// `value` safe inside a double-quoted attribute of a frame the model reads:
 /// no quote, angle bracket or line break of its own to end the tag with.
 fn attribute(value: &str) -> String {

@@ -451,6 +451,7 @@ impl AgentPanel {
     }
 
     /// Sessions of this project, newest first.
+    #[cfg(test)]
     #[must_use]
     pub fn session_list(&self) -> Vec<SessionSummary> {
         self.session_dir

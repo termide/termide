@@ -45,6 +45,7 @@ impl HeldSession {
 
 impl AgentPanel {
     /// Whether the session is another termide's, shown here read-only.
+    #[cfg(test)]
     #[must_use]
     pub fn is_held_elsewhere(&self) -> bool {
         self.held.is_some()

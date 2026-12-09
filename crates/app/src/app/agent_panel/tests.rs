@@ -2208,7 +2208,7 @@ fn a_delegate_stopped_by_a_limit_is_parked_rather_than_answered() {
         "it goes on from its own log"
     );
     assert_eq!(parked[0].attempts, 1);
-    assert!(parked[0].wake_at > unix_now(), "it waits, not runs");
+    assert!(parked[0].wake_at > now_secs(), "it waits, not runs");
 
     // Answered at last: nothing is parked any longer.
     let done = park_or_answer(
@@ -2360,7 +2360,7 @@ fn a_task_parked_past_its_tries_is_given_up() {
         let parked = termide_panel_agent::live::parked_of(panel);
         assert_eq!(parked[0].attempts, attempt);
         // The wait it sleeps by grows with the tries.
-        assert!(parked[0].wake_at >= unix_now(), "try {attempt} waits");
+        assert!(parked[0].wake_at >= now_secs(), "try {attempt} waits");
     }
     let outcome = park_or_answer(
         LimitPolicy::Wait,
