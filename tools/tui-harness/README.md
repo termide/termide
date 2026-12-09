@@ -140,7 +140,10 @@ its system prompt, and a clean-context carry-out in a new session),
 `acp-agent-file` (Claude Code started by an `AGENT.md` `command` and served
 termide's tools as on a connection), `settings-fields` (the settings
 window's Option as Alt and git graph fields on General, the terminal session
-limit and the bell on the AI page), `settings-live` (settings applying at
+limit and the bell on the AI page), `settings-pages` (an LSP server's, a
+debugger's and a connection's page opened from their lists and closed back
+to them, an empty added server dropped, a debugger's Reset keeping its
+page), `settings-live` (settings applying at
 once: LSP turned on and off for an open Rust file, emoji icons in the
 panel headers, the log going on in a newly named file; needs
 rust-analyzer) and
