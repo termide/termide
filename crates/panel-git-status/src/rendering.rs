@@ -603,7 +603,7 @@ impl GitStatusPanel {
             t.git_unstaged_header(),
             self.unstaged_files.len()
         );
-        self.render_section_header(&title, is_selected, x, y, width, buf, theme);
+        Self::render_section_header(&title, is_selected, x, y, width, buf, theme);
     }
 
     /// Render the staged files section header.
@@ -618,12 +618,11 @@ impl GitStatusPanel {
     ) {
         let t = termide_i18n::t();
         let title = format!("{} ({})", t.git_staged_header(), self.staged_files.len());
-        self.render_section_header(&title, is_selected, x, y, width, buf, theme);
+        Self::render_section_header(&title, is_selected, x, y, width, buf, theme);
     }
 
     /// Render a section header as a horizontal line with embedded title.
     fn render_section_header(
-        &self,
         title: &str,
         _is_selected: bool,
         x: u16,

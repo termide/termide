@@ -3,8 +3,6 @@
 //! Provides a panel for displaying and managing active file operations
 //! (copy, move, upload, download, delete) with progress tracking.
 
-#![allow(clippy::too_many_arguments)]
-
 pub mod rendering;
 
 use std::path::Path;
@@ -342,9 +340,11 @@ impl Panel for OperationsPanel {
             area,
             buf,
             ctx.is_focused,
-            ctx.theme.fg,
-            ctx.theme.border_focused,
-            ctx.theme.disabled,
+            rendering::CardColors {
+                fg: ctx.theme.fg,
+                accent: ctx.theme.border_focused,
+                disabled: ctx.theme.disabled,
+            },
         );
 
         self.card_areas = card_areas;

@@ -2,8 +2,6 @@
 //!
 //! Provides a panel for managing git operations: staging, unstaging, commits, push/pull.
 
-#![allow(clippy::too_many_arguments)]
-
 mod actions;
 mod filter;
 mod keyboard;
