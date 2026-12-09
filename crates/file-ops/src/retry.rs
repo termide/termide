@@ -120,11 +120,6 @@ impl RetryState {
         }
     }
 
-    /// Create a retry state with default policy.
-    pub fn with_default_policy() -> Self {
-        Self::new(RetryPolicy::default())
-    }
-
     /// Get the current attempt number (0-indexed).
     pub fn attempt(&self) -> usize {
         self.attempt

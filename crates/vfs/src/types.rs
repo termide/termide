@@ -407,18 +407,6 @@ impl VfsMetadata {
         }
     }
 
-    /// Set the modification time.
-    pub fn with_modified(mut self, time: SystemTime) -> Self {
-        self.modified = Some(time);
-        self
-    }
-
-    /// Set readonly flag.
-    pub fn with_readonly(mut self, readonly: bool) -> Self {
-        self.readonly = readonly;
-        self
-    }
-
     /// Set Unix permissions.
     pub fn with_permissions(mut self, perms: u32) -> Self {
         self.permissions = Some(perms);

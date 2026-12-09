@@ -538,17 +538,6 @@ impl OperationManager {
         !self.active.is_empty() || !self.queue.is_empty()
     }
 
-    /// Cancel all operations and clear the queue.
-    pub fn cancel_all(&mut self) {
-        // Cancel active operations
-        for op in self.active.values() {
-            op.info.control.cancel();
-        }
-
-        // Clear queue
-        self.queue.clear();
-    }
-
     /// Resolve a conflict for an operation waiting for user decision.
     ///
     /// Returns `true` if the resolution was sent successfully.
