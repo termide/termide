@@ -86,42 +86,15 @@ pub fn render_centered_line(line: &Line, area: Rect, buf: &mut Buffer) {
     buf.set_line(start, area.y, line, area.right().saturating_sub(start));
 }
 
-/// Render a text input field with cursor and selection support.
+/// Render a text input field with cursor and selection support, the first
+/// `scroll_offset` characters of `text` scrolled out of view, for a field that
+/// keeps its scroll between frames (see
+/// [`TextInput::follow_scroll`](termide_ui::TextInput::follow_scroll)).
 ///
 /// Parameters:
 /// - `text`: Full text content
 /// - `cursor_pos`: Cursor position in characters
 /// - `selection_range`: Optional (start, end) selection in characters
-#[allow(clippy::too_many_arguments)]
-pub fn render_input_field(
-    buf: &mut Buffer,
-    x: u16,
-    y: u16,
-    width: u16,
-    text: &str,
-    cursor_pos: usize,
-    selection_range: Option<(usize, usize)>,
-    is_focused: bool,
-    theme: &Theme,
-) {
-    let scroll = termide_ui::text_utils::input_scroll_offset(text, cursor_pos, width as usize);
-    render_input_field_scrolled(
-        buf,
-        x,
-        y,
-        width,
-        text,
-        cursor_pos,
-        selection_range,
-        is_focused,
-        theme,
-        scroll,
-    );
-}
-
-/// [`render_input_field`] with the first `scroll` characters of `text` scrolled
-/// out of view, for a field that keeps its scroll between frames (see
-/// [`TextInput::follow_scroll`](termide_ui::TextInput::follow_scroll)).
 #[allow(clippy::too_many_arguments)]
 pub fn render_input_field_scrolled(
     buf: &mut Buffer,

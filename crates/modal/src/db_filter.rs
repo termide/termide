@@ -15,7 +15,7 @@ use unicode_width::UnicodeWidthStr;
 
 use termide_theme::Theme;
 
-use crate::base::{render_input_field, render_modal_block, render_text_input};
+use crate::base::{render_input_field_scrolled, render_modal_block, render_text_input};
 use crate::input_keys::{handle_input_key, InputKeyResult};
 use crate::{centered_rect_with_size, Modal, ModalResult, TextInputHandler};
 
@@ -238,7 +238,7 @@ impl Modal for DbFilterModal {
             let vw = inner.width.saturating_sub(val_x - inner.x);
             let value_area = Rect::new(val_x, y, vw.min(28), 1);
             if r.hides_value() {
-                render_input_field(
+                render_input_field_scrolled(
                     buf,
                     value_area.x,
                     y,
@@ -248,6 +248,7 @@ impl Modal for DbFilterModal {
                     None,
                     val_focused,
                     theme,
+                    0,
                 );
             } else {
                 render_text_input(buf, value_area, &mut r.value, val_focused, theme);
