@@ -19,6 +19,7 @@ editor_close_conflict = "Conflict"
 editor_close_conflict_question = "File changed on disk and has local edits. What to do?"
 editor_close_external = "File Changed"
 editor_close_external_question = "File changed on disk. What to do?"
+## Suffix of an editor tab's title while its file changed on disk.
 editor_title_changed_on_disk = "changed on disk"
 editor_remote_changed_question = "The file changed on the server since it was opened or last saved. Overwrite it with your version?"
 editor_close_unsaved = "Close Editor"
@@ -57,6 +58,9 @@ connection_error_title = "Connection Error"
 vfs_reconnect = "Reconnect"
 vfs_open_local = "Open home (local)"
 vfs_close_panel = "Close panel"
+## SSH server key verification: the unknown-key question and the
+## refusals of a changed or revoked key. `host` is `host` or
+## `[host]:port`, the form `known_hosts` records.
 vfs_host_key_title = "Unknown Host Key"
 vfs_host_key_host = "Host"
 vfs_host_key_type = "Key type"
@@ -330,6 +334,8 @@ command_config_label_display_name = "Menu item:"
 command_config_label_mode = "Mode:"
 command_config_label_hotkey = "Hotkey:"
 command_config_project_checkbox = "Project command"
+## Where the command runs: checked is the project root, unchecked the
+## focused panel's folder.
 command_config_cwd_checkbox = "Run from the project folder"
 command_config_hotkey_invalid = "Invalid hotkey format"
 command_config_hotkey_conflict = "Hotkey is already in use"
@@ -415,6 +421,7 @@ settings_debugger_bad_args = "A quote is left open"
 settings_tab_logging = "Logging"
 settings_tab_vfs = "VFS"
 settings_tab_keybindings = "Keybindings"
+## Settings modal: the Agent tab label.
 settings_tab_agent = "AI"
 
 # Settings modal — keybindings subsections
@@ -427,10 +434,13 @@ settings_kb_git_log = "Git Log"
 settings_kb_terminal = "Terminal"
 settings_kb_database = "Database"
 settings_kb_viewer = "Viewer"
+## Settings modal: Agent tab field labels.
 settings_agent_provider = "Provider"
 settings_agent_base_url = "Base URL"
 settings_agent_model = "Model"
 settings_agent_api_key_env = "API key variable"
+## Settings modal: the connection's API key kept in the password vault,
+## its state and the dropdown's actions.
 settings_agent_api_key = "API key"
 settings_api_key_stored = "in the password vault"
 settings_api_key_not_stored = "not stored"
@@ -438,52 +448,91 @@ settings_api_key_enter = "Enter a key…"
 settings_api_key_replace = "Replace the key…"
 settings_api_key_remove = "Remove from the vault"
 settings_api_key_move_env = "Move the key from the variable field to the vault"
+## Settings modal: `api_key_env` holds a key rather than a name.
 settings_api_key_env_misuse = "a key, not a variable name: move it to the vault with the API key field"
 settings_agent_context_window = "Context window (fallback)"
+## Settings modal: the context window a CLI agent is limited to.
 settings_ai_connection_context_limit = "Context window limit"
 settings_agent_max_tokens = "Max tokens per turn"
 settings_agent_reasoning = "Reasoning level"
 settings_agent_autofold = "Fold blocks"
+## Settings modal: fold mode — reasoning and tool calls fold at once.
 settings_agent_fold_immediately = "Immediately"
+## Settings modal: fold mode — they fold once they finish.
 settings_agent_fold_on_finish = "When a block finishes"
+## Settings modal: fold mode — they never fold.
 settings_agent_fold_never = "Never"
+## Settings modal: the permission mode new agent sessions start in.
 settings_agent_permission_mode = "Permission mode for new sessions"
+## AI settings: the connection whose model reviews calls in `auto` mode
 settings_agent_auto_reviewer = "Default auto mode reviewer"
+## AI settings: the `auto` mode reviewer left to the session's model
 settings_agent_auto_reviewer_session = "the session's model"
+## AI settings: what a run stopped by a limit or an outage does.
 settings_agent_on_limit = "On a limit or outage"
 settings_agent_on_limit_ask = "Ask"
 settings_agent_on_limit_ask_else_wait = "Ask, else wait and try again"
 settings_agent_on_limit_wait = "Wait and try again"
 settings_agent_on_limit_stop = "Stop"
+## AI settings: how many messages agents pass one another without the
+## user, `ai.max_agent_messages`.
 settings_agent_max_agent_messages = "Messages between agents"
 settings_agent_bell_on_attention = "Bell when an agent waits for you"
 settings_agent_max_terminal_sessions = "Terminal sessions per agent"
 settings_agent_auto_reviewer_model = "Reviewer model"
 settings_agent_auto_reviewer_model_default = "the connection's model"
+## AI settings: where subagents run, `[ai.subagents]`, and the model of it
 settings_agent_subagents = "Default subagents"
 settings_agent_subagents_model = "Subagent model"
+## AI settings: the `/goal` judge's model, `[ai.goal_judge]`
 settings_agent_goal_judge = "Goal judge"
 settings_agent_goal_judge_model = "Goal judge model"
+## AI settings: the `/handoff` brief's model, `[ai.handoff]`
 settings_agent_handoff = "Handoff brief"
 settings_agent_handoff_model = "Handoff model"
+## Settings modal: the row that adds a connection.
 settings_ai_add_connection = "+ Add connection"
+## Settings modal: the action that deletes the open connection.
 settings_ai_delete_connection = "Delete connection"
+## Settings modal: the action that leaves a connection's page for the
+## list.
 settings_ai_connection_back = "Back to list"
+## Settings modal: the model choice that leaves the model to the
+## provider (its first listed; a CLI agent's own default).
 settings_ai_model_auto = "Auto — the provider's choice"
+## Settings modal: the reasoning level choice that leaves it to the CLI
+## agent.
 settings_ai_reasoning_auto = "Default — the agent's choice"
+## Settings modal: what a Claude Code connection runs differently.
 settings_ai_connection_hint_claude_code = "Claude Code serves the model through its own sign-in. termide gives it the system prompt and the tools and decides every permission; Claude Code's own settings, CLAUDE.md, tools and MCP servers are left out. The conversation loop stays Claude Code's: its own context compaction, no pause between steps, no prefill or generation timing."
+## Settings modal: what a Codex connection runs differently.
 settings_ai_connection_hint_codex = "Codex serves the model through its own sign-in and keeps its own system prompt and tools; termide maps the permission mode onto Codex's modes and decides what Codex asks. The conversation loop stays Codex's: its own context compaction, no pause between steps, no prefill or generation timing."
+## Settings modal: what a Gemini CLI connection runs differently.
 settings_ai_connection_hint_gemini_cli = "Gemini CLI serves the model through its own sign-in and keeps its own system prompt and tools; termide maps the permission mode onto Gemini CLI's modes and decides what Gemini CLI asks. The conversation loop stays Gemini CLI's: its own context compaction, no pause between steps, no prefill or generation timing."
+## Settings modal: the connection's name field.
 settings_ai_connection_name = "Name"
+## Settings modal: the switch that makes a connection the default, the
+## one new sessions start on.
 settings_ai_connection_default = "Use by default"
+## Settings modal: the connection the agents a connection's sessions
+## delegate to with `start_session` run on.
 settings_ai_connection_subagents = "Subagents"
+## Settings modal: subagents left on the connection itself.
 settings_ai_connection_subagents_own = "this connection"
+## Settings modal: the connection page's `auto` mode reviewer, which
+## stands in for the AI tab's default one.
 settings_ai_connection_reviewer = "Auto mode reviewer"
+## Settings modal: how many requests a connection serves at once.
 settings_ai_connection_max_requests = "Requests at once"
 settings_ai_connection_reasoning_budget = "Reasoning budget, tokens"
+## Settings modal: the switch that identifies termide to an endpoint that
+## files usage by the app that sent it.
 settings_ai_connection_attribution = "Identify as Termide"
+## Settings modal: a connection left without a name, or with another's.
 settings_ai_connection_name_taken = "Each connection needs a name of its own"
+## Settings modal: AI tab, web tools field labels.
 settings_web_backend = "Web backend"
+## AI menu: the row that shows or hides the agents' web browser window.
 menu_ai_show_browser = "Show browser window"
 menu_ai_hide_browser = "Hide browser window"
 settings_web_engine = "Search engine"
@@ -539,11 +588,17 @@ settings_lsp_auto_completion = "Auto completion"
 settings_lsp_completion_delay = "Completion delay (ms)"
 settings_lsp_hover_delay = "Hover delay (ms)"
 settings_lsp_add_server = "+ Add Server"
+## Settings modal: the action that deletes the open LSP server.
 settings_lsp_delete_server = "Delete server"
+## Settings modal: the LSP server page's language field, its key.
 settings_lsp_server_language = "Language"
+## Settings modal: the command that starts the LSP server.
 settings_lsp_server_command = "Command"
+## Settings modal: the LSP server's arguments, typed comma-separated.
 settings_lsp_server_args = "Arguments (comma-separated)"
+## Settings modal: the files that mark a project root, comma-separated.
 settings_lsp_server_root_markers = "Root markers (comma-separated)"
+## Settings modal: an LSP server left without a language, or with another's.
 settings_lsp_server_language_taken = "Each server needs a language of its own"
 
 # Settings modal — Logging fields
@@ -560,85 +615,148 @@ settings_kb_hint_capturing_replace = "Press a key to replace  Esc=cancel"
 tools_diagnostics = "Diagnostics"
 tools_operations = "Operations"
 tools_outline = "Outline"
+## Tools menu: coding agent panel
 tools_agent = "Agent"
+## Agent panel title prefix
 panel_agent = "Agent"
+## Agent panel context menu: rename the conversation
 agent_rename = "Rename session"
 agent_delete_session = "Delete session"
+## The `[≡]` menu's Fork session entry (also `F5` and `/fork`).
 agent_fork_session = "Fork session"
+## Prompt shown when renaming an agent conversation
 agent_rename_prompt = "Session name"
+## Agent panel context menu: open an earlier session
 agent_resume = "Open session"
+## Status message when the project has no saved agent sessions
 agent_no_sessions = "No saved agent sessions for this project yet"
+## Status message when the agent panel has no model configured
 agent_not_configured = "No AI connection: add one in Settings → AI"
+## Agent panel: open the model picker
 agent_change_model = "Change model…"
+## Agent panel: open the permission-mode picker
 agent_change_mode = "Permission mode"
 agent_change_reasoning = "Reasoning level"
 agent_change_option = "Agent setting"
+## Prompt asking for a model id by hand
 agent_model_prompt = "Model id"
+## Model picker: last entry, type an id instead
 agent_model_other = "Enter a model id…"
+## Status message while the model list is fetched
 agent_models_loading = "Fetching the model list…"
+## Permission-mode picker: ask
 agent_mode_ask = "ask — ask about everything, configured allows aside"
+## Permission-mode picker: plan (read only and the web, plan first)
 agent_mode_plan = "plan — read and browse the web, propose a plan first"
+## Permission-mode picker: edit
 agent_mode_edit = "edit — edit files and browse without asking, commands ask"
+## Permission-mode picker: configured
 agent_mode_configured = "configured — follow the configured rules, ask about the rest"
+## Permission-mode picker: auto (a reviewer model decides)
 agent_mode_auto = "auto — a reviewer model decides what the rules leave open"
+## Permission-mode picker: all
 agent_mode_all = "all — allow everything not refused by a rule"
+## Transcript: who decided a tool call (rules denied)
 agent_perm_note_rules_denied = "refused by the permission rules"
+## Transcript: who decided a tool call (plan)
 agent_perm_note_plan = "refused in plan mode"
+## Transcript: who decided a tool call (hook allowed)
 agent_perm_note_hook_allowed = "approved by a hook"
+## Transcript: who decided a tool call (hook denied)
 agent_perm_note_hook_denied = "blocked by a hook"
+## Transcript: who decided a tool call (unattended)
 agent_perm_note_unattended = "refused: no one to ask"
+## Transcript: who decided a tool call (user once)
 agent_perm_note_user_once = "you allowed it once"
 agent_perm_note_user_ran = "you ran it yourself"
+## Transcript: who decided a tool call (user session)
 agent_perm_note_user_session = "you allowed it for this session"
+## Transcript: who decided a tool call (user project)
 agent_perm_note_user_project = "you allowed it always in this project"
+## Transcript: who decided a tool call (user global)
 agent_perm_note_user_global = "you allowed it always everywhere"
+## Transcript: who decided a tool call (user denied)
 agent_perm_note_user_denied = "you denied it"
+## Transcript: who decided a tool call (user denied session)
 agent_perm_note_user_denied_session = "you denied it for this session"
+## Agent panel context menu and `/usage`: the session-info modal title
 agent_session_info = "Session info"
+## Buttons under the view of a delegate shown over the layout.
 agent_view_dock = "In a panel"
 agent_view_take_over = "Take over"
 agent_view_stop = "Stop"
 # Agent panel — permission card
+## Permission answer: allow this one call
 agent_perm_allow_once = "Allow once"
+## Permission answer: allow it for the rest of the session
 agent_perm_allow_session = "Allow for this session"
+## Permission answer: allow it always (a rule is saved)
 agent_perm_allow_always = "Allow always in this project"
+## Permission card: allow always, recorded in the global configuration.
 agent_perm_allow_always_global = "Allow always everywhere"
+## Permission answer: refuse this call
 agent_perm_deny = "Deny"
+## Permission card: deny for the rest of this session.
 agent_perm_deny_session = "Deny for this session"
+## Permission card, second step: title of the list of how far a
+## lasting rule reaches.
 agent_perm_scope_title = "What the rule covers"
+## Permission card, second step: what `./**` stands for.
 agent_perm_scope_project = "the whole project"
+## Permission card: a part of a command answered for this call only,
+## since no rule can stand for it.
 agent_perm_part_once = "this time only"
+## Permission card: refuse and give the agent a reason
 agent_perm_deny_reason = "Deny and tell the agent why"
+## Permission card: cancel and stop the run
 agent_perm_stop = "Stop the run"
 # Agent panel — the model's question card
+## Question card title: the agent asks the user something
 agent_question_title = "Agent asks"
+## Question card: the row for an answer typed by the user
 agent_question_own_answer = "Type your own answer"
+## Question card: decline to answer and stop the run
 agent_question_decline = "Decline and stop the run"
+## Question card: confirm the choices of a multi-select question
 agent_question_submit = "Submit"
 # Agent panel — undo card
+## Undo card: confirm restoring the files and rewinding
 agent_undo_restore = "Restore the files and rewind the conversation"
+## Undo card: cancel, keeping everything
 agent_undo_keep = "Keep everything"
 agent_rewind_conversation_only = "Rewind the conversation only"
 agent_rewind_files_only = "Restore the files only"
 # Agent panel — rollback picker
 # Agent panel — plan-mode card
+## The plan card's question when the plan is ready
 agent_plan_carry_title = "Plan mode: carry the plan out?"
+## Plan card: carry it out, accepting edits
 agent_plan_accept_edits = "Yes, accepting edits"
+## Plan card: cancel and keep planning
 agent_plan_keep = "Keep planning"
 # Agent panel — handoff card
+## The handoff card's title once the brief is ready
 agent_handoff_ready_title = "Handoff brief ready"
+## Handoff card: save the brief to HANDOFF.md and stop
 agent_handoff_save = "Save to HANDOFF.md and stop"
+## Handoff card: start a new session from the brief
 agent_handoff_new_session = "Start a new session from it"
+## Handoff card: dismiss without saving
 agent_handoff_dismiss = "Dismiss"
 # Agent panel — project command card
+## Command card: run this one time
 agent_cmd_run_once = "Run once"
+## Command card: run for the rest of the session
 agent_cmd_run_session = "Run for this session"
+## Command card: run always (a rule is saved)
 agent_cmd_run_always = "Run always"
+## Command card: do not run
 agent_cmd_dont_run = "Don't run"
 # Agent panel — /-command completion descriptions
 agent_cmd_desc_compact = "Summarise the older part of the session now"
 agent_cmd_desc_undo = "Undo the last request: restore its files, rewind the session"
 agent_cmd_desc_changes = "Review the agent's changes in the diff panel"
+## Agent panel menu: open the review of the agent's changes
 agent_review_changes = "Review changes"
 agent_cmd_desc_new = "Start a fresh session, keeping the current one"
 agent_cmd_desc_fork = "Copy this session and continue in a new panel"
@@ -684,43 +802,71 @@ agent_unfinished_drop = "Drop it"
 agent_unfinished_later = "Decide later"
 agent_unfinished_back_to_back = "back to back"
 agent_run_cut_off = "cut off"
+## Agent transcript: what an answer the user stopped shows in place of
+## an error.
 agent_run_cancelled = "cancelled"
 agent_close_confirm_working = "The agent is still working (a run, /goal or /loop). Closing interrupts it; when the session is opened again, termide asks whether to carry it on."
 agent_notice_loop_stopped = "loop stopped"
+## The panel's agent stopped the loop through its `jobs` tool.
 agent_notice_loop_stopped_by_agent = "the agent stopped the loop"
+## A judge checks whether the loop's stop condition (`until:`) is met.
 agent_notice_loop_checking = "checking whether the loop's condition is met…"
+## The judge found the loop's stop condition met: the loop ends.
 agent_notice_loop_met = "loop's condition met; loop ended"
+## The judge found the loop's stop condition out of reach: the loop ends.
 agent_notice_loop_unreachable = "loop's condition cannot be met; loop ended"
 agent_notice_loop_usage = "usage: /loop [interval] <prompt> [until: <condition>]"
 agent_notice_goal_stopped = "goal stopped"
 agent_notice_goal_usage = "usage: /goal <what to achieve>"
 agent_notice_goal_working = "heading for the goal"
+## Agent panel state strip: the label of a message queued for the next turn.
 agent_state_queued = "queued"
+## Agent panel state strip: the label of a message the running turn of
+## an external agent already holds, logged once the turn takes it in.
 agent_state_sent = "sent"
+## Agent panel state strip: the label of a pause asked for, not reached yet.
 agent_strip_pause = "Pausing"
+## Agent panel state strip: when a pause asked for takes effect.
 agent_strip_after_step = "after the current step"
+## Agent panel state strip: a delegated task held at the panel's pause.
 agent_strip_paused = "paused"
+## Agent panel state strip: an agent's terminal session.
 agent_strip_terminal = "Terminal"
+## Agent panel state strip: a terminal running nothing.
 agent_strip_idle = "idle"
+## Agent panel state strip: the title of the agent's checklist, on the
+## strip's top rule.
 agent_strip_checklist = "Checklist"
+## Agent panel state strip: a terminal whose shell has exited.
 agent_strip_ended = "ended"
+## Nowhere to return a carried-on delegate's answer: no panel holds the
+## session that delegated it.
 agent_notice_no_parent_panel = "Nowhere to return this answer: no panel here holds the session that delegated it."
+## The question put to the user once the agents have passed
+## `ai.max_agent_messages` messages to one another without them: its
+## header, its choices and what they mean.
 agent_hop_limit_header = "Agents"
 agent_hop_limit_allow_description = "Counts as your message: the count starts again."
 agent_hop_limit_stop = "Stop here"
 agent_hop_limit_stop_description = "The agent finishes what it can and tells you where things stand."
+## Agent panel state strip: a goal's judge deciding whether it is reached.
 agent_strip_checking = "checking"
 agent_notice_goal_checking = "checking whether the goal is reached…"
 agent_notice_handoff_preparing = "preparing a handoff brief…"
 agent_notice_stopping = "stopping…"
+## Agent panel: an external agent stopped before its first reply was
+## started anew, so it cannot go on with the cancelled request.
 agent_notice_restarted_after_stop = "agent restarted: stopped before its first reply, it could have gone on with the cancelled request in the background"
 agent_notice_goal_stopped_failed = "goal stopped after a failed turn"
+## Agent panel: a reply ran to the output limit with nothing usable,
+## the model asked again / the run stopped after a second one.
 agent_notice_empty_cut_off_retry = "the reply ran to the output limit with nothing usable; the model is asked for a smaller step"
 agent_notice_empty_cut_off_stopped = "the reply ran to the output limit with nothing usable again and was stopped. Tell the model how to proceed."
 agent_notice_malformed_call_retry = "the server could not parse a tool call; none of the reply's calls ran and the model is asked to write it again"
 agent_notice_reasoning_budget_retry = "the reasoning ran past its budget; the model is asked again without reasoning"
 agent_notice_reasoning_budget_stopped = "the reasoning ran past its budget again and was stopped. Tell the model how to proceed."
 agent_notice_compacting = "compacting the conversation…"
+## Agent panel: the title of the card after a failed run, by kind.
 agent_failure_transient = "Cannot reach the model"
 agent_failure_rate_limited = "Rate limit reached"
 agent_failure_quota = "Usage limit reached"
@@ -730,25 +876,33 @@ agent_failure_context = "The context is full"
 agent_failure_agent_died = "The agent stopped"
 agent_failure_unknown = "The request failed"
 agent_failure_retry_now = "Try again now"
+## Agent failure card: pick another connection and try again there.
 agent_failure_other_connection = "Another connection…"
 agent_failure_keep_trying = "Keep trying until it goes through"
 agent_failure_restart = "Restart the agent and try again"
 agent_failure_compact = "Compact the context and try again"
 agent_failure_stop = "Stop"
 agent_failure_auth_hint = "Sign in to the agent's account, then try again."
+## Sign-in card of the built-in loop: the endpoint refused the API key.
 agent_failure_auth_key_hint = "Check the connection's API key in the settings, or its variable, then try again."
+## A delegated task stopped by a limit that passes: it waits, it does not
+## answer. The state strip's label for one.
 agent_parked_strip = "Parked at a limit"
+## The card asking what to do with a delegated task parked at a limit.
 agent_parked_title = "Delegated task parked at a limit"
 agent_parked_give_up = "Give up the task"
+## Leaving a parked delegate's card: it waits out its limit as asked.
 agent_parked_keep_waiting = "Keep waiting"
 agent_notice_agent_restarting = "the agent stopped; restarting it to try again"
 agent_notice_retrying = "trying the request again…"
+## A failure card left unanswered until its time (`on_limit = "ask_else_wait"`).
 agent_notice_unanswered_retry = "no answer came in time: the card is closed"
 agent_notice_retry_cancelled = "no longer waiting to try again"
 agent_notice_no_model_choices = "this agent offers no model choices"
 agent_notice_plan_no_request = "system/plan.md names no request: tell the agent to go ahead yourself"
 agent_notice_nothing_to_open = "nothing to open yet"
 agent_notice_nothing_to_undo = "nothing to undo: the last request changed no files"
+## Why `/fork` did nothing: the panel has no session log.
 agent_notice_fork_no_session = "nothing to fork: this panel has no session log"
 agent_notice_nothing_to_rollback = "nothing to rewind to"
 agent_notice_rewound = "conversation rewound"
@@ -760,14 +914,17 @@ agent_notice_bang_dropped = "the command was dropped"
 agent_notice_bang_failed = "the command failed"
 agent_notice_bang_done = "the command finished"
 agent_notice_bang_stopped = "the command was stopped"
+## The card a `suggest_command` offer shows, and its rows.
 agent_suggest_title = "Run this command?"
 agent_suggest_by_agent = "offered by the agent — it does not run unless you pick Run"
 agent_suggest_run = "Run"
 agent_suggest_edit = "Edit first"
 agent_suggest_copy = "Copy"
 agent_suggest_dismiss = "Don't run"
+## Why the card withholds `[Run]`: plan mode, or one of the user's rules.
 agent_suggest_denied_plan = "Run is withheld: plan mode runs nothing that could change something"
 agent_suggest_denied_rule = "Run is withheld: one of your rules denies this command"
+## The card a `suggest_goal` or `suggest_loop` offer shows, and its rows.
 agent_suggest_goal_title = "Start this goal?"
 agent_suggest_loop_title = "Start this loop?"
 agent_suggest_start_by_agent = "offered by the agent — it does not start unless you pick Start"
@@ -776,81 +933,181 @@ agent_suggest_dont_start = "Don't start"
 agent_suggest_loop_back_to_back = "runs again as soon as each run ends"
 agent_notice_clipboard_failed = "could not copy to the clipboard"
 agent_notice_goal_reached = "goal reached"
+## The other termide let the panel's session go, and it is taken up.
 agent_notice_session_released = "the other termide let this session go: it is taken up here"
 agent_notice_goal_impossible = "goal cannot be reached"
 agent_notice_looping = "looping — /loop stop to end"
 agent_autorun_loop = "repeating"
+## Agent panel: open the agent picker
 agent_change_agent = "Change agent…"
+## Agent panel: open the prompt-template picker
 agent_prompts = "Insert prompt…"
+## Status message when no prompt templates exist
 agent_no_prompts = "No prompt templates: add prompts/<name>.md to the ai directory"
+## Agent transcript: the action word after a reasoning block's `@`.
 agent_thinking = "Thinking"
+## Unit suffix for seconds in a duration (see [`duration`]), e.g. `s`.
 time_unit_secs = "s"
+## Unit suffix for minutes in a duration, e.g. `m`.
 time_unit_mins = "m"
+## Unit suffix for hours in a duration, e.g. `h`.
 time_unit_hours = "h"
+## Unit suffix for days in a duration, e.g. `d`.
 time_unit_days = "d"
+## Agent transcript: tokens-per-second unit in a block's meta line.
 agent_unit_tok_per_sec = "tok/s"
+## Agent transcript: the action verb after a shell call's `$`.
 agent_tool_shell = "Running"
+## Agent connection picker: its title.
 agent_pick_connection = "Connection"
+## Agent card asking when a connection that restarts the session
+## takes over a run in flight: its choices.
 agent_connection_after_run = "After the current task"
 agent_connection_stop_run = "Stop the task and switch now"
+## Agent delete confirmation: how an unnamed session is named in it.
 agent_delete_this_session = "this session"
+## Fork confirmation: how an unnamed session is named in it.
 agent_fork_this_session = "this session"
+## Agent notice: switching to or from a CLI agent is refused mid-session.
+## Agent notice: a request waits for the provider's model list, the
+## model being left to it.
 agent_notice_model_pending = "The model is left to the provider and its list has not arrived; pick one with the Model chip"
+## Agent live footer: the request waits for a free slot of its
+## connection, first in line.
 agent_queued = "waiting for a free slot"
+## Agent toolset checklist: its title.
 agent_toolset_title = "Tools, skills and MCP"
+## Agent toolset checklist: the hint under the title.
 agent_toolset_prompt = "Off before the first request: kept out of the context. Later: refused until the next compaction."
 agent_toolset_buttons_hint = "On a server's heading: r reconnects it, l signs in or out."
+## Agent toolset checklist: the group of built-in tools.
 agent_toolset_builtin = "Built-in"
+## Agent toolset checklist: the group of skills.
 agent_toolset_skills = "Skills"
+## Agent toolset checklist: an item switched off but still in the
+## model's context, so refused.
 agent_toolset_note_refused = "refused; leaves the context at the next compaction"
+## Agent toolset checklist: an item out of the context, which cannot be
+## switched back on in this session.
 agent_toolset_note_new_session = "out of the context; back in a new session"
+## Agent toolset checklist: an item out of the context switched back on,
+## which returns where the prompt cache is lost anyway.
 agent_toolset_note_returning = "out of the context; back at the next compaction or switch"
+## Agent transcript: the action verb for a `read` tool call.
 agent_tool_read = "Reading"
+## Agent transcript: the action verb for a `write` tool call.
 agent_tool_write = "Writing"
+## Agent transcript: the action verb for an `edit` tool call.
 agent_tool_edit = "Editing"
+## Agent transcript: the note under an edit whose text matched only
+## once whitespace differences were ignored.
 agent_edit_loose_match = "Matched ignoring whitespace differences"
+## Agent transcript: the action verb for a `fetch` tool call.
 agent_tool_fetch = "Fetching"
+## Agent transcript: the action verb for a `web_search` tool call.
 agent_tool_web_search = "Searching"
 agent_tool_recall = "Recalling"
+## Agent transcript: the action words for a `skill` tool call.
 agent_tool_skill = "Using skill"
+## Agent transcript: the action words for a `start_session` call that
+## starts a fresh agent (a subagent), or for a legacy `task` call.
 agent_tool_start_session = "Delegating to"
+## Agent transcript: the action words for a `checklist` call, before how
+## far the list stands and its step at hand.
 agent_tool_checklist = "Updating the checklist"
+## Agent transcript: the action words for a `jobs` call listing what the
+## agent set going.
 agent_tool_jobs = "Listing background work"
+## Agent transcript: the action words for a `jobs` call stopping one of
+## them, before its id.
 agent_tool_jobs_stop = "Stopping"
+## Agent transcript: the action words for a `start_session` call with
+## `context` `fork` (or a legacy `fork` call), before the first line of
+## the part of the work it hands over.
 agent_tool_start_session_fork = "Forking"
+## Agent transcript: the action words for a `terminals` call listing the
+## session's terminals.
 agent_tool_terminals = "Terminals"
+## Agent transcript: the action words for a `terminals` call reading one,
+## before its name.
 agent_tool_terminals_read = "Reading"
+## Agent transcript: the action words for a `terminals` call typing into
+## one, before its name and what was typed.
 agent_tool_terminals_send = "Typing into"
+## Agent transcript: the action words for a `terminals` call looking at
+## one's screen, before its name.
 agent_tool_terminals_screen = "Screen of"
+## Agent transcript: the action words for a `terminals` call sending one
+## Ctrl+C, before its name.
 agent_tool_terminals_interrupt = "Interrupting"
+## Agent transcript: the action words for a `terminals` call closing one,
+## before its name.
 agent_tool_terminals_close = "Closing"
+## Agent transcript: the action words for an MCP server's tool call.
 agent_tool_mcp = "Using MCP"
+## Agent transcript: the action words for a `question` call.
 agent_tool_question = "Asking"
+## Agent transcript: the action words for a `suggest_command` call.
 agent_tool_suggest = "Suggesting"
 agent_tool_suggest_goal = "Suggesting a goal"
 agent_tool_suggest_loop = "Suggesting a loop"
+## Agent transcript: the action words for a `send_message` call, before
+## the panel number.
 agent_tool_send_message = "Writing to session"
+## Agent transcript: the action words for a `sessions` call.
 agent_tool_sessions = "Listing agent sessions"
+## Agent transcript: the action words for a `send_message` question,
+## before the panel number.
 agent_tool_send_question = "Asking session"
+## Agent transcript: the action words for a `send_message` reply, before
+## the panel number.
 agent_tool_send_reply = "Replying to session"
+## Agent transcript: the action words for a `send_message` note, before
+## the panel number.
 agent_tool_send_info = "Telling session"
+## Agent transcript: the action words for a `debug` call starting a
+## session, before the command or file.
 agent_tool_debug_start = "Debugging"
+## Agent transcript: `debug` setting a breakpoint, before `file:line`.
 agent_tool_debug_set_breakpoint = "Setting breakpoint"
+## Agent transcript: `debug` removing a breakpoint, before `file:line`.
 agent_tool_debug_clear_breakpoint = "Clearing breakpoint"
+## Agent transcript: `debug` resuming the stopped program.
 agent_tool_debug_continue = "Resuming"
+## Agent transcript: `debug` stepping over the current line.
 agent_tool_debug_step_over = "Stepping over"
+## Agent transcript: `debug` stepping into a call.
 agent_tool_debug_step_in = "Stepping into"
+## Agent transcript: `debug` stepping out of the current function.
 agent_tool_debug_step_out = "Stepping out"
+## Agent transcript: `debug` pausing the running program.
 agent_tool_debug_pause = "Pausing"
+## Agent transcript: `debug` ending the session.
 agent_tool_debug_stop = "Stopping debugging"
+## Agent transcript: `debug` evaluating an expression, before it.
 agent_tool_debug_evaluate = "Evaluating"
+## Agent transcript: `debug` selecting a stack frame, before its index.
 agent_tool_debug_frame = "Selecting frame"
+## Agent transcript: `debug` reading the session as it stands.
 agent_tool_debug_state = "Checking debugger"
+## Agent transcript: the action words for another agent's answer, before
+## its name.
 agent_peer_reply = "Receiving reply from"
+## Agent transcript: the action words for another agent's question,
+## before its name.
 agent_peer_question = "Receiving question from"
+## Agent transcript: the action words for another agent's note, before
+## its name.
 agent_peer_info = "Receiving note from"
+## Agent transcript: the action words for a task another agent gives,
+## before its name.
 agent_peer_task = "Taking task from"
+## Agent transcript: the action words for the part of the work a fork
+## takes over from the session it was copied from, before its name.
 agent_peer_fork = "Taking over from"
+## Agent notices: what defines a `/name` — a built-in command, a prompt
+## template, a command script, a skill — as the object of "runs" and
+## "hides".
 agent_slash_kind_builtin = "built-in command"
 agent_slash_kind_template = "template"
 agent_slash_kind_script = "script"
@@ -924,11 +1181,16 @@ status_config_saved = "Config saved and applied"
 status_file_reloaded = "File reloaded from disk"
 modal_confirm_title = "Confirm"
 modal_error_title = "Error"
+## Status shown when a command would change a browsed archive.
 fm_archive_read_only = "Archives are read-only"
+## "Cut works only for local files" — why `Ctrl+X` refuses a remote or
+## in-archive panel. A cut that cannot move anything must say so rather
+## than paste a copy in silence.
 fm_cut_local_only = "Cut works only for local files"
 help_desc_pack = "Pack into an archive"
 op_type_pack = "Pack"
 modal_pack_title = "Pack"
+## Shown when packing is asked for in a remote or archive panel.
 fm_pack_local_only = "Only local files can be packed"
 help_desc_unpack = "Unpack an archive"
 help_desc_select_group = "Select by mask"
@@ -940,8 +1202,11 @@ modal_unpack_title = "Unpack"
 modal_select_group_title = "Select"
 modal_unselect_group_title = "Unselect"
 fm_select_mask_prompt = "Mask (e.g. *.rs *.md; a trailing / matches directories):"
+## Shown when unpacking is asked for in a remote or archive panel.
 fm_unpack_local_only = "Only local archives can be unpacked"
+## Shown when a file search is asked for in a remote or archive panel.
 fm_search_local_only = "Search works only in local folders"
+## Shown when unpacking finds no archive to work on.
 fm_unpack_no_archive = "No archive under the cursor or in the selection"
 op_error_password_required = "the archive is encrypted and no password was given"
 op_error_wrong_password = "wrong password"
@@ -950,9 +1215,13 @@ op_error_permission_denied = "permission denied"
 op_error_not_found = "not found"
 op_error_already_exists = "already exists"
 op_error_archive = "the archive is damaged or in an unsupported format"
+## Mark of a recent destination among the roots of a path field's tree.
 path_field_recent = "recent"
+## Mark of a drive or mount point among the roots of a path field's tree.
 path_field_mount = "drive"
+## Label of the pack modal's archive format row.
 pack_format_label = "Format"
+## Label of the pack modal's compression level row.
 pack_compression_label = "Compression"
 pack_level_store = "None"
 pack_level_fast = "Fast"
@@ -1035,6 +1304,7 @@ status_dir = "Dir:"
 status_file = "File:"
 status_mod = "Mod:"
 status_owner = "Owner:"
+## Status-bar label for the entry's size, e.g. "Size:".
 status_size = "Size:"
 status_plain_text = "Plain Text"
 status_selected = "Selected:"
@@ -1067,6 +1337,7 @@ git_diff_staged_marker = "staged"
 git_diff_stale = "The diff changed meanwhile: look again"
 git_diff_nothing_chosen = "No change in the selected lines"
 git_diff_nothing_to_undo = "No discard to undo"
+## Agent review: the mark of a file both the user and the agent edited
 git_diff_edited_by_both = "edited by you too"
 git_diff_reject_all_confirm = "Reject every change of the agent's that waits for review? Files you edited too stay as they are."
 git_no_repo = "No repo"
@@ -1101,6 +1372,7 @@ git_unstage_all_btn = "Unstage all"
 git_unstaged_header = "Unstaged"
 git_revert_all_btn = "Revert all"
 git_log_btn = "Log"
+## Git log: the row under the last commit read while more are loading
 git_log_loading = "Loading commits…"
 git_checkout_btn = "Checkout"
 git_revert_all_confirm = "This will discard ALL uncommitted changes. Are you sure?"
@@ -1233,10 +1505,13 @@ agent_banner_tools = "tools"
 agent_banner_cwd = "cwd"
 agent_cwd_title = "Agent working directory"
 agent_banner_sessions = "sessions"
+## The prompt box's border title while it searches the banner's sessions.
 agent_session_search_title = "Search sessions"
 agent_session_search_placeholder = "Session title; Esc returns to the prompt"
+## The banner's list when the session search matches nothing.
 agent_session_search_empty = "No session matches"
 agent_project_command = "project command"
+## A skill kept to the user (`disable-model-invocation`), with no description.
 agent_user_skill = "manual only"
 agent_hint_loop = "[interval] <prompt>"
 agent_hint_goal = "<what to achieve>"
@@ -1253,6 +1528,7 @@ settings_header_search = "Search"
 settings_header_general = "General"
 settings_header_timing = "Timing"
 settings_header_servers = "Servers"
+## Settings modal: the heading of an LSP server's page.
 settings_header_server = "Server"
 settings_header_model = "Model"
 settings_header_permissions = "Permissions"
@@ -1280,7 +1556,9 @@ plugins_state_gave_up = "stopped after crashing"
 plugins_state_off = "off in this project"
 plugins_none = "No plugins are installed"
 command_report_no_output = "(no output)"
+## The card asking to carry on the delegated tasks a panel left behind.
 agent_unfinished_delegates_title = "The panel closed with delegated tasks unfinished. Carry them on?"
+## The state strip: a delegated task left unfinished when termide closed.
 agent_strip_left_unfinished = "left unfinished"
 menu_ai_usage = "Usage…"
 usage_title = "Agent usage"
@@ -1344,6 +1622,7 @@ find_bar_replace_all = "Replace all"
 find_bar_prev = "◄ Prev"
 find_bar_next = "Next ►"
 find_bar_select_all = "Select all"
+## Find bar: the toggle that searches changed files' paths too (git log)
 find_bar_files = "files"
 rename_pattern_new_name = "New name: "
 rename_pattern_title = "Pattern"
@@ -1426,11 +1705,14 @@ p4_status_not_in_depot = "not in depot"
 p4_status_locked = "locked"
 
 [formats]
+## `reload` and `save_as` are the keys bound to those editor actions.
 editor_modified_on_disk_fmt = "File was modified on disk. Reload ({reload}) to load the disk version and discard your changes, or Save As ({save_as}) to write to a different file."
 command_run_label_fmt = "Run command: {name}"
 projects_delete_fmt = "{path}\nIts layout, unsaved buffers and permissions are deleted; its files stay."
 projects_transfer_exists_fmt = "{path} already exists"
+## Save As onto an existing file: asks whether to replace it.
 save_as_replace_fmt = "{path} already exists. Replace it?"
+## A batch item bound for a server whose local name is not UTF-8.
 op_name_not_utf8_fmt = "{path}: a name that is not UTF-8 cannot be sent to a server"
 projects_move_nested_open_fmt = "{path} is open inside it: close it first"
 project_moved_to_fmt = "Project moved to {path}"
@@ -1458,16 +1740,21 @@ editor_file_opened = "File '{filename}' opened"
 editor_search_match_info = "{current} of {total}"
 git_commit_title = "Commit {count} files to {repo} ({branch})"
 git_init_success = "Initialized repository in {path}"
+## Agent transcript: hidden lines above a folded tool's tail preview.
 agent_more_lines_above = "… {count} more lines above"
+## Agent transcript: hidden lines below a folded message/output preview.
 agent_more_lines = "… {count} more lines"
+## Agent panel state strip: queued messages beyond the ones shown.
 agent_state_queued_more = "… {count} more queued"
 file_info_git_ahead = "{count} commits to push"
 file_info_git_behind = "{count} commits to pull"
 file_info_git_uncommitted = "{count} uncommitted changes"
+## Immediate (non-recursive) child count of a directory, e.g. "42 items".
 file_info_items = "{count} items"
 file_info_title_directory = "Directory info '{name}'"
 file_info_title_file = "File info '{name}'"
 file_info_title_symlink = "Symlink info '{name}'"
+## Why a directory cannot be copied or moved into its own subtree.
 fm_copy_into_itself = "Cannot copy or move '{name}' into itself"
 fm_paste_confirm = "Copy {count} file{plural} to:\n{dest}\n{names}"
 fm_paste_move_confirm = "Move {count} file{plural} to:\n{dest}\n{names}"
@@ -1487,10 +1774,14 @@ fm_pack_unknown_format = "'{name}' is not an archive name. Use .zip, .tar, .tar.
 fm_pack_exists = "'{name}' already exists"
 fm_unpack_prompt = "Unpack '{name}' to:"
 fm_unpack_prompt_multiple = "Unpack {count} archives, each into its own directory, under:"
+## Confirms unpacking into a directory that already holds files.
 fm_unpack_not_empty = "'{dir}' is not empty: files with the same names will be replaced. Unpack anyway?"
+## Operations panel: an unpack failed; `error` is already localized.
 op_unpack_failed = "Could not unpack '{name}': {error}"
+## Operations panel: a pack failed; `error` is already localized.
 op_pack_failed = "Could not pack '{name}': {error}"
 fm_archive_password_prompt = "Password for '{name}':"
+## Re-asks after the archive rejected the password.
 fm_archive_password_wrong = "Wrong password for '{name}'. Try again:"
 vfs_host_key_unknown = "The authenticity of {host} cannot be established. Accept the key only if you know it is the server's."
 vfs_host_key_changed = "The key of {host} does not match the one recorded in {location}. Someone may be intercepting the connection, or the server's key was replaced. If the change is expected, remove the old key (ssh-keygen -R '{host}') and connect again."
@@ -1501,9 +1792,12 @@ vault_password_prompt = "Password for {target}:"
 vault_stored_refused = "The stored password for {target} was refused. Enter the current one:"
 vault_password_refused = "The password for {target} was refused. Try again:"
 vault_error = "Password vault: {error}"
+## A renamed connection's API key could not follow it: the vault was
+## not unlocked.
 vault_api_key_not_moved = "The API key of {to} stays in the vault under {from}: the vault stayed locked"
 git_username_prompt = "User name for {target}:"
 status_vfs_connecting = "Connecting to {host}..."
+## Status while an archive's table of contents is read.
 status_vfs_opening = "Opening {name}..."
 status_item_count = "{count} {element}"
 status_error_open_file = "Error opening '{name}': {error}"
@@ -1535,6 +1829,8 @@ diagnostics_title_fmt = "Diagnostics ({errors} errors, {warnings} warnings)"
 git_action_error_fmt = "{action} error: {error}"
 git_action_files_fmt = "{action} {count} file{plural}"
 git_checkout_error_fmt = "Checkout error: {error}"
+## A branch checked out nowhere: how far it is from `base`, the branch
+## checked out in the main copy.
 git_branch_not_checked_out_fmt = "Branch is not checked out · {ahead} ahead, {behind} behind {base}"
 git_commit_info_title = "Commit {hash}"
 git_diff_title_commit_fmt = "Git Diff: {repo} - {branch} @ {hash} ({files})"
@@ -1550,7 +1846,9 @@ editor_unstage_failed_fmt = "Cannot unstage: {error}"
 editor_revert_failed_fmt = "Cannot revert: {error}"
 git_init_failed_fmt = "Init failed: {error}"
 git_log_title_fmt = "Git Log: {repo} - {branch}"
+## Git log find bar: the commits a finished search found
 git_log_search_found_fmt = "{found} found"
+## Git log find bar: a search under way, how far it got in the history
 git_log_search_progress_fmt = "{found} found · {scanned} of {total} searched"
 git_switched_to_fmt = "Switched to {branch}"
 image_error_fmt = "Failed to load image: {error}"
@@ -1558,31 +1856,56 @@ image_error_fmt = "Failed to load image: {error}"
 lsp_rename_result_fmt = "Renamed in {count} file{plural}"
 
 # Database viewer
+## The permission card's title: what the agent wants to run (`{tool}`)
 agent_permission_run_fmt = "Agent wants to run {tool}"
+## The delete-session card's question (`{label}` is the session)
 agent_delete_confirm_fmt = "Delete {label}? This cannot be undone."
+## The card under a write of an HTML, Markdown or Mermaid file
+## (`{kind}` is the viewer: `HTML`, `Markdown`, `Mermaid`)
 agent_open_artifact_fmt = "Open in {kind}"
+## The fork-session card's question (`{label}` is the session)
 agent_fork_confirm_fmt = "Fork {label} into a new panel? This one keeps working."
+## The undo card's question (`{changed}` names the changed files)
 agent_undo_confirm_fmt = "Undo the last request? It changed {changed}"
+## The undo card's summary of several changed files (`{count}`, `{files}`)
 agent_undo_changed_files_fmt = "{count} files: {files}"
+## The question itself (`{count}`: the messages passed)
 agent_hop_limit_question_fmt = "The agents have used up their messages without you ({count}). Let them go on?"
+## The choice that allows `{count}` more
 agent_hop_limit_allow_fmt = "Allow {count} more"
+## The card's question before running a project command (`{name}`, `{path}`)
 agent_command_run_title_fmt = "Run the project command /{name} ({path})?"
 agent_notice_cannot_continue_fmt = "cannot continue: {error}"
 agent_failure_wait_until_fmt = "Wait until {time} and try again"
 agent_failure_resets_fmt = "Resets at {time} (in {left})."
+## The reset time has gone by while the card stood open.
 agent_failure_reset_passed_fmt = "The reset was at {time}; it has passed."
+## What the delegating agent is told when a parked task is given up.
 agent_parked_given_up_fmt = "{agent}'s task was given up at its limit and did not finish."
+## Failure card under `on_limit = "ask_else_wait"`: when it retries unanswered.
 agent_failure_auto_retry_fmt = "No answer by then: trying again at {time} (in {left})."
 agent_notice_retry_waiting_fmt = "will try again at {time}"
 agent_notice_cannot_retry_fmt = "cannot try again: {error}"
+## Agent panel state strip: a failed request waiting to be tried again.
 agent_state_retry_at_fmt = "{reason}: trying again at {time} (in {left}); /continue now"
+## Agent panel state strip: the delegates held at the panel's pause.
 agent_strip_pause_held_fmt = "{count} waiting"
+## Agent panel notice: a session opened with messages from other agents
+## waiting in its log for the next request.
 agent_notice_held_messages_fmt = "Messages from other agents wait in this session ({count}): they go with your next request."
+## The carry-on card: a delegated task left unfinished in its own log.
 agent_unfinished_delegate_fmt = "& {agent} · {task} — unfinished"
+## The panel asked to carry its delegates on, and cannot: they stay where
+## they are, in the session lists.
 agent_carry_failed_fmt = "The delegated tasks left unfinished ({agents}) cannot be carried on here. They wait in the session lists (F6)."
+## A delegated task carried on after termide closed, answered at last.
 agent_restored_report_fmt = "The task you carried on with {agent} after termide closed is over.\n\nIts answer:\n\n{text}"
+## A delegated task carried on after termide closed, which failed.
 agent_restored_failed_fmt = "The task you carried on with {agent} after termide closed failed.\n\nWhat it said last:\n\n{text}"
+## Agent panel state strip: when a failed request is tried again; the
+## failure is the row's label.
 agent_strip_retry_at_fmt = "trying again at {time} (in {left}); /continue now"
+## Agent panel state strip: the wait for a loop's next run.
 agent_strip_next_fmt = "next in {wait}"
 agent_notice_cannot_start_fmt = "cannot start: {error}"
 agent_input_placeholder_delegate_fmt = "Delegate of {agent}: {task} · Esc stop · Ctrl+T take over"
@@ -1591,11 +1914,14 @@ agent_close_confirm_delegates_fmt = "This panel's agent has {count} delegated ta
 agent_notice_delegates_running_fmt = "finish or stop the delegated tasks still running first ({count})"
 agent_stop_task_confirm_fmt = "Stop {agent}'s task? The agent that handed it over gets what was said so far."
 agent_stop_command_confirm_fmt = "Stop the background command {command}?"
+## Agent panel: closing an agent's terminal session from its strip row.
 agent_close_terminal_confirm_fmt = "Close the terminal session {name}? What runs in it ends."
 agent_take_over_confirm_fmt = "Take this task over from {agent}? It ends for {agent} with what was said so far, and the conversation is yours."
+## Agent transcript: who sent a message, and from which panel.
 agent_peer_from_panel_fmt = "{agent} (panel {panel})"
 agent_notice_cannot_check_goal_fmt = "cannot check the goal: {error}"
 agent_notice_cannot_handoff_fmt = "cannot hand off: {error}"
+## The fork could not be made (`{error}` says why).
 agent_notice_cannot_fork_fmt = "cannot fork the session: {error}"
 agent_notice_cannot_write_handoff_fmt = "cannot write handoff: {error}"
 agent_notice_compaction_failed_fmt = "compaction failed: {error}"
@@ -1628,21 +1954,34 @@ agent_notice_mcp_gone_fmt = "mcp {source}: removed from the configuration"
 agent_notice_mcp_updated_fmt = "mcp {source}: the tools changed, {count} now"
 agent_notice_mcp_logout_fmt = "mcp {source}: signed out"
 agent_notice_mcp_no_login_fmt = "mcp {source}: no sign-in was kept"
+## Agent toolset checklist: an MCP server's group of tools.
 agent_toolset_mcp_fmt = "MCP: {server}"
+## Agent notice: the session now runs on connection `name`.
 agent_notice_connection_fmt = "connection: {name}"
 agent_notice_connection_next_step_fmt = "connection: {name} — from the next step"
+## Agent notice: the connection the session restarts on once the run
+## in flight is over.
 agent_notice_connection_after_run_fmt = "connection: {name} — after the current task"
+## Agent card asking when a connection takes over a run: its title.
 agent_connection_when_title_fmt = "Switch to {name}"
+## Sign-in card of a CLI agent: the command that signs it in.
 agent_failure_auth_cli_fmt = "Sign in to the agent's account ({agent}: run `{command}` in a terminal), then try again."
+## The card asking before a switch that loses the prompt cache.
 agent_cache_loss_fmt = "Switch to {name}? The prompt cache is lost"
 agent_cache_loss_resend_tokens_fmt = "The next request sends the whole conversation, {tokens} tokens, again"
+## Agent live footer: the request waits for a free slot, `ahead` others
+## before it.
 agent_queued_ahead_fmt = "waiting for a free slot, {ahead} ahead"
+## Agent notice: there is no connection `name`.
 agent_notice_no_connection_fmt = "no connection {name}"
 agent_notice_no_agent_fmt = "no agent named {name}"
 agent_notice_agent_fmt = "agent: {name}"
 agent_notice_agent_next_step_fmt = "agent: {name} — from the next step"
 agent_notice_agent_after_run_fmt = "agent: {name} — after the current task"
+## Plan card: carry it out in the mode it was planned from, with the
+## exploration cleared from the context
 agent_plan_clean_mode_fmt = "Yes, in {mode} mode, from a clean context"
+## Plan card: carry it out in the mode it was planned from
 agent_plan_mode_fmt = "Yes, in {mode} mode"
 agent_notice_cannot_switch_agent_fmt = "cannot switch the agent: {error}"
 agent_notice_cannot_switch_model_fmt = "cannot switch the model: {error}"
@@ -1663,15 +2002,22 @@ agent_notice_compacted_summary_fmt = "compacted {tokens} tokens into a summary"
 agent_notice_fitted_fmt = "context cut down without a summary: {before} → {after} tokens"
 agent_notice_handoff_written_fmt = "handoff written to {path}"
 agent_notice_no_command_fmt = "no command named {name}; available: {available}"
+## `/name` is defined by several kinds: the one it runs and the hidden ones.
 agent_notice_slash_shadowed_fmt = "/{name} runs the {runs} and hides the {hidden} of the same name"
+## How to reach a skill whose `/name` another kind takes.
 agent_notice_slash_skill_hint_fmt = "call the skill as /skill:{name}"
+## A front-matter key nothing reads, in an agent or tool definition.
 agent_notice_unknown_key_fmt = "{file}: `{key}` is not a setting termide reads"
+## A tool text named after no built-in tool.
 agent_notice_unknown_tool_text_fmt = "{file}: no built-in tool has this name, so the text is not used"
 agent_notice_unknown_tool_name_fmt = "{file}: no tool is named `{name}`"
+## A tool text with no body, passed over whole.
 agent_notice_empty_tool_text_fmt = "{file}: the body is empty, so the whole file is passed over and the shipped texts stay"
 agent_notice_loop_stopped_max_fmt = "loop stopped after {count} iterations"
 agent_notice_goal_idle_paused_fmt = "no tool calls for {count} turns in a row; the goal is paused — /continue carries on, /goal stop ends it"
+## The goal judge found the agent waiting on the user; the goal pauses.
 agent_notice_goal_waiting_fmt = "the agent is waiting: {reason}; the goal is paused — /continue carries on, /goal stop ends it"
+## The panel's session is open in another termide, process `pid`.
 agent_notice_session_held_fmt = "this session is open in another termide (process {pid}): it is shown here read-only, with no agent running — it is taken up here once that termide lets it go"
 agent_notice_looping_every_fmt = "looping every {interval} — /loop stop to end"
 agent_unfinished_run_cut_fmt = "The run was cut off {age}"
@@ -1679,9 +2025,11 @@ agent_unfinished_run_paused_fmt = "The run was paused {age}"
 agent_unfinished_goal_fmt = "Goal: {goal} — turn {turn}"
 agent_unfinished_loop_fmt = "Loop ({interval}): {prompt} — run {turn} of {max}"
 agent_unfinished_loop_due_fmt = "next run in {wait}"
+## A loop's stop condition, after its status (`stops when: …`).
 agent_unfinished_loop_until_fmt = "stops when: {condition}"
 agent_notice_loop_met_reason_fmt = "loop's condition met; loop ended: {reason}"
 agent_notice_loop_unreachable_reason_fmt = "loop's condition cannot be met; loop ended: {reason}"
+## The check of a loop's stop condition failed; the next run goes on.
 agent_notice_loop_check_failed_fmt = "loop's condition check failed: {error}; the next run goes on"
 agent_notice_goal_reached_reason_fmt = "goal reached: {reason}"
 agent_notice_goal_impossible_reason_fmt = "goal cannot be reached: {reason}"
@@ -1708,6 +2056,7 @@ agent_paste_image_fmt = "image {width}×{height}"
 agent_snippet_selection_fmt = "selection {where}"
 agent_snippet_terminal_fmt = "terminal {title}, {lines}"
 agent_project_command_fmt = "{description} (project)"
+## The description of a skill kept to the user, marked as such.
 agent_user_skill_fmt = "{description} (manual only)"
 agent_running_command_fmt = "running /{name}…"
 agent_notice_bang_running_cmd_fmt = "running {command}…"
@@ -1718,15 +2067,23 @@ agent_suggest_replaces_goal_fmt = "replaces the current goal: {goal}"
 agent_suggest_replaces_loop_fmt = "replaces the current loop: {prompt}"
 agent_notice_external_failed_fmt = "cannot start the external agent: {error}; using the built-in one"
 agent_queued_fmt = "{count} queued"
+## Agent panel status bar: how many terminals the session has open.
 agent_terminals_open_fmt = "terminals: {count}"
+## Transcript: who decided a tool call (reviewer allowed)
 agent_perm_note_reviewer_allowed_fmt = "the auto mode reviewer allowed it: {reason}"
+## Transcript: who decided a tool call (reviewer blocked)
 agent_perm_note_reviewer_blocked_fmt = "the auto mode reviewer blocked it: {reason}"
+## Transcript: who decided a tool call (user denied reason)
 agent_perm_note_user_denied_reason_fmt = "you denied it: {reason}"
 settings_value_default_fmt = "(default {value})"
+## Settings modal: a CLI agent's context window limit below the least
+## it takes.
 settings_ai_connection_context_limit_min_fmt = "at least {value} for Claude Code"
 projects_delete_failed_fmt = "Failed to delete the project: {error}"
 command_edit_title_fmt = "Edit command: {name}"
 command_run_failed_fmt = "Failed to run command: {error}"
+## A terminal refused to type a line holding control characters: its
+## shell has no safe way to escape them.
 terminal_control_chars_refused_fmt = "{shell}: the path contains control characters that cannot be passed to this shell safely, so the command was not typed"
 command_needs_context_fmt = "This command uses {placeholder}, which the focused panel does not have: focus an editor or a file manager first"
 command_needs_editor_fmt = "This command uses {placeholder}, which only an editor has: focus an editor first"
@@ -1744,6 +2101,7 @@ settings_kb_key_taken_fmt = "{key} is already bound to this action"
 settings_kb_conflict_fmt = "{key} is also bound to {held}"
 usage_counting_fmt = "Counting session logs: {done} of {total}"
 binary_open_failed_fmt = "Cannot open file: {error}"
+## A viewer that could not open its file or page.
 open_failed_fmt = "Cannot open: {error}"
 editor_force_save_failed_fmt = "Force save failed: {error}"
 editor_clipboard_error_fmt = "Clipboard error: {error}"
@@ -1845,3 +2203,127 @@ month = { one = "", other = "s" }
 occurrence = { one = "", other = "s" }
 week = { one = "", other = "s" }
 year = { one = "", other = "s" }
+
+# Argument lists of the [formats] methods that differ from the default (one
+# `&str` per placeholder, in order); `manual` ones are written by hand in
+# src/lib.rs and src/runtime.rs. See build.rs.
+[signatures]
+agent_paste_chars_fmt = "manual"
+agent_paste_lines_fmt = "manual"
+editor_copied_fmt = "manual"
+editor_cut_fmt = "manual"
+editor_deletion_marker = "manual"
+editor_folded_lines = "manual"
+editor_replaced_fmt = "manual"
+fm_paste_confirm = "manual"
+fm_paste_move_confirm = "manual"
+git_action_files_fmt = "manual"
+git_completed = "manual"
+git_diff_files_count_fmt = "manual"
+git_fetch_in_progress = "manual"
+git_pull_failed = "manual"
+git_pull_in_progress = "manual"
+git_pull_success = "manual"
+git_push_failed = "manual"
+git_push_in_progress = "manual"
+git_push_success = "manual"
+git_status_added = "manual"
+git_status_deleted = "manual"
+git_status_modified = "manual"
+git_status_renamed = "manual"
+git_status_untracked = "manual"
+lsp_code_action_applied_fmt = "manual"
+lsp_rename_result_fmt = "manual"
+modal_copy_multiple_title = "manual"
+modal_delete_multiple_title = "manual"
+modal_move_multiple_title = "manual"
+modal_trash_multiple_title = "manual"
+op_deleted_items_errors_fmt = "manual"
+op_deleted_items_fmt = "manual"
+op_files_uploaded_fmt = "manual"
+status_item_count = "manual"
+time_days_ago = "manual"
+time_hours_ago = "manual"
+time_minutes_ago = "manual"
+time_months_ago = "manual"
+time_weeks_ago = "manual"
+time_years_ago = "manual"
+agent_close_confirm_delegates_fmt = "count: usize"
+agent_hop_limit_allow_fmt = "count: usize"
+agent_hop_limit_question_fmt = "count: usize"
+agent_mcp_status_ready_fmt = "count: usize"
+agent_more_lines = "count: usize"
+agent_more_lines_above = "count: usize"
+agent_notice_compacted_fmt = "tokens: u64, kept: usize"
+agent_notice_compacted_summary_fmt = "tokens: u64"
+agent_notice_delegates_running_fmt = "count: usize"
+agent_notice_files_restored_fmt = "count: usize, plural: &str"
+agent_notice_fitted_fmt = "before: u64, after: u64"
+agent_notice_goal_idle_paused_fmt = "count: usize"
+agent_notice_held_messages_fmt = "count: usize"
+agent_notice_loop_stopped_max_fmt = "count: usize"
+agent_notice_mcp_connected_fmt = "source: &str, count: usize"
+agent_notice_mcp_reconnected_fmt = "source: &str, count: usize"
+agent_notice_mcp_tools_on_fmt = "source: &str, on: usize, count: usize"
+agent_notice_mcp_updated_fmt = "source: &str, count: usize"
+agent_notice_retry_fmt = "attempt: usize, max: usize, delay_ms: u64, error: &str"
+agent_notice_rolled_back_fmt = "count: usize, plural: &str"
+agent_notice_thinking_loop_retry_fmt = "count: usize"
+agent_notice_undid_fmt = "count: usize, plural: &str"
+agent_paste_image_fmt = "width: u32, height: u32"
+agent_paste_placeholder_fmt = "n: usize, what: &str"
+agent_queued_ahead_fmt = "ahead: usize"
+agent_queued_fmt = "count: usize"
+agent_snippet_selection_fmt = "place: &str as where"
+agent_state_queued_more = "count: usize"
+agent_strip_pause_held_fmt = "count: usize"
+agent_terminals_open_fmt = "count: usize"
+agent_undo_changed_files_fmt = "count: usize, files: &str"
+agent_unfinished_goal_fmt = "goal: &str, turn: usize"
+agent_unfinished_loop_fmt = "interval: &str, prompt: &str, turn: usize, max: usize"
+ai_delete_location_fmt = "count: usize, path: &str"
+ai_sessions_kept_open_fmt = "count: usize"
+batch_result_errors_fmt = "count: usize"
+batch_result_skipped_fmt = "count: usize"
+conflict_already_exists = "item_type: &str as type, name: &str"
+db_filter_count_fmt = "count: usize"
+db_rows_range_fmt = "start: u64, end: u64"
+db_total_fmt = "total: i64"
+diagnostics_filter_fmt = "filter: &str, count: usize"
+diagnostics_title_fmt = "errors: usize, warnings: usize"
+editor_search_match_info = "current: usize, total: usize"
+fetch_unsupported_type_fmt = "content_type: &str as type"
+file_info_git_ahead = "count: usize"
+file_info_git_behind = "count: usize"
+file_info_git_uncommitted = "count: usize"
+file_info_items = "count: usize"
+fm_pack_prompt_multiple = "count: usize"
+fm_unpack_prompt_multiple = "count: usize"
+git_branch_not_checked_out_fmt = "ahead: usize, behind: usize, base: &str"
+git_commit_title = "count: usize, repo: &str, branch: &str"
+git_diff_reject_all_skipped_fmt = "count: usize"
+git_log_search_found_fmt = "found: usize"
+git_log_search_progress_fmt = "found: usize, scanned: usize, total: usize"
+op_completed_fmt = "done: usize, skipped: usize, failed: usize"
+op_files_progress = "current: usize, total: usize"
+op_found_count = "count: usize"
+op_status_active_queued_fmt = "active: usize, percent: usize, count: usize"
+op_status_activity_fmt = "activity: &str, percent: usize"
+op_status_activity_queued_fmt = "activity: &str, percent: usize, count: usize"
+op_status_generic_fmt = "percent: usize"
+op_status_ops_fmt = "count: usize, percent: usize"
+op_status_queued_fmt = "count: usize"
+plugins_reloaded_fmt = "count: usize"
+projects_reopen_fmt = "count: usize"
+references_symbol_title_fmt = "symbol: &str, count: usize"
+references_title_fmt = "count: usize"
+replace_confirm_fmt = "count: usize, files: usize"
+replace_done_fmt = "count: usize, files: usize"
+replace_failed_fmt = "failed: usize, path: &str, error: &str"
+replace_selection_fmt = "selected: usize, total: usize, matches: usize"
+status_diagram_copied = "lines: usize"
+symlinks_created_fmt = "count: usize"
+symlinks_failed_fmt = "created: usize, errors: usize"
+terminal_command_output_copied = "lines: usize"
+usage_counting_fmt = "done: usize, total: usize"
+vault_api_key_not_moved = "from: &str, to: &str"

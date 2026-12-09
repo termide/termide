@@ -379,7 +379,7 @@ Termide supports 15 languages: Bengali, Chinese, English, French, German, Hindi,
 
 To add support for a new language:
 
-1. Create a new TOML file in `crates/i18n/i18n/` (e.g., `ja.toml` for Japanese), using `en.toml` as a template
+1. Create a new TOML file in `crates/i18n/i18n/` (e.g., `ja.toml` for Japanese), using `en.toml` as a template (leave out its `[signatures]` table: only `en.toml` carries it, for the code generated from it)
 2. Add the language to `SUPPORTED_LANGUAGES` in `crates/i18n/src/lib.rs`
 3. Embed the file: add its code to the `match` in `load_language` in `crates/i18n/src/loader.rs`, and to the list in its `test_load_all_languages` test
 4. Create documentation in `doc/<lang>/README.md` (optional but appreciated)

@@ -68,7 +68,7 @@ Several agent sessions often work in this repository at once, in the main checko
   - `cargo clippy -p <crate> -- -D warnings`
 - Use comments only for invariants, protocol details, and non-obvious constraints.
 - Follow existing module and naming patterns unless there is a concrete reason to change them.
-- A new UI string goes into all 15 TOMLs under `crates/i18n/i18n/`, the `Translation` trait in `crates/i18n/src/lib.rs` and the key list in `crates/i18n/src/runtime.rs`. A key with a `{placeholder}` goes under `[formats]`, not `[strings]`: there it renders empty.
+- A new UI string goes only into the 15 TOMLs under `crates/i18n/i18n/`: `crates/i18n/build.rs` generates its `Translation` method from `en.toml` (`[strings]` → `fn k(&self) -> &str`, `[formats]` → `fn k(&self, <one &str per placeholder>) -> String`). A non-`&str` argument or a different order goes in `en.toml`'s `[signatures]`; a `##` comment above the key becomes the method's doc. A method with logic (pluralizing) is marked `manual` there and written by hand in `lib.rs` and `runtime.rs`. A key with a `{placeholder}` goes under `[formats]`, not `[strings]`: there it renders empty.
 
 ## Anti-patterns
 

@@ -292,11 +292,11 @@ WARN Missing translation key: my_key (using English fallback)
 This keeps the UI from rendering empty strings when translations lag behind. For non-English locales the English dictionary is always loaded alongside the primary one.
 
 **Adding a key:**
-1. Add the method to the `Translation` trait (`crates/i18n/src/lib.rs`).
-2. Add the implementation to `RuntimeTranslation` (`crates/i18n/src/runtime.rs`) — usually `self.get_string("key")` or `self.format("key", &[...])` for placeholder-bearing formats.
-3. Add an entry to every one of the 15 `*.toml` files (missing entries will use the fallback, but it's preferable to translate up front).
+1. Add an entry to every one of the 15 `*.toml` files (missing entries will use the fallback, but it's preferable to translate up front): under `[strings]` for plain text, under `[formats]` when it has `{placeholders}`.
+2. That's all for most keys: `crates/i18n/build.rs` generates the `Translation` method and its `RuntimeTranslation` body from `en.toml` — `fn key(&self) -> &str` for a string, `fn key(&self, a: &str, b: &str) -> String` for a format, one `&str` argument per placeholder in the order they first appear. A `##` comment above the key in `en.toml` becomes the method's doc comment.
+3. When the arguments differ — a number, another order — list them in `en.toml`'s `[signatures]`: `key = "count: usize, path: &str"` (`name: &str as placeholder` when the placeholder cannot be the argument's name). A method with logic of its own, such as pluralizing, is marked `key = "manual"` there and written by hand in `crates/i18n/src/lib.rs` and `crates/i18n/src/runtime.rs`.
 
-**Removing a key:** remove the trait method, the runtime implementation, and the strings from all 15 dictionaries. Synchronisation is verified by comparing keys in `en.toml` against the other locales.
+**Removing a key:** remove it from all 15 dictionaries (and from `[signatures]` if listed there). Synchronisation is verified by comparing keys in `en.toml` against the other locales.
 
 ## Coding Conventions
 
