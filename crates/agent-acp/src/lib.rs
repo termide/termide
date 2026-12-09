@@ -422,6 +422,17 @@ pub struct AcpRuntime {
     events: Receiver<AgentEvent>,
 }
 
+/// How [`AcpRuntime::connect`] speaks to the agent.
+struct ConnectOptions {
+    /// How long the handshake waits for each answer, in seconds.
+    timeout_secs: u64,
+    flavor: AcpFlavor,
+    /// A service for side requests only: the handshake opens no session.
+    service: bool,
+    /// The agent process's stderr, when there is one.
+    stderr: Option<Arc<StderrTail>>,
+}
+
 impl AcpRuntime {
     /// Start the agent named `name` as `config` says. Returns at once; the
     /// handshake runs on a thread and its failure reaches the panel as a
@@ -475,10 +486,12 @@ impl AcpRuntime {
             stdout,
             stdin,
             setup,
-            config.timeout_secs,
-            config.flavor,
-            service,
-            stderr,
+            ConnectOptions {
+                timeout_secs: config.timeout_secs,
+                flavor: config.flavor,
+                service,
+                stderr,
+            },
         );
         runtime
             .shared
@@ -514,26 +527,29 @@ impl AcpRuntime {
             reader,
             writer,
             setup,
-            timeout_secs,
-            flavor,
-            false,
-            None,
+            ConnectOptions {
+                timeout_secs,
+                flavor,
+                service: false,
+                stderr: None,
+            },
         )
     }
 
-    /// [`Self::from_streams`], as a service when `service` says so, with the
-    /// process's `stderr` when there is one.
-    #[allow(clippy::too_many_arguments)]
+    /// [`Self::from_streams`], as `options` say.
     fn connect(
         name: &str,
         reader: impl Read + Send + 'static,
         writer: impl Write + Send + 'static,
         setup: BackendSetup,
-        timeout_secs: u64,
-        flavor: AcpFlavor,
-        service: bool,
-        stderr: Option<Arc<StderrTail>>,
+        options: ConnectOptions,
     ) -> Self {
+        let ConnectOptions {
+            timeout_secs,
+            flavor,
+            service,
+            stderr,
+        } = options;
         let (events_tx, events) = mpsc::channel();
         let shared = Arc::new(Shared {
             writer: Arc::new(Mutex::new(Some(Box::new(writer)))),

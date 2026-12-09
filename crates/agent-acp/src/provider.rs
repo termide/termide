@@ -743,10 +743,12 @@ mod tests {
             from_agent_rx,
             to_agent_tx,
             service_setup(PathBuf::from("/tmp")),
-            5,
-            AcpFlavor::ClaudeCode,
-            true,
-            None,
+            crate::ConnectOptions {
+                timeout_secs: 5,
+                flavor: AcpFlavor::ClaudeCode,
+                service: true,
+                stderr: None,
+            },
         )
     }
 
