@@ -28,75 +28,60 @@ pub const DEFAULT_CONTEXT_WINDOW_FALLBACK: u64 = 32_000;
 
 /// Application configuration with nested sections.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Config {
     /// General application settings
-    #[serde(default)]
     pub general: GeneralSettings,
 
     /// Editor settings
-    #[serde(default)]
     pub editor: EditorSettings,
 
     /// File manager settings
-    #[serde(default)]
     pub file_manager: FileManagerSettings,
 
     /// Git status panel settings
-    #[serde(default)]
     pub git_status: GitStatusSettings,
 
     /// Git diff panel settings
-    #[serde(default)]
     pub git_diff: GitDiffSettings,
 
     /// Git log panel settings
-    #[serde(default)]
     pub git_log: GitLogSettings,
 
     /// Database viewer panel settings
-    #[serde(default)]
     pub database: DatabaseSettings,
 
     /// File viewer panels (binary hex, markdown) settings
-    #[serde(default)]
     pub viewer: ViewerSettings,
 
     /// Terminal panel settings
-    #[serde(default)]
     pub terminal: TerminalSettings,
 
     /// LSP settings
-    #[serde(default)]
     pub lsp: LspSettings,
 
     /// Debugger settings: how each debugger is started. What to debug is
     /// in `commands.toml`.
-    #[serde(default)]
     pub debug: DebugSettings,
 
     /// Logging settings
-    #[serde(default)]
     pub logging: LoggingSettings,
 
     /// VFS (network filesystem) settings
-    #[serde(default)]
     pub vfs: VfsSettings,
 
     /// Password vault settings
-    #[serde(default)]
     pub vault: VaultSettings,
 
     /// Syntax-highlighting settings (custom keyword languages)
-    #[serde(default)]
     pub highlight: HighlightSettings,
 
     /// AI settings (model access and the coding agent panel).
-    #[serde(default)]
     pub ai: AiSettings,
 
     /// Plugin switches and settings, by plugin name. The plugins themselves
     /// live in the global plugins directory, never in config.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub plugins: std::collections::BTreeMap<String, crate::PluginSettings>,
 }
 
@@ -105,98 +90,80 @@ pub struct Config {
 /// A connection (`[ai.connections.<name>]`) is one endpoint and model, or a
 /// CLI agent; everything else here applies whichever one a session runs on.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AiSettings {
     /// The connection new sessions start on. Empty, or naming none that
     /// exists, falls back to the first by name.
-    #[serde(default)]
     pub connection: String,
 
     /// The connections, by name.
-    #[serde(default, deserialize_with = "map_with_removals")]
+    #[serde(deserialize_with = "map_with_removals")]
     pub connections: std::collections::BTreeMap<String, Connection>,
 
     /// Upper bound on the model's output tokens per turn (one response). Zero
     /// or a negative number sets no bound and leaves the length to the model.
-    #[serde(default = "agent_defaults::max_tokens")]
     pub max_tokens_per_turn: i64,
 
     /// The reasoning level new sessions ask for (`off` through `max`); a
     /// model that lacks it gets the nearest one it has. The older
     /// `prefer_reasoning = true | false` reads as `high` or `off`.
-    #[serde(
-        default = "agent_defaults::reasoning",
-        alias = "prefer_reasoning",
-        deserialize_with = "reasoning_level"
-    )]
+    #[serde(alias = "prefer_reasoning", deserialize_with = "reasoning_level")]
     pub reasoning: termide_agent_core::ThinkingLevel,
 
     /// Permission rules: a mode (`auto` unless the file names another)
     /// plus one `pattern = decision` table per tool.
-    #[serde(default)]
     pub permissions: termide_agent_core::PermissionRules,
 
     /// `[ai.auto_reviewer]`: the model that reviews calls in `auto` mode.
     /// Left empty, the model the session runs on reviews.
-    #[serde(default)]
     pub auto_reviewer: SideModel,
 
     /// `[ai.subagents]`: where the agents a session delegates to with `start_session`
     /// run, unless its connection names its own. Left empty, on the session's
     /// connection.
-    #[serde(default)]
     pub subagents: SideModel,
 
     /// `[ai.goal_judge]`: the model that judges whether a `/goal` is reached.
     /// Left empty, the model the session runs on. termide's own loop only: a
     /// CLI agent's session is judged by the agent, which holds the
     /// conversation.
-    #[serde(default)]
     pub goal_judge: SideModel,
 
     /// `[ai.handoff]`: the model that writes a `/handoff` brief. Left empty,
     /// the model the session runs on; termide's own loop only, as for
     /// `goal_judge`.
-    #[serde(default)]
     pub handoff: SideModel,
 
     /// Context compaction policy.
-    #[serde(default)]
     pub compaction: termide_agent_core::CompactionPolicy,
 
     /// When the transcript folds reasoning and tool calls to their one-line
     /// headline (the answer always shows in full).
-    #[serde(default)]
     pub fold_blocks: FoldBlocks,
 
     /// The web tools (`fetch`, `web_search`).
-    #[serde(default)]
     pub web: WebSettings,
 
     /// The `recall` tool: its sources' time limits and its solver.
-    #[serde(default)]
     pub recall: RecallSettings,
 
     /// Ring the terminal bell when an agent panel waits for the user out of
     /// sight: a permission or question card, or a long run that finished.
-    #[serde(default = "agent_defaults::bell_on_attention")]
     pub bell_on_attention: bool,
 
     /// What a run that stops on a usage or rate limit, or on an outage that
     /// outlasted the quick retries, does: `ask` what to do, `wait` for the
     /// limit's reset (or back off) and try again, or `stop`.
-    #[serde(default)]
     pub on_limit: termide_agent_core::LimitPolicy,
 
     /// How many terminal sessions (`shell` with `session` or `background`)
     /// an agent session may have open at once.
-    #[serde(default = "agent_defaults::max_terminal_sessions")]
     pub max_terminal_sessions: usize,
 
     /// How many messages the agents of the panels may pass one another —
     /// `send_message`, a fork, a background task's answer — before the
     /// user writes again. Past it the agent asks the user whether to allow
     /// as many more; zero sets no limit. Open panels take a change at once.
-    #[serde(default = "agent_defaults::max_agent_messages")]
     pub max_agent_messages: u32,
 }
 
@@ -209,56 +176,50 @@ pub struct AiSettings {
 /// defaults do not have, so the diff-against-defaults save would otherwise
 /// write every field, the ones its provider ignores included.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Connection {
     /// `openai_compatible` (omlx, llama.cpp, OpenAI, OpenRouter and most
     /// gateways), `anthropic_compatible` (the Messages API), or a CLI agent
     /// driven over ACP: `claude_code`, `codex`, `gemini_cli`. Read trimmed
     /// and lowercased, so every comparison sees one spelling.
-    #[serde(
-        default = "agent_defaults::provider",
-        deserialize_with = "provider_name"
-    )]
+    #[serde(deserialize_with = "provider_name")]
     pub provider: String,
     /// Base URL including the API prefix, e.g. `http://127.0.0.1:10000/v1`.
     /// For `anthropic_compatible` it is left at the default unless a gateway
     /// is used.
-    #[serde(
-        default = "agent_defaults::base_url",
-        skip_serializing_if = "agent_defaults::is_base_url"
-    )]
+    #[serde(skip_serializing_if = "agent_defaults::is_base_url")]
     pub base_url: String,
     /// Model id as the endpoint expects it; for a CLI agent, the model to
     /// pre-select on its own login.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub model: String,
     /// A CLI agent's reasoning level to pre-select in each new session, as
     /// the agent names it (Claude Code's `low` … `max`); empty leaves the
     /// agent's own. A level the session's model does not offer is skipped,
     /// and a resumed session keeps the level its log records.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub reasoning: String,
     /// Environment variable holding the API key; empty for local servers
     /// and for a key kept in the password vault.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub api_key_env: String,
     /// Fallback context window in tokens, used only when the provider does
     /// not report a model's window. Unset falls back to
     /// [`DEFAULT_CONTEXT_WINDOW_FALLBACK`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub context_window_fallback: Option<u64>,
     /// A CLI agent's context window, in tokens, when it is to be smaller
     /// than the model's: the agent compacts its conversation at it. Claude
     /// Code takes it as `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (at least
     /// [`CLAUDE_CODE_MIN_CONTEXT_LIMIT`]), Codex as `model_context_window`;
     /// Gemini CLI has no such setting. Unset leaves the agent's own.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub context_window_limit: Option<u64>,
     /// Where the agents this one delegates to with `start_session` run, over
     /// `[ai.subagents]`: a connection and a model of it, or a connection's
     /// bare name. Unset leaves it to `[ai.subagents]`. A subagent runs the
     /// built-in loop or a copy of Claude Code, so not Codex or Gemini CLI.
     #[serde(
-        default,
         skip_serializing_if = "SideModel::is_unset",
         serialize_with = "SideModel::serialize_compact"
     )]
@@ -267,20 +228,19 @@ pub struct Connection {
     /// process — the panels' agents, their subagents and side calls — the
     /// rest waiting their turn; 0 sets no limit. A local server usually runs
     /// one at a time (or llama.cpp's `--parallel` many).
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(skip_serializing_if = "is_zero")]
     pub max_concurrent_requests: u32,
     /// How many tokens one model call may spend reasoning before the loop
     /// cuts it and asks again without reasoning; 0 sets no bound. For a
     /// model that sometimes reasons until the output limit stops it, which
     /// at a local server's speed is minutes with nothing to show. termide's
     /// own loop only; a session takes a change from its next call.
-    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    #[serde(skip_serializing_if = "is_zero_u64")]
     pub reasoning_budget: u64,
     /// The model that reviews the calls of this one's sessions in `auto`
     /// mode, over `[ai.auto_reviewer]`: a connection and a model of it, or a
     /// connection's bare name. Unset leaves it to `[ai.auto_reviewer]`.
     #[serde(
-        default,
         skip_serializing_if = "SideModel::is_unset",
         serialize_with = "SideModel::serialize_compact"
     )]
@@ -290,10 +250,7 @@ pub struct Connection {
     /// offered only for the endpoints that keep such a breakdown
     /// ([`Connection::attribution`]); left on for one that stops taking them,
     /// it sends nothing.
-    #[serde(
-        default = "agent_defaults::app_attribution",
-        skip_serializing_if = "agent_defaults::is_app_attribution"
-    )]
+    #[serde(skip_serializing_if = "agent_defaults::is_app_attribution")]
     pub app_attribution: bool,
 }
 
@@ -338,7 +295,7 @@ where
 impl Default for Connection {
     fn default() -> Self {
         Self {
-            provider: agent_defaults::provider(),
+            provider: "openai_compatible".to_string(),
             base_url: agent_defaults::base_url(),
             model: String::new(),
             reasoning: String::new(),
@@ -349,7 +306,10 @@ impl Default for Connection {
             max_concurrent_requests: 0,
             reasoning_budget: 0,
             reviewer: SideModel::default(),
-            app_attribution: agent_defaults::app_attribution(),
+            // On: termide names itself to an endpoint that files usage by
+            // app, since it already sends its name in `User-Agent` to every
+            // endpoint.
+            app_attribution: true,
         }
     }
 }
@@ -599,35 +559,30 @@ impl<'de> Deserialize<'de> for SideModel {
 /// answers from its results with one model call before handing them back,
 /// and with which model.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct RecallSettings {
     /// Seconds each source may search, 0 for no limit; the sources search
     /// side by side, and what one found by its limit is returned, with a
     /// note that it stopped.
-    #[serde(default = "recall_defaults::timeout_secs")]
     pub sessions_timeout_secs: u64,
-    #[serde(default = "recall_defaults::timeout_secs")]
     pub git_timeout_secs: u64,
-    #[serde(default = "recall_defaults::timeout_secs")]
     pub files_timeout_secs: u64,
     /// Answer from the results instead of returning them as found.
-    #[serde(default)]
     pub solver: bool,
     /// The connection whose model answers. Empty answers with the model the
     /// session runs on.
-    #[serde(default)]
     pub connection: String,
     /// The model of that connection to answer with; empty takes the
     /// connection's own.
-    #[serde(default)]
     pub model: String,
 }
 
 impl Default for RecallSettings {
     fn default() -> Self {
         Self {
-            sessions_timeout_secs: recall_defaults::timeout_secs(),
-            git_timeout_secs: recall_defaults::timeout_secs(),
-            files_timeout_secs: recall_defaults::timeout_secs(),
+            sessions_timeout_secs: 60,
+            git_timeout_secs: 60,
+            files_timeout_secs: 60,
             solver: false,
             connection: String::new(),
             model: String::new(),
@@ -635,42 +590,33 @@ impl Default for RecallSettings {
     }
 }
 
-mod recall_defaults {
-    pub fn timeout_secs() -> u64 {
-        60
-    }
-}
-
 /// `[ai.web]`: how the agent's web tools reach the web.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct WebSettings {
     /// `auto` (Chrome when found, else plain HTTP), `chrome` or `http`.
     /// Plain HTTP reads pages and searches through the engine's results
     /// page, which works only with an engine that does not build its results
     /// with JavaScript (DuckDuckGo, the default).
-    #[serde(default = "web_defaults::backend")]
     pub backend: String,
     /// Search engine: the name of a file under `ai/web/engines/`.
-    #[serde(default = "web_defaults::engine")]
     pub engine: String,
     /// Browser executable; empty looks for Chrome, Chromium, Edge or Brave in
     /// the usual places.
-    #[serde(default)]
     pub chrome_path: String,
     /// How the browser shows itself: `headless` (no window; a captcha brings
     /// one up for the user), `minimized` (a real window kept out of the way)
     /// or `visible` (a window on screen, to watch what the agent opens).
-    #[serde(default = "web_defaults::display")]
     pub display: String,
 }
 
 impl Default for WebSettings {
     fn default() -> Self {
         Self {
-            backend: web_defaults::backend(),
-            engine: web_defaults::engine(),
+            backend: "auto".to_string(),
+            engine: "duckduckgo".to_string(),
             chrome_path: String::new(),
-            display: web_defaults::display(),
+            display: "headless".to_string(),
         }
     }
 }
@@ -687,18 +633,6 @@ pub fn builtin_web_engines() -> Vec<&'static str> {
         .iter()
         .map(|(name, _)| *name)
         .collect()
-}
-
-mod web_defaults {
-    pub fn backend() -> String {
-        "auto".to_string()
-    }
-    pub fn engine() -> String {
-        "duckduckgo".to_string()
-    }
-    pub fn display() -> String {
-        "headless".to_string()
-    }
 }
 
 impl AiSettings {
@@ -795,8 +729,9 @@ impl Default for AiSettings {
         Self {
             connection: String::new(),
             connections: std::collections::BTreeMap::new(),
-            max_tokens_per_turn: agent_defaults::max_tokens(),
-            reasoning: agent_defaults::reasoning(),
+            // No bound: the model decides how long to answer.
+            max_tokens_per_turn: 0,
+            reasoning: termide_agent_core::ThinkingLevel::High,
             permissions: termide_agent_core::PermissionRules::default(),
             auto_reviewer: SideModel::default(),
             subagents: SideModel::default(),
@@ -806,21 +741,21 @@ impl Default for AiSettings {
             fold_blocks: FoldBlocks::default(),
             web: WebSettings::default(),
             recall: RecallSettings::default(),
-            bell_on_attention: agent_defaults::bell_on_attention(),
+            bell_on_attention: true,
             on_limit: termide_agent_core::LimitPolicy::default(),
-            max_terminal_sessions: agent_defaults::max_terminal_sessions(),
-            max_agent_messages: agent_defaults::max_agent_messages(),
+            max_terminal_sessions: 10,
+            max_agent_messages: 10,
         }
     }
 }
 
 /// Syntax-highlighting settings.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct HighlightSettings {
     /// User-defined keyword highlighters for file types that have no
     /// tree-sitter grammar. Each entry maps a set of extensions to a comment
     /// style plus keyword/type word lists.
-    #[serde(default)]
     pub custom_languages: Vec<CustomLanguage>,
 }
 
@@ -836,62 +771,51 @@ pub struct HighlightSettings {
 /// types = ["u8", "i64", "usize", "ptr"]
 /// ```
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CustomLanguage {
     /// Display name (shown in the editor status bar).
-    #[serde(default)]
     pub name: String,
     /// File extensions (without the leading dot) this language applies to.
-    #[serde(default)]
     pub extensions: Vec<String>,
     /// Line-comment lead-in, e.g. `"##"`, `"//"`, `"#"`.
-    #[serde(default)]
     pub line_comment: Option<String>,
     /// Block-comment delimiters `["open", "close"]`, matched within one line.
-    #[serde(default)]
     pub block_comment: Option<(String, String)>,
     /// Words coloured as keywords.
-    #[serde(default)]
     pub keywords: Vec<String>,
     /// Words coloured as types.
-    #[serde(default)]
     pub types: Vec<String>,
 }
 
 /// General application settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct GeneralSettings {
     /// Selected theme name
-    #[serde(default = "default_theme_name", deserialize_with = "theme_name")]
+    #[serde(deserialize_with = "theme_name")]
     pub theme: String,
 
     /// Interface language: a code of `termide_i18n::SUPPORTED_LANGUAGES`, or `auto`
-    #[serde(default = "default_language")]
     pub language: String,
 
     /// Threshold width for auto-stacking panels (below this, panels stack vertically)
-    #[serde(default = "default_auto_stack_threshold")]
     pub auto_stack_threshold: u16,
 
     /// Minimum panel width during resize operations
-    #[serde(default = "default_min_panel_width")]
     pub min_panel_width: u16,
 
     /// Enable Vim mode globally (disabled by default)
     /// - In editor: NORMAL/INSERT/VISUAL modes, operators, motions
     /// - In list panels: j/k/g/G navigation
-    #[serde(default = "default_vim_mode")]
     pub vim_mode: bool,
 
     /// Play bell sound when a file operation completes (enabled by default)
-    #[serde(default = "default_bell_on_operation_complete")]
     pub bell_on_operation_complete: bool,
 
     /// Icon mode for panel titles (auto, emoji, unicode)
-    #[serde(default)]
     pub icon_mode: IconMode,
 
     /// System resource monitor update interval in ms
-    #[serde(default = "default_resource_monitor_interval")]
     pub resource_monitor_interval: u64,
 
     /// Ask the terminal to report **every** key as an escape code
@@ -903,7 +827,6 @@ pub struct GeneralSettings {
     /// unreachable. The cost is that dead-key and IME composition
     /// (`Option+E` `E` → `é`) no longer reaches termide, so users who
     /// need composed input can turn this off and rebind instead.
-    #[serde(default = "default_true")]
     pub report_all_keys: bool,
 
     /// Start every instance in a detachable host, so that closing the
@@ -918,7 +841,6 @@ pub struct GeneralSettings {
     /// would tell them the edit finished when it had not.
     ///
     /// Unix only; there is no instance host on Windows.
-    #[serde(default)]
     pub always_detachable: bool,
 
     /// Reopen the projects of the last run at launch, in the background,
@@ -927,108 +849,94 @@ pub struct GeneralSettings {
     /// directory and agents' unfinished work waits until its project is
     /// entered. `--no-restore` skips it once. Not done for `$EDITOR`
     /// launches, which take no project.
-    #[serde(default = "default_true")]
     pub restore_projects: bool,
 
     /// Global keyboard shortcuts
-    #[serde(default)]
     pub keybindings: GlobalKeybindings,
 }
 
 /// Editor settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct EditorSettings {
     /// Tab size (number of spaces)
-    #[serde(default = "default_tab_size")]
     pub tab_size: usize,
 
     /// Show git diff status colors on line numbers
-    #[serde(default = "default_show_git_diff")]
     pub show_git_diff: bool,
 
     /// Enable word wrap in editor
-    #[serde(default = "default_word_wrap")]
     pub word_wrap: bool,
 
     /// DEPRECATED: Use general.vim_mode instead.
     /// Kept for backward compatibility - will be migrated to general.vim_mode on load.
-    #[serde(default, skip_serializing)]
+    #[serde(skip_serializing)]
     pub vim_mode: bool,
 
     /// Auto-indent new lines (inherit indentation from current line)
-    #[serde(default = "default_true")]
     pub auto_indent: bool,
 
     /// Auto-close brackets and quotes
-    #[serde(default = "default_true")]
     pub auto_close_brackets: bool,
 
     /// File size threshold in MB for disabling smart features
-    #[serde(default = "default_large_file_threshold_mb")]
     pub large_file_threshold_mb: u64,
 
     /// Show inline git blame annotations
-    #[serde(default = "default_true")]
     pub show_blame: bool,
 
     /// Editor keyboard shortcuts
-    #[serde(default)]
     pub keybindings: EditorKeybindings,
 }
 
 /// File manager settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FileManagerSettings {
     /// Minimum width to display extended columns (size, time)
-    #[serde(default = "default_extended_view_width")]
     pub extended_view_width: usize,
 
     /// Maximum file size in MB for content search (skip larger files)
-    #[serde(default = "default_content_search_max_file_size_mb")]
     pub content_search_max_file_size_mb: u64,
 
     /// When `true`, the wide view computes and shows directory sizes in the
     /// Size column for local filesystems. Remote VFS is never walked.
-    #[serde(default = "default_dir_size_in_wide_view")]
     pub dir_size_in_wide_view: bool,
 
     /// Per-directory time budget in milliseconds for that walk. A walk that
     /// exceeds this budget is reported with a dash marker. `0` disables the
     /// feature entirely.
-    #[serde(default = "default_dir_size_budget_ms")]
     pub dir_size_budget_ms: u64,
 
     /// File manager keyboard shortcuts
-    #[serde(default)]
     pub keybindings: FileManagerKeybindings,
 }
 
 /// Git status panel settings.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct GitStatusSettings {
     /// Git status panel keyboard shortcuts
-    #[serde(default)]
     pub keybindings: GitStatusKeybindings,
 }
 
 /// Git diff panel settings.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct GitDiffSettings {
     /// Git diff panel keyboard shortcuts
-    #[serde(default)]
     pub keybindings: GitDiffKeybindings,
 }
 
 /// Git log panel settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct GitLogSettings {
     /// Git log panel keyboard shortcuts
-    #[serde(default)]
     pub keybindings: GitLogKeybindings,
     /// Draw the commit graph with box-drawing pseudographics (`● │ ├ ╮ ╯`)
     /// computed from commit parents. When `false`, fall back to git's native
     /// ASCII `--graph` output.
-    #[serde(default = "default_true")]
     pub unicode_graph: bool,
 }
 
@@ -1043,36 +951,33 @@ impl Default for GitLogSettings {
 
 /// Database viewer panel settings.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DatabaseSettings {
     /// Database viewer panel keyboard shortcuts
-    #[serde(default)]
     pub keybindings: DatabaseKeybindings,
 }
 
 /// File viewer panels settings (binary hex viewer, markdown/HTML preview).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ViewerSettings {
     /// Viewer keyboard shortcuts
-    #[serde(default)]
     pub keybindings: ViewerKeybindings,
 }
 
 /// Terminal panel settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TerminalSettings {
     /// Default shell path (None = auto-detect)
-    #[serde(default)]
     pub default_shell: Option<String>,
     /// Lines of output a terminal keeps above its screen; 0 keeps none.
     /// Terminals opened after a change take it.
-    #[serde(default = "default_scrollback_lines")]
     pub scrollback_lines: usize,
     /// Start bash, zsh and fish so that they mark their prompts and
     /// commands (OSC 133). Terminals opened after a change take it.
-    #[serde(default = "default_true")]
     pub shell_integration: bool,
     /// Terminal keyboard shortcuts
-    #[serde(default)]
     pub keybindings: TerminalKeybindings,
 }
 
@@ -1080,90 +985,75 @@ impl Default for TerminalSettings {
     fn default() -> Self {
         Self {
             default_shell: None,
-            scrollback_lines: default_scrollback_lines(),
+            scrollback_lines: 10_000,
             shell_integration: true,
             keybindings: TerminalKeybindings::default(),
         }
     }
 }
 
-fn default_scrollback_lines() -> usize {
-    10_000
-}
-
 /// Logging settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LoggingSettings {
     /// Log file path (optional)
-    #[serde(default)]
     pub file_path: Option<String>,
 
     /// Minimum log level (trace, debug, info, warn, error)
-    #[serde(default = "default_min_level")]
     pub min_level: String,
 }
 
 /// VFS (Virtual File System) settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct VfsSettings {
     /// Connection timeout in seconds (default: 60)
-    #[serde(default = "default_vfs_connection_timeout")]
     pub connection_timeout_secs: u64,
 }
 
 impl Default for VfsSettings {
     fn default() -> Self {
         Self {
-            connection_timeout_secs: default_vfs_connection_timeout(),
+            connection_timeout_secs: 60,
         }
     }
 }
 
-fn default_vfs_connection_timeout() -> u64 {
-    60
-}
-
 /// Password vault settings (`[vault]`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct VaultSettings {
     /// Minutes without use after which the unlocked vault locks itself;
     /// 0 keeps it unlocked until termide exits (default: 15).
-    #[serde(default = "default_vault_lock_after_mins")]
     pub lock_after_mins: u64,
 }
 
 impl Default for VaultSettings {
     fn default() -> Self {
         Self {
-            lock_after_mins: default_vault_lock_after_mins(),
+            lock_after_mins: 15,
         }
     }
-}
-
-fn default_vault_lock_after_mins() -> u64 {
-    15
 }
 
 /// Debugger settings (`[debug]`): which program each debugger is and the
 /// flags it always gets, the debugger a Rust file uses without a command,
 /// and where the debugged program's input and output go.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DebugSettings {
     /// The debuggers tried, in order, for a Rust file that has no debug
     /// command; the first one installed is used.
-    #[serde(default = "default_debug_native")]
     pub native: Vec<String>,
 
     /// Where a debug adapter runs the program when the launch does not say:
     /// `terminal` (a terminal panel, where it reads the keyboard) or
     /// `panel` (the debug panel's output).
-    #[serde(default = "default_debug_console")]
     pub console: String,
 
     /// Per-debugger settings, keyed by the name `commands.toml` uses
     /// (`lldb-dap`, `dlv-dap`, `gdb`…).
     #[serde(
-        default,
         skip_serializing_if = "std::collections::BTreeMap::is_empty",
         deserialize_with = "map_with_removals"
     )]
@@ -1172,25 +1062,26 @@ pub struct DebugSettings {
 
 /// How one debugger is started (`[debug.debuggers.<name>]`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DebuggerSettings {
     /// The program to run instead of the one found on `PATH`: a custom
     /// LLVM's `lldb-dap`, a `dlv` outside `PATH`, the Python debugpy needs.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
 
     /// The debugger's flags for every launch, in place of its default ones
     /// (for `dlv-dap` in Termux, `--only-same-user=false`). A launch's own
     /// `debugger_args` come after these. Unset keeps the default; `[]` drops
     /// it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub args: Option<Vec<String>>,
 }
 
 impl Default for DebugSettings {
     fn default() -> Self {
         Self {
-            native: default_debug_native(),
-            console: default_debug_console(),
+            native: ["lldb-dap", "gdb-dap", "lldb"].map(String::from).to_vec(),
+            console: "terminal".to_string(),
             debuggers: Default::default(),
         }
     }
@@ -1203,31 +1094,20 @@ impl DebugSettings {
     }
 }
 
-fn default_debug_native() -> Vec<String> {
-    ["lldb-dap", "gdb-dap", "lldb"].map(String::from).to_vec()
-}
-
-fn default_debug_console() -> String {
-    "terminal".to_string()
-}
-
 /// LSP (Language Server Protocol) settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LspSettings {
     /// Enable LSP support
-    #[serde(default = "default_lsp_enabled")]
     pub enabled: bool,
 
     /// Auto-trigger completion on typing
-    #[serde(default = "default_lsp_auto_completion")]
     pub auto_completion: bool,
 
     /// Delay before triggering auto-completion (ms)
-    #[serde(default = "default_lsp_completion_delay_ms")]
     pub completion_delay_ms: u64,
 
     /// Delay before showing hover documentation (ms)
-    #[serde(default = "default_lsp_hover_delay_ms")]
     pub hover_delay_ms: u64,
 
     /// Per-language server configurations: the built-ins, with each user
@@ -1235,7 +1115,6 @@ pub struct LspSettings {
     /// A built-in left out is written as `<language> = false`, so that it
     /// stays removed when the config is read back.
     #[serde(
-        default = "default_lsp_servers",
         deserialize_with = "lsp_servers",
         serialize_with = "serialize_lsp_servers"
     )]
@@ -1260,11 +1139,6 @@ pub struct LspServerSettings {
     pub root_markers: Vec<String>,
 }
 
-// Default value functions for serde
-fn default_theme_name() -> String {
-    defaults::THEME_NAME.to_string()
-}
-
 /// A theme name as written, with the old stock `default` read as the
 /// default theme it always fell back to, so the settings window finds it in
 /// the theme list.
@@ -1274,127 +1148,22 @@ where
 {
     let name = String::deserialize(deserializer)?;
     Ok(if name == "default" {
-        default_theme_name()
+        defaults::THEME_NAME.to_string()
     } else {
         name
     })
 }
 
 mod agent_defaults {
-    pub fn provider() -> String {
-        "openai_compatible".to_string()
-    }
     pub fn base_url() -> String {
         "http://127.0.0.1:10000/v1".to_string()
     }
     pub fn is_base_url(value: &str) -> bool {
         value == base_url()
     }
-    pub fn max_tokens() -> i64 {
-        // No bound: the model decides how long to answer.
-        0
-    }
-    pub fn reasoning() -> termide_agent_core::ThinkingLevel {
-        termide_agent_core::ThinkingLevel::High
-    }
-    pub fn bell_on_attention() -> bool {
-        true
-    }
-    pub fn max_terminal_sessions() -> usize {
-        10
-    }
-    pub fn max_agent_messages() -> u32 {
-        10
-    }
-    /// On: termide names itself to an endpoint that files usage by app, since
-    /// it already sends its name in `User-Agent` to every endpoint. See
-    /// [`Connection::app_attribution`].
-    pub fn app_attribution() -> bool {
-        true
-    }
     pub fn is_app_attribution(value: &bool) -> bool {
         *value
     }
-}
-
-fn default_language() -> String {
-    defaults::LANGUAGE.to_string()
-}
-
-fn default_auto_stack_threshold() -> u16 {
-    defaults::AUTO_STACK_THRESHOLD
-}
-
-fn default_min_panel_width() -> u16 {
-    defaults::MIN_PANEL_WIDTH
-}
-
-fn default_bell_on_operation_complete() -> bool {
-    defaults::BELL_ON_OPERATION_COMPLETE
-}
-
-fn default_tab_size() -> usize {
-    defaults::TAB_SIZE
-}
-
-fn default_show_git_diff() -> bool {
-    defaults::SHOW_GIT_DIFF
-}
-
-fn default_word_wrap() -> bool {
-    defaults::WORD_WRAP
-}
-
-fn default_vim_mode() -> bool {
-    defaults::VIM_MODE
-}
-
-fn default_true() -> bool {
-    true
-}
-
-fn default_large_file_threshold_mb() -> u64 {
-    defaults::LARGE_FILE_THRESHOLD_MB
-}
-
-fn default_extended_view_width() -> usize {
-    defaults::EXTENDED_VIEW_WIDTH
-}
-
-fn default_content_search_max_file_size_mb() -> u64 {
-    defaults::CONTENT_SEARCH_MAX_FILE_SIZE_MB
-}
-
-fn default_dir_size_in_wide_view() -> bool {
-    defaults::FM_DIR_SIZE_IN_WIDE_VIEW
-}
-
-fn default_dir_size_budget_ms() -> u64 {
-    defaults::FM_DIR_SIZE_BUDGET_MS
-}
-
-fn default_min_level() -> String {
-    defaults::MIN_LOG_LEVEL.to_string()
-}
-
-fn default_resource_monitor_interval() -> u64 {
-    defaults::RESOURCE_MONITOR_INTERVAL
-}
-
-fn default_lsp_enabled() -> bool {
-    defaults::LSP_ENABLED
-}
-
-fn default_lsp_auto_completion() -> bool {
-    defaults::LSP_AUTO_COMPLETION
-}
-
-fn default_lsp_completion_delay_ms() -> u64 {
-    defaults::LSP_COMPLETION_DELAY_MS
-}
-
-fn default_lsp_hover_delay_ms() -> u64 {
-    defaults::LSP_HOVER_DELAY_MS
 }
 
 fn default_lsp_servers() -> std::collections::HashMap<String, LspServerSettings> {
@@ -1610,29 +1379,38 @@ where
 
 /// Legacy flat config format for migration.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
 pub struct LegacyConfig {
-    #[serde(default = "default_theme_name", deserialize_with = "theme_name")]
+    #[serde(deserialize_with = "theme_name")]
     pub theme: String,
-    #[serde(default = "default_tab_size")]
     pub tab_size: usize,
-    #[serde(default = "default_language")]
     pub language: String,
-    #[serde(default)]
     pub log_file_path: Option<String>,
-    #[serde(default = "default_resource_monitor_interval")]
     pub resource_monitor_interval: u64,
-    #[serde(default = "default_min_panel_width")]
     pub min_panel_width: u16,
-    #[serde(default = "default_show_git_diff")]
     pub show_git_diff: bool,
-    #[serde(default = "default_extended_view_width")]
     pub fm_extended_view_width: usize,
-    #[serde(default = "default_word_wrap")]
     pub word_wrap: bool,
-    #[serde(default = "default_min_level")]
     pub min_log_level: String,
-    #[serde(default = "default_large_file_threshold_mb")]
     pub large_file_threshold_mb: u64,
+}
+
+impl Default for LegacyConfig {
+    fn default() -> Self {
+        Self {
+            theme: defaults::THEME_NAME.to_string(),
+            tab_size: defaults::TAB_SIZE,
+            language: defaults::LANGUAGE.to_string(),
+            log_file_path: None,
+            resource_monitor_interval: defaults::RESOURCE_MONITOR_INTERVAL,
+            min_panel_width: defaults::MIN_PANEL_WIDTH,
+            show_git_diff: defaults::SHOW_GIT_DIFF,
+            fm_extended_view_width: defaults::EXTENDED_VIEW_WIDTH,
+            word_wrap: defaults::WORD_WRAP,
+            min_log_level: defaults::MIN_LOG_LEVEL.to_string(),
+            large_file_threshold_mb: defaults::LARGE_FILE_THRESHOLD_MB,
+        }
+    }
 }
 
 impl From<LegacyConfig> for Config {
@@ -1642,70 +1420,43 @@ impl From<LegacyConfig> for Config {
                 theme: legacy.theme,
                 language: legacy.language,
                 auto_stack_threshold: legacy.min_panel_width, // migrate old field
-                min_panel_width: default_min_panel_width(),
-                vim_mode: default_vim_mode(),
-                bell_on_operation_complete: default_bell_on_operation_complete(),
-                icon_mode: IconMode::default(),
                 resource_monitor_interval: legacy.resource_monitor_interval,
-                report_all_keys: default_true(),
-                always_detachable: false,
-                restore_projects: default_true(),
-                keybindings: GlobalKeybindings::default(),
+                ..GeneralSettings::default()
             },
             editor: EditorSettings {
                 tab_size: legacy.tab_size,
                 show_git_diff: legacy.show_git_diff,
                 word_wrap: legacy.word_wrap,
-                vim_mode: false, // deprecated, will be migrated
-                auto_indent: true,
-                auto_close_brackets: true,
                 large_file_threshold_mb: legacy.large_file_threshold_mb,
-                show_blame: true,
-                keybindings: EditorKeybindings::default(),
+                ..EditorSettings::default()
             },
             file_manager: FileManagerSettings {
                 extended_view_width: legacy.fm_extended_view_width,
-                content_search_max_file_size_mb: defaults::CONTENT_SEARCH_MAX_FILE_SIZE_MB,
-                dir_size_in_wide_view: defaults::FM_DIR_SIZE_IN_WIDE_VIEW,
-                dir_size_budget_ms: defaults::FM_DIR_SIZE_BUDGET_MS,
-                keybindings: FileManagerKeybindings::default(),
+                ..FileManagerSettings::default()
             },
-            git_status: GitStatusSettings::default(),
-            git_diff: GitDiffSettings::default(),
-            git_log: GitLogSettings::default(),
-            database: DatabaseSettings::default(),
-            viewer: ViewerSettings::default(),
-            terminal: TerminalSettings::default(),
-            lsp: LspSettings::default(),
-            debug: DebugSettings::default(),
             logging: LoggingSettings {
                 file_path: legacy.log_file_path,
                 min_level: legacy.min_log_level,
             },
-            vfs: VfsSettings::default(),
-            vault: VaultSettings::default(),
-            highlight: HighlightSettings::default(),
-            ai: AiSettings::default(),
-            plugins: std::collections::BTreeMap::new(),
+            ..Self::default()
         }
     }
 }
 
-// Default implementations
 impl Default for GeneralSettings {
     fn default() -> Self {
         Self {
-            theme: default_theme_name(),
-            language: default_language(),
-            auto_stack_threshold: default_auto_stack_threshold(),
-            min_panel_width: default_min_panel_width(),
-            vim_mode: default_vim_mode(),
-            bell_on_operation_complete: default_bell_on_operation_complete(),
+            theme: defaults::THEME_NAME.to_string(),
+            language: defaults::LANGUAGE.to_string(),
+            auto_stack_threshold: defaults::AUTO_STACK_THRESHOLD,
+            min_panel_width: defaults::MIN_PANEL_WIDTH,
+            vim_mode: defaults::VIM_MODE,
+            bell_on_operation_complete: defaults::BELL_ON_OPERATION_COMPLETE,
             icon_mode: IconMode::default(),
-            resource_monitor_interval: default_resource_monitor_interval(),
-            report_all_keys: default_true(),
+            resource_monitor_interval: defaults::RESOURCE_MONITOR_INTERVAL,
+            report_all_keys: true,
             always_detachable: false,
-            restore_projects: default_true(),
+            restore_projects: true,
             keybindings: GlobalKeybindings::default(),
         }
     }
@@ -1714,13 +1465,13 @@ impl Default for GeneralSettings {
 impl Default for EditorSettings {
     fn default() -> Self {
         Self {
-            tab_size: default_tab_size(),
-            show_git_diff: default_show_git_diff(),
-            word_wrap: default_word_wrap(),
+            tab_size: defaults::TAB_SIZE,
+            show_git_diff: defaults::SHOW_GIT_DIFF,
+            word_wrap: defaults::WORD_WRAP,
             vim_mode: false, // deprecated, use general.vim_mode
             auto_indent: true,
             auto_close_brackets: true,
-            large_file_threshold_mb: default_large_file_threshold_mb(),
+            large_file_threshold_mb: defaults::LARGE_FILE_THRESHOLD_MB,
             show_blame: true,
             keybindings: EditorKeybindings::default(),
         }
@@ -1730,10 +1481,10 @@ impl Default for EditorSettings {
 impl Default for FileManagerSettings {
     fn default() -> Self {
         Self {
-            extended_view_width: default_extended_view_width(),
-            content_search_max_file_size_mb: default_content_search_max_file_size_mb(),
-            dir_size_in_wide_view: default_dir_size_in_wide_view(),
-            dir_size_budget_ms: default_dir_size_budget_ms(),
+            extended_view_width: defaults::EXTENDED_VIEW_WIDTH,
+            content_search_max_file_size_mb: defaults::CONTENT_SEARCH_MAX_FILE_SIZE_MB,
+            dir_size_in_wide_view: defaults::FM_DIR_SIZE_IN_WIDE_VIEW,
+            dir_size_budget_ms: defaults::FM_DIR_SIZE_BUDGET_MS,
             keybindings: FileManagerKeybindings::default(),
         }
     }
@@ -1743,7 +1494,7 @@ impl Default for LoggingSettings {
     fn default() -> Self {
         Self {
             file_path: None,
-            min_level: default_min_level(),
+            min_level: defaults::MIN_LOG_LEVEL.to_string(),
         }
     }
 }
@@ -1751,10 +1502,10 @@ impl Default for LoggingSettings {
 impl Default for LspSettings {
     fn default() -> Self {
         Self {
-            enabled: default_lsp_enabled(),
-            auto_completion: default_lsp_auto_completion(),
-            completion_delay_ms: default_lsp_completion_delay_ms(),
-            hover_delay_ms: default_lsp_hover_delay_ms(),
+            enabled: defaults::LSP_ENABLED,
+            auto_completion: defaults::LSP_AUTO_COMPLETION,
+            completion_delay_ms: defaults::LSP_COMPLETION_DELAY_MS,
+            hover_delay_ms: defaults::LSP_HOVER_DELAY_MS,
             servers: default_lsp_servers(),
         }
     }
@@ -2372,5 +2123,173 @@ mod lsp_default_tests {
             // markers are as much of the definition as the command is.
             assert_eq!(server.root_markers, root_markers, "{lang}");
         }
+    }
+}
+
+#[cfg(test)]
+mod serde_default_tests {
+    //! Reading a settings table that leaves fields out fills them from the
+    //! type's `Default`: an empty table is the default, and a table setting
+    //! any one field (to its default value) changes nothing else.
+    use super::*;
+    use serde::de::DeserializeOwned;
+
+    fn value_of<T: Serialize>(settings: &T) -> toml::Value {
+        toml::Value::try_from(settings).expect("settings serialize")
+    }
+
+    fn check<T: Serialize + DeserializeOwned + Default>(name: &str) {
+        let default = value_of(&T::default());
+        let empty: T = toml::from_str("").unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(value_of(&empty), default, "{name}: empty table");
+        let toml::Value::Table(fields) = &default else {
+            panic!("{name}: not a table");
+        };
+        for (key, value) in fields {
+            let mut one = toml::Table::new();
+            one.insert(key.clone(), value.clone());
+            let partial: T = toml::Value::Table(one)
+                .try_into()
+                .unwrap_or_else(|e| panic!("{name}.{key}: {e}"));
+            assert_eq!(value_of(&partial), default, "{name}: only `{key}` set");
+        }
+    }
+
+    #[test]
+    fn missing_fields_take_the_default() {
+        check::<Config>("Config");
+        check::<AiSettings>("AiSettings");
+        check::<Connection>("Connection");
+        check::<RecallSettings>("RecallSettings");
+        check::<WebSettings>("WebSettings");
+        check::<HighlightSettings>("HighlightSettings");
+        check::<CustomLanguage>("CustomLanguage");
+        check::<GeneralSettings>("GeneralSettings");
+        check::<EditorSettings>("EditorSettings");
+        check::<FileManagerSettings>("FileManagerSettings");
+        check::<GitStatusSettings>("GitStatusSettings");
+        check::<GitDiffSettings>("GitDiffSettings");
+        check::<GitLogSettings>("GitLogSettings");
+        check::<DatabaseSettings>("DatabaseSettings");
+        check::<ViewerSettings>("ViewerSettings");
+        check::<TerminalSettings>("TerminalSettings");
+        check::<LoggingSettings>("LoggingSettings");
+        check::<VfsSettings>("VfsSettings");
+        check::<VaultSettings>("VaultSettings");
+        check::<DebugSettings>("DebugSettings");
+        check::<DebuggerSettings>("DebuggerSettings");
+        check::<LspSettings>("LspSettings");
+    }
+
+    /// The default values themselves, pinned so that moving them between
+    /// serde attributes and `Default` impls cannot change one.
+    #[test]
+    fn default_values_are_pinned() {
+        let config: Config = toml::from_str("").unwrap();
+        let ai = &config.ai;
+        assert_eq!(ai.max_tokens_per_turn, 0);
+        assert_eq!(ai.reasoning, termide_agent_core::ThinkingLevel::High);
+        assert!(ai.bell_on_attention);
+        assert_eq!(ai.max_terminal_sessions, 10);
+        assert_eq!(ai.max_agent_messages, 10);
+        assert_eq!(ai.recall.sessions_timeout_secs, 60);
+        assert_eq!(ai.recall.git_timeout_secs, 60);
+        assert_eq!(ai.recall.files_timeout_secs, 60);
+        assert_eq!(ai.web.backend, "auto");
+        assert_eq!(ai.web.engine, "duckduckgo");
+        assert_eq!(ai.web.display, "headless");
+
+        let connection: Connection = toml::from_str("").unwrap();
+        assert_eq!(connection.provider, "openai_compatible");
+        assert_eq!(connection.base_url, "http://127.0.0.1:10000/v1");
+        assert!(connection.app_attribution);
+        assert_eq!(
+            toml::to_string(&connection).unwrap(),
+            "provider = \"openai_compatible\"\n"
+        );
+
+        let general = &config.general;
+        assert_eq!(general.theme, "windows-xp");
+        assert_eq!(general.language, "auto");
+        assert_eq!(general.auto_stack_threshold, 80);
+        assert_eq!(general.min_panel_width, 20);
+        assert!(!general.vim_mode);
+        assert!(general.bell_on_operation_complete);
+        assert_eq!(general.resource_monitor_interval, 2000);
+        assert!(general.report_all_keys);
+        assert!(!general.always_detachable);
+        assert!(general.restore_projects);
+
+        let editor = &config.editor;
+        assert_eq!(editor.tab_size, 4);
+        assert!(editor.show_git_diff);
+        assert!(editor.word_wrap);
+        assert!(!editor.vim_mode);
+        assert!(editor.auto_indent);
+        assert!(editor.auto_close_brackets);
+        assert_eq!(editor.large_file_threshold_mb, 5);
+        assert!(editor.show_blame);
+
+        let fm = &config.file_manager;
+        assert_eq!(fm.extended_view_width, 50);
+        assert_eq!(fm.content_search_max_file_size_mb, 1);
+        assert!(fm.dir_size_in_wide_view);
+        assert_eq!(fm.dir_size_budget_ms, 100);
+
+        assert!(config.git_log.unicode_graph);
+        assert_eq!(config.terminal.default_shell, None);
+        assert_eq!(config.terminal.scrollback_lines, 10_000);
+        assert!(config.terminal.shell_integration);
+        assert_eq!(config.logging.file_path, None);
+        assert_eq!(config.logging.min_level, "info");
+        assert_eq!(config.vfs.connection_timeout_secs, 60);
+        assert_eq!(config.vault.lock_after_mins, 15);
+        assert_eq!(config.debug.native, ["lldb-dap", "gdb-dap", "lldb"]);
+        assert_eq!(config.debug.console, "terminal");
+        assert!(config.debug.debuggers.is_empty());
+        assert!(config.lsp.enabled);
+        assert!(config.lsp.auto_completion);
+        assert_eq!(config.lsp.completion_delay_ms, 150);
+        assert_eq!(config.lsp.hover_delay_ms, 1000);
+        assert_eq!(
+            value_of(&config.lsp.servers),
+            value_of(&default_lsp_servers())
+        );
+    }
+
+    /// A legacy flat file that sets nothing migrates to the defaults, but
+    /// for `auto_stack_threshold`, which takes the old `min_panel_width`.
+    #[test]
+    fn empty_legacy_config_migrates_to_the_defaults() {
+        let legacy: LegacyConfig = toml::from_str("").unwrap();
+        let mut migrated = Config::from(legacy);
+        assert_eq!(migrated.general.auto_stack_threshold, 20);
+        migrated.general.auto_stack_threshold = defaults::AUTO_STACK_THRESHOLD;
+        assert_eq!(value_of(&migrated), value_of(&Config::default()));
+    }
+
+    /// A value the old flat file sets is carried over.
+    #[test]
+    fn legacy_config_values_carry_over() {
+        let legacy: LegacyConfig = toml::from_str(
+            "theme = \"default\"\ntab_size = 2\nlanguage = \"ru\"\nlog_file_path = \"/tmp/l\"\n\
+             resource_monitor_interval = 5\nmin_panel_width = 30\nshow_git_diff = false\n\
+             fm_extended_view_width = 70\nword_wrap = false\nmin_log_level = \"warn\"\n\
+             large_file_threshold_mb = 9\n",
+        )
+        .unwrap();
+        let config = Config::from(legacy);
+        assert_eq!(config.general.theme, defaults::THEME_NAME);
+        assert_eq!(config.general.language, "ru");
+        assert_eq!(config.general.auto_stack_threshold, 30);
+        assert_eq!(config.general.min_panel_width, 20);
+        assert_eq!(config.general.resource_monitor_interval, 5);
+        assert_eq!(config.editor.tab_size, 2);
+        assert!(!config.editor.show_git_diff);
+        assert!(!config.editor.word_wrap);
+        assert_eq!(config.editor.large_file_threshold_mb, 9);
+        assert_eq!(config.file_manager.extended_view_width, 70);
+        assert_eq!(config.logging.file_path.as_deref(), Some("/tmp/l"));
+        assert_eq!(config.logging.min_level, "warn");
     }
 }
