@@ -92,7 +92,14 @@ impl MermaidPanel {
         self.file_path = path;
         self.scroll_x = 0;
         self.scroll_y = 0;
-        match std::fs::read_to_string(&self.file_path) {
+        let read = std::fs::read_to_string(&self.file_path);
+        self.set_content(read);
+    }
+
+    /// Take `read` as the source (the text, or the error reading it) and
+    /// render it.
+    fn set_content(&mut self, read: std::io::Result<String>) {
+        match read {
             Ok(s) => {
                 self.source = s;
                 self.error = None;
@@ -103,6 +110,30 @@ impl MermaidPanel {
             }
         }
         self.rebuild();
+    }
+
+    /// Take `read` as the source, keeping the scroll position as far as the
+    /// new canvas reaches.
+    fn replace_keeping_scroll(&mut self, read: std::io::Result<String>) {
+        let (sx, sy) = (self.scroll_x, self.scroll_y);
+        self.set_content(read);
+        self.scroll_x = sx.min(self.max_scroll_x());
+        self.scroll_y = sy.min(self.max_scroll_y());
+    }
+
+    /// Re-read the source if it changed on disk, keeping the scroll
+    /// position; whether it did.
+    fn reload_if_changed(&mut self) -> bool {
+        let read = std::fs::read_to_string(&self.file_path);
+        let unchanged = match &read {
+            Ok(s) => self.error.is_none() && *s == self.source,
+            Err(e) => self.error.as_deref() == Some(e.to_string().as_str()),
+        };
+        if unchanged {
+            return false;
+        }
+        self.replace_keeping_scroll(read);
+        true
     }
 
     /// Parse + lay out the current source into `canvas`. Supported kinds render
@@ -264,6 +295,8 @@ impl Panel for MermaidPanel {
                 }
                 CommandResult::NeedsRedraw(true)
             }
+            // A watcher rescan or a git pull: re-read the source if it changed.
+            PanelCommand::Reload => CommandResult::NeedsRedraw(self.reload_if_changed()),
             _ => CommandResult::None,
         }
     }
@@ -376,10 +409,8 @@ impl Panel for MermaidPanel {
         // Ctrl+R: re-read the source from disk (pick up external edits), keeping
         // the scroll position.
         if key.code == KeyCode::Char('r') && key.modifiers.contains(KeyModifiers::CONTROL) {
-            let (sx, sy) = (self.scroll_x, self.scroll_y);
-            self.set_file(self.file_path.clone());
-            self.scroll_x = sx.min(self.max_scroll_x());
-            self.scroll_y = sy.min(self.max_scroll_y());
+            let read = std::fs::read_to_string(&self.file_path);
+            self.replace_keeping_scroll(read);
             return vec![PanelEvent::NeedsRedraw];
         }
         let page = (self.viewport_h() as i32 - 1).max(1);
@@ -461,12 +492,6 @@ impl Panel for MermaidPanel {
         ]
     }
 
-    fn reload(&mut self) -> anyhow::Result<()> {
-        let path = self.file_path.clone();
-        self.set_file(path);
-        Ok(())
-    }
-
     fn to_state(&self, _project_dir: &Path) -> Option<PanelState> {
         Some(PanelState::Mermaid {
             path: self.file_path.clone(),
@@ -540,6 +565,24 @@ mod tests {
         };
         p.rebuild();
         p
+    }
+
+    #[test]
+    fn reload_rereads_a_changed_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("d.mmd");
+        std::fs::write(&path, "sequenceDiagram\nA->>B: hi").unwrap();
+        let mut p = MermaidPanel::new(path.clone()).unwrap();
+        assert!(matches!(
+            p.handle_command(PanelCommand::Reload),
+            CommandResult::NeedsRedraw(false)
+        ));
+        std::fs::write(&path, "sequenceDiagram\nA->>B: bye").unwrap();
+        assert!(matches!(
+            p.handle_command(PanelCommand::Reload),
+            CommandResult::NeedsRedraw(true)
+        ));
+        assert!(p.canvas.iter().any(|l| l.contains("bye")), "{:?}", p.canvas);
     }
 
     #[test]

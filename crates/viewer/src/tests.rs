@@ -385,3 +385,43 @@ fn a_followed_link_spins_in_the_title_and_keeps_the_page() {
     assert_eq!(v.title(), "doc.md");
     assert!(v.tick().is_empty());
 }
+
+#[test]
+fn reload_rereads_a_changed_file_keeping_the_position() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("doc.md");
+    let text = |n: usize| (0..n).map(|i| format!("line {i}")).collect::<Vec<_>>();
+    std::fs::write(&path, text(30).join("\n\n")).unwrap();
+    let mut v = Viewer::new(layout);
+    v.set_file(path.clone());
+    v.last_area = Rect::new(0, 0, 80, 10);
+    v.relayout_if_needed(80);
+    v.top = 5;
+    v.cursor = (7, 0);
+    v.anchor = Some((6, 0));
+    let mut p = Plain(v);
+
+    // Unchanged on disk: nothing to redraw, the selection stays.
+    let unchanged = p.handle_viewer_command(PanelCommand::Reload);
+    assert!(matches!(unchanged, CommandResult::NeedsRedraw(false)));
+    assert_eq!(p.0.anchor, Some((6, 0)));
+
+    let mut lines = text(30);
+    lines[7] = "edited".into();
+    std::fs::write(&path, lines.join("\n\n")).unwrap();
+    let changed = p.handle_viewer_command(PanelCommand::Reload);
+    assert!(matches!(changed, CommandResult::NeedsRedraw(true)));
+    assert!(p.0.source.contains("edited"));
+    p.0.relayout_if_needed(80);
+    assert_eq!((p.0.top, p.0.cursor), (5, (7, 0)));
+}
+
+#[test]
+fn reload_leaves_content_without_a_source_file() {
+    let mut p = Plain(fetched("https://ex.com/a"));
+    assert!(matches!(
+        p.handle_viewer_command(PanelCommand::Reload),
+        CommandResult::NeedsRedraw(false)
+    ));
+    assert_eq!(p.0.source, "x");
+}

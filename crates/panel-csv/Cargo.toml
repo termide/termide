@@ -9,7 +9,6 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-anyhow.workspace = true
 crossterm.workspace = true
 csv = "1.4"
 ratatui.workspace = true

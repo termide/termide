@@ -140,7 +140,7 @@ impl Panel for MarkdownPanel {
     }
 
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
-        self.view.handle_command(cmd)
+        self.handle_viewer_command(cmd)
     }
 
     fn width_preference(&self) -> WidthPreference {
@@ -241,11 +241,6 @@ impl Panel for MarkdownPanel {
             }
             _ => vec![],
         }
-    }
-
-    fn reload(&mut self) -> anyhow::Result<()> {
-        self.view.reload();
-        Ok(())
     }
 
     fn to_state(&self, _project_dir: &Path) -> Option<PanelState> {
@@ -386,6 +381,12 @@ mod tests {
             },
         );
         assert_eq!(p.view.source, "body", "Ctrl+R did not read a file");
+        assert_eq!(p.view.error, None);
+        assert!(matches!(
+            p.handle_command(PanelCommand::Reload),
+            CommandResult::NeedsRedraw(false)
+        ));
+        assert_eq!(p.view.source, "body", "a reload did not read a file");
         assert_eq!(p.view.error, None);
     }
 }

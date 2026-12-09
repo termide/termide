@@ -22,3 +22,6 @@ termide-i18n = { path = "../i18n" }
 termide-modal = { path = "../modal" }
 termide-richtext = { path = "../richtext" }
 termide-ui = { path = "../ui" }
+
+[dev-dependencies]
+tempfile.workspace = true

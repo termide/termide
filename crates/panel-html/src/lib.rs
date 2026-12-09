@@ -149,7 +149,7 @@ impl Panel for HtmlPanel {
     }
 
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
-        self.view.handle_command(cmd)
+        self.handle_viewer_command(cmd)
     }
 
     fn width_preference(&self) -> WidthPreference {
@@ -245,11 +245,6 @@ impl Panel for HtmlPanel {
             t.menu_save_page_as_markdown().to_string(),
             "save_markdown".into(),
         )]
-    }
-
-    fn reload(&mut self) -> anyhow::Result<()> {
-        self.view.reload();
-        Ok(())
     }
 
     fn to_state(&self, _project_dir: &Path) -> Option<PanelState> {

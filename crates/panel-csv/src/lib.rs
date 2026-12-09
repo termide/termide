@@ -24,6 +24,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
@@ -55,6 +56,9 @@ pub struct CsvPanel {
 
     /// The indexer, while it runs.
     indexing: Option<Receiver<Update>>,
+    /// Length and modification time of the file when indexing last started,
+    /// to tell whether a reload has anything new to read.
+    stamp: Option<(u64, SystemTime)>,
     index: Index,
     error: Option<String>,
 
@@ -122,6 +126,7 @@ impl CsvPanel {
             delimiter: None,
             header: None,
             indexing: None,
+            stamp: None,
             index: Index::default(),
             error: None,
             sort: None,
@@ -143,6 +148,7 @@ impl CsvPanel {
     /// (Re)index the file with the current delimiter, and redo the sort on
     /// it: the offsets of the old pass may no longer hold.
     fn start_indexing(&mut self) {
+        self.stamp = file_stamp(&self.path);
         self.index = Index::default();
         self.window = Window::default();
         self.sorted = None;
@@ -337,6 +343,16 @@ impl CsvPanel {
         self.start_indexing();
     }
 
+    /// Index the file again if it changed since the last pass; whether it
+    /// did.
+    fn refresh_if_changed(&mut self) -> bool {
+        if file_stamp(&self.path) == self.stamp {
+            return false;
+        }
+        self.refresh();
+        true
+    }
+
     fn copy_cell(&mut self) -> Vec<PanelEvent> {
         let col = self.grid.cursor_col;
         let Some(text) = self
@@ -395,6 +411,12 @@ impl CsvPanel {
         let x = area.x + (area.width.saturating_sub(w as u16)) / 2;
         buf.set_stringn(x, y, msg, area.width as usize, style);
     }
+}
+
+/// The length and modification time of the file at `path`, when it has them.
+fn file_stamp(path: &Path) -> Option<(u64, SystemTime)> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()?))
 }
 
 fn copied(text: String, message: &str) -> Vec<PanelEvent> {
@@ -636,6 +658,8 @@ impl Panel for CsvPanel {
                 CommandResult::NeedsRedraw(true)
             }
             PanelCommand::Cut | PanelCommand::Paste => CommandResult::Handled(false),
+            // A watcher rescan or a git pull: index again if the file changed.
+            PanelCommand::Reload => CommandResult::NeedsRedraw(self.refresh_if_changed()),
             _ => CommandResult::None,
         }
     }
@@ -729,11 +753,6 @@ impl Panel for CsvPanel {
         ]
     }
 
-    fn reload(&mut self) -> anyhow::Result<()> {
-        self.refresh();
-        Ok(())
-    }
-
     fn to_state(&self, _project_dir: &Path) -> Option<PanelState> {
         Some(PanelState::Csv {
             path: self.path.clone(),
@@ -757,6 +776,23 @@ mod tests {
         let mut panel = CsvPanel::new(path);
         settle(&mut panel);
         (dir, panel)
+    }
+
+    #[test]
+    fn reload_indexes_again_only_a_changed_file() {
+        let (dir, mut panel) = open("a,b\n1,2\n", "t.csv");
+        assert_eq!(panel.row_count(), 1);
+        assert!(matches!(
+            panel.handle_command(PanelCommand::Reload),
+            CommandResult::NeedsRedraw(false)
+        ));
+        std::fs::write(dir.path().join("t.csv"), "a,b\n1,2\n3,4\n").unwrap();
+        assert!(matches!(
+            panel.handle_command(PanelCommand::Reload),
+            CommandResult::NeedsRedraw(true)
+        ));
+        settle(&mut panel);
+        assert_eq!(panel.row_count(), 2);
     }
 
     fn settle(panel: &mut CsvPanel) {

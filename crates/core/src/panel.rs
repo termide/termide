@@ -520,13 +520,6 @@ pub trait Panel: Any {
         true
     }
 
-    /// Reload panel content from source.
-    ///
-    /// Used when file is modified externally.
-    fn reload(&mut self) -> anyhow::Result<()> {
-        Ok(())
-    }
-
     /// Serialize panel state for the project layout.
     ///
     /// Returns None if panel should not be saved in the layout.

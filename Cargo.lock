@@ -5632,7 +5632,6 @@ dependencies = [
 name = "termide-panel-csv"
 version = "0.52.0"
 dependencies = [
- "anyhow",
  "crossterm",
  "csv",
  "ratatui",
@@ -5891,6 +5890,7 @@ dependencies = [
  "anyhow",
  "crossterm",
  "ratatui",
+ "tempfile",
  "termide-core",
  "termide-i18n",
  "termide-mermaid",
@@ -6180,6 +6180,7 @@ dependencies = [
  "crossterm",
  "percent-encoding",
  "ratatui",
+ "tempfile",
  "termide-config",
  "termide-core",
  "termide-i18n",
