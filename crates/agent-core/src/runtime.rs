@@ -849,12 +849,6 @@ impl AgentRuntime {
         &self.queues
     }
 
-    /// The token `abort` sets; shared with prompters that block the run.
-    #[must_use]
-    pub fn cancel_token(&self) -> CancelToken {
-        self.cancel.clone()
-    }
-
     /// Non-blocking: the next event, if any. Call from `tick()` until it
     /// returns `None`.
     #[must_use]

@@ -1986,6 +1986,7 @@ impl Session {
     /// # Errors
     ///
     /// When the file cannot be read or has no header.
+    #[cfg(test)]
     pub fn pending_retry_at(path: &Path) -> std::io::Result<Option<Failure>> {
         let (_, branch) = Self::read_branch(path)?;
         Ok(last_retry(&branch))
