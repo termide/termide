@@ -12,7 +12,7 @@ use ratatui::{
 
 use crate::base::render_modal_block;
 use termide_core::ThemeColors;
-use termide_ui::scrollbar::ScrollBar;
+use termide_ui::scrollbar::{ScrollBar, ScrollMetrics};
 use unicode_width::UnicodeWidthStr;
 
 use termide_config::constants::{
@@ -458,9 +458,7 @@ impl Modal for InfoModal {
                 modal_area.x + modal_area.width - 1,
                 chunks[1].y,
                 chunks[1].height,
-                self.scroll_offset,
-                visible,
-                total_lines,
+                ScrollMetrics::new(self.scroll_offset, visible, total_lines),
                 &theme_colors,
                 true,
             );

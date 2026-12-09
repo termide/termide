@@ -6,7 +6,7 @@ use unicode_width::UnicodeWidthStr;
 use termide_core::ThemeColors;
 use termide_git as git;
 use termide_ui::path_utils::{truncate_right, truncate_to_width};
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 use termide_ui_render::{
     dropdown_rows_width, dropdown_span, leading_selector_max_width, render_simple_dropdown,
     InlineSelector,
@@ -288,9 +288,7 @@ impl GitLogPanel {
                     border_x,
                     commits_start_y,
                     commits_area_height as u16,
-                    self.scroll,
-                    commits_area_height,
-                    content_rows,
+                    ScrollMetrics::new(self.scroll, commits_area_height, content_rows),
                     &theme,
                     is_focused,
                 );

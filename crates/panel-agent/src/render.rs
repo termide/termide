@@ -14,7 +14,7 @@ use termide_agent_core::ThinkingLevel;
 use termide_core::{RenderContext, SegmentKind, StatusSegment, ThemeColors};
 use termide_panel_image::inline::Graphics;
 use termide_richtext::{resolve_line_slots, resolve_slots_in};
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 
 use crate::pan::{pan_line, DiagramSpot};
 use crate::toolset::TOOLSET_ACTION;
@@ -1177,9 +1177,11 @@ impl AgentPanel {
                             area.x + spot.col,
                             y,
                             spot.view,
-                            *pan,
-                            usize::from(spot.view),
-                            usize::from(spot.cols),
+                            ScrollMetrics::new(
+                                *pan,
+                                usize::from(spot.view),
+                                usize::from(spot.cols),
+                            ),
                             &colors,
                             ctx.is_focused,
                         ) {
@@ -1244,9 +1246,7 @@ impl AgentPanel {
             ctx.border_right_x.unwrap_or(area.x + area.width - 1),
             area.y,
             transcript_height,
-            scroll.0,
-            transcript_height as usize,
-            scroll.1,
+            ScrollMetrics::new(scroll.0, transcript_height as usize, scroll.1),
             &self.colors,
             ctx.is_focused,
         );

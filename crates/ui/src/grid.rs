@@ -23,7 +23,7 @@ use ratatui::style::{Modifier, Style};
 use termide_core::{ScrollBars, ThemeColors};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::{ScrollBar, TextInput};
+use crate::{ScrollBar, ScrollMetrics, TextInput};
 
 /// Widest a column grows, in display cells, before its values are cut.
 pub const MAX_COL_WIDTH: usize = 40;
@@ -457,9 +457,7 @@ impl<'a, R: GridRows + ?Sized> Grid<'a, R> {
                 vx,
                 area.y + 1,
                 data_height as u16,
-                offset,
-                data_height,
-                total,
+                ScrollMetrics::new(offset, data_height, total),
                 theme,
                 is_focused,
             );
@@ -483,9 +481,7 @@ impl<'a, R: GridRows + ?Sized> Grid<'a, R> {
                 area.x,
                 hy,
                 content_width,
-                state.col_scroll,
-                visible_cols.max(1),
-                total_cols,
+                ScrollMetrics::new(state.col_scroll, visible_cols.max(1), total_cols),
                 theme,
                 is_focused,
             );

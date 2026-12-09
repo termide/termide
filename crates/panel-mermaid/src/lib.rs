@@ -22,7 +22,7 @@ use termide_core::{
     ThemeColors, WidthPreference,
 };
 use termide_mermaid::parser::{self, DiagramKind};
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// Mermaid diagram viewer.
@@ -368,9 +368,7 @@ impl Panel for MermaidPanel {
             ctx.border_right_x.unwrap_or(area.x + area.width - 1),
             area.y,
             area.height,
-            self.scroll_y,
-            self.viewport_h(),
-            self.canvas.len(),
+            ScrollMetrics::new(self.scroll_y, self.viewport_h(), self.canvas.len()),
             &self.colors,
             ctx.is_focused,
         );
@@ -383,9 +381,7 @@ impl Panel for MermaidPanel {
             area.x,
             ctx.border_bottom_y.unwrap_or(area.y + area.height - 1),
             self.viewport_w() as u16,
-            self.scroll_x,
-            self.viewport_w(),
-            self.canvas_width,
+            ScrollMetrics::new(self.scroll_x, self.viewport_w(), self.canvas_width),
             &self.colors,
             ctx.is_focused,
         );

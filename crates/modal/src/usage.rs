@@ -24,7 +24,7 @@ use termide_config::constants::{
 use termide_core::ThemeColors;
 use termide_i18n as i18n;
 use termide_theme::Theme;
-use termide_ui::scrollbar::ScrollBar;
+use termide_ui::scrollbar::{ScrollBar, ScrollMetrics};
 
 use crate::base::render_modal_block;
 use crate::info::InfoModal;
@@ -513,9 +513,7 @@ impl Modal for UsageModal {
                 modal.x + modal.width - 1,
                 body.y,
                 body.height,
-                self.scroll,
-                self.visible,
-                self.total_lines,
+                ScrollMetrics::new(self.scroll, self.visible, self.total_lines),
                 &ThemeColors::from(theme),
                 true,
             );

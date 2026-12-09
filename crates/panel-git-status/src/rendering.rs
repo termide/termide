@@ -11,7 +11,7 @@ use termide_core::ThemeColors;
 use termide_git as git;
 use termide_ui::path_utils::truncate_left;
 use termide_ui::path_utils::truncate_to_width_str;
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 use termide_ui_render::{
     draw_dropdown_row, dropdown_lines, dropdown_row_styles, dropdown_rows_width, dropdown_span,
     follow_scroll, leading_selector_max_width, render_simple_dropdown, InlineSelector,
@@ -201,9 +201,7 @@ fn render_filtered_dropdown(
             dropdown_x + dropdown_width - 1,
             list_y,
             visible_count as u16,
-            scroll_offset,
-            visible_count,
-            rows.len(),
+            ScrollMetrics::new(scroll_offset, visible_count, rows.len()),
             theme,
             true,
         );
@@ -397,9 +395,7 @@ impl GitStatusPanel {
                 border_x,
                 files_y,
                 files_area_height as u16,
-                self.scroll_offset,
-                files_area_height,
-                total_virtual_lines,
+                ScrollMetrics::new(self.scroll_offset, files_area_height, total_virtual_lines),
                 &theme,
                 files_active,
             );

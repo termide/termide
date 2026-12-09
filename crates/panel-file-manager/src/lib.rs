@@ -77,7 +77,7 @@ use termide_git::{GitStatus, GitStatusAsyncResult, GitStatusCache};
 use termide_modal::{ActionButton, ActiveModal, FindBar, InfoActionModal};
 use termide_state::{DirSizeResult, PendingAction};
 use termide_theme::Theme;
-use termide_ui::{IndexClickTracker, ScrollBar};
+use termide_ui::{IndexClickTracker, ScrollBar, ScrollMetrics};
 use termide_vfs::{VfsEntry, VfsFileType};
 
 /// Smart file manager with advanced features
@@ -713,9 +713,7 @@ impl Panel for FileManager {
                 border_x,
                 area.y,
                 area.height,
-                self.scroll_offset,
-                content_height,
-                self.visible_count(),
+                ScrollMetrics::new(self.scroll_offset, content_height, self.visible_count()),
                 &theme_colors,
                 ctx.is_focused,
             );

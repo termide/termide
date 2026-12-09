@@ -21,7 +21,7 @@ use termide_core::{
 };
 use termide_theme::Theme;
 use termide_ui::path_utils::truncate_right;
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 
 /// Entry representing a single diagnostic item.
 #[derive(Clone)]
@@ -543,9 +543,7 @@ impl Panel for DiagnosticsPanel {
                 scrollbar_x,
                 content_top,
                 content_height as u16,
-                self.scroll_offset,
-                content_height,
-                filtered_len,
+                ScrollMetrics::new(self.scroll_offset, content_height, filtered_len),
                 &theme_colors,
                 ctx.is_focused,
             );

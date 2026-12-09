@@ -11,7 +11,7 @@ use ratatui::{
 use termide_core::ThemeColors;
 use termide_i18n as i18n;
 use termide_theme::Theme;
-use termide_ui::{render_text_cells, str_display_width, ScrollBar};
+use termide_ui::{render_text_cells, str_display_width, ScrollBar, ScrollMetrics};
 
 /// Dropdown menu item
 #[derive(Debug, Clone)]
@@ -486,9 +486,7 @@ impl<'a> Dropdown<'a> {
             x + width - 1,            // Right border position
             y + 1,                    // Inside top border
             height.saturating_sub(2), // Inside borders
-            scroll_offset,
-            visible_count,
-            self.items.len(),
+            ScrollMetrics::new(scroll_offset, visible_count, self.items.len()),
             &theme_colors,
             true, // Dropdown is always focused when visible
         );

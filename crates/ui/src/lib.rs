@@ -38,7 +38,7 @@ pub use grapheme_utils::{
 pub use grid::{ColumnSort, Grid, GridCell, GridEditor, GridHit, GridRows, GridState, GridWindow};
 pub use input_bar::{Control, Focus, InputBar, InputBarAction};
 pub use path_utils::expand_tilde;
-pub use scrollbar::ScrollBar;
+pub use scrollbar::{ScrollBar, ScrollMetrics};
 pub use selection_style::{
     button_style, cursor_style, item_style, item_style_colored, SelectionColors, SelectionState,
 };

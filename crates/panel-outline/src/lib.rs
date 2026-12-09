@@ -21,7 +21,7 @@ use termide_core::{
     CommandResult, Panel, PanelCommand, PanelEvent, RenderContext, ThemeColors, WidthPreference,
 };
 use termide_theme::Theme;
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 
 pub use symbols::{SymbolInfo, SymbolKind};
 
@@ -510,9 +510,7 @@ impl Panel for OutlinePanel {
                 scrollbar_x,
                 content_top,
                 content_height as u16,
-                self.scroll_offset,
-                content_height,
-                self.symbols.len(),
+                ScrollMetrics::new(self.scroll_offset, content_height, self.symbols.len()),
                 &theme_colors,
                 true,
             );

@@ -36,7 +36,7 @@ use termide_core::{
     RenderContext, SegmentKind, StatusSegment, Theme, ThemeColors, WidthPreference,
 };
 use termide_modal::FindBar;
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 
 mod edit;
 mod io;
@@ -409,9 +409,7 @@ impl Panel for BinaryPanel {
                         border_x,
                         hex_area.y,
                         hex_area.height,
-                        (self.top_byte / bpr) as usize,
-                        viewport,
-                        total_rows,
+                        ScrollMetrics::new((self.top_byte / bpr) as usize, viewport, total_rows),
                         &self.theme,
                         ctx.is_focused,
                     );

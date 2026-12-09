@@ -16,7 +16,7 @@ use unicode_width::UnicodeWidthStr;
 use termide_core::ThemeColors;
 use termide_i18n as i18n;
 use termide_theme::Theme;
-use termide_ui::{ScrollBar, TextArea};
+use termide_ui::{ScrollBar, ScrollMetrics, TextArea};
 
 use crate::{centered_rect_with_size, Modal, ModalResult};
 
@@ -236,9 +236,11 @@ impl Modal for CommitModal {
             chunks[0].x + chunks[0].width.saturating_sub(1), // Right border position
             chunks[0].y + 1,                                 // Inside top border
             chunks[0].height.saturating_sub(2),              // Inside borders
-            self.textarea.scroll_offset(),
-            self.visible_height,
-            total_lines,
+            ScrollMetrics::new(
+                self.textarea.scroll_offset(),
+                self.visible_height,
+                total_lines,
+            ),
             &theme_colors,
             self.focus == FocusArea::Textarea, // is_focused
         );

@@ -28,7 +28,7 @@ use termide_core::{
     SegmentKind, StatusSegment, Theme, ThemeColors, WidthPreference,
 };
 use termide_ui::path_utils::truncate_right;
-use termide_ui::{tree_prefixes, IndexClickTracker, ScrollBar};
+use termide_ui::{tree_prefixes, IndexClickTracker, ScrollBar, ScrollMetrics};
 
 use rows::{Dir, Row};
 
@@ -688,9 +688,7 @@ impl Panel for PluginListPanel {
                 area.right() - 1,
                 area.top(),
                 area.height,
-                self.scroll,
-                height,
-                self.rows.len(),
+                ScrollMetrics::new(self.scroll, height, self.rows.len()),
                 &ThemeColors::from(&theme),
                 ctx.is_focused,
             );

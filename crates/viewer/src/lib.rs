@@ -23,7 +23,7 @@ use termide_core::{
 };
 use termide_modal::FindBar;
 use termide_ui::text_utils::{char_col_to_display, display_to_char_col, url_fragment};
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 
 use termide_richtext::Rendered;
 
@@ -496,9 +496,7 @@ impl Viewer {
             ctx.border_right_x.unwrap_or(content.x + content.width - 1),
             content.y,
             content.height,
-            self.top,
-            content.height as usize,
-            self.line_count(),
+            ScrollMetrics::new(self.top, content.height as usize, self.line_count()),
             &self.colors,
             ctx.is_focused,
         );
