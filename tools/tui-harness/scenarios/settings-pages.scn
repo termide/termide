@@ -1,0 +1,49 @@
+# The settings' sub-pages: an LSP server's, a debugger's and an AI
+# connection's, each opened from its list, named in the title, closed back
+# to the list by Esc or its Back button. A server added and left without a
+# command is dropped; a debugger's second button resets rather than deletes.
+size 140x44
+start
+wait "README.md"
+key Alt+P
+wait "Option as Alt (macOS, after a restart)"
+
+# LSP: add a server, leave it empty, and it goes.
+key Down Down Down Down
+wait "+ Add Server"
+click "+ Add Server"
+wait "LSP › new"
+expect "[ Back to list ]  [ Delete server ]"
+snapshot lsp-server-page
+key Esc
+wait-gone "LSP › new"
+expect "+ Add Server"
+expect-not "› new"
+
+# Debug: a debugger's page, its Reset button, and Back.
+key Esc Down
+wait "Debuggers"
+click "• gdb-dap"
+wait "Debug › gdb-dap"
+expect "[ Back to list ]  [ Reset ]"
+snapshot debugger-page
+click "[ Reset ]"
+expect "Debug › gdb-dap"
+click "[ Back to list ]"
+wait-gone "Debug › gdb-dap"
+expect "• gdb-dap"
+
+# AI: a connection's page, Backspace back to the list.
+key Esc Down Down Down
+wait "+ Add connection"
+click "local"
+wait "AI › local"
+expect "[ Back to list ]  [ Delete connection ]"
+snapshot connection-page
+key Backspace
+wait-gone "AI › local"
+expect "+ Add connection"
+# Content to the sidebar, then the window closes.
+key Esc Esc
+wait-gone "+ Add connection"
+quit --force

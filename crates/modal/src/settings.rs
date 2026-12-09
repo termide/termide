@@ -21,6 +21,9 @@ mod fields;
 mod input;
 mod kb;
 mod lsp_server;
+mod page;
+#[cfg(test)]
+mod pages_tests;
 mod plugins;
 mod render;
 mod state;
@@ -278,12 +281,12 @@ pub struct SettingsModal {
     // --- LSP server management ---
     /// Sorted server language names for stable indexing.
     lsp_server_keys: Vec<String>,
-    /// The server page, while one is open from the LSP tab.
-    lsp_server_edit: Option<lsp_server::LspServerEdit>,
+
+    /// The page a list row opened — a connection's, a server's, a
+    /// debugger's — while one is open.
+    page: Option<page::PageEdit>,
 
     // --- Debuggers ---
-    /// The debugger page, while one is open from the Debug tab.
-    debugger_edit: Option<debugger::DebuggerEdit>,
     /// The flags each debugger gets on this system when the settings name
     /// none, by name; given by the app, shown beside the flags field.
     debugger_defaults: std::collections::HashMap<String, Vec<String>>,
@@ -296,8 +299,6 @@ pub struct SettingsModal {
     builtin_plugins: std::collections::BTreeSet<String>,
 
     // --- AI connections ---
-    /// The connection page, while one is open from the AI tab.
-    connection_edit: Option<connection::ConnectionEdit>,
     /// The connection whose models the app should fetch for the model
     /// dropdown, by name, taken with
     /// [`SettingsModal::take_model_fetch_request`].
@@ -593,16 +594,12 @@ impl Modal for SettingsModal {
                         self.field_cursor = idx;
                         // The buttons row acts on the button under the click;
                         // the gap between them does nothing.
-                        if matches!(
-                            rows[idx],
-                            fields::ContentRow::ConnectionButtons
-                                | fields::ContentRow::LspServerButtons
-                                | fields::ContentRow::DebuggerButtons
-                        ) {
+                        if let (fields::ContentRow::PageButtons, Some((labels, _))) =
+                            (rows[idx], self.page_buttons())
+                        {
                             let column = mouse.column as usize;
-                            let (labels, _) = self.page_buttons();
                             let spans =
-                                connection::page_button_spans(&labels, content_area.x as usize + 2);
+                                page::page_button_spans(&labels, content_area.x as usize + 2);
                             let Some(button) = spans
                                 .iter()
                                 .position(|(start, end)| (*start..*end).contains(&column))

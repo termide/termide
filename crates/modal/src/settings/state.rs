@@ -43,13 +43,11 @@ impl SettingsModal {
             reset_available: false,
             enum_picker: None,
             lsp_server_keys,
-            lsp_server_edit: None,
-            debugger_edit: None,
+            page: None,
             debugger_defaults: Default::default(),
             command_hotkeys: Vec::new(),
             plugin_names: Vec::new(),
             builtin_plugins: Default::default(),
-            connection_edit: None,
             model_fetch_request: None,
             stored_api_keys: Default::default(),
             api_key_changes: Vec::new(),
@@ -102,7 +100,7 @@ impl SettingsModal {
         levels.retain(|(id, _)| id != "default");
         let check = std::mem::take(&mut self.reasoning_check);
         if check && !levels.is_empty() {
-            let name = self.connection_edit.as_ref().map(|edit| edit.name.clone());
+            let name = self.open_connection_name().map(str::to_string);
             let connection = name.and_then(|name| self.config.ai.connections.get_mut(&name));
             if let Some(connection) = connection {
                 if !connection.reasoning.is_empty()
@@ -129,12 +127,8 @@ impl SettingsModal {
 
     /// A field's value, as its row shows it, in the tab the content shows.
     pub(super) fn field_value(&self, index: usize) -> String {
-        match self.field_tab() {
-            SettingsTab::Connection => self.connection_value(index),
-            SettingsTab::LspServer => self.lsp_server_value(index),
-            SettingsTab::DebuggerPage => self.debugger_value(index),
-            tab => get_field_value(&self.config, tab, index),
-        }
+        self.page_value(index)
+            .unwrap_or_else(|| get_field_value(&self.config, self.field_tab(), index))
     }
 
     fn sorted_server_keys(config: &Config) -> Vec<String> {
@@ -207,9 +201,7 @@ impl SettingsModal {
         match row {
             SidebarRow::Leaf(tab) => {
                 self.active_tab = tab;
-                self.connection_edit = None;
-                self.lsp_server_edit = None;
-                self.debugger_edit = None;
+                self.page = None;
                 self.content_scroll = 0;
                 self.editing = false;
                 self.field_cursor = self.first_selectable_row();
@@ -369,9 +361,7 @@ impl SettingsModal {
         self.config = config;
         self.refresh_server_keys();
         // The connection the page had open may be gone with the rest.
-        self.connection_edit = None;
-        self.lsp_server_edit = None;
-        self.debugger_edit = None;
+        self.page = None;
         self.enum_picker = None;
         self.kb_mode = KbMode::Bindings;
         self.field_cursor = self.first_selectable_row();
@@ -648,10 +638,10 @@ impl SettingsModal {
                 ]);
                 rows
             }
-            SettingsTab::Connection => self.connection_page_rows(),
-            SettingsTab::LspServer => self.lsp_server_page_rows(),
+            SettingsTab::Connection | SettingsTab::LspServer | SettingsTab::DebuggerPage => {
+                self.page_rows()
+            }
             SettingsTab::Debug => self.debug_tab_rows(),
-            SettingsTab::DebuggerPage => self.debugger_page_rows(),
             SettingsTab::Plugins => self.plugins_tab_rows(),
             SettingsTab::Keybindings => Vec::new(),
         }
@@ -860,9 +850,12 @@ impl SettingsModal {
     /// config loader drops these from a project file, so editing one here
     /// would last only until the next load.
     pub(super) fn is_global_only(&self, index: usize) -> bool {
-        use super::{connection, debugger, fields, lsp_server};
+        use super::fields;
+        if let Some(page) = self.shown_page() {
+            return self.in_project && page.kind.is_global_only(index);
+        }
         self.in_project
-            && match self.field_tab() {
+            && match self.active_tab {
                 SettingsTab::Terminal | SettingsTab::Logging => index == 0,
                 SettingsTab::Vfs => index == 1,
                 SettingsTab::Ai => {
@@ -870,11 +863,6 @@ impl SettingsModal {
                         || index == fields::AI_PERMISSION_MODE_FIELD
                         || index == fields::AI_MAX_AGENT_MESSAGES_FIELD
                 }
-                SettingsTab::Connection => {
-                    index == connection::BASE_URL || index == connection::API_KEY_ENV
-                }
-                SettingsTab::LspServer => index == lsp_server::COMMAND || index == lsp_server::ARGS,
-                SettingsTab::DebuggerPage => index == debugger::COMMAND || index == debugger::ARGS,
                 _ => false,
             }
     }
@@ -900,12 +888,8 @@ impl SettingsModal {
             FieldType::Enum if !is_model && !self.is_api_key_field(field_idx) => return,
             _ => {}
         }
-        let value = if self.field_tab() == SettingsTab::Connection {
-            self.connection_edit_text(field_idx)
-        } else if self.field_tab() == SettingsTab::LspServer {
-            self.lsp_server_edit_text(field_idx)
-        } else if self.field_tab() == SettingsTab::DebuggerPage {
-            self.debugger_edit_text(field_idx)
+        let value = if let Some(text) = self.page_edit_text(field_idx) {
+            text
         } else if self.field_tab() == SettingsTab::Debug && field_idx == super::debugger::NATIVE {
             self.config.debug.native.join(", ")
         } else if let Some((side, true)) = (self.field_tab() == SettingsTab::Ai)
@@ -1025,9 +1009,9 @@ impl SettingsModal {
                     }
                 }
             }
-            SettingsTab::Connection => self.apply_connection_text(index, text),
-            SettingsTab::LspServer => self.apply_lsp_server_text(index, text),
-            SettingsTab::DebuggerPage => self.apply_debugger_text(index, text),
+            SettingsTab::Connection | SettingsTab::LspServer | SettingsTab::DebuggerPage => {
+                self.apply_page_text(index, text)
+            }
             SettingsTab::Debug if index == super::debugger::NATIVE => self.apply_debug_native(text),
             _ => {}
         }

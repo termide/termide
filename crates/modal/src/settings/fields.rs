@@ -51,14 +51,11 @@ pub(super) enum ContentRow {
     Connection(usize),
     /// AI: "+ Add connection" action row.
     ConnectionAdd,
-    /// Connection page: the buttons back to the list and deleting it.
-    ConnectionButtons,
-    /// LSP server page: the buttons back to the list and deleting it.
-    LspServerButtons,
+    /// A page's buttons: back to the list, and deleting what it has open
+    /// (resetting, for a debugger).
+    PageButtons,
     /// Debug: a debugger (index into `debugger::DEBUGGERS`); opens its page.
     Debugger(usize),
-    /// Debugger page: the buttons back to the list and resetting it.
-    DebuggerButtons,
     /// Plugins: an installed plugin (index into the names); steps its value.
     Plugin(usize),
 }
