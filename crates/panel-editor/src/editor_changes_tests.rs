@@ -1,32 +1,14 @@
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use termide_core::{KeyChord, Panel, PanelEvent};
 use termide_i18n::t;
+use termide_test_support::git;
 
 use super::super::build_editor_hotkey_table;
 use crate::{
     Editor, EditorConfig, REVERT_CHANGE_ACTION, STAGE_CHANGE_ACTION, UNSTAGE_CHANGE_ACTION,
 };
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .args([
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@t",
-            "-c",
-            "commit.gpgsign=false",
-        ])
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "git {args:?}: {out:?}");
-    String::from_utf8(out.stdout).unwrap()
-}
 
 const COMMITTED: &str = "a\nb\nc\nd\ne\nf\ng\nh\n";
 

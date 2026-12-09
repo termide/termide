@@ -26,5 +26,6 @@ termide-ui = { path = "../ui" }
 termide-ui-render = { path = "../ui-render" }
 
 [dev-dependencies]
+termide-test-support = { path = "../test-support" }
 dunce.workspace = true
 tempfile.workspace = true

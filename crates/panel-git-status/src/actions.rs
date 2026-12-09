@@ -578,24 +578,13 @@ impl GitStatusPanel {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
-    use std::process::Command;
     use std::time::{Duration, Instant};
 
     use termide_core::{Panel, PanelEvent};
+    use termide_test_support::git;
 
     use crate::types::Button;
     use crate::GitStatusPanel;
-
-    fn git(dir: &Path, args: &[&str]) {
-        let out = Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-            .args(["-c", "commit.gpgsign=false"])
-            .args(args)
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}: {out:?}");
-    }
 
     /// A repository on `main` with `side` one commit ahead and checked out
     /// nowhere, and `wt` checked out in a linked worktree next to it that

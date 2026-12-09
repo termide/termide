@@ -25,4 +25,5 @@ termide-theme = { path = "../theme" }
 termide-ui = { path = "../ui" }
 
 [dev-dependencies]
+termide-test-support = { path = "../test-support" }
 tempfile.workspace = true

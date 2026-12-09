@@ -5173,6 +5173,7 @@ dependencies = [
  "tempfile",
  "termide-agent-core",
  "termide-fsutil",
+ "termide-test-support",
 ]
 
 [[package]]
@@ -5725,6 +5726,7 @@ dependencies = [
  "termide-project",
  "termide-state",
  "termide-system-monitor",
+ "termide-test-support",
  "termide-theme",
  "termide-ui",
  "termide-vfs",
@@ -5790,6 +5792,7 @@ dependencies = [
  "termide-core",
  "termide-git",
  "termide-i18n",
+ "termide-test-support",
  "termide-theme",
  "termide-ui",
  "unicode-width",
@@ -5830,6 +5833,7 @@ dependencies = [
  "termide-modal",
  "termide-state",
  "termide-system-monitor",
+ "termide-test-support",
  "termide-theme",
  "termide-ui",
  "termide-ui-render",
@@ -6217,6 +6221,7 @@ dependencies = [
  "notify",
  "notify-debouncer-mini",
  "tempfile",
+ "termide-test-support",
 ]
 
 [[package]]

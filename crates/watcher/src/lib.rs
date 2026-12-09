@@ -1110,6 +1110,7 @@ fn under_git_objects(path: &Path, repo_root: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use termide_test_support::git;
 
     #[test]
     fn test_is_git_path() {
@@ -1685,32 +1686,6 @@ mod tests {
         assert!(!watched.contains(&root.join("plain.txt")));
         // Reference count is untouched by the additive install.
         assert_eq!(w.repos[&root].refs, 1, "refcount must be preserved");
-    }
-
-    /// Run `git` in `dir`, isolated from the user's and system config.
-    fn git(dir: &Path, args: &[&str]) {
-        let out = std::process::Command::new("git")
-            .current_dir(dir)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .args([
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "-c",
-                "commit.gpgsign=false",
-                "-c",
-                "protocol.file.allow=always",
-            ])
-            .args(args)
-            .output()
-            .expect("git runs");
-        assert!(
-            out.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
     }
 
     /// A repository with one commit on `main`, at `parent/name`.

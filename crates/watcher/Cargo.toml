@@ -17,4 +17,5 @@ notify-debouncer-mini.workspace = true
 ignore.workspace = true
 
 [dev-dependencies]
+termide-test-support = { path = "../test-support" }
 tempfile.workspace = true
