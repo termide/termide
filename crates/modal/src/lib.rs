@@ -17,8 +17,7 @@ pub use termide_ui::{
 pub mod base;
 pub mod input_keys;
 pub use base::{
-    check_mouse_click, check_mouse_click_with_item_height, is_click_outside, CursorNavigation,
-    MouseClickResult,
+    check_mouse_click, check_mouse_click_with_item_height, is_click_outside, MouseClickResult,
 };
 pub use input_keys::{handle_input_key, InputKeyResult};
 pub mod bookmark_add;

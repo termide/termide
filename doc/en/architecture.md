@@ -304,7 +304,7 @@ Handles interactive modal dialogs:
 - **Progress** — progress bar for long-running operations
 - **Commit** / **Conflict** / **RenamePattern** / **Projects** / **DirectoryPicker** / **SaveAs** / **BookmarkAdd** / **Calendar** / **CommandPalette** / **ScriptCreate** — specialised dialogs for individual operations
 
-Shared helpers live in `crates/modal/src/base.rs` (`render_modal_block`, `render_modal_frame`, `button_style`, the `CursorNavigation` trait).
+Shared helpers live in `crates/modal/src/base.rs` (`render_modal_block`, `render_modal_frame`, `button_style`).
 
 **Input Capture:**
 When modal is open, keyboard input goes to modal first. Escape closes modal.

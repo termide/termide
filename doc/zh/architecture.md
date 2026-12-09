@@ -303,7 +303,7 @@ while !state.should_quit {
 - **Progress** — 长时间操作的进度条
 - **Commit** / **Conflict** / **RenamePattern** / **Projects** / **DirectoryPicker** / **SaveAs** / **BookmarkAdd** / **Calendar** / **CommandPalette** / **ScriptCreate** — 针对具体场景的专用对话框
 
-共用工具集中在 `crates/modal/src/base.rs`（`render_modal_block`、`render_modal_frame`、`button_style`、`CursorNavigation` trait）。
+共用工具集中在 `crates/modal/src/base.rs`（`render_modal_block`、`render_modal_frame`、`button_style`）。
 
 **输入捕获：**
 模态框打开时，键盘输入首先传递给模态框。Escape 关闭模态框。
