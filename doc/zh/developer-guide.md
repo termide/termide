@@ -278,11 +278,11 @@ WARN Missing translation key: my_key (using English fallback)
 这能避免当翻译不完整时 UI 显示空字符串。对于非英文语言，英文词典总是与主词典一同加载。
 
 **添加新键：**
-1. 在 `Translation` trait (`crates/i18n/src/lib.rs`) 中添加方法。
-2. 在 `RuntimeTranslation` (`crates/i18n/src/runtime.rs`) 中实现——通常是 `self.get_string("key")`，或对于带占位符的格式使用 `self.format("key", &[...])`。
-3. 在 15 个 `*.toml` 文件中添加条目（缺失的会使用回退，但建议直接翻译）。
+1. 在 15 个 `*.toml` 文件中添加条目（缺失的会使用回退，但建议直接翻译）：纯文本放在 `[strings]`，带 `{placeholder}` 的放在 `[formats]`。
+2. 大多数键到此为止：`crates/i18n/build.rs` 根据 `en.toml` 生成 `Translation` 方法及其 `RuntimeTranslation` 实现——字符串生成 `fn key(&self) -> &str`，格式生成 `fn key(&self, a: &str, b: &str) -> String`，每个占位符按首次出现的顺序对应一个 `&str` 参数。`en.toml` 中键上方的 `##` 注释会成为该方法的文档注释。
+3. 若参数不同（数字类型、不同顺序），在 `en.toml` 的 `[signatures]` 中列出：`key = "count: usize, path: &str"`（占位符不能作参数名时写 `name: &str as placeholder`）。带自身逻辑（如复数变化）的方法在那里标为 `key = "manual"`，并在 `crates/i18n/src/lib.rs` 和 `crates/i18n/src/runtime.rs` 中手写。
 
-**删除键：** 从 trait 中移除方法、从 runtime 中移除实现、从所有 15 个词典中删除条目。可通过比较 `en.toml` 与其它语言的键来验证同步。
+**删除键：** 从所有 15 个词典中删除条目（若在 `[signatures]` 中也一并删除）。可通过比较 `en.toml` 与其它语言的键来验证同步。
 
 ## 编码规范
 
