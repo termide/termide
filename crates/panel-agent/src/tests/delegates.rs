@@ -468,7 +468,7 @@ fn a_background_task_has_a_row_that_stops_or_follows_it() {
 fn a_parked_delegate_holds_a_row_and_asks_what_to_do() {
     let mut panel = panel(vec![]);
     let id = panel.panel_id();
-    let now = crate::failure::unix_now();
+    let now = termide_agent_core::now_secs();
     crate::live::park(
         id,
         crate::live::Parked {
@@ -566,7 +566,7 @@ fn a_parked_delegate_asks_nothing_when_the_policy_waits() {
     let mut panel = panel(vec![]);
     panel.on_limit = LimitPolicy::Wait;
     let id = panel.panel_id();
-    let now = crate::failure::unix_now();
+    let now = termide_agent_core::now_secs();
     crate::live::park(
         id,
         crate::live::Parked {

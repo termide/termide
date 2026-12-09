@@ -68,7 +68,7 @@ fn waiting_policy_tries_again_unasked_once_the_wait_is_over() {
 
     assert!(panel.pending.is_none(), "nothing is asked");
     let wait = panel.retry_wait.expect("the reset is waited for");
-    assert!(wait.wall > crate::failure::unix_now() + 3_000);
+    assert!(wait.wall > termide_agent_core::now_secs() + 3_000);
     assert!(panel
         .retry_wait_text()
         .is_some_and(|text| text.contains("Usage limit reached")));
@@ -148,7 +148,7 @@ fn an_open_failure_card_follows_the_clock_and_drops_a_reset_past() {
     let first_wait = rows[0].clone();
 
     // The reset moves further off: the row and the detail say so.
-    set_reset(&mut panel, crate::failure::unix_now() + 7_200);
+    set_reset(&mut panel, termide_agent_core::now_secs() + 7_200);
     panel.failure_card_shown = None;
     assert!(panel.refresh_failure_card(), "the stated time moved");
     let (rows, detail) = failure_card(&panel);
@@ -156,7 +156,7 @@ fn an_open_failure_card_follows_the_clock_and_drops_a_reset_past() {
     assert!(detail.contains("Resets at"), "{detail}");
 
     // The reset comes and goes while the card stands open.
-    set_reset(&mut panel, crate::failure::unix_now() - 60);
+    set_reset(&mut panel, termide_agent_core::now_secs() - 60);
     panel.failure_card_shown = None;
     assert!(panel.refresh_failure_card());
     let (rows, detail) = failure_card(&panel);
@@ -188,8 +188,8 @@ fn the_failure_card_counts_down_once_a_second() {
     let (rows, _) = failure_card(&panel);
 
     // The same second: nothing is rebuilt, however the moment is moved.
-    set_reset(&mut panel, crate::failure::unix_now() + 7_200);
-    panel.failure_card_shown = Some(crate::failure::unix_now());
+    set_reset(&mut panel, termide_agent_core::now_secs() + 7_200);
+    panel.failure_card_shown = Some(termide_agent_core::now_secs());
     assert!(
         !panel.refresh_failure_card(),
         "a second already rebuilt is not rebuilt again"
@@ -207,7 +207,7 @@ fn the_failure_card_counts_down_once_a_second() {
 #[test]
 fn a_reset_already_past_offers_no_wait() {
     let mut failed = limited();
-    failed.failure.as_mut().unwrap().resets_at = Some(crate::failure::unix_now() - 120);
+    failed.failure.as_mut().unwrap().resets_at = Some(termide_agent_core::now_secs() - 120);
     let mut panel = panel(vec![failed]);
     panel.send("do it".to_string());
     settle(&mut panel);

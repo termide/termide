@@ -619,7 +619,7 @@ impl AgentPanel {
     /// it at once — and answers where a running one would. `✕` gives the task
     /// up; elsewhere on the row its session opens, where it stands paused.
     fn parked_tasks(&mut self) -> Vec<(Duration, StripRow)> {
-        let now = crate::failure::unix_now();
+        let now = termide_agent_core::now_secs();
         let parked = crate::live::parked_of(self.panel_id);
         self.strip_parked = parked.iter().map(|p| p.call.clone()).collect();
         parked

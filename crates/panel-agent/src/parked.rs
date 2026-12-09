@@ -8,10 +8,10 @@
 //! alone to say where each stands. A card left unanswered does what `wait`
 //! would: the task goes again at the moment the row already names.
 
-use termide_agent_core::{LimitPolicy, MessageOrigin, OriginKind, UserMessage};
+use termide_agent_core::{now_secs, LimitPolicy, MessageOrigin, OriginKind, UserMessage};
 use termide_ui::ChoiceForm;
 
-use crate::failure::{clock, left_until, unix_now};
+use crate::failure::{clock, left_until};
 use crate::live::{self, Parked};
 use crate::pending::Pending;
 use crate::{AgentPanel, NoticeKind};
@@ -61,7 +61,7 @@ impl AgentPanel {
     /// its own, and the two things the user can still do.
     fn ask_parked(&mut self, parked: &Parked) {
         let t = termide_i18n::t();
-        let now = unix_now();
+        let now = now_secs();
         let mut detail = format!("{} · {}", parked.agent, single_line(&parked.task));
         if let Some(at) = parked.failure.resets_at.filter(|at| *at > now) {
             detail.push('\n');

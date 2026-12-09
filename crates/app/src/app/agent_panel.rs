@@ -9,7 +9,7 @@ use anyhow::Result;
 use termide_agent_acp::{AcpProvider, AcpRuntime};
 use termide_agent_core::Mode;
 use termide_agent_core::{
-    apply_tool_texts, build_system_prompt, discover_context_files, ensure_global_layout,
+    apply_tool_texts, build_system_prompt, discover_context_files, ensure_global_layout, now_secs,
     permission_channel, AcpConfig, AcpFlavor, Agent, AgentDirs, AgentEvent, AssistantMessage,
     AutoDenyPrompter, Backend, BackendSetup, CancelToken, ChainedHooks, CompactionPolicy, Decision,
     Failure, FailureKind, ForkSource, HostTools, IntentLog, LimitPolicy, Message, MessageOrigin,
@@ -1696,13 +1696,6 @@ const SUBAGENT_MAX_TURNS: usize = 50;
 /// the reset named.
 const MAX_PARK_ATTEMPTS: u32 = 6;
 
-/// Now, Unix seconds.
-fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
-}
-
 /// Where a task delegated from a session runs.
 #[derive(Debug, PartialEq)]
 enum SubagentTarget {
@@ -2726,7 +2719,7 @@ fn park_or_answer(
         return outcome;
     };
     let failure = outcome.failure.unwrap_or_default();
-    let now = unix_now();
+    let now = now_secs();
     let attempts = termide_panel_agent::live::parked_of(panel)
         .into_iter()
         .find(|parked| parked.call == task.call)
@@ -3316,7 +3309,7 @@ impl App {
         if !termide_panel_agent::live::any_parked() {
             return;
         }
-        let now = unix_now();
+        let now = now_secs();
         // The panels are taken first: a restart reaches the runner behind the
         // panel, not the panel itself.
         let panels: Vec<(u64, String, String, Arc<dyn AgentCatalog>)> = self
@@ -3406,7 +3399,7 @@ impl OwnTasks for PanelTasks {
                 )
             })
             .collect();
-        let now = unix_now();
+        let now = now_secs();
         lines.extend(
             termide_panel_agent::live::parked_of(panel)
                 .into_iter()
