@@ -116,7 +116,10 @@ pub fn calculate_content_dimensions(
 /// - Delegates to specialized rendering functions
 ///
 /// Returns the screen cell of the cursor when it is on screen.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
+)]
 pub fn render_editor_content<H: LineHighlighter>(
     buf: &mut Buffer,
     area: Rect,

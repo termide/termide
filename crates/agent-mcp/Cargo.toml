@@ -9,6 +9,9 @@ repository.workspace = true
 description = "MCP client for the termide coding agent: tools from servers over stdio or Streamable HTTP"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 base64.workspace = true
 getrandom.workspace = true
@@ -20,12 +23,11 @@ sha2.workspace = true
 ureq.workspace = true
 url.workspace = true
 
-termide-agent-core = { path = "../agent-core" }
-termide-http = { path = "../http" }
-
+termide-agent-core.workspace = true
+termide-http.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
 [dev-dependencies]
-termide-test-support = { path = "../test-support" }
+termide-test-support.workspace = true
 tempfile.workspace = true

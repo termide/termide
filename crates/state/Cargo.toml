@@ -9,9 +9,12 @@ repository.workspace = true
 description = "State types and data structures for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 chrono.workspace = true
 ratatui.workspace = true
-termide-config = { path = "../config" }
-termide-file-ops = { path = "../file-ops" }
-termide-vfs = { path = "../vfs" }
+termide-config.workspace = true
+termide-file-ops.workspace = true
+termide-vfs.workspace = true

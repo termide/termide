@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Internationalization support for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 serde.workspace = true
 anyhow.workspace = true

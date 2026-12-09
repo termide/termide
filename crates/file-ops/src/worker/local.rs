@@ -267,7 +267,6 @@ impl LocalCopyWorker {
     }
 
     /// Scan directory to count files and total size with progress reporting.
-    #[allow(clippy::only_used_in_recursion)]
     fn scan_directory(
         &self,
         path: &Path,
@@ -781,7 +780,6 @@ impl LocalDeleteWorker {
     /// made counting a 35k-entry tree 84ms → 12ms. `DirEntry::file_type` does
     /// not follow symlinks, so a link still counts as one entry rather than
     /// being descended into.
-    #[allow(clippy::only_used_in_recursion)]
     fn count_files(
         &self,
         path: &Path,
@@ -811,7 +809,6 @@ impl LocalDeleteWorker {
     /// thread — 35k messages for a 35k-entry tree, none of which a human can
     /// read. A tick every [`DELETE_PROGRESS_INTERVAL`] keeps the panel live at
     /// a few messages per second instead.
-    #[allow(clippy::only_used_in_recursion)]
     fn delete_directory(
         &self,
         path: &Path,

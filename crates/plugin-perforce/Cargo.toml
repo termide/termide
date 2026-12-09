@@ -9,12 +9,14 @@ repository.workspace = true
 description = "termide's built-in Perforce plugin: run as `termide --plugin perforce`, it speaks the plugin protocol on stdio"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 dunce.workspace = true
 serde_json.workspace = true
-termide-plugins = { path = "../plugins" }
-termide-fsutil = { path = "../fsutil" }
-termide-i18n = { path = "../i18n" }
-
+termide-plugins.workspace = true
+termide-fsutil.workspace = true
+termide-i18n.workspace = true
 [dev-dependencies]
 tempfile.workspace = true

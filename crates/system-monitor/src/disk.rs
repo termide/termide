@@ -9,7 +9,6 @@ use std::path::Path;
 /// Resolve dm-X device to physical partition.
 /// e.g., /dev/dm-0 -> /dev/nvme0n1p2
 #[cfg(unix)]
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn resolve_dm_device(device: &str) -> Option<String> {
     // Extract dm number (e.g., "dm-0" from "/dev/dm-0")
     let dm_name = device.strip_prefix("/dev/")?;
@@ -362,7 +361,6 @@ pub(crate) fn resolve_mount_for_path(path: &Path) -> Option<MountInfo> {
 /// `u32` block counts on macOS), so the `as u64` casts are needed on some and
 /// redundant on others.
 #[cfg(unix)]
-#[allow(clippy::unnecessary_cast)]
 pub(crate) fn statvfs_bytes(path: &Path) -> Option<(u64, u64)> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
@@ -389,7 +387,10 @@ pub(crate) fn statvfs_bytes(path: &Path) -> Option<(u64, u64)> {
 /// snapshot: two `statvfs` calls cannot be compared byte for byte, because
 /// every other writer on the volume moves `f_bavail` between them.
 #[cfg(unix)]
-#[allow(clippy::unnecessary_cast)]
+#[expect(
+    clippy::unnecessary_cast,
+    reason = "statvfs field types differ by platform; the casts are needed on some"
+)]
 fn statvfs_bytes_of(stat: &libc::statvfs) -> Option<(u64, u64)> {
     let block_size = {
         let frsize = stat.f_frsize as u64;
@@ -636,8 +637,6 @@ mod tests {
     /// reads a real volume does not always catch it. Here the two fields are
     /// deliberately different, on every platform.
     #[cfg(unix)]
-    // Mirrors the casts in `statvfs_bytes_of`, which explains why they stay.
-    #[allow(clippy::unnecessary_cast)]
     #[test]
     fn test_statvfs_bytes_scales_by_frsize() {
         let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
@@ -659,8 +658,6 @@ mod tests {
     /// A snapshot taken off a real volume scales exactly, with no second call
     /// to race against: the counts and the bytes come from the same one.
     #[cfg(unix)]
-    // Mirrors the casts in `statvfs_bytes_of`, which explains why they stay.
-    #[allow(clippy::unnecessary_cast)]
     #[test]
     fn test_statvfs_bytes_of_a_live_snapshot_is_exact() {
         let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };

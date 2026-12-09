@@ -74,7 +74,10 @@ pub struct CompactionCall {
     pub input_cut: Vec<(crate::fit::FitStep, usize)>,
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if signature
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
 fn is_zero(n: &usize) -> bool {
     *n == 0
 }

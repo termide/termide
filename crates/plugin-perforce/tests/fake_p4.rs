@@ -70,8 +70,10 @@ esac
 #[test]
 fn shows_the_state_and_opens_for_edit() {
     let tmp = tempfile::tempdir().unwrap();
-    // Unix only, so no `\\?\` paths: the plugin compares real paths.
-    #[allow(clippy::disallowed_methods)]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a Unix-only test: std returns no verbatim `\\\\?\\` paths here"
+    )]
     let base = tmp.path().canonicalize().unwrap();
     let root = base.join("ws");
     std::fs::create_dir(&root).unwrap();

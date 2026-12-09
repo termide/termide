@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Modal dialog system for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 # External
 anyhow.workspace = true
@@ -18,9 +21,9 @@ ratatui.workspace = true
 unicode-width.workspace = true
 
 # Workspace crates
-termide-core = { path = "../core" }
-termide-ui = { path = "../ui" }
-termide-theme = { path = "../theme" }
-termide-i18n = { path = "../i18n" }
-termide-config = { path = "../config" }
-termide-state = { path = "../state" }
+termide-core.workspace = true
+termide-ui.workspace = true
+termide-theme.workspace = true
+termide-i18n.workspace = true
+termide-config.workspace = true
+termide-state.workspace = true

@@ -80,7 +80,10 @@ impl App {
             return Ok(());
         };
 
-        #[allow(unused_mut)]
+        #[cfg_attr(
+            not(unix),
+            expect(unused_mut, reason = "only the Unix branch counts successes")
+        )]
         let mut success_count = 0usize;
         let mut error_count = 0usize;
         let is_single_source = sources.len() == 1;

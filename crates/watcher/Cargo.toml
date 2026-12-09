@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Filesystem watcher for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow.workspace = true
 dunce.workspace = true
@@ -17,5 +20,5 @@ notify-debouncer-mini.workspace = true
 ignore.workspace = true
 
 [dev-dependencies]
-termide-test-support = { path = "../test-support" }
+termide-test-support.workspace = true
 tempfile.workspace = true

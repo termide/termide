@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Logging infrastructure for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 chrono.workspace = true
 log.workspace = true

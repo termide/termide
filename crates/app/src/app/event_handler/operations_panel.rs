@@ -12,7 +12,10 @@ impl App {
 
     /// Start a tracked operation with auto-opening of Operations panel.
     /// This wraps start_operation_now and adds tracking + panel opening.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the operation's parameters are passed as the caller has them"
+    )]
     pub fn start_tracked_operation(
         &mut self,
         request: termide_file_ops::OperationRequest,

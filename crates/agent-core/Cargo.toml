@@ -9,12 +9,15 @@ repository.workspace = true
 description = "Provider-agnostic coding agent core: messages, tools, agent loop and steering queues"
 publish = false
 
+[lints]
+workspace = true
+
 [features]
 # The fakes of `test_support`, for other crates' tests.
 test-support = []
 
 [dependencies]
-termide-fsutil = { path = "../fsutil" }
+termide-fsutil.workspace = true
 chrono.workspace = true
 dunce.workspace = true
 glob.workspace = true

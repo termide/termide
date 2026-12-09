@@ -8,6 +8,9 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow.workspace = true
 crossterm.workspace = true
@@ -21,13 +24,12 @@ unicode-width.workspace = true
 vte.workspace = true
 
 # Workspace crates
-termide-config = { path = "../config" }
-termide-core = { path = "../core" }
-termide-i18n = { path = "../i18n" }
-termide-modal = { path = "../modal" }
-termide-theme = { path = "../theme" }
-termide-ui = { path = "../ui" }
-
+termide-config.workspace = true
+termide-core.workspace = true
+termide-i18n.workspace = true
+termide-modal.workspace = true
+termide-theme.workspace = true
+termide-ui.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 nix = { workspace = true, features = ["signal", "process"] }
@@ -36,4 +38,4 @@ nix = { workspace = true, features = ["signal", "process"] }
 windows-sys = { workspace = true, features = ["Wdk_System_Threading", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
 
 [dev-dependencies]
-termide-test-support = { path = "../test-support" }
+termide-test-support.workspace = true

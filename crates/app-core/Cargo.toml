@@ -9,12 +9,14 @@ repository.workspace = true
 description = "Core traits and types for termide app modules"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow.workspace = true
 
 # Foundation crates for type definitions
-termide-core = { path = "../core" }
-termide-state = { path = "../state" }
-termide-modal = { path = "../modal" }
-
+termide-core.workspace = true
+termide-state.workspace = true
+termide-modal.workspace = true
 [dev-dependencies]

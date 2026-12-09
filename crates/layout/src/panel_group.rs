@@ -225,7 +225,10 @@ impl PanelGroup {
     }
 
     /// Reference to focused panel.
-    #[allow(clippy::borrowed_box)]
+    #[expect(
+        clippy::borrowed_box,
+        reason = "panels are stored boxed and callers need the Box itself"
+    )]
     pub fn expanded_panel(&self) -> Option<&Box<dyn Panel>> {
         self.panels.get(self.expanded_index)
     }

@@ -8,6 +8,9 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow.workspace = true
 base64.workspace = true
@@ -19,9 +22,8 @@ ratatui-image = { version = "10", default-features = false, features = ["crosste
 image = { workspace = true, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff"] }
 
 # Workspace crates
-termide-config = { path = "../config" }
-termide-core = { path = "../core" }
-termide-i18n = { path = "../i18n" }
-
+termide-config.workspace = true
+termide-core.workspace = true
+termide-i18n.workspace = true
 [dev-dependencies]
 tempfile.workspace = true

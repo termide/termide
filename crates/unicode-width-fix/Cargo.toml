@@ -8,6 +8,9 @@ rust-version.workspace = true
 license = "MIT OR Apache-2.0"
 publish = false
 
+[lints]
+workspace = true
+
 [features]
 cjk = []
 default = ["cjk"]

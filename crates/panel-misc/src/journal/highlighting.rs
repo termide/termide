@@ -17,7 +17,10 @@ const MAX_CACHE_SIZE: usize = 500;
 /// Parses log format: `[HH:MM:SS] LEVEL message`
 pub struct LogHighlightCache {
     /// Cached highlighted segments: line_idx -> (segments, access_time)
-    #[allow(clippy::type_complexity)]
+    #[expect(
+        clippy::type_complexity,
+        reason = "a line-indexed cache of styled spans; an alias would only move the type"
+    )]
     lines: HashMap<usize, (Vec<(Cow<'static, str>, Style)>, u64)>,
     /// Access counter for LRU eviction
     access_counter: u64,

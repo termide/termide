@@ -460,7 +460,11 @@ impl Modal for UsageModal {
     type Result = PathBuf;
 
     fn render(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a share of a u16 width is a non-negative value within u16"
+        )]
         let max_width = (f32::from(area.width) * MODAL_MAX_WIDTH_PERCENTAGE_WIDE) as u16;
         let wanted = (self.content_width() as u16).saturating_add(4);
         let width = wanted.max(self.floor.0).min(max_width).min(area.width);

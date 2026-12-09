@@ -15,8 +15,11 @@ use std::path::{Component, Path};
 /// directory: a name holding a separator, a drive or a parent would put a
 /// download outside the folder it goes to.
 #[cfg_attr(
-    not(any(feature = "sftp", feature = "smb", feature = "nfs")),
-    allow(dead_code)
+    all(
+        not(any(feature = "sftp", feature = "smb", feature = "nfs")),
+        not(test)
+    ),
+    expect(dead_code, reason = "only the remote backends download into a folder")
 )]
 pub(crate) fn is_plain_entry_name(name: &str) -> bool {
     let mut parts = Path::new(name).components();

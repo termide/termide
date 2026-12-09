@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Syntax highlighting for termide using tree-sitter"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 ratatui.workspace = true
 log.workspace = true

@@ -3,7 +3,10 @@
 //! This module provides the VtPerformer struct which implements the vte::Perform trait
 //! to parse and handle VT100/ANSI escape sequences for terminal emulation.
 
-#![allow(clippy::needless_range_loop)]
+#![expect(
+    clippy::needless_range_loop,
+    reason = "the parser indexes grid rows and columns by position"
+)]
 
 use std::io::Write;
 use std::sync::{Arc, RwLock};

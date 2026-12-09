@@ -344,7 +344,10 @@ impl LayoutManager {
     }
 
     /// Get reference to active panel.
-    #[allow(clippy::borrowed_box)]
+    #[expect(
+        clippy::borrowed_box,
+        reason = "panels are stored boxed and callers need the Box itself"
+    )]
     pub fn active_panel(&self) -> Option<&Box<dyn Panel>> {
         self.panel_groups
             .get(self.focus)

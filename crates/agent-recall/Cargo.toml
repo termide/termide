@@ -9,6 +9,9 @@ repository.workspace = true
 description = "The recall tool of the termide coding agent: ranked search over a project's agent sessions, git history and code"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 dunce.workspace = true
 glob.workspace = true
@@ -18,9 +21,8 @@ regex.workspace = true
 rust-stemmers.workspace = true
 serde_json.workspace = true
 
-termide-agent-core = { path = "../agent-core" }
-termide-fsutil = { path = "../fsutil" }
-
+termide-agent-core.workspace = true
+termide-fsutil.workspace = true
 [dev-dependencies]
-termide-test-support = { path = "../test-support" }
+termide-test-support.workspace = true
 tempfile.workspace = true

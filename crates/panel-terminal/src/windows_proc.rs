@@ -8,6 +8,14 @@
 //! shell of the same bitness as termide can be read. A 32-bit shell under a
 //! 64-bit termide reports nothing and the caller falls back.
 
+// This module builds on Windows only, which neither CI's clippy nor macOS or
+// Linux development checks, so its `dead_code` silencing stays an `allow`
+// rather than an expectation nobody verifies.
+#![expect(
+    clippy::allow_attributes,
+    reason = "the layouts below keep `allow`, see above"
+)]
+
 use std::ffi::c_void;
 use std::path::PathBuf;
 
@@ -26,7 +34,10 @@ use windows_sys::Win32::System::Threading::{
 // most fields exist to put the one that is read at its offset.
 
 #[repr(C)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "fields only position the one read at its offset; the OS fills them"
+)]
 struct ProcessBasicInfo {
     exit_status: i32,
     peb_base_address: *mut c_void,
@@ -37,7 +48,10 @@ struct ProcessBasicInfo {
 }
 
 #[repr(C)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "fields only position the one read at its offset; the OS fills them"
+)]
 struct PebPrefix {
     reserved1: [u8; 2],
     being_debugged: u8,
@@ -48,7 +62,10 @@ struct PebPrefix {
 }
 
 #[repr(C)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "fields only position the one read at its offset; the OS fills them"
+)]
 struct UnicodeString {
     length: u16,
     maximum_length: u16,
@@ -56,7 +73,10 @@ struct UnicodeString {
 }
 
 #[repr(C)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "fields only position the one read at its offset; the OS fills them"
+)]
 struct ProcessParametersPrefix {
     maximum_length: u32,
     length: u32,

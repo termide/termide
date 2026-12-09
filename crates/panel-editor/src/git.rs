@@ -460,7 +460,10 @@ pub(crate) fn diagnostic_span(
 ///
 /// Returns the virtual line at the specified visual row offset from viewport.top_line.
 /// Returns None if the row is out of bounds.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the buffer and the layout inputs are passed as they are"
+)]
 pub fn get_virtual_line_at_row(
     buffer: &TextBuffer,
     git_diff_cache: &Option<GitDiffCache>,

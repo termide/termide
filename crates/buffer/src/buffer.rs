@@ -759,7 +759,10 @@ impl TextBuffer {
         let mut grapheme_count = 0;
         let mut byte_pos = 0;
 
-        #[allow(clippy::explicit_counter_loop)]
+        #[expect(
+            clippy::explicit_counter_loop,
+            reason = "an explicit grapheme count kept next to the byte offset it advances with"
+        )]
         for grapheme in line_str.graphemes(true) {
             if grapheme_count >= cursor.column {
                 break;
@@ -824,7 +827,10 @@ impl TextBuffer {
     }
 
     /// Get buffer contents as string
-    #[allow(clippy::inherent_to_string)]
+    #[expect(
+        clippy::inherent_to_string,
+        reason = "an inherent method named like the trait's, kept for callers; Display is not implemented"
+    )]
     pub fn to_string(&self) -> String {
         self.rope.to_string()
     }

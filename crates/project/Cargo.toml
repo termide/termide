@@ -9,8 +9,11 @@ repository.workspace = true
 description = "Saved project layouts for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
-termide-fsutil = { path = "../fsutil" }
+termide-fsutil.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 toml.workspace = true

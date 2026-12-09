@@ -145,8 +145,10 @@ fn read_hover(answer: Value) -> Option<Hover> {
 
 /// Code actions from a plugin's answer `{ "actions": [{ "title", "edits" }] }`:
 /// each edits `path` only, and is titled with the plugin's name.
-// `WorkspaceEdit::changes` is keyed by `Uri`, as lsp_types defines it.
-#[allow(clippy::mutable_key_type)]
+#[expect(
+    clippy::mutable_key_type,
+    reason = "lsp_types keys WorkspaceEdit::changes by Uri"
+)]
 fn read_actions(plugin: &str, path: &Path, answer: &Value) -> Option<CodeActionResponse> {
     let uri = termide_lsp::path_to_uri(path)?;
     let actions: CodeActionResponse = answer["actions"]
@@ -329,7 +331,10 @@ mod tests {
     use super::*;
 
     #[test]
-    #[allow(clippy::mutable_key_type)]
+    #[expect(
+        clippy::mutable_key_type,
+        reason = "lsp_types keys WorkspaceEdit::changes by Uri"
+    )]
     fn a_plugins_answers_are_checked() {
         let items = read_items(json!({ "items": [
             { "label": "ok\u{202E}", "insertText": "ok()" },

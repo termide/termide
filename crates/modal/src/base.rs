@@ -95,7 +95,10 @@ pub fn render_centered_line(line: &Line, area: Rect, buf: &mut Buffer) {
 /// - `text`: Full text content
 /// - `cursor_pos`: Cursor position in characters
 /// - `selection_range`: Optional (start, end) selection in characters
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
+)]
 pub fn render_input_field_scrolled(
     buf: &mut Buffer,
     x: u16,

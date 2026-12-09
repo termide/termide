@@ -15,7 +15,10 @@ const BAR: usize = 10;
 /// Every token `usage` counts — uncached input, cache writes and reads,
 /// output — each as one: what they cost is the user's to weigh, on terms
 /// termide does not know.
-#[allow(clippy::cast_precision_loss)]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "token counts far below 2^52; f64 is exact for them"
+)]
 fn weight(usage: &Usage) -> f64 {
     usage.total() as f64
 }
@@ -78,7 +81,10 @@ fn shares(parts: Vec<(String, f64, String)>, of: f64) -> Shares {
 }
 
 /// `part` of `whole`, 0 to 1.
-#[allow(clippy::cast_precision_loss)]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "token counts far below 2^52; f64 is exact for them"
+)]
 fn ratio(part: u64, whole: u64) -> f64 {
     if whole == 0 {
         0.0
@@ -90,7 +96,11 @@ fn ratio(part: u64, whole: u64) -> f64 {
 /// A share as a percentage: a part too small to round to one still shows
 /// it is there.
 fn percent(share: f64) -> String {
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a rounded share of 0..=1 times 100 is a small non-negative integer"
+    )]
     let percent = (share * 100.0).round() as u64;
     if percent == 0 && share > 0.0 {
         "<1%".to_string()
@@ -111,7 +121,7 @@ pub(crate) fn render(rows: Vec<(String, Shares)>) -> Vec<(String, String)> {
             let text = parts
                 .iter()
                 .map(|part| {
-                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a rounded share of 0..=1 times the bar width is a small non-negative integer")]
                     let filled =
                         ((part.bar.unwrap_or(part.share) * BAR as f64).round() as usize).min(BAR);
                     format!(
@@ -239,7 +249,10 @@ const TOOLS_SHOWN: usize = 8;
 
 /// A tool's results in tokens: brought into the context once, read again
 /// with every call after.
-#[allow(clippy::cast_precision_loss)]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "token counts far below 2^52; f64 is exact for them"
+)]
 fn tool_weight(load: &ToolLoad) -> f64 {
     (load.brought + load.carried) as f64
 }
@@ -283,7 +296,10 @@ pub(crate) fn context_rows(
     parts.sort_by_key(|part| std::cmp::Reverse(part.1));
     let sum: u64 = parts.iter().map(|(_, tokens)| tokens).sum();
     if sum > 0 {
-        #[allow(clippy::cast_precision_loss)]
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "token counts far below 2^52; f64 is exact for them"
+        )]
         let lines = shares(
             parts
                 .into_iter()

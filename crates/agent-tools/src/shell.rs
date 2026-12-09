@@ -406,7 +406,10 @@ impl ShellTool {
     /// Run `command` in terminal session `session` of the caller's agent
     /// session — or in a new one, named after nothing in particular, when it
     /// goes to the background unnamed — waiting `wait` for it at most.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the command's parameters are passed as the tool call has them"
+    )]
     fn run_in_terminal(
         &self,
         call: &ToolCall,

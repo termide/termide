@@ -8,14 +8,17 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow.workspace = true
 crossterm.workspace = true
 ratatui.workspace = true
 
 # Workspace crates
-termide-clipboard = { path = "../clipboard" }
-termide-core = { path = "../core" }
-termide-i18n = { path = "../i18n" }
-termide-modal = { path = "../modal" }
-termide-ui = { path = "../ui" }
+termide-clipboard.workspace = true
+termide-core.workspace = true
+termide-i18n.workspace = true
+termide-modal.workspace = true
+termide-ui.workspace = true

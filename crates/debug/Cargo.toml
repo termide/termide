@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Breakpoints and command-line debugger launches for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow.workspace = true
 dunce.workspace = true
@@ -16,12 +19,11 @@ log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
-termide-config = { path = "../config" }
-
+termide-config.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
 [dev-dependencies]
-termide-test-support = { path = "../test-support" }
+termide-test-support.workspace = true
 tempfile.workspace = true
 

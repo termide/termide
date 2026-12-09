@@ -74,7 +74,10 @@ fn render_filter_field(
 /// the filter row, within `left..right`, opening at `anchor_x`.
 /// Returns the dropdown's screen `Rect` (for click hit-testing) and the applied
 /// vertical scroll offset.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
+)]
 fn render_filtered_dropdown(
     buf: &mut Buffer,
     theme: &ThemeColors,
@@ -665,7 +668,10 @@ impl GitStatusPanel {
     }
 
     /// Render a tree node line (directory or file) in tree view mode
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
+    )]
     pub(crate) fn render_tree_node_line(
         &self,
         is_unstaged: bool,

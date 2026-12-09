@@ -882,7 +882,10 @@ fn edit_field_input(field: &mut FieldInput, key: KeyEvent) -> FieldEdit {
 /// Draw a top border `───` with the left text just after the corner and the
 /// right text just before it, or before the `reserve` columns the border
 /// buttons take at the right end.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
+)]
 fn render_border(
     area: Rect,
     y: u16,
@@ -993,7 +996,10 @@ fn render_labeled_input(buf: &mut Buffer, area: Rect, field: &LabeledInput, colo
 /// Render a multi-line field (a prompt box): the prompt marker (or label) on
 /// the first row, an equal-width indent on continuations, the text scrolled to
 /// keep the cursor visible, an idle placeholder, and the cursor when focused.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
+)]
 fn render_multiline(
     buf: &mut Buffer,
     area: Rect,

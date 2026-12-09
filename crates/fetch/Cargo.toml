@@ -9,8 +9,11 @@ repository.workspace = true
 description = "Minimal, security-bounded HTTP(S) GET for termide's viewer panels"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 encoding_rs.workspace = true
-termide-http = { path = "../http" }
+termide-http.workspace = true
 ureq.workspace = true
 url.workspace = true

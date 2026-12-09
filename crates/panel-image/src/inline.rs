@@ -70,7 +70,10 @@ impl Graphics {
         let protocol = self.picker.protocol_type();
         // The only constructor that takes a cell size; it detects tmux from
         // the environment as the query does, and the protocol is set back.
-        #[allow(deprecated)]
+        #[expect(
+            deprecated,
+            reason = "from_fontsize is the only constructor that takes a cell size"
+        )]
         let mut picker = Picker::from_fontsize(cell);
         picker.set_protocol_type(protocol);
         self.picker = picker;
