@@ -15,10 +15,9 @@ ratatui.workspace = true
 unicode-width.workspace = true
 
 # Workspace crates
-termide-core = { path = "../core" }
-termide-i18n = { path = "../i18n" }
-termide-mermaid = { path = "../mermaid" }
-termide-ui = { path = "../ui" }
-
+termide-core.workspace = true
+termide-i18n.workspace = true
+termide-mermaid.workspace = true
+termide-ui.workspace = true
 [dev-dependencies]
 tempfile.workspace = true

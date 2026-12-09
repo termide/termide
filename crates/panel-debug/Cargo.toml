@@ -14,8 +14,8 @@ crossterm.workspace = true
 ratatui.workspace = true
 unicode-width.workspace = true
 
-termide-config = { path = "../config" }
-termide-core = { path = "../core" }
-termide-debug = { path = "../debug" }
-termide-i18n = { path = "../i18n" }
-termide-theme = { path = "../theme" }
+termide-config.workspace = true
+termide-core.workspace = true
+termide-debug.workspace = true
+termide-i18n.workspace = true
+termide-theme.workspace = true

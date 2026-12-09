@@ -13,11 +13,11 @@ crossterm.workspace = true
 ratatui.workspace = true
 
 # Workspace crates
-termide-config = { path = "../config" }
-termide-core = { path = "../core" }
-termide-highlight = { path = "../highlight" }
-termide-i18n = { path = "../i18n" }
-termide-logger = { path = "../logger" }
-termide-panel-editor = { path = "../panel-editor" }
-termide-theme = { path = "../theme" }
-termide-ui = { path = "../ui" }
+termide-config.workspace = true
+termide-core.workspace = true
+termide-highlight.workspace = true
+termide-i18n.workspace = true
+termide-logger.workspace = true
+termide-panel-editor.workspace = true
+termide-theme.workspace = true
+termide-ui.workspace = true

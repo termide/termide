@@ -20,12 +20,11 @@ sha2.workspace = true
 ureq.workspace = true
 url.workspace = true
 
-termide-agent-core = { path = "../agent-core" }
-termide-http = { path = "../http" }
-
+termide-agent-core.workspace = true
+termide-http.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
 [dev-dependencies]
-termide-test-support = { path = "../test-support" }
+termide-test-support.workspace = true
 tempfile.workspace = true

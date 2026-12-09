@@ -10,14 +10,13 @@ description = "ACP client for the termide coding agent: an external agent over s
 publish = false
 
 [dependencies]
-termide-fsutil = { path = "../fsutil" }
+termide-fsutil.workspace = true
 dunce.workspace = true
 log.workspace = true
 serde_json.workspace = true
 
-termide-agent-core = { path = "../agent-core" }
-termide-agent-mcp = { path = "../agent-mcp" }
-
+termide-agent-core.workspace = true
+termide-agent-mcp.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 

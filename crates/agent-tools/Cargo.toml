@@ -10,17 +10,16 @@ description = "Built-in tools of the termide coding agent: read, edit, write, sh
 publish = false
 
 [dependencies]
-termide-fsutil = { path = "../fsutil" }
+termide-fsutil.workspace = true
 log.workspace = true
 serde_json.workspace = true
 similar.workspace = true
 
-termide-agent-core = { path = "../agent-core" }
-termide-clipboard = { path = "../clipboard" }
-
+termide-agent-core.workspace = true
+termide-clipboard.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
 [dev-dependencies]
-termide-agent-core = { path = "../agent-core", features = ["test-support"] }
+termide-agent-core = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true

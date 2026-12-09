@@ -14,6 +14,6 @@ ratatui.workspace = true
 unicode-width.workspace = true
 
 # Workspace crates
-termide-core = { path = "../core" }
-termide-highlight = { path = "../highlight" }
-termide-mermaid = { path = "../mermaid" }
+termide-core.workspace = true
+termide-highlight.workspace = true
+termide-mermaid.workspace = true

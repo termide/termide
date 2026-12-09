@@ -18,9 +18,8 @@ serde_json.workspace = true
 toml.workspace = true
 url.workspace = true
 
-termide-agent-core = { path = "../agent-core" }
-termide-fetch = { path = "../fetch" }
-termide-html-markdown = { path = "../html-markdown" }
-
+termide-agent-core.workspace = true
+termide-fetch.workspace = true
+termide-html-markdown.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

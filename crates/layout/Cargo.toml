@@ -10,12 +10,12 @@ description = "Panel layout management for termide"
 publish = false
 
 [dependencies]
-termide-core = { path = "../core" }
-termide-config = { path = "../config" }
+termide-core.workspace = true
+termide-config.workspace = true
 anyhow.workspace = true
 ratatui.workspace = true
 
 [dev-dependencies]
 crossterm.workspace = true
-termide-project = { path = "../project" }
-termide-theme = { path = "../theme" }
+termide-project.workspace = true
+termide-theme.workspace = true

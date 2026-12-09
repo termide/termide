@@ -15,9 +15,9 @@ ratatui.workspace = true
 url.workspace = true
 
 # Workspace crates
-termide-config = { path = "../config" }
-termide-core = { path = "../core" }
-termide-html = { path = "../html" }
-termide-html-markdown = { path = "../html-markdown" }
-termide-i18n = { path = "../i18n" }
-termide-viewer = { path = "../viewer" }
+termide-config.workspace = true
+termide-core.workspace = true
+termide-html.workspace = true
+termide-html-markdown.workspace = true
+termide-i18n.workspace = true
+termide-viewer.workspace = true

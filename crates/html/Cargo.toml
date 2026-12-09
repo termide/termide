@@ -14,5 +14,5 @@ ratatui.workspace = true
 html5ever.workspace = true
 
 # Workspace crates
-termide-core = { path = "../core" }
-termide-richtext = { path = "../richtext" }
+termide-core.workspace = true
+termide-richtext.workspace = true

@@ -10,7 +10,7 @@ description = "Configuration management for termide"
 publish = false
 
 [dependencies]
-termide-fsutil = { path = "../fsutil" }
+termide-fsutil.workspace = true
 serde.workspace = true
 anyhow.workspace = true
 toml.workspace = true
@@ -20,9 +20,8 @@ dunce.workspace = true
 crossterm.workspace = true
 chrono.workspace = true
 log.workspace = true
-termide-agent-core = { path = "../agent-core" }
-termide-keyboard = { path = "../keyboard" }
-termide-project = { path = "../project" }
-
+termide-agent-core.workspace = true
+termide-keyboard.workspace = true
+termide-project.workspace = true
 [dev-dependencies]
 tempfile.workspace = true

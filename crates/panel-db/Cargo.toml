@@ -14,18 +14,17 @@ ratatui.workspace = true
 unicode-width.workspace = true
 
 # Workspace crates
-termide-clipboard = { path = "../clipboard" }
-termide-config = { path = "../config" }
-termide-core = { path = "../core" }
+termide-clipboard.workspace = true
+termide-config.workspace = true
+termide-core.workspace = true
 url.workspace = true
-termide-db = { path = "../db" }
-termide-i18n = { path = "../i18n" }
-termide-modal = { path = "../modal" }
-termide-state = { path = "../state" }
-termide-theme = { path = "../theme" }
-termide-ui = { path = "../ui" }
-termide-ui-render = { path = "../ui-render" }
-
+termide-db.workspace = true
+termide-i18n.workspace = true
+termide-modal.workspace = true
+termide-state.workspace = true
+termide-theme.workspace = true
+termide-ui.workspace = true
+termide-ui-render.workspace = true
 [dev-dependencies]
 sqlx = { workspace = true, features = [
     "runtime-tokio",

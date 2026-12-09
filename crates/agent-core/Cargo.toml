@@ -14,7 +14,7 @@ publish = false
 test-support = []
 
 [dependencies]
-termide-fsutil = { path = "../fsutil" }
+termide-fsutil.workspace = true
 chrono.workspace = true
 dunce.workspace = true
 glob.workspace = true

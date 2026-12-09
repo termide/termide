@@ -18,9 +18,8 @@ regex.workspace = true
 rust-stemmers.workspace = true
 serde_json.workspace = true
 
-termide-agent-core = { path = "../agent-core" }
-termide-fsutil = { path = "../fsutil" }
-
+termide-agent-core.workspace = true
+termide-fsutil.workspace = true
 [dev-dependencies]
-termide-test-support = { path = "../test-support" }
+termide-test-support.workspace = true
 tempfile.workspace = true

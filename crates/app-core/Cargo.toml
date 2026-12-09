@@ -13,8 +13,7 @@ publish = false
 anyhow.workspace = true
 
 # Foundation crates for type definitions
-termide-core = { path = "../core" }
-termide-state = { path = "../state" }
-termide-modal = { path = "../modal" }
-
+termide-core.workspace = true
+termide-state.workspace = true
+termide-modal.workspace = true
 [dev-dependencies]

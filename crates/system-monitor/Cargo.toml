@@ -12,8 +12,7 @@ publish = false
 [dependencies]
 sysinfo.workspace = true
 starship-battery.workspace = true
-termide-i18n = { path = "../i18n" }
-
+termide-i18n.workspace = true
 [target.'cfg(unix)'.dependencies]
 dunce.workspace = true
 libc.workspace = true
@@ -22,4 +21,4 @@ libc.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
-termide-test-support = { path = "../test-support" }
+termide-test-support.workspace = true

@@ -14,16 +14,15 @@ ratatui.workspace = true
 unicode-width.workspace = true
 
 # Workspace crates
-termide-config = { path = "../config" }
-termide-core = { path = "../core" }
-termide-git = { path = "../git" }
-termide-i18n = { path = "../i18n" }
-termide-modal = { path = "../modal" }
-termide-state = { path = "../state" }
-termide-theme = { path = "../theme" }
-termide-ui = { path = "../ui" }
-termide-clipboard = { path = "../clipboard" }
-termide-ui-render = { path = "../ui-render" }
-
+termide-config.workspace = true
+termide-core.workspace = true
+termide-git.workspace = true
+termide-i18n.workspace = true
+termide-modal.workspace = true
+termide-state.workspace = true
+termide-theme.workspace = true
+termide-ui.workspace = true
+termide-clipboard.workspace = true
+termide-ui-render.workspace = true
 [dev-dependencies]
 tempfile.workspace = true

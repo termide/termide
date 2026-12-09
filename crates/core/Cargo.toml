@@ -19,11 +19,10 @@ regex.workspace = true
 zeroize.workspace = true
 
 # For Panel trait methods
-termide-theme = { path = "../theme" }
-termide-config = { path = "../config" }
-termide-project = { path = "../project" }
-termide-keyboard = { path = "../keyboard" }
-
+termide-theme.workspace = true
+termide-config.workspace = true
+termide-project.workspace = true
+termide-keyboard.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
