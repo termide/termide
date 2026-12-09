@@ -24,6 +24,20 @@ fn rules(toml_text: &str) -> PermissionRules {
     toml::from_str(toml_text).unwrap()
 }
 
+/// Checks `check(input) == expected` for each case of a table; a failure
+/// names the case by its index and input.
+#[track_caller]
+fn check_cases<I, E, O>(cases: &[(I, E)], mut check: impl FnMut(&I) -> O)
+where
+    I: std::fmt::Debug,
+    E: std::fmt::Debug,
+    O: std::fmt::Debug + PartialEq<E>,
+{
+    for (index, (input, expected)) in cases.iter().enumerate() {
+        assert_eq!(&check(input), expected, "case {index}: {input:?}");
+    }
+}
+
 /// Records requests and replays scripted answers.
 struct Scripted {
     answers: Vec<PermissionAnswer>,
@@ -272,56 +286,39 @@ fn shell_commands_are_split_and_each_part_judged() {
     rules.add("shell", "cargo *", Decision::Allow);
     rules.add("shell", "git push*", Decision::Ask);
     let (hooks, _) = hooks(rules, vec![]);
-    let decide = |cmd: &str| hooks.decide(&bash(cmd), &ctx());
-
-    assert_eq!(decide("cargo build"), Decision::Allow);
-    assert_eq!(decide("cargo build && cargo test"), Decision::Allow);
-    assert_eq!(
-        decide("cargo build && git status"),
-        Decision::Allow,
-        "git status is read-only"
-    );
-    assert_eq!(decide("cargo build && rm -rf target"), Decision::Ask);
-    assert_eq!(decide("cargo build; git push"), Decision::Ask);
-    assert_eq!(
-        decide("cargo run -- $(cat cmd)"),
-        Decision::Ask,
-        "substitution"
-    );
-    assert_eq!(decide("cargo run -- `cat cmd`"), Decision::Ask);
-    assert_eq!(
-        decide("echo 'a && b'"),
-        Decision::Allow,
-        "quotes are not separators"
-    );
-    assert_eq!(
-        decide("ls > out.txt"),
-        Decision::Ask,
-        "redirection is a write"
-    );
-    assert_eq!(decide("find . -name '*.rs'"), Decision::Allow);
-    assert_eq!(decide("find . -delete"), Decision::Ask);
-    assert_eq!(decide("git log | head"), Decision::Allow);
-    assert_eq!(
-        decide("env rm -rf ."),
-        Decision::Ask,
-        "env runs its command"
-    );
-    assert_eq!(decide("git branch -D main"), Decision::Ask);
-    assert_eq!(decide("git branch -vv"), Decision::Allow);
-    assert_eq!(
-        decide("if [ -f Cargo.toml ]; then cargo build; fi"),
-        Decision::Allow
-    );
-    assert_eq!(decide("[ -d target ] && cargo test"), Decision::Allow);
-    assert_eq!(decide("for f in a b; do echo $f; done"), Decision::Allow);
-    // The header is no part, but it tells what `$f` reads.
-    assert_eq!(decide("for f in a b; do cat $f; done"), Decision::Allow);
-    assert_eq!(decide("if true; then rm -rf x; fi"), Decision::Ask);
-    assert_eq!(
-        decide("for f in $(ls); do cat $f; done"),
-        Decision::Ask,
-        "substitution in a loop header"
+    use Decision::{Allow, Ask};
+    check_cases(
+        &[
+            ("cargo build", Allow),
+            ("cargo build && cargo test", Allow),
+            // git status is read-only.
+            ("cargo build && git status", Allow),
+            ("cargo build && rm -rf target", Ask),
+            ("cargo build; git push", Ask),
+            // A substitution.
+            ("cargo run -- $(cat cmd)", Ask),
+            ("cargo run -- `cat cmd`", Ask),
+            // Quotes are not separators.
+            ("echo 'a && b'", Allow),
+            // A redirection is a write.
+            ("ls > out.txt", Ask),
+            ("find . -name '*.rs'", Allow),
+            ("find . -delete", Ask),
+            ("git log | head", Allow),
+            // env runs its command.
+            ("env rm -rf .", Ask),
+            ("git branch -D main", Ask),
+            ("git branch -vv", Allow),
+            ("if [ -f Cargo.toml ]; then cargo build; fi", Allow),
+            ("[ -d target ] && cargo test", Allow),
+            ("for f in a b; do echo $f; done", Allow),
+            // The header is no part, but it tells what `$f` reads.
+            ("for f in a b; do cat $f; done", Allow),
+            ("if true; then rm -rf x; fi", Ask),
+            // A substitution in a loop header.
+            ("for f in $(ls); do cat $f; done", Ask),
+        ],
+        |cmd| hooks.decide(&bash(cmd), &ctx()),
     );
 }
 
@@ -409,12 +406,12 @@ fn commands_run_through_a_back_door_are_not_look_only() {
         "[ -z \"$x\" ] && ls",
         "echo ${a[0]} ${a[@]} ${a[*]} ${#a[@]}",
         "echo ${s:1:2} ${s:-x} ${s:=y} ${s:+z}",
+        "echo ${HOME} \"${PWD}\"",
+        "[ -n \"${PWD}\" ] && ls",
+        "grep 'a[0-9]' src/x",
     ] {
         assert_eq!(decide(command), Decision::Allow, "{command}");
     }
-    assert_eq!(decide("echo ${HOME} \"${PWD}\""), Decision::Allow);
-    assert_eq!(decide("[ -n \"${PWD}\" ] && ls"), Decision::Allow);
-    assert_eq!(decide("grep 'a[0-9]' src/x"), Decision::Allow);
 }
 
 fn ctx_in(shell: ShellSyntax) -> ToolContext {
@@ -933,29 +930,28 @@ fn a_plan_mode_refusal_names_what_is_not_look_only() {
 /// would be.
 #[test]
 fn an_inline_script_is_not_split_into_commands() {
-    let parts = |command: &str| split_shell(command).parts;
-    // A here-document's body is skipped, whatever it holds.
-    assert_eq!(
-        parts("python3 - <<'EOF'\nimport os; print(os.getcwd())\nif x | y:\n    pass\nEOF"),
-        vec!["python3 - <<'EOF'"]
-    );
-    // The commands after it are commands again.
-    assert_eq!(
-        parts("cat <<EOF > notes.txt\nsome; text\nEOF\nls -la"),
-        vec!["cat <<EOF > notes.txt", "ls -la"]
-    );
-    assert_eq!(
-        parts("cat <<-EOF\n\tbody\n\tEOF\npwd"),
-        vec!["cat <<-EOF", "pwd"]
-    );
-    // An escaped quote does not end a quoted script.
-    assert_eq!(
-        parts("python3 -c \"print(\\\"a; b\\\")\nx = 1 | 2\""),
-        vec!["python3 -c \"print(\\\"a; b\\\")\nx = 1 | 2\""]
-    );
-    assert_eq!(parts("echo a\\;b && ls"), vec!["echo a\\;b", "ls"]);
-    // A here-string is one word.
-    assert_eq!(parts("cat <<< \"a;b\""), vec!["cat <<< \"a;b\""]);
+    let cases: &[(&str, &[&str])] = &[
+        // A here-document's body is skipped, whatever it holds.
+        (
+            "python3 - <<'EOF'\nimport os; print(os.getcwd())\nif x | y:\n    pass\nEOF",
+            &["python3 - <<'EOF'"],
+        ),
+        // The commands after it are commands again.
+        (
+            "cat <<EOF > notes.txt\nsome; text\nEOF\nls -la",
+            &["cat <<EOF > notes.txt", "ls -la"],
+        ),
+        ("cat <<-EOF\n\tbody\n\tEOF\npwd", &["cat <<-EOF", "pwd"]),
+        // An escaped quote does not end a quoted script.
+        (
+            "python3 -c \"print(\\\"a; b\\\")\nx = 1 | 2\"",
+            &["python3 -c \"print(\\\"a; b\\\")\nx = 1 | 2\""],
+        ),
+        ("echo a\\;b && ls", &["echo a\\;b", "ls"]),
+        // A here-string is one word.
+        ("cat <<< \"a;b\"", &["cat <<< \"a;b\""]),
+    ];
+    check_cases(cases, |command| split_shell(command).parts);
     // An unquoted delimiter's body still expands a substitution; a quoted
     // one's does not.
     assert!(split_shell("cat <<EOF\n$(rm -rf x)\nEOF").has_substitution);
@@ -1581,10 +1577,14 @@ fn a_variable_assigned_on_the_line_is_judged_by_its_value() {
         rules("mode = \"configured\"\n[shell]\n\"R=*\" = \"allow\"\n\"D=*\" = \"allow\""),
         vec![],
     );
-    let decide = |command: &str| hooks.decide(&bash(command), &ctx());
-    assert_eq!(decide("R=src; cat $R/lib.rs"), Decision::Allow);
-    assert_eq!(decide("D=/etc; cat $D/passwd"), Decision::Ask);
-    assert_eq!(decide("false && R=src; cat $R/lib.rs"), Decision::Ask);
+    check_cases(
+        &[
+            ("R=src; cat $R/lib.rs", Decision::Allow),
+            ("D=/etc; cat $D/passwd", Decision::Ask),
+            ("false && R=src; cat $R/lib.rs", Decision::Ask),
+        ],
+        |command| hooks.decide(&bash(command), &ctx()),
+    );
 }
 
 /// The other worktrees of the project's repository are the project too,
@@ -1940,20 +1940,19 @@ fn a_closing_backquote_ends_its_substitution() {
 /// is judged on its own; the `&` of a redirection splits nothing.
 #[test]
 fn a_background_ampersand_separates_commands() {
-    let parts = |command: &str| split_shell(command).parts;
-    assert_eq!(
-        parts("ls & touch /tmp/pwned"),
-        vec!["ls", "touch /tmp/pwned"]
-    );
-    assert_eq!(parts("sleep 5 &"), vec!["sleep 5"]);
-    assert_eq!(parts("a&b"), vec!["a", "b"]);
-    assert_eq!(parts("cargo test 2>&1"), vec!["cargo test 2>&1"]);
-    assert_eq!(parts("ls >&2 && pwd"), vec!["ls >&2", "pwd"]);
-    assert_eq!(parts("ls &>/dev/null"), vec!["ls &>/dev/null"]);
-    assert_eq!(parts("ls &>> log"), vec!["ls &>> log"]);
-    assert_eq!(parts("cat <&3"), vec!["cat <&3"]);
-    assert_eq!(parts("make |& tee log"), vec!["make", "tee log"]);
-    assert_eq!(parts("echo 'a & b' \\& c"), vec!["echo 'a & b' \\& c"]);
+    let cases: &[(&str, &[&str])] = &[
+        ("ls & touch /tmp/pwned", &["ls", "touch /tmp/pwned"]),
+        ("sleep 5 &", &["sleep 5"]),
+        ("a&b", &["a", "b"]),
+        ("cargo test 2>&1", &["cargo test 2>&1"]),
+        ("ls >&2 && pwd", &["ls >&2", "pwd"]),
+        ("ls &>/dev/null", &["ls &>/dev/null"]),
+        ("ls &>> log", &["ls &>> log"]),
+        ("cat <&3", &["cat <&3"]),
+        ("make |& tee log", &["make", "tee log"]),
+        ("echo 'a & b' \\& c", &["echo 'a & b' \\& c"]),
+    ];
+    check_cases(cases, |command| split_shell(command).parts);
 
     // Each side earns its own verdict, in plan mode and under an allow
     // rule for the first side.
@@ -1975,26 +1974,25 @@ fn a_background_ampersand_separates_commands() {
 /// after them, and closing words and loop headers run nothing.
 #[test]
 fn shell_keywords_are_not_commands() {
-    let parts = |command: &str| split_shell(command).parts;
-    assert_eq!(
-        parts("if [ -f Cargo.toml ]; then cargo build; else echo no; fi"),
-        vec!["[ -f Cargo.toml ]", "cargo build", "echo no"]
-    );
-    assert_eq!(
-        parts("for f in *.rs; do\n  wc -l \"$f\"\ndone"),
-        vec!["wc -l \"$f\""]
-    );
-    assert_eq!(
-        parts("while ! grep -q ready log; do sleep 1; done"),
-        vec!["grep -q ready log", "sleep 1"]
-    );
-    assert_eq!(parts("{ ls; } 2>&1"), vec!["ls"]);
-    assert_eq!(parts("time cargo test"), vec!["cargo test"]);
-    // A closing word that writes stays to be judged.
-    assert_eq!(
-        parts("for f in a; do cat $f; done > out"),
-        vec!["cat $f", "done > out"]
-    );
+    let cases: &[(&str, &[&str])] = &[
+        (
+            "if [ -f Cargo.toml ]; then cargo build; else echo no; fi",
+            &["[ -f Cargo.toml ]", "cargo build", "echo no"],
+        ),
+        ("for f in *.rs; do\n  wc -l \"$f\"\ndone", &["wc -l \"$f\""]),
+        (
+            "while ! grep -q ready log; do sleep 1; done",
+            &["grep -q ready log", "sleep 1"],
+        ),
+        ("{ ls; } 2>&1", &["ls"]),
+        ("time cargo test", &["cargo test"]),
+        // A closing word that writes stays to be judged.
+        (
+            "for f in a; do cat $f; done > out",
+            &["cat $f", "done > out"],
+        ),
+    ];
+    check_cases(cases, |command| split_shell(command).parts);
     // A substitution in a header still marks the line.
     assert!(split_shell("for f in $(rm -rf x); do echo $f; done").has_substitution);
 }
@@ -3123,71 +3121,45 @@ fn plan_mode_refuses_every_change_and_lets_reads_through() {
             ToolDecision::Block { reason } if reason.starts_with(&Refusals::default().plan_mode)
         )
     };
-    assert!(!blocked(
-        &mut guard,
-        &call("read", json!({ "path": "src/main.rs" }))
-    ));
-    assert!(!blocked(
-        &mut guard,
-        &call("skill", json!({ "name": "deploy" }))
-    ));
-    assert!(!blocked(
-        &mut guard,
-        &call("shell", json!({ "command": "git status && rg TODO src" }))
-    ));
-    assert!(blocked(
-        &mut guard,
-        &call("shell", json!({ "command": "cat $(ls)" }))
-    ));
-    assert!(blocked(
-        &mut guard,
-        &call("shell", json!({ "command": "ls > out" }))
-    ));
-    assert!(blocked(
-        &mut guard,
-        &call("shell", json!({ "command": "git status; cargo build" }))
-    ));
-    assert!(blocked(
-        &mut guard,
-        &call("shell", json!({ "command": "" }))
-    ));
-    assert!(blocked(
-        &mut guard,
-        &call("edit", json!({ "path": "src/main.rs" }))
-    ));
-    assert!(blocked(
-        &mut guard,
-        &call("write", json!({ "path": "new.rs" }))
-    ));
-    assert!(blocked(
-        &mut guard,
-        &call("fs__search", json!({ "query": "x" }))
-    ));
-    // A suggestion runs nothing itself: its card comes up without
-    // `[Run]`. A message to another agent, not in plan mode, is refused.
-    assert!(!blocked(
-        &mut guard,
-        &call("suggest_command", json!({ "command": "cargo build" }))
-    ));
-    assert!(blocked(
-        &mut guard,
-        &call(
-            "send_message",
-            json!({ "to": 2, "kind": "info", "text": "edit it" })
-        )
-    ));
-    // Reading the debug session is look-only; running the program is not.
-    assert!(!blocked(
-        &mut guard,
-        &call("debug", json!({ "action": "state" }))
-    ));
-    assert!(blocked(
-        &mut guard,
-        &call(
-            "debug",
-            json!({ "action": "start", "command": "debug-app" })
-        )
-    ));
+    check_cases(
+        &[
+            (call("read", json!({ "path": "src/main.rs" })), false),
+            (call("skill", json!({ "name": "deploy" })), false),
+            (bash("git status && rg TODO src"), false),
+            (bash("cat $(ls)"), true),
+            (bash("ls > out"), true),
+            (bash("git status; cargo build"), true),
+            (bash(""), true),
+            (call("edit", json!({ "path": "src/main.rs" })), true),
+            (call("write", json!({ "path": "new.rs" })), true),
+            (call("fs__search", json!({ "query": "x" })), true),
+            // A suggestion runs nothing itself: its card comes up without
+            // `[Run]`. A message to another agent, not in plan mode, is
+            // refused.
+            (
+                call("suggest_command", json!({ "command": "cargo build" })),
+                false,
+            ),
+            (
+                call(
+                    "send_message",
+                    json!({ "to": 2, "kind": "info", "text": "edit it" }),
+                ),
+                true,
+            ),
+            // Reading the debug session is look-only; running the program
+            // is not.
+            (call("debug", json!({ "action": "state" })), false),
+            (
+                call(
+                    "debug",
+                    json!({ "action": "start", "command": "debug-app" }),
+                ),
+                true,
+            ),
+        ],
+        |c| blocked(&mut guard, c),
+    );
 
     // Any other mode: the guard steps aside, the rules decide.
     mode.set(Mode::All);
