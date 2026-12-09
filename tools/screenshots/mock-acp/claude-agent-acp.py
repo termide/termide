@@ -17,11 +17,11 @@ with `session/fork`. Standard library only.
 
 import calendar
 import json
-import os
-import sys
-import threading
 import time
 import urllib.request
+
+import _acp
+from _acp import note, send, stream, text_content, update
 
 MODELS = [
     ("default", "Default (recommended)"),
@@ -76,31 +76,7 @@ SCRIPT = [
     },
 ]
 
-CHUNK_DELAY = 0.04
-
-out_lock = threading.Lock()
-state = {"model": "default", "effort": "high", "prompts": 0, "mcp": None, "next_id": 1000}
-replies = {}
-replies_cv = threading.Condition()
-
-
-def send(message):
-    message["jsonrpc"] = "2.0"
-    with out_lock:
-        sys.stdout.write(json.dumps(message) + "\n")
-        sys.stdout.flush()
-
-
-def note(line):
-    """What it was sent, a line at a time, for the TUI harness to check:
-    only when $MOCK_ACP_LOG names a file, so the recordings write nothing."""
-    path = os.environ.get("MOCK_ACP_LOG")
-    if path:
-        with open(path, "a") as log:
-            log.write(line.replace("\n", " ")[:200] + "\n")
-
-def update(session_id, body):
-    send({"method": "session/update", "params": {"sessionId": session_id, "update": body}})
+state = {"model": "default", "effort": "high", "mcp": None}
 
 
 def config_options():
@@ -122,24 +98,6 @@ def config_options():
             "options": [{"value": v, "name": n} for v, n in EFFORTS],
         },
     ]
-
-
-def words(text):
-    out, cur = [], ""
-    for ch in text:
-        cur += ch
-        if ch in " \n":
-            out.append(cur)
-            cur = ""
-    if cur:
-        out.append(cur)
-    return out
-
-
-def stream(session_id, kind, text):
-    for piece in words(text):
-        update(session_id, {"sessionUpdate": kind, "content": {"type": "text", "text": piece}})
-        time.sleep(CHUNK_DELAY)
 
 
 def call_tool(name, arguments):
@@ -201,15 +159,15 @@ def run_task(session_id, request_id):
             update(session_id, {
                 "sessionUpdate": "tool_call_update", "toolCallId": call_id,
                 "status": "completed",
-                "content": [{"type": "content", "content": {"type": "text", "text": text}}],
+                "content": text_content(text),
             })
         used += 2_600
         update(session_id, {"sessionUpdate": "usage_update", "used": used, "size": WINDOW})
-    send({"id": request_id, "result": {
+    _acp.reply(request_id, {
         "stopReason": "end_turn",
         "usage": {"inputTokens": 42, "outputTokens": 1_310, "cachedReadTokens": 61_200,
                   "cachedWriteTokens": 19_800, "totalTokens": 82_352},
-    }})
+    })
 
 
 def hit_limit(session_id, request_id):
@@ -225,14 +183,9 @@ def hit_limit(session_id, request_id):
     }})
 
 
-def handle(message):
-    method = message.get("method")
-    request_id = message.get("id")
-    params = message.get("params") or {}
-    if method is None:
-        return
+def handle(method, request_id, params):
     if method == "initialize":
-        send({"id": request_id, "result": {
+        _acp.reply(request_id, {
             "protocolVersion": 1,
             "agentCapabilities": {
                 "loadSession": False,
@@ -241,14 +194,14 @@ def handle(message):
                 "sessionCapabilities": {"fork": {}},
             },
             "authMethods": [],
-        }})
+        })
     elif method == "session/new":
         prompt = ((params.get("_meta") or {}).get("systemPrompt")) or ""
         note("session/new" + (" plan-in-system-prompt" if "# Plan mode" in prompt else ""))
         servers = [s for s in params.get("mcpServers", []) if s.get("type") == "http"]
         if servers:
             state["mcp"] = servers[0]
-        send({"id": request_id, "result": {"sessionId": "demo-session", "configOptions": config_options()}})
+        _acp.reply(request_id, {"sessionId": "demo-session", "configOptions": config_options()})
     elif method == "session/fork":
         # A branch of the session this or another stand-in opened: the
         # conversation is the agent's own, nothing to keep here.
@@ -256,38 +209,25 @@ def handle(message):
         servers = [s for s in params.get("mcpServers", []) if s.get("type") == "http"]
         if servers:
             state["mcp"] = servers[0]
-        send({"id": request_id, "result": {"sessionId": "demo-branch", "configOptions": config_options()}})
+        _acp.reply(request_id, {"sessionId": "demo-branch", "configOptions": config_options()})
     elif method == "session/set_config_option":
         if params.get("configId") == "model":
             state["model"] = params.get("value")
         elif params.get("configId") == "effort":
             state["effort"] = params.get("value")
-        send({"id": request_id, "result": {"configOptions": config_options()}})
+        _acp.reply(request_id, {"configOptions": config_options()})
     elif method == "session/set_model":
         state["model"] = params.get("modelId")
-        send({"id": request_id, "result": {}})
+        _acp.reply(request_id, {})
     elif method == "session/prompt":
         for block in params.get("prompt", []):
             if block.get("type") == "text":
                 note("prompt: " + block.get("text", ""))
-        state["prompts"] += 1
-        work = run_task if state["prompts"] == 1 else hit_limit
-        threading.Thread(target=work, args=(params.get("sessionId"), request_id), daemon=True).start()
-    elif request_id is not None:
-        send({"id": request_id, "result": {}})
-
-
-def main():
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            message = json.loads(line)
-        except ValueError:
-            continue
-        handle(message)
+        _acp.prompt(params, request_id, run_task, hit_limit)
+    else:
+        return False
+    return True
 
 
 if __name__ == "__main__":
-    main()
+    _acp.serve(handle)

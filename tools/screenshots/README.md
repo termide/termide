@@ -42,7 +42,8 @@ Nothing from the machine running the recording can reach an image:
   mock model on loopback (`mock-llm/server.py`) that replays a fixed script.
   A Claude Code, Codex or Gemini CLI connection gets a mock ACP agent instead
   (`mock-acp/claude-agent-acp.py`, `mock-acp/codex-acp.py`,
-  `mock-acp/gemini-cli.py`, started by the `npx` shim beside them): each
+  `mock-acp/gemini-cli.py`, started by the `npx` shim beside them, their
+  JSON-RPC plumbing shared in `mock-acp/_acp.py`): each
   plays the same task as the real agent would — Claude Code through
   termide's MCP tools, Codex and Gemini CLI with their own and termide's
   permission card — and answers any later request with a used-up limit.

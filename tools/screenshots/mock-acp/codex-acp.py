@@ -17,12 +17,12 @@ used-up usage limit whose reset is given in its text, as Codex words it.
 Standard library only.
 """
 
-import json
 import os
 import subprocess
-import sys
-import threading
 import time
+
+import _acp
+from _acp import NEW, OLD, REPORT, TESTS, stream, text_content, update
 
 MODELS = [
     ("gpt-6.1-sol/low", "gpt-6.1-sol (low)"),
@@ -43,46 +43,9 @@ WINDOW = 272_000
 # resets at 15:00 the same day.
 LIMIT = "You've hit your usage limit. Upgrade to Pro or try again at 3:00 PM."
 
-OLD = "            rows.append((item.sku, item.name, item.on_hand, item.reorder_point))\n"
-NEW = (
-    "            critical = item.on_hand <= item.reorder_point // 4\n"
-    "            rows.append((item.sku, item.name, item.on_hand, item.reorder_point, critical))\n"
-)
-REPORT = "inventory/report.py"
-TESTS = "python3 -m unittest -q"
-
-CHUNK_DELAY = 0.04
-
-out_lock = threading.Lock()
 state = {
-    "model": "gpt-6.1-sol/medium", "mode": "read-only", "collaboration": "default",
-    "prompts": 0, "cwd": ".", "next_id": 1000,
+    "model": "gpt-6.1-sol/medium", "mode": "read-only", "collaboration": "default", "cwd": ".",
 }
-replies = {}
-replies_cv = threading.Condition()
-
-
-def send(message):
-    message["jsonrpc"] = "2.0"
-    with out_lock:
-        sys.stdout.write(json.dumps(message) + "\n")
-        sys.stdout.flush()
-
-
-def update(session_id, body):
-    send({"method": "session/update", "params": {"sessionId": session_id, "update": body}})
-
-
-def ask(method, params):
-    """Send the client a request and wait for its answer's result."""
-    with replies_cv:
-        state["next_id"] += 1
-        request_id = state["next_id"]
-    send({"id": request_id, "method": method, "params": params})
-    with replies_cv:
-        while request_id not in replies:
-            replies_cv.wait()
-        return replies.pop(request_id)
 
 
 def select(config_id, name, category, current, values):
@@ -103,31 +66,9 @@ def config_options():
     ]
 
 
-def words(text):
-    out, cur = [], ""
-    for ch in text:
-        cur += ch
-        if ch in " \n":
-            out.append(cur)
-            cur = ""
-    if cur:
-        out.append(cur)
-    return out
-
-
-def stream(session_id, kind, text):
-    for piece in words(text):
-        update(session_id, {"sessionUpdate": kind, "content": {"type": "text", "text": piece}})
-        time.sleep(CHUNK_DELAY)
-
-
-def text_content(text):
-    return [{"type": "content", "content": {"type": "text", "text": text}}]
-
-
 def allowed(session_id, call):
     """Ask the client about `call`; whether it allowed it."""
-    answer = ask("session/request_permission", {
+    answer = _acp.ask("session/request_permission", {
         "sessionId": session_id,
         "toolCall": dict(call, status="pending"),
         "options": [
@@ -234,30 +175,21 @@ def run_task(session_id, request_id):
            "stock is at or below a quarter of its reorder point. The test suite passes.\n\n"
            "- `inventory/report.py` — the new column\n"
            "- the CSV export writes every column, so it carries the flag unchanged")
-    send({"id": request_id, "result": {
+    _acp.reply(request_id, {
         "stopReason": "end_turn",
         "usage": {"inputTokens": 9_850, "outputTokens": 1_920, "cachedReadTokens": 47_100,
                   "thoughtTokens": 1_140, "totalTokens": 58_870},
-    }})
+    })
 
 
 def hit_limit(session_id, request_id):
     time.sleep(1.2)
-    send({"id": request_id, "error": {"code": -32603, "message": LIMIT}})
+    _acp.send({"id": request_id, "error": {"code": -32603, "message": LIMIT}})
 
 
-def handle(message):
-    method = message.get("method")
-    request_id = message.get("id")
-    params = message.get("params") or {}
-    if method is None:
-        if request_id is not None:
-            with replies_cv:
-                replies[request_id] = message.get("result")
-                replies_cv.notify_all()
-        return
+def handle(method, request_id, params):
     if method == "initialize":
-        send({"id": request_id, "result": {
+        _acp.reply(request_id, {
             "protocolVersion": 1,
             "agentCapabilities": {
                 "loadSession": True,
@@ -269,34 +201,21 @@ def handle(message):
                 {"id": "codex-api-key", "name": "Use CODEX_API_KEY"},
                 {"id": "openai-api-key", "name": "Use OPENAI_API_KEY"},
             ],
-        }})
+        })
     elif method == "session/new":
         state["cwd"] = params.get("cwd") or "."
-        send({"id": request_id, "result": {"sessionId": "demo-thread", "configOptions": config_options()}})
+        _acp.reply(request_id, {"sessionId": "demo-thread", "configOptions": config_options()})
     elif method == "session/set_config_option":
         key = {"model": "model", "mode": "mode", "collaboration_mode": "collaboration"}.get(params.get("configId"))
         if key:
             state[key] = params.get("value")
-        send({"id": request_id, "result": {"configOptions": config_options()}})
+        _acp.reply(request_id, {"configOptions": config_options()})
     elif method == "session/prompt":
-        state["prompts"] += 1
-        work = run_task if state["prompts"] == 1 else hit_limit
-        threading.Thread(target=work, args=(params.get("sessionId"), request_id), daemon=True).start()
-    elif request_id is not None:
-        send({"id": request_id, "result": {}})
-
-
-def main():
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            message = json.loads(line)
-        except ValueError:
-            continue
-        handle(message)
+        _acp.prompt(params, request_id, run_task, hit_limit)
+    else:
+        return False
+    return True
 
 
 if __name__ == "__main__":
-    main()
+    _acp.serve(handle)
