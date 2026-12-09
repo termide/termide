@@ -11,10 +11,13 @@
 
 mod anthropic;
 mod attribution;
+mod http;
 mod openai;
 mod retry;
 mod slots;
 mod sse;
+#[cfg(test)]
+mod test_server;
 
 pub use anthropic::AnthropicProvider;
 pub use openai::{Compat, OpenAiCompatProvider, ReasoningParam};

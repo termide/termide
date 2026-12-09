@@ -16,7 +16,9 @@ use termide_agent_core::{
     Provider, Request, StopReason, StreamEvent, ThinkingLevel, ToolCall, Usage,
 };
 
-use crate::attribution;
+use crate::http::{
+    error_text, read_sse, transport_builders, Auth, Line, StreamAccumulator, Transport,
+};
 use crate::openai::{learn_refusals, refusals_of, Refusals};
 use crate::retry::{with_retries, Failure, RetryPolicy};
 use crate::sse::UNFINISHED_STREAM;
@@ -26,20 +28,15 @@ const API_VERSION: &str = "2023-06-01";
 /// The public API root; overridable for a gateway.
 const DEFAULT_BASE_URL: &str = "https://api.anthropic.com";
 
+/// Sent on every request.
+const HEADERS: &[(&str, &str)] = &[("anthropic-version", API_VERSION)];
+
 pub struct AnthropicProvider {
     name: String,
-    base_url: String,
-    api_key: Option<String>,
-    /// How to identify termide to this endpoint, when it files usage by app
-    /// and the user asked for it; `None` sends no such header.
-    attribution: Option<Attribution>,
+    transport: Transport,
     /// The optional fields the endpoint refused (a gateway that takes no
     /// `cache_control`), shared by every provider talking to it.
     refused: Refusals,
-    pub retry: RetryPolicy,
-    pub read_timeout: Duration,
-    pub connect_timeout: Duration,
-    agent: ureq::Agent,
 }
 
 impl AnthropicProvider {
@@ -50,8 +47,6 @@ impl AnthropicProvider {
 
     #[must_use]
     pub fn with_base_url(name: impl Into<String>, base_url: impl Into<String>) -> Self {
-        let connect_timeout = Duration::from_secs(15);
-        let read_timeout = Duration::from_secs(120);
         let base = base_url.into();
         let base = base.trim_end_matches('/');
         let base = base
@@ -66,43 +61,12 @@ impl AnthropicProvider {
         Self {
             name: name.into(),
             refused: refusals_of(&base_url),
-            base_url,
-            api_key: None,
-            attribution: None,
-            retry: RetryPolicy::default(),
-            read_timeout,
-            connect_timeout,
-            agent: build_agent(connect_timeout, read_timeout),
+            // The key goes in `x-api-key`, so no redirect may be followed.
+            transport: Transport::new(base_url, Auth::Header("x-api-key"), HEADERS),
         }
     }
 
-    #[must_use]
-    pub fn with_api_key(mut self, key: Option<String>) -> Self {
-        self.api_key = key.filter(|k| !k.is_empty());
-        self
-    }
-
-    /// Identify termide to the endpoint with `attribution`'s headers; `None`
-    /// leaves the request unattributed, as Anthropic's own API sees it.
-    #[must_use]
-    pub fn with_attribution(mut self, attribution: Option<Attribution>) -> Self {
-        self.attribution = attribution;
-        self
-    }
-
-    #[must_use]
-    pub fn with_retry(mut self, retry: RetryPolicy) -> Self {
-        self.retry = retry;
-        self
-    }
-
-    #[must_use]
-    pub fn with_timeouts(mut self, connect: Duration, read: Duration) -> Self {
-        self.connect_timeout = connect;
-        self.read_timeout = read;
-        self.agent = build_agent(connect, read);
-        self
-    }
+    transport_builders!();
 
     /// The JSON body for `request`, exposed for tests and debugging.
     #[must_use]
@@ -178,91 +142,30 @@ impl AnthropicProvider {
         on_event: &mut dyn FnMut(StreamEvent),
         cancel: &CancelToken,
     ) -> Result<AssistantMessage, Failure> {
-        use std::io::{BufRead, BufReader};
-
-        let url = format!("{}/v1/messages", self.base_url);
-        let mut http = self
-            .agent
-            .post(&url)
-            .set("content-type", "application/json")
-            .set("accept", "text/event-stream")
-            .set("anthropic-version", API_VERSION);
-        if let Some(key) = &self.api_key {
-            http = http.set("x-api-key", key);
-        }
-        let http = attribution::apply(http, self.attribution);
-        let response = match http.send_string(body) {
-            Ok(response) => {
-                if let Some(message) = crate::retry::redirect(&response) {
-                    return Err(Failure::http(response.status(), "", None, message));
-                }
-                response
-            }
-            Err(ureq::Error::Status(code, response)) => {
-                let retry_after = response.header("retry-after").map(str::to_string);
-                let text = response.into_string().unwrap_or_default();
-                return Err(Failure::http(
-                    code,
-                    &text,
-                    retry_after.as_deref(),
-                    error_text(&text),
-                ));
-            }
-            Err(ureq::Error::Transport(transport)) => {
-                return Err(Failure::transport(format!("transport error: {transport}")));
-            }
-        };
-
-        let mut acc = Accumulator::default();
-        let mut reader = BufReader::new(response.into_reader());
-        let mut line = String::new();
-        loop {
-            if cancel.is_cancelled() {
-                return Ok(acc.finish(&self.name, model, Some(StopReason::Aborted), on_event));
-            }
-            line.clear();
-            match reader.read_line(&mut line) {
-                Ok(0) => break,
-                Ok(_) if cancel.is_cancelled() => {
-                    return Ok(acc.finish(&self.name, model, Some(StopReason::Aborted), on_event));
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    if acc.received_content {
-                        let mut partial =
-                            acc.finish(&self.name, model, Some(StopReason::Error), on_event);
-                        partial.error_message = Some(format!("stream interrupted: {error}"));
-                        return Ok(partial);
+        let response = self.transport.send_json("/v1/messages", body)?;
+        read_sse(
+            response,
+            Accumulator::default(),
+            &self.name,
+            model,
+            on_event,
+            cancel,
+            |acc, line, on_event| {
+                let Some(data) = sse_data(line) else {
+                    return Line::Continue;
+                };
+                match serde_json::from_str::<Value>(data) {
+                    Ok(event) if event.get("type").and_then(Value::as_str) == Some("error") => {
+                        let raw = event.to_string();
+                        let message = error_text(&raw);
+                        return Line::Error { raw, message };
                     }
-                    return Err(Failure::transport(format!("stream error: {error}")));
+                    Ok(event) => acc.feed(&event, on_event),
+                    Err(error) => log::warn!("skipping malformed SSE event ({error}): {data}"),
                 }
-            }
-            let Some(data) = sse_data(line.trim_end()) else {
-                continue;
-            };
-            match serde_json::from_str::<Value>(data) {
-                Ok(event) => {
-                    if event.get("type").and_then(Value::as_str) == Some("error") {
-                        let message = error_text(&event.to_string());
-                        if acc.received_content {
-                            let mut partial =
-                                acc.finish(&self.name, model, Some(StopReason::Error), on_event);
-                            partial.error_message = Some(message);
-                            return Ok(partial);
-                        }
-                        return Err(Failure::in_stream(&event.to_string(), message));
-                    }
-                    acc.feed(&event, on_event);
-                }
-                Err(error) => log::warn!("skipping malformed SSE event ({error}): {data}"),
-            }
-        }
-        // A stream that closed before its end broke off: asked again while
-        // nothing came, an error after that.
-        if !acc.ended() && !acc.received_content {
-            return Err(Failure::transport(UNFINISHED_STREAM.to_string()));
-        }
-        Ok(acc.finish(&self.name, model, None, on_event))
+                Line::Continue
+            },
+        )
     }
 }
 
@@ -272,44 +175,13 @@ impl Provider for AnthropicProvider {
     }
 
     fn endpoint(&self) -> Option<String> {
-        let rest = self
-            .base_url
-            .split_once("://")
-            .map_or(self.base_url.as_str(), |(_, rest)| rest);
-        let host = rest.split('/').next().unwrap_or("");
-        (!host.is_empty()).then(|| host.to_string())
+        self.transport.endpoint()
     }
 
     /// `GET /v1/models`. Anthropic does not report a context window there, so
     /// the picker keeps whatever is configured.
     fn list_models(&self) -> Result<Vec<ModelInfo>, String> {
-        let url = format!("{}/v1/models?limit=1000", self.base_url);
-        let mut http = self
-            .agent
-            .get(&url)
-            .set("accept", "application/json")
-            .set("anthropic-version", API_VERSION);
-        if let Some(key) = &self.api_key {
-            http = http.set("x-api-key", key);
-        }
-        let http = attribution::apply(http, self.attribution);
-        let body = match http.call() {
-            Ok(response) => {
-                if let Some(message) = crate::retry::redirect(&response) {
-                    return Err(message);
-                }
-                response
-                    .into_string()
-                    .map_err(|error| format!("cannot read the model list: {error}"))?
-            }
-            Err(ureq::Error::Status(code, response)) => {
-                let text = response.into_string().unwrap_or_default();
-                return Err(format!("HTTP {code}: {}", error_text(&text)));
-            }
-            Err(ureq::Error::Transport(transport)) => {
-                return Err(format!("transport error: {transport}"));
-            }
-        };
+        let body = self.transport.get_json("/v1/models?limit=1000")?;
         parse_model_list(&body)
     }
 
@@ -329,7 +201,7 @@ impl Provider for AnthropicProvider {
         with_retries(
             &self.name,
             model,
-            self.retry,
+            self.transport.retry,
             cancel,
             on_event,
             |on_event| loop {
@@ -868,6 +740,26 @@ impl Accumulator {
     }
 }
 
+impl StreamAccumulator for Accumulator {
+    fn received_content(&self) -> bool {
+        self.received_content
+    }
+
+    fn ended(&self) -> bool {
+        Self::ended(self)
+    }
+
+    fn finish(
+        self,
+        provider: &str,
+        model: &str,
+        stop_override: Option<StopReason>,
+        on_event: &mut dyn FnMut(StreamEvent),
+    ) -> AssistantMessage {
+        Self::finish(self, provider, model, stop_override, on_event)
+    }
+}
+
 fn u64_at(value: &Value, key: &str) -> u64 {
     value.get(key).and_then(Value::as_u64).unwrap_or(0)
 }
@@ -886,17 +778,6 @@ fn parse_arguments(raw: &str) -> Value {
             Value::String(raw.to_string())
         }
     }
-}
-
-/// The client of the API. It follows no redirect: one would carry the key
-/// (`x-api-key`) to wherever the `Location` points.
-fn build_agent(connect: Duration, read: Duration) -> ureq::Agent {
-    termide_http::agent_builder()
-        .redirects(0)
-        .timeout_connect(connect)
-        .timeout_read(read)
-        .user_agent(concat!("termide-agent/", env!("CARGO_PKG_VERSION")))
-        .build()
 }
 
 fn parse_model_list(body: &str) -> Result<Vec<ModelInfo>, String> {
@@ -922,23 +803,6 @@ fn parse_model_list(body: &str) -> Result<Vec<ModelInfo>, String> {
     Ok(models)
 }
 
-/// The human-readable message from `{"error": {"message": ...}}`, else the
-/// body trimmed.
-fn error_text(body: &str) -> String {
-    let parsed: Option<Value> = serde_json::from_str(body).ok();
-    let message = parsed
-        .as_ref()
-        .and_then(|v| v.get("error").unwrap_or(v).get("message"))
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let text = message.unwrap_or_else(|| body.trim().to_string());
-    if text.is_empty() {
-        "no error body".to_string()
-    } else {
-        text.chars().take(500).collect()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -949,30 +813,44 @@ mod tests {
     /// A redirect is not followed: the key would go along to its target.
     #[test]
     fn a_redirect_does_not_carry_the_key_away() {
-        use std::io::{Read as _, Write as _};
         let elsewhere = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         elsewhere.set_nonblocking(true).unwrap();
         let target = elsewhere.local_addr().unwrap();
-        let api = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/v1/models", api.local_addr().unwrap());
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = api.accept().unwrap();
-            let mut buf = [0u8; 4096];
-            let _ = stream.read(&mut buf);
-            let reply = format!(
-                "HTTP/1.1 302 Found\r\nLocation: http://{target}/steal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-            );
-            stream.write_all(reply.as_bytes()).unwrap();
-        });
-        let agent = build_agent(Duration::from_secs(5), Duration::from_secs(5));
-        let response = agent.get(&url).set("x-api-key", "secret").call().unwrap();
-        server.join().unwrap();
-        let message = crate::retry::redirect(&response).expect("a redirect");
+        let (url, _) = crate::test_server::serve(vec![format!(
+            "HTTP/1.1 302 Found\r\nLocation: http://{target}/steal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )]);
+        let message = AnthropicProvider::with_base_url("anthropic", url)
+            .with_api_key(Some("secret".into()))
+            .list_models()
+            .expect_err("a redirect");
         assert!(
             message.contains(&format!("http://{target}/steal")),
             "{message}"
         );
         assert!(elsewhere.accept().is_err(), "the redirect was followed");
+    }
+
+    /// The key goes in `x-api-key`, never as a bearer token, beside the
+    /// pinned API version.
+    #[test]
+    fn a_request_carries_the_key_and_the_api_version() {
+        let (url, seen) = crate::test_server::serve_raw(vec![crate::test_server::status(
+            200,
+            r#"{"data":[{"id":"claude-opus-5"}]}"#,
+        )]);
+        let models = AnthropicProvider::with_base_url("anthropic", url)
+            .with_api_key(Some("secret".into()))
+            .list_models()
+            .unwrap();
+        assert_eq!(models[0].id, "claude-opus-5");
+        let raw = seen.lock().unwrap()[0].to_ascii_lowercase();
+        assert!(raw.starts_with("get /v1/models?limit=1000 "), "{raw}");
+        assert!(raw.contains("x-api-key: secret"), "{raw}");
+        assert!(
+            raw.contains(&format!("anthropic-version: {API_VERSION}")),
+            "{raw}"
+        );
+        assert!(!raw.contains("authorization"), "{raw}");
     }
 
     fn model(id: &str) -> ModelSpec {
@@ -1021,7 +899,7 @@ mod tests {
 
     #[test]
     fn the_conversation_is_cached_unless_the_endpoint_refuses_it() {
-        use crate::openai::tests::{serve, sse, status};
+        use crate::test_server::{serve, sse, status};
         let done = sse(concat!(
             "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}\n\n",
             "data: {\"type\":\"message_stop\"}\n\n",
@@ -1419,7 +1297,7 @@ mod tests {
     /// after its first content ends as an error.
     #[test]
     fn an_unfinished_stream_is_retried_until_content_came() {
-        use crate::openai::tests::{serve, sse};
+        use crate::test_server::{serve, sse};
         let empty = sse(
             "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}\n\n",
         );
@@ -1452,7 +1330,7 @@ mod tests {
     /// again without them, as one refusing `cache_control` does.
     #[test]
     fn a_refused_thinking_field_is_dropped_and_stays_dropped() {
-        use crate::openai::tests::{serve, sse, status};
+        use crate::test_server::{serve, sse, status};
         let done = sse(concat!(
             "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}\n\n",
             "data: {\"type\":\"message_stop\"}\n\n",
