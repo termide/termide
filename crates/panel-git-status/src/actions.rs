@@ -578,10 +578,10 @@ impl GitStatusPanel {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use termide_core::{Panel, PanelEvent};
-    use termide_test_support::git;
+    use termide_test_support::{git, wait_until};
 
     use crate::types::Button;
     use crate::GitStatusPanel;
@@ -616,18 +616,18 @@ mod tests {
     }
 
     fn settle(panel: &mut GitStatusPanel) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while panel.git_op.is_some()
-            || panel.props.is_some()
-            || panel.refresh_rx.is_some()
-            || panel.refresh_pending
-        {
-            assert!(Instant::now() < deadline, "refresh never landed");
-            panel.poll_git_op();
-            panel.poll_props();
-            panel.poll_refresh();
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_until(Duration::from_secs(10), "the refresh lands", || {
+            let busy = panel.git_op.is_some()
+                || panel.props.is_some()
+                || panel.refresh_rx.is_some()
+                || panel.refresh_pending;
+            if busy {
+                panel.poll_git_op();
+                panel.poll_props();
+                panel.poll_refresh();
+            }
+            !busy
+        });
     }
 
     fn index_of(panel: &GitStatusPanel, name: &str) -> usize {
@@ -830,10 +830,12 @@ mod tests {
         panel.handle_command(PanelCommand::MarkStale);
         assert!(panel.refresh_pending);
         assert!(!panel.refresh_pending_loud);
-        while panel.refresh_pending {
-            panel.poll_refresh();
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_until(Duration::from_secs(10), "the queued pass starts", || {
+            !panel.refresh_pending || {
+                panel.poll_refresh();
+                false
+            }
+        });
         assert!(panel.refresh_rx.is_some(), "the queued pass runs");
         assert!(!panel.is_loading, "the queued pass shows a spinner");
         assert!(panel.is_stale, "cleared by a pass that predates the mark");

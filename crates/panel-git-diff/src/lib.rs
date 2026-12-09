@@ -673,6 +673,7 @@ mod tests {
     use std::time::Duration;
 
     use tempfile::TempDir;
+    use termide_test_support::wait_until;
 
     /// A directory that is deliberately *not* a git repository: every command
     /// the worker runs fails, so it returns an empty diff quickly and without
@@ -685,13 +686,11 @@ mod tests {
     /// Drain the worker, polling until it delivers. Returns once the result
     /// has been applied.
     fn wait_for_result(panel: &mut GitDiffPanel) {
-        for _ in 0..500 {
-            if panel.poll_refresh() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        panic!("the refresh worker never delivered a result");
+        wait_until(
+            Duration::from_secs(5),
+            "the refresh worker delivers",
+            || panel.poll_refresh(),
+        );
     }
 
     /// Hand a result straight to the panel, bypassing the worker, so the

@@ -90,4 +90,5 @@ termide-panel-db = { path = "../panel-db" }
 termide-walk = { path = "../walk" }
 
 [dev-dependencies]
+termide-test-support = { path = "../test-support" }
 tempfile.workspace = true

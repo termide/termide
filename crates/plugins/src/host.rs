@@ -716,6 +716,10 @@ mod tests {
     use super::*;
     use std::io::pipe;
     use std::sync::atomic::AtomicUsize;
+    use termide_test_support::{wait_for, wait_until};
+
+    /// How long a fake plugin gets to do what a test waits for.
+    const WAIT: Duration = Duration::from_secs(2);
 
     /// What the fake plugins did, for the tests to look at.
     #[derive(Default)]
@@ -876,27 +880,17 @@ mod tests {
         /// The first event `found` picks, polling for up to two seconds;
         /// the events before it are dropped, the ones after it kept.
         fn wait_for<T>(&mut self, mut found: impl FnMut(&HostEvent) -> Option<T>) -> T {
-            let deadline = Instant::now() + Duration::from_secs(2);
-            loop {
+            wait_for(WAIT, "the event comes", || {
                 self.backlog.extend(self.host.poll());
                 for (i, event) in self.backlog.iter().enumerate() {
                     if let Some(value) = found(event) {
                         self.backlog.drain(..=i);
-                        return value;
+                        return Some(value);
                     }
                 }
                 self.backlog.clear();
-                assert!(Instant::now() < deadline, "the event never came");
-                std::thread::sleep(Duration::from_millis(5));
-            }
-        }
-    }
-
-    fn wait_until(condition: impl Fn() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while !condition() {
-            assert!(Instant::now() < deadline, "the condition never held");
-            std::thread::sleep(Duration::from_millis(5));
+                None
+            })
         }
     }
 
@@ -930,7 +924,9 @@ mod tests {
         events
             .host
             .emit(&project, "file/saved", &json!({ "path": "/x" }));
-        wait_until(|| lock(&log.received).contains(&"file/saved".to_string()));
+        wait_until(WAIT, "file/saved arrives", || {
+            lock(&log.received).contains(&"file/saved".to_string())
+        });
         assert!(!lock(&log.received).contains(&"file/opened".to_string()));
         let saved = lock(&log.received)
             .iter()
@@ -939,7 +935,9 @@ mod tests {
         assert_eq!(saved, 1, "only its own project's events reach it");
 
         events.host.close_project(&project);
-        wait_until(|| lock(&log.received).contains(&"exit".to_string()));
+        wait_until(WAIT, "exit arrives", || {
+            lock(&log.received).contains(&"exit".to_string())
+        });
         assert!(events.host.states().is_empty());
         assert_eq!(log.launches.load(Ordering::Relaxed), 1);
     }
@@ -960,7 +958,9 @@ mod tests {
         });
         assert_eq!(restarts.len(), 3);
         assert!(restarts[..2].iter().all(Option::is_some));
-        wait_until(|| events.host.states()[0].1 == PluginState::GaveUp);
+        wait_until(WAIT, "the plugin is given up", || {
+            events.host.states()[0].1 == PluginState::GaveUp
+        });
         assert_eq!(log.launches.load(Ordering::Relaxed), 3);
 
         // Syncing the same launch does not wake it; a changed one does.

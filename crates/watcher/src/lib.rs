@@ -1110,7 +1110,7 @@ fn under_git_objects(path: &Path, repo_root: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use termide_test_support::git;
+    use termide_test_support::{git, wait_for, wait_until};
 
     #[test]
     fn test_is_git_path() {
@@ -1202,14 +1202,10 @@ mod tests {
 
     /// Drive the async walks and chunked installs until `done` holds.
     fn drive_until(w: &mut UnifiedWatcher, what: &str, done: impl Fn(&UnifiedWatcher) -> bool) {
-        for _ in 0..2000 {
+        wait_until(Duration::from_secs(5), what, || {
             w.poll_pending();
-            if done(w) {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        panic!("timed out waiting until {what}");
+            done(w)
+        });
     }
 
     fn wait_until_watched(w: &mut UnifiedWatcher, root: &Path) {
@@ -1450,16 +1446,16 @@ mod tests {
 
     /// Wait for a filesystem event on `path`.
     fn wait_for_change(w: &mut UnifiedWatcher, path: &Path) -> WatchEvent {
-        for _ in 0..100 {
-            w.poll_pending();
-            if let Some(event) = w.poll_events().into_iter().find(
+        wait_for(
+            Duration::from_secs(5),
+            &format!("an event for {}", path.display()),
+            || {
+                w.poll_pending();
+                w.poll_events().into_iter().find(
                 |event| matches!(event, WatchEvent::DirectoryChanged { changed, .. } if changed == path),
-            ) {
-                return event;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        panic!("no event for {}", path.display());
+            )
+            },
+        )
     }
 
     /// A change of a file's permission alone is an event too: the editor
@@ -1791,11 +1787,9 @@ mod tests {
         // What inotify sends on IN_Q_OVERFLOW and FSEvents on
         // MUST_SCAN_SUBDIRS: no path, the rescan flag.
         feed(notify::Event::new(EventKind::Other).set_flag(Flag::Rescan));
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !w.rescan.load(Ordering::Relaxed) {
-            assert!(Instant::now() < deadline, "the rescan notice never arrived");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        wait_until(Duration::from_secs(5), "the rescan notice arrives", || {
+            w.rescan.load(Ordering::Relaxed)
+        });
         assert!(w.poll_events().contains(&WatchEvent::Rescan));
         assert!(paths_rx.try_recv().is_err());
     }

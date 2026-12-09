@@ -22,5 +22,6 @@ termide-config = { path = "../config" }
 libc.workspace = true
 
 [dev-dependencies]
+termide-test-support = { path = "../test-support" }
 tempfile.workspace = true
 

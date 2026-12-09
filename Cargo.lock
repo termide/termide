@@ -5143,6 +5143,7 @@ dependencies = [
  "tempfile",
  "termide-agent-core",
  "termide-http",
+ "termide-test-support",
  "ureq",
  "url",
 ]
@@ -5274,6 +5275,7 @@ dependencies = [
  "termide-secrets",
  "termide-state",
  "termide-system-monitor",
+ "termide-test-support",
  "termide-theme",
  "termide-ui",
  "termide-ui-render",
@@ -5383,6 +5385,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "termide-config",
+ "termide-test-support",
  "toml 0.8.23",
 ]
 
@@ -5562,6 +5565,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "termide-fsutil",
+ "termide-test-support",
  "url",
 ]
 
@@ -5769,6 +5773,7 @@ dependencies = [
  "termide-modal",
  "termide-state",
  "termide-system-monitor",
+ "termide-test-support",
  "termide-theme",
  "termide-ui",
  "termide-vfs",
@@ -6001,6 +6006,7 @@ dependencies = [
  "termide-core",
  "termide-i18n",
  "termide-modal",
+ "termide-test-support",
  "termide-theme",
  "termide-ui",
  "unicode-width",
@@ -6029,6 +6035,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "termide-test-support",
  "toml 0.8.23",
 ]
 
@@ -6099,6 +6106,7 @@ dependencies = [
  "starship-battery",
  "sysinfo",
  "termide-i18n",
+ "termide-test-support",
  "windows-sys 0.59.0",
 ]
 

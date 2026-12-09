@@ -507,8 +507,8 @@ fn connector(graph: String) -> CommitInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
-    use termide_test_support::git;
+    use std::time::Duration;
+    use termide_test_support::{git, wait_for};
 
     /// A repository with `n` commits on `main`, a side branch merged back in
     /// the middle so the graph has connector rows.
@@ -532,14 +532,9 @@ mod tests {
     }
 
     fn next(stream: &LogStream) -> LogChunk {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            if let Some(chunk) = stream.try_recv() {
-                return chunk;
-            }
-            assert!(Instant::now() < deadline, "no chunk arrived");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_for(Duration::from_secs(10), "a chunk arrives", || {
+            stream.try_recv()
+        })
     }
 
     fn next_rows(stream: &LogStream) -> (Vec<CommitInfo>, usize, bool) {

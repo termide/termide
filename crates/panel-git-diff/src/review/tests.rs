@@ -4,7 +4,7 @@ use std::time::Duration;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use termide_config::Config;
 use termide_core::{KeyChord, Panel, PanelCommand};
-use termide_test_support::git;
+use termide_test_support::{git, wait_until};
 
 use super::*;
 use crate::stage::Row;
@@ -46,13 +46,11 @@ fn reviewed() -> (tempfile::TempDir, git::Review) {
 }
 
 fn reload(panel: &mut GitDiffPanel) {
-    for _ in 0..500 {
-        if panel.poll_refresh() && panel.refresh_rx.is_none() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    panic!("the refresh worker never delivered a result");
+    wait_until(
+        Duration::from_secs(5),
+        "the refresh worker delivers",
+        || panel.poll_refresh() && panel.refresh_rx.is_none(),
+    );
 }
 
 fn panel(repo: &Path) -> GitDiffPanel {
