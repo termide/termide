@@ -6,6 +6,32 @@
 use ratatui::{buffer::Buffer, style::Style};
 use termide_core::{ScrollAxis, ScrollBarGeometry, ThemeColors};
 
+/// What a scrollbar shows: where the viewport sits in the content.
+///
+/// Units are whatever the caller scrolls by (items, lines, columns), the same
+/// for all three fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ScrollMetrics {
+    /// First visible unit (scroll offset).
+    pub offset: usize,
+    /// Number of units visible in the viewport.
+    pub visible: usize,
+    /// Total number of units in the content.
+    pub total: usize,
+}
+
+impl ScrollMetrics {
+    /// Metrics for a viewport at `offset` showing `visible` of `total` units.
+    #[inline]
+    pub const fn new(offset: usize, visible: usize, total: usize) -> Self {
+        Self {
+            offset,
+            visible,
+            total,
+        }
+    }
+}
+
 /// Unified scrollbar component.
 ///
 /// Renders a vertical scrollbar on the right border of a panel.
@@ -20,9 +46,7 @@ use termide_core::{ScrollAxis, ScrollBarGeometry, ThemeColors};
 ///     x,           // X position (right border)
 ///     y_start,     // Start Y position
 ///     height,      // Height of scrollable area
-///     offset,      // Current scroll offset
-///     visible,     // Number of visible items
-///     total,       // Total number of items
+///     ScrollMetrics::new(offset, visible, total),
 ///     theme,       // Theme colors
 ///     is_focused,  // Whether the parent component is focused
 /// );
@@ -38,26 +62,19 @@ impl ScrollBar {
     /// * `x` - X position (typically the right border column)
     /// * `y_start` - Starting Y position
     /// * `height` - Height of the scrollbar area
-    /// * `offset` - Current scroll offset (first visible item index)
-    /// * `visible` - Number of visible items in the viewport
-    /// * `total` - Total number of items
+    /// * `metrics` - Scroll offset, visible and total item counts
     /// * `theme` - Theme colors for styling
     /// * `is_focused` - Whether the parent component is focused (affects thumb color)
-    #[allow(clippy::too_many_arguments)]
     pub fn render(
         buf: &mut Buffer,
         x: u16,
         y_start: u16,
         height: u16,
-        offset: usize,
-        visible: usize,
-        total: usize,
+        metrics: ScrollMetrics,
         theme: &ThemeColors,
         is_focused: bool,
     ) {
-        Self::render_tracked(
-            buf, x, y_start, height, offset, visible, total, theme, is_focused,
-        );
+        let _ = Self::render_tracked(buf, x, y_start, height, metrics, theme, is_focused);
     }
 
     /// Render a vertical scrollbar and return where it landed.
@@ -65,27 +82,16 @@ impl ScrollBar {
     /// Same drawing as [`ScrollBar::render`]; the returned geometry lets a
     /// panel answer `PanelCommand::GetScrollBars` so mouse grabs on the
     /// thumb can be routed back to it. `None` when no bar was drawn.
-    #[allow(clippy::too_many_arguments)]
     pub fn render_tracked(
         buf: &mut Buffer,
         x: u16,
         y_start: u16,
         height: u16,
-        offset: usize,
-        visible: usize,
-        total: usize,
+        metrics: ScrollMetrics,
         theme: &ThemeColors,
         is_focused: bool,
     ) -> Option<ScrollBarGeometry> {
-        let geometry = Self::geometry(
-            ScrollAxis::Vertical,
-            x,
-            y_start,
-            height,
-            offset,
-            visible,
-            total,
-        )?;
+        let geometry = Self::geometry(ScrollAxis::Vertical, x, y_start, height, metrics)?;
 
         let border_color = if is_focused {
             theme.border_focused
@@ -115,16 +121,18 @@ impl ScrollBar {
     /// Single source of truth for the thumb: both the drawing above and the
     /// mouse hit-testing in [`ScrollBarGeometry`] derive from it, so a grab
     /// always lands where the user sees the thumb.
-    #[allow(clippy::too_many_arguments)]
     pub fn geometry(
         axis: ScrollAxis,
         x: u16,
         y: u16,
         len: u16,
-        offset: usize,
-        visible: usize,
-        total: usize,
+        metrics: ScrollMetrics,
     ) -> Option<ScrollBarGeometry> {
+        let ScrollMetrics {
+            offset,
+            visible,
+            total,
+        } = metrics;
         if total <= visible || len == 0 {
             return None;
         }
@@ -156,49 +164,32 @@ impl ScrollBar {
     ///
     /// * `x_start` / `y` — top-left of the bar row.
     /// * `width` — number of columns the bar spans.
-    /// * `offset` — first visible column index.
-    /// * `visible` — number of visible columns in the viewport.
-    /// * `total` — total content width in columns.
-    #[allow(clippy::too_many_arguments)]
+    /// * `metrics` — first visible column, visible columns and total content
+    ///   width in columns.
     pub fn render_horizontal(
         buf: &mut Buffer,
         x_start: u16,
         y: u16,
         width: u16,
-        offset: usize,
-        visible: usize,
-        total: usize,
+        metrics: ScrollMetrics,
         theme: &ThemeColors,
         is_focused: bool,
     ) {
-        Self::render_horizontal_tracked(
-            buf, x_start, y, width, offset, visible, total, theme, is_focused,
-        );
+        let _ = Self::render_horizontal_tracked(buf, x_start, y, width, metrics, theme, is_focused);
     }
 
     /// Render a horizontal scrollbar and return where it landed — the
     /// horizontal counterpart of [`ScrollBar::render_tracked`].
-    #[allow(clippy::too_many_arguments)]
     pub fn render_horizontal_tracked(
         buf: &mut Buffer,
         x_start: u16,
         y: u16,
         width: u16,
-        offset: usize,
-        visible: usize,
-        total: usize,
+        metrics: ScrollMetrics,
         theme: &ThemeColors,
         is_focused: bool,
     ) -> Option<ScrollBarGeometry> {
-        let geometry = Self::geometry(
-            ScrollAxis::Horizontal,
-            x_start,
-            y,
-            width,
-            offset,
-            visible,
-            total,
-        )?;
+        let geometry = Self::geometry(ScrollAxis::Horizontal, x_start, y, width, metrics)?;
         let color = if is_focused {
             theme.border_focused
         } else {
@@ -258,8 +249,16 @@ mod tests {
         let theme = ThemeColors::default();
         for offset in [0usize, 7, 23, 42] {
             let mut buf = Buffer::empty(Rect::new(0, 0, 4, 12));
-            let bar = ScrollBar::render_tracked(&mut buf, 3, 1, 10, offset, 10, 50, &theme, true)
-                .expect("content overflows, so a bar is drawn");
+            let bar = ScrollBar::render_tracked(
+                &mut buf,
+                3,
+                1,
+                10,
+                ScrollMetrics::new(offset, 10, 50),
+                &theme,
+                true,
+            )
+            .expect("content overflows, so a bar is drawn");
 
             let drawn: Vec<u16> = (1..11).filter(|y| buf[(3, *y)].symbol() == "▌").collect();
             let expected: Vec<u16> = (bar.thumb_pos..bar.thumb_pos + bar.thumb_len)
@@ -281,9 +280,16 @@ mod tests {
 
         let theme = ThemeColors::default();
         let mut buf = Buffer::empty(Rect::new(0, 0, 12, 2));
-        let bar =
-            ScrollBar::render_horizontal_tracked(&mut buf, 1, 1, 10, 12, 10, 40, &theme, false)
-                .expect("content overflows, so a bar is drawn");
+        let bar = ScrollBar::render_horizontal_tracked(
+            &mut buf,
+            1,
+            1,
+            10,
+            ScrollMetrics::new(12, 10, 40),
+            &theme,
+            false,
+        )
+        .expect("content overflows, so a bar is drawn");
 
         let drawn: Vec<u16> = (1..11).filter(|x| buf[(*x, 1)].symbol() == "━").collect();
         let expected: Vec<u16> = (bar.thumb_pos..bar.thumb_pos + bar.thumb_len)
@@ -295,8 +301,18 @@ mod tests {
 
     #[test]
     fn no_geometry_when_content_fits() {
-        assert!(ScrollBar::geometry(ScrollAxis::Vertical, 0, 0, 10, 0, 10, 10).is_none());
-        assert!(ScrollBar::geometry(ScrollAxis::Vertical, 0, 0, 0, 0, 1, 100).is_none());
+        assert!(ScrollBar::geometry(
+            ScrollAxis::Vertical,
+            0,
+            0,
+            10,
+            ScrollMetrics::new(0, 10, 10)
+        )
+        .is_none());
+        assert!(
+            ScrollBar::geometry(ScrollAxis::Vertical, 0, 0, 0, ScrollMetrics::new(0, 1, 100))
+                .is_none()
+        );
     }
 
     #[test]

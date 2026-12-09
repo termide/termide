@@ -22,6 +22,7 @@ use crate::base::{drag_field, press_field, render_text_input};
 use crate::input_keys::handle_input_key;
 use crate::TextInputHandler;
 use termide_theme::Theme;
+use termide_ui::ListCursor;
 
 /// Directory entry for tree display
 #[derive(Debug, Clone)]
@@ -90,8 +91,7 @@ pub(crate) struct DirTree {
     pub(crate) visible_indices: Vec<usize>,
     tree_prefixes: Vec<String>,
     /// Cursor position (index into visible_indices)
-    pub(crate) cursor: usize,
-    scroll_offset: usize,
+    pub(crate) cursor: ListCursor,
     /// Rows drawn at most; the cursor is kept within them.
     max_visible: usize,
     /// Whether directories whose name starts with `.` are listed.
@@ -117,8 +117,7 @@ impl DirTree {
             entries: Vec::new(),
             visible_indices: Vec::new(),
             tree_prefixes: Vec::new(),
-            cursor: 0,
-            scroll_offset: 0,
+            cursor: ListCursor::default(),
             max_visible,
             show_hidden: false,
             edit: None,
@@ -165,7 +164,7 @@ impl DirTree {
     /// The directory under the cursor; on `..` (or with nothing listed) the
     /// listed directory itself.
     pub(crate) fn selected_path(&self) -> PathBuf {
-        match self.visible_indices.get(self.cursor) {
+        match self.visible_indices.get(self.cursor.selected) {
             Some(&tree_idx) if self.entries[tree_idx].expanded.is_some() => {
                 self.entries[tree_idx].full_path.clone()
             }
@@ -237,7 +236,7 @@ impl DirTree {
     /// Enter the row under the cursor: `..` lists the parent, a directory
     /// becomes the listed one.
     pub(crate) fn enter(&mut self) {
-        let Some(&tree_idx) = self.visible_indices.get(self.cursor) else {
+        let Some(&tree_idx) = self.visible_indices.get(self.cursor.selected) else {
             return;
         };
         if self.entries[tree_idx].expanded.is_none() {
@@ -259,8 +258,7 @@ impl DirTree {
     fn relist_root(&mut self) {
         self.entries.clear();
         self.reloaded = true;
-        self.cursor = 0;
-        self.scroll_offset = 0;
+        self.cursor.reset();
 
         if let Some(roots) = &self.roots {
             self.entries = roots
@@ -374,15 +372,15 @@ impl DirTree {
 
     /// Expand the directory under the cursor.
     pub(crate) fn expand(&mut self) {
-        self.expand_dir(self.cursor);
+        self.expand_dir(self.cursor.selected);
     }
 
     /// Collapse the directory under the cursor, or else step to the
     /// directory it is in.
     pub(crate) fn collapse_or_parent(&mut self) {
-        if let Some(&tree_idx) = self.visible_indices.get(self.cursor) {
+        if let Some(&tree_idx) = self.visible_indices.get(self.cursor.selected) {
             if self.entries[tree_idx].expanded == Some(true) {
-                self.collapse_dir(self.cursor);
+                self.collapse_dir(self.cursor.selected);
             } else if self.entries[tree_idx].depth > 0 {
                 self.jump_to_parent();
             }
@@ -391,7 +389,7 @@ impl DirTree {
 
     /// Jump cursor to parent directory in tree (for Left on non-expanded item)
     fn jump_to_parent(&mut self) {
-        let Some(&tree_idx) = self.visible_indices.get(self.cursor) else {
+        let Some(&tree_idx) = self.visible_indices.get(self.cursor.selected) else {
             return;
         };
         let depth = self.entries[tree_idx].depth;
@@ -402,7 +400,7 @@ impl DirTree {
         // Search backwards in visible for entry with depth - 1
         for (vi, &ti) in self.visible_indices.iter().enumerate().rev() {
             if self.entries[ti].depth < depth {
-                self.cursor = vi;
+                self.cursor.selected = vi;
                 self.adjust_scroll();
                 return;
             }
@@ -416,7 +414,7 @@ impl DirTree {
         let expanded = self.expanded_paths();
         let under_cursor = self
             .visible_indices
-            .get(self.cursor)
+            .get(self.cursor.selected)
             .map(|&i| self.entries[i].full_path.clone());
         self.reload(&expanded, under_cursor.as_deref());
     }
@@ -458,7 +456,7 @@ impl DirTree {
                     entry.expanded.is_some() && entry.full_path == ancestor
                 })
             });
-            self.cursor = found.unwrap_or(0);
+            self.cursor.selected = found.unwrap_or(0);
             self.adjust_scroll();
         }
     }
@@ -475,7 +473,7 @@ impl DirTree {
 
     /// The directory under the cursor (not `..`) and its tree index.
     fn dir_under_cursor(&self) -> Option<usize> {
-        let &tree_idx = self.visible_indices.get(self.cursor)?;
+        let &tree_idx = self.visible_indices.get(self.cursor.selected)?;
         self.entries[tree_idx]
             .expanded
             .is_some()
@@ -522,9 +520,9 @@ impl DirTree {
                 note: None,
             },
         );
-        let prev_cursor = self.cursor;
+        let prev_cursor = self.cursor.selected;
         self.recompute_visible();
-        self.cursor = self
+        self.cursor.selected = self
             .visible_indices
             .iter()
             .position(|&t| t == row)
@@ -554,7 +552,7 @@ impl DirTree {
             kind: EditKind::Rename,
             row: tree_idx,
             parent: parent.to_path_buf(),
-            prev_cursor: self.cursor,
+            prev_cursor: self.cursor.selected,
             input: TextInputHandler::with_text(entry.name.clone()),
             area: None,
             dragging: false,
@@ -569,7 +567,7 @@ impl DirTree {
         if edit.kind == EditKind::Create {
             self.entries.remove(edit.row);
             self.recompute_visible();
-            self.cursor = edit
+            self.cursor.selected = edit
                 .prev_cursor
                 .min(self.visible_indices.len().saturating_sub(1));
             self.adjust_scroll();
@@ -648,10 +646,10 @@ impl DirTree {
         let path = self.entries[tree_idx].full_path.clone();
         match std::fs::remove_dir(&path) {
             Ok(()) => {
-                let cursor = self.cursor;
+                let cursor = self.cursor.selected;
                 let expanded = self.expanded_paths();
                 self.reload(&expanded, None);
-                self.cursor = cursor.min(self.visible_indices.len().saturating_sub(1));
+                self.cursor.selected = cursor.min(self.visible_indices.len().saturating_sub(1));
                 self.adjust_scroll();
             }
             Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => {
@@ -719,21 +717,21 @@ impl DirTree {
     pub(crate) fn click(&mut self, column: u16, row: u16) -> bool {
         use crate::{check_mouse_click, MouseClickResult};
         let MouseClickResult::OnListItem(clicked) =
-            check_mouse_click(column, row, None, self.last_list_area, self.scroll_offset)
+            check_mouse_click(column, row, None, self.last_list_area, self.cursor.offset)
         else {
             return false;
         };
         if clicked >= self.visible_indices.len() {
             return false;
         }
-        if self.cursor == clicked {
+        if self.cursor.selected == clicked {
             match self.entries[self.visible_indices[clicked]].expanded {
                 Some(false) => self.expand_dir(clicked),
                 Some(true) => self.collapse_dir(clicked),
                 None => self.go_parent(),
             }
         } else {
-            self.cursor = clicked;
+            self.cursor.selected = clicked;
         }
         true
     }
@@ -745,43 +743,40 @@ impl DirTree {
     }
 
     pub(crate) fn cursor_up(&mut self) {
-        if self.cursor > 0 {
-            self.cursor -= 1;
+        if self.cursor.prev() {
             self.adjust_scroll();
         }
     }
 
     pub(crate) fn cursor_down(&mut self) {
-        if self.cursor < self.visible_indices.len().saturating_sub(1) {
-            self.cursor += 1;
+        if self.cursor.next(self.visible_indices.len()) {
             self.adjust_scroll();
         }
     }
 
     /// Move the cursor a page of rows up or down.
     pub(crate) fn cursor_page(&mut self, up: bool) {
-        let last = self.visible_indices.len().saturating_sub(1);
-        self.cursor = if up {
-            self.cursor.saturating_sub(self.max_visible)
+        if up {
+            self.cursor.page_up(self.max_visible);
         } else {
-            (self.cursor + self.max_visible).min(last)
-        };
+            self.cursor
+                .page_down(self.max_visible, self.visible_indices.len());
+        }
         self.adjust_scroll();
     }
 
     pub(crate) fn cursor_home(&mut self) {
-        self.cursor = 0;
+        self.cursor.selected = 0;
         self.adjust_scroll();
     }
 
     pub(crate) fn cursor_end(&mut self) {
-        self.cursor = self.visible_indices.len().saturating_sub(1);
+        self.cursor.selected = self.visible_indices.len().saturating_sub(1);
         self.adjust_scroll();
     }
 
     fn adjust_scroll(&mut self) {
-        self.scroll_offset =
-            termide_ui::ensure_offset_visible(self.scroll_offset, self.cursor, self.max_visible);
+        self.cursor.ensure_visible(self.max_visible);
     }
 
     /// Draw the rows into `area`, the cursor row inverted when
@@ -803,12 +798,12 @@ impl DirTree {
             .visible_indices
             .iter()
             .enumerate()
-            .skip(self.scroll_offset)
+            .skip(self.cursor.offset)
             .take(self.max_visible)
         {
             let entry = &self.entries[tree_idx];
             let is_edited = edit_row == Some(tree_idx);
-            let is_selected = vis_pos == self.cursor && show_cursor && !is_edited;
+            let is_selected = vis_pos == self.cursor.selected && show_cursor && !is_edited;
 
             // Tree prefix (├─, └─, etc.)
             let tree_prefix = self
@@ -845,7 +840,7 @@ impl DirTree {
                 .unwrap_or_default();
             let text = if is_edited {
                 let x = 1 + tree_prefix.width() as u16 + icon.width() as u16 + 1;
-                let y = area.y + (vis_pos - self.scroll_offset) as u16;
+                let y = area.y + (vis_pos - self.cursor.offset) as u16;
                 field_at = Some((area.x + x, y, area.width.saturating_sub(x + 1)));
                 format!("{} ", icon)
             } else {

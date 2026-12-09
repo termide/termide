@@ -8,7 +8,7 @@ use ratatui::{buffer::Buffer, layout::Rect};
 
 use termide_config::Config;
 use termide_theme::Theme;
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 
 use crate::word_wrap::WrapLayout;
 use crate::{rendering, word_wrap};
@@ -378,9 +378,11 @@ impl Editor {
                 border_x,
                 area.y,
                 area.height,
-                self.visible_index(self.viewport.top_line),
-                content_height,
-                virtual_lines_total,
+                ScrollMetrics::new(
+                    self.visible_index(self.viewport.top_line),
+                    content_height,
+                    virtual_lines_total,
+                ),
                 &theme_colors,
                 is_focused,
             );

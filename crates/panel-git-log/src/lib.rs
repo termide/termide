@@ -25,6 +25,7 @@ use termide_git::{self as git, CommitInfo, LogSearch, LogStream, RepoManager};
 use termide_modal::{ActiveModal, FindBar};
 use termide_state::PendingAction;
 use termide_theme::Theme;
+use termide_ui::ListCursor;
 
 /// Section of the Git Log panel
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,10 +78,8 @@ pub struct GitLogPanel {
     branch_selector_area: Option<Rect>,
     /// Commit log rows read so far: commits and a graph's connector rows
     commits: Vec<CommitInfo>,
-    /// Currently selected commit index
-    selected: usize,
-    /// Scroll offset
-    scroll: usize,
+    /// Selected commit row and first row shown
+    cursor: ListCursor,
     /// The running `git log` the rows come from, read as far as the view needs
     log: Option<LogStream>,
     /// What `log` shows, so a refresh of the same view keeps its place
@@ -184,8 +183,7 @@ impl GitLogPanel {
             repo_selector_area: None,
             branch_selector_area: None,
             commits: Vec::new(),
-            selected: 0,
-            scroll: 0,
+            cursor: ListCursor::default(),
             log: None,
             log_view: None,
             reload: None,
@@ -265,7 +263,7 @@ impl GitLogPanel {
         }
         self.branch_dropdown_open = false;
         self.repo_dropdown_open = false;
-        self.selected = 0;
+        self.cursor.selected = 0;
         self.refresh();
     }
 
@@ -406,15 +404,11 @@ impl Panel for GitLogPanel {
                 let visible = self.scrollbars.vertical.map_or(1, |bar| bar.visible).max(1);
                 let reachable = self.commits.len().saturating_sub(visible);
                 self.scroll_target = (offset > reachable && self.has_more()).then_some(offset);
-                self.scroll = offset.min(reachable);
                 // A thumb drag moves the window, so pull the selection into
                 // it, as the wheel does — otherwise the highlight sits off
                 // screen and the next arrow key jumps back.
-                let offset = self.scroll;
-                let last = self.commits.len().saturating_sub(1);
-                let low = offset.min(last);
-                let high = (offset + visible - 1).min(last);
-                self.selected = self.selected.clamp(low, high);
+                self.cursor
+                    .set_offset(offset.min(reachable), self.commits.len(), visible);
                 self.ensure_loaded();
                 CommandResult::NeedsRedraw(true)
             }
@@ -578,7 +572,7 @@ impl GitLogPanel {
                 Section::RepoSelector => {
                     if self.repo_manager.selected_index() > 0 {
                         self.repo_manager.select_prev();
-                        self.selected = 0;
+                        self.cursor.selected = 0;
                         self.refresh();
                     }
                 }
@@ -606,7 +600,7 @@ impl GitLogPanel {
                 Section::RepoSelector => {
                     if self.repo_manager.selected_index() + 1 < self.repo_manager.len() {
                         self.repo_manager.select_next();
-                        self.selected = 0;
+                        self.cursor.selected = 0;
                         self.refresh();
                     }
                 }
@@ -813,10 +807,10 @@ impl GitLogPanel {
                 // the first y_offset=2 rows).
                 let commits_start_y = self.last_area.y + 2;
                 if row >= commits_start_y {
-                    let clicked_idx = self.scroll + (row - commits_start_y) as usize;
+                    let clicked_idx = self.cursor.offset + (row - commits_start_y) as usize;
                     if clicked_idx < self.commits.len() {
                         self.current_section = Section::Commits;
-                        self.selected = clicked_idx;
+                        self.cursor.selected = clicked_idx;
                         self.find_input = false;
                     }
                 }

@@ -14,7 +14,7 @@ use ratatui::{
 };
 
 use termide_core::ThemeColors;
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 
 /// Sentinel first entry that clears the override (re-detect by extension).
 pub const AUTO_DETECT: &str = "Auto-detect";
@@ -193,9 +193,7 @@ impl SyntaxPicker {
             rect.x + rect.width - 1,
             inner.y,
             visible_rows as u16,
-            scroll,
-            visible_rows,
-            self.items.len(),
+            ScrollMetrics::new(scroll, visible_rows, self.items.len()),
             theme,
             true,
         );

@@ -53,6 +53,97 @@ pub fn wheel_scroll(
     (offset, selected)
 }
 
+/// Selection and scroll window of a one-row-per-item list.
+///
+/// Gathers the moves list panels and modals used to hand-roll: step and
+/// page the selection, keep it in view, scroll by the wheel or a dragged
+/// thumb. The list itself and the window height stay with the caller, which
+/// passes them in: heights differ by header rows and borders, and a list may
+/// change length between calls. Moves only touch `selected`; call
+/// [`ListCursor::ensure_visible`] afterwards to bring the window along.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ListCursor {
+    /// Index of the selected item.
+    pub selected: usize,
+    /// Index of the first item in the window.
+    pub offset: usize,
+}
+
+impl ListCursor {
+    /// Select the first item with the window at the top.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Select the previous item, stopping at the first; whether it moved.
+    pub fn prev(&mut self) -> bool {
+        if self.selected > 0 {
+            self.selected -= 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Select the next of `len` items, stopping at the last; whether it moved.
+    pub fn next(&mut self, len: usize) -> bool {
+        if self.selected + 1 < len {
+            self.selected += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Move the selection by `delta` items, clamped to the last of `len`.
+    /// An empty list leaves it alone.
+    pub fn move_by(&mut self, delta: isize, len: usize) {
+        if len > 0 {
+            self.selected = self.selected.saturating_add_signed(delta).min(len - 1);
+        }
+    }
+
+    /// Move the selection `page` items up, stopping at the first.
+    pub fn page_up(&mut self, page: usize) {
+        self.selected = self.selected.saturating_sub(page);
+    }
+
+    /// Move the selection `page` items down, stopping at the last of `len`.
+    pub fn page_down(&mut self, page: usize, len: usize) {
+        self.selected = (self.selected + page).min(len.saturating_sub(1));
+    }
+
+    /// Scroll the window of `height` rows just enough to show the selection;
+    /// see [`ensure_offset_visible`].
+    pub fn ensure_visible(&mut self, height: usize) {
+        self.offset = ensure_offset_visible(self.offset, self.selected, height);
+    }
+
+    /// Keep a window of `height` rows from running past the end of `len`
+    /// items.
+    pub fn clamp_offset(&mut self, len: usize, height: usize) {
+        self.offset = self.offset.min(len.saturating_sub(height));
+    }
+
+    /// Mouse wheel: scroll the window by `rows` and pull the selection into
+    /// it; see [`wheel_scroll`].
+    pub fn wheel(&mut self, rows: isize, len: usize, height: usize) {
+        (self.offset, self.selected) = wheel_scroll(self.offset, self.selected, len, height, rows);
+    }
+
+    /// Put the window at `offset` (a dragged scrollbar thumb) and pull the
+    /// selection into its `visible` rows, as the wheel does, so the two stay
+    /// consistent. The offset is taken as given; `visible` of 0 counts as 1.
+    pub fn set_offset(&mut self, offset: usize, len: usize, visible: usize) {
+        self.offset = offset;
+        let visible = visible.max(1);
+        let last = len.saturating_sub(1);
+        let low = offset.min(last);
+        let high = (offset + visible - 1).min(last);
+        self.selected = self.selected.clamp(low, high);
+    }
+}
+
 /// Viewport state for scrollable content.
 ///
 /// Handles scroll offset calculation to ensure the cursor/selected item
@@ -225,6 +316,109 @@ mod tests {
         // A list that fits does not scroll.
         assert_eq!(wheel_scroll(0, 2, 5, 10, 3), (0, 2));
         assert_eq!(wheel_scroll(0, 0, 0, 10, 3), (0, 0));
+    }
+
+    fn at(selected: usize, offset: usize) -> ListCursor {
+        ListCursor { selected, offset }
+    }
+
+    #[test]
+    fn list_cursor_steps_stop_at_the_ends() {
+        let mut c = at(0, 0);
+        assert!(!c.prev());
+        assert!(c.next(3));
+        assert!(c.next(3));
+        assert!(!c.next(3));
+        assert_eq!(c.selected, 2);
+        assert!(c.prev());
+        assert_eq!(c.selected, 1);
+        // An empty list never moves.
+        let mut empty = at(0, 0);
+        assert!(!empty.next(0));
+        assert_eq!(empty.selected, 0);
+    }
+
+    #[test]
+    fn list_cursor_move_by_clamps_to_the_list() {
+        let mut c = at(3, 0);
+        c.move_by(10, 5);
+        assert_eq!(c.selected, 4);
+        c.move_by(-10, 5);
+        assert_eq!(c.selected, 0);
+        // A selection past the end is pulled back even by a step down.
+        let mut stale = at(9, 0);
+        stale.move_by(1, 5);
+        assert_eq!(stale.selected, 4);
+        // An empty list leaves the selection alone.
+        let mut empty = at(2, 0);
+        empty.move_by(1, 0);
+        assert_eq!(empty.selected, 2);
+    }
+
+    #[test]
+    fn list_cursor_pages_stop_at_the_ends() {
+        let mut c = at(5, 0);
+        c.page_up(10);
+        assert_eq!(c.selected, 0);
+        c.page_down(10, 25);
+        assert_eq!(c.selected, 10);
+        c.page_down(10, 25);
+        c.page_down(10, 25);
+        assert_eq!(c.selected, 24);
+        let mut empty = at(0, 0);
+        empty.page_down(10, 0);
+        assert_eq!(empty.selected, 0);
+    }
+
+    #[test]
+    fn list_cursor_window_follows_the_selection() {
+        let mut c = at(15, 0);
+        c.ensure_visible(10);
+        assert_eq!(c.offset, 6);
+        c.selected = 2;
+        c.ensure_visible(10);
+        assert_eq!(c.offset, 2);
+        // Zero height leaves the window alone.
+        c.selected = 40;
+        c.ensure_visible(0);
+        assert_eq!(c.offset, 2);
+    }
+
+    #[test]
+    fn list_cursor_clamps_the_window_to_the_list() {
+        let mut c = at(0, 20);
+        c.clamp_offset(25, 10);
+        assert_eq!(c.offset, 15);
+        c.clamp_offset(5, 10);
+        assert_eq!(c.offset, 0);
+    }
+
+    #[test]
+    fn list_cursor_wheel_matches_wheel_scroll() {
+        let mut c = at(0, 0);
+        c.wheel(3, 100, 10);
+        assert_eq!(c, at(3, 3));
+        let mut c = at(19, 10);
+        c.wheel(-3, 100, 10);
+        assert_eq!(c, at(16, 7));
+    }
+
+    #[test]
+    fn list_cursor_set_offset_pulls_the_selection_in() {
+        let mut c = at(0, 0);
+        c.set_offset(30, 100, 10);
+        assert_eq!(c, at(30, 30));
+        c.selected = 45;
+        c.set_offset(10, 100, 10);
+        assert_eq!(c, at(19, 10));
+        // Selection inside the window stays.
+        c.set_offset(15, 100, 10);
+        assert_eq!(c, at(19, 15));
+        // Zero visible rows count as one; an empty list selects 0.
+        c.set_offset(5, 100, 0);
+        assert_eq!(c.selected, 5);
+        c.set_offset(3, 0, 10);
+        assert_eq!(c, at(0, 3));
     }
 
     #[test]

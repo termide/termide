@@ -21,7 +21,7 @@ use termide_core::{
 };
 use termide_theme::Theme;
 use termide_ui::path_utils::truncate_right;
-use termide_ui::ScrollBar;
+use termide_ui::{ListCursor, ScrollBar, ScrollMetrics};
 
 /// Entry representing a single diagnostic item.
 #[derive(Clone)]
@@ -124,10 +124,8 @@ pub struct DiagnosticsPanel {
     diagnostics_by_file: HashMap<PathBuf, Vec<DiagnosticEntry>>,
     /// Flattened list of all diagnostics (for display)
     all_diagnostics: Vec<DiagnosticEntry>,
-    /// Currently selected index
-    selected_index: usize,
-    /// Scroll offset (top visible item)
-    scroll_offset: usize,
+    /// Selected item and top visible item.
+    cursor: ListCursor,
     /// Current severity filter
     filter: SeverityFilter,
     /// Cached theme
@@ -154,9 +152,8 @@ impl DiagnosticsPanel {
         Self {
             diagnostics_by_file: HashMap::new(),
             all_diagnostics: Vec::new(),
-            selected_index: 0,
+            cursor: ListCursor::default(),
             scrollbars: termide_core::ScrollBars::default(),
-            scroll_offset: 0,
             filter: SeverityFilter::All,
             cached_theme: *theme,
             last_height: 10,
@@ -208,8 +205,8 @@ impl DiagnosticsPanel {
 
         // Clamp selection to the rows the filter shows, which it counts.
         let count = self.filtered_count();
-        if self.selected_index >= count {
-            self.selected_index = count.saturating_sub(1);
+        if self.cursor.selected >= count {
+            self.cursor.selected = count.saturating_sub(1);
         }
     }
 
@@ -256,46 +253,33 @@ impl DiagnosticsPanel {
 
     /// Get currently selected diagnostic entry.
     pub fn selected_entry(&mut self) -> Option<&DiagnosticEntry> {
-        self.filtered_entry(self.selected_index).map(|(_, e)| e)
+        self.filtered_entry(self.cursor.selected).map(|(_, e)| e)
     }
 
     /// Move selection up.
     fn select_prev(&mut self) {
-        if self.selected_index > 0 {
-            self.selected_index -= 1;
-        }
+        self.cursor.prev();
         self.ensure_visible();
     }
 
     /// Move selection down.
     fn select_next(&mut self) {
         let count = self.filtered_count();
-        if self.selected_index + 1 < count {
-            self.selected_index += 1;
-        }
+        self.cursor.next(count);
         self.ensure_visible();
     }
 
     /// Mouse wheel: scroll the list by `rows` and pull the selection along.
     fn wheel(&mut self, rows: isize) {
         let height = self.last_height.saturating_sub(3); // Header + border
-        (self.scroll_offset, self.selected_index) = termide_ui::wheel_scroll(
-            self.scroll_offset,
-            self.selected_index,
-            self.filtered_count(),
-            height,
-            rows,
-        );
+        let count = self.filtered_count();
+        self.cursor.wheel(rows, count, height);
     }
 
     /// Ensure selected item is visible.
     fn ensure_visible(&mut self) {
         let content_height = self.last_height.saturating_sub(3); // Header + border
-        self.scroll_offset = termide_ui::ensure_offset_visible(
-            self.scroll_offset,
-            self.selected_index,
-            content_height,
-        );
+        self.cursor.ensure_visible(content_height);
     }
 
     /// Ensure counts cache is valid.
@@ -353,14 +337,11 @@ impl Panel for DiagnosticsPanel {
             }
             PanelCommand::GetScrollBars => CommandResult::ScrollBars(self.scrollbars),
             PanelCommand::SetScrollOffset { offset, .. } => {
-                self.scroll_offset = offset;
                 // A thumb drag moves the window, so pull the selection into
                 // it, as the wheel does, to keep the two consistent.
-                let visible = self.scrollbars.vertical.map_or(1, |bar| bar.visible).max(1);
-                let last = self.filtered_count().saturating_sub(1);
-                let low = offset.min(last);
-                let high = (offset + visible - 1).min(last);
-                self.selected_index = self.selected_index.clamp(low, high);
+                let visible = self.scrollbars.vertical.map_or(1, |bar| bar.visible);
+                let count = self.filtered_count();
+                self.cursor.set_offset(offset, count, visible);
                 CommandResult::NeedsRedraw(true)
             }
             _ => CommandResult::None,
@@ -450,8 +431,8 @@ impl Panel for DiagnosticsPanel {
         } else {
             // Render diagnostic entries using cached indices
             let visible_indices =
-                self.get_visible_filtered_indices(self.scroll_offset, content_height);
-            let selected_index = self.selected_index;
+                self.get_visible_filtered_indices(self.cursor.offset, content_height);
+            let selected_index = self.cursor.selected;
 
             for (display_idx, orig_idx) in visible_indices {
                 let entry = &self.all_diagnostics[orig_idx];
@@ -460,7 +441,7 @@ impl Panel for DiagnosticsPanel {
                 // selection counts the filtered rows, as `display_idx` does
                 // from the top of the view.
                 let is_selected =
-                    ctx.is_focused && self.scroll_offset + display_idx == selected_index;
+                    ctx.is_focused && self.cursor.offset + display_idx == selected_index;
 
                 // Determine style
                 let (line_style, icon_style) = if is_selected {
@@ -543,9 +524,7 @@ impl Panel for DiagnosticsPanel {
                 scrollbar_x,
                 content_top,
                 content_height as u16,
-                self.scroll_offset,
-                content_height,
-                filtered_len,
+                ScrollMetrics::new(self.cursor.offset, content_height, filtered_len),
                 &theme_colors,
                 ctx.is_focused,
             );
@@ -572,13 +551,12 @@ impl Panel for DiagnosticsPanel {
             return vec![];
         }
         if is_go_home(&key, self.vim_mode) {
-            self.selected_index = 0;
-            self.scroll_offset = 0;
+            self.cursor.reset();
             return vec![];
         }
         if is_go_end(&key, self.vim_mode) {
             let count = self.filtered_count();
-            self.selected_index = count.saturating_sub(1);
+            self.cursor.selected = count.saturating_sub(1);
             self.ensure_visible();
             return vec![];
         }
@@ -609,8 +587,7 @@ impl Panel for DiagnosticsPanel {
             KeyCode::Char('f') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 // Toggle filter
                 self.filter = self.filter.next();
-                self.selected_index = 0;
-                self.scroll_offset = 0;
+                self.cursor.reset();
                 // Invalidate filter cache since filter changed
                 self.filter_cache_valid = false;
             }
@@ -630,9 +607,9 @@ impl Panel for DiagnosticsPanel {
             {
                 let click_offset = (mouse.row - content_top) as usize;
                 let count = self.filtered_count();
-                let new_idx = self.scroll_offset + click_offset;
+                let new_idx = self.cursor.offset + click_offset;
                 if new_idx < count {
-                    self.selected_index = new_idx;
+                    self.cursor.selected = new_idx;
                 }
             }
             _ => {}

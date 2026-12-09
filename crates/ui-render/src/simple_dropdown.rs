@@ -8,7 +8,7 @@ use unicode_width::UnicodeWidthStr;
 
 use termide_core::ThemeColors;
 use termide_git::RepoRow;
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 
 /// The mark of an open directory, and of a closed one: the arrows of the file tree.
 const DIR_EXPANDED: &str = "▼";
@@ -120,9 +120,7 @@ pub fn render_simple_dropdown(
         x + width - 1,
         y + 1,
         visible_count as u16,
-        scroll_offset,
-        visible_count,
-        rows.len(),
+        ScrollMetrics::new(scroll_offset, visible_count, rows.len()),
         theme,
         true,
     );

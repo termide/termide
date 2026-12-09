@@ -244,7 +244,7 @@ mod tests {
         assert!(panel.find_bar.is_none());
         settle(&mut panel, |p| idle(p) && p.seek.is_none());
         assert_eq!(panel.selected_commit().unwrap().message, "commit 3");
-        assert_eq!(panel.selected, 1196);
+        assert_eq!(panel.cursor.selected, 1196);
         assert!(panel.commits[0].graph.is_some(), "the graph is back");
     }
 
@@ -260,7 +260,7 @@ mod tests {
         assert!(!panel.find_input);
         // In the list, letters are shortcuts, not typed into the query.
         press(&mut panel, KeyCode::Down, KeyModifiers::NONE);
-        assert_eq!(panel.selected, 1);
+        assert_eq!(panel.cursor.selected, 1);
         press(&mut panel, KeyCode::Tab, KeyModifiers::NONE);
         assert!(panel.find_input);
 

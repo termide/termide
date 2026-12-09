@@ -68,45 +68,33 @@ impl GitLogPanel {
     }
 
     pub(crate) fn move_up(&mut self) {
-        if self.selected > 0 {
-            self.selected -= 1;
+        if self.cursor.prev() {
             self.ensure_visible();
         }
     }
 
     /// Move selection down
     pub(crate) fn move_down(&mut self) {
-        if self.selected + 1 < self.commits.len() {
-            self.selected += 1;
+        if self.cursor.next(self.commits.len()) {
             self.ensure_visible();
         }
     }
 
     /// Page up
     pub(crate) fn page_up(&mut self, page_size: usize) {
-        if self.selected > page_size {
-            self.selected -= page_size;
-        } else {
-            self.selected = 0;
-        }
+        self.cursor.page_up(page_size);
         self.ensure_visible();
     }
 
     /// Page down
     pub(crate) fn page_down(&mut self, page_size: usize) {
-        let max = self.commits.len().saturating_sub(1);
-        if self.selected + page_size < max {
-            self.selected += page_size;
-        } else {
-            self.selected = max;
-        }
+        self.cursor.page_down(page_size, self.commits.len());
         self.ensure_visible();
     }
 
     /// Go to first commit
     pub(crate) fn go_to_start(&mut self) {
-        self.selected = 0;
-        self.scroll = 0;
+        self.cursor.reset();
     }
 
     /// Go to last commit; while history remains unread, keep reading and
@@ -114,7 +102,7 @@ impl GitLogPanel {
     pub(crate) fn go_to_end(&mut self) {
         self.follow_end = self.has_more();
         if !self.commits.is_empty() {
-            self.selected = self.commits.len() - 1;
+            self.cursor.selected = self.commits.len() - 1;
             self.ensure_visible();
         }
     }
@@ -127,23 +115,18 @@ impl GitLogPanel {
     /// Mouse wheel: scroll the commit list by `rows` and pull the selection
     /// along, rather than move the selection and wait for the view to follow.
     pub(crate) fn wheel(&mut self, rows: isize) {
-        (self.scroll, self.selected) = termide_ui::wheel_scroll(
-            self.scroll,
-            self.selected,
-            self.commits.len(),
-            self.visible_rows(),
-            rows,
-        );
+        let height = self.visible_rows();
+        self.cursor.wheel(rows, self.commits.len(), height);
     }
 
     /// Ensure selected item is visible
     pub(crate) fn ensure_visible(&mut self) {
         let visible_height = self.last_area.height.saturating_sub(2) as usize;
-        self.scroll = termide_ui::ensure_offset_visible(self.scroll, self.selected, visible_height);
+        self.cursor.ensure_visible(visible_height);
     }
 
     /// Get selected commit
     pub(crate) fn selected_commit(&self) -> Option<&CommitInfo> {
-        self.commits.get(self.selected)
+        self.commits.get(self.cursor.selected)
     }
 }

@@ -38,14 +38,14 @@ pub use grapheme_utils::{
 pub use grid::{ColumnSort, Grid, GridCell, GridEditor, GridHit, GridRows, GridState, GridWindow};
 pub use input_bar::{Control, Focus, InputBar, InputBarAction};
 pub use path_utils::expand_tilde;
-pub use scrollbar::ScrollBar;
+pub use scrollbar::{ScrollBar, ScrollMetrics};
 pub use selection_style::{
     button_style, cursor_style, item_style, item_style_colored, SelectionColors, SelectionState,
 };
 pub use suggestion_input::{DropdownState, SuggestionAction, SuggestionInput};
 pub use textarea::TextArea;
 pub use tree_lines::tree_prefixes;
-pub use viewport::{ensure_offset_visible, wheel_scroll, Viewport};
+pub use viewport::{ensure_offset_visible, wheel_scroll, ListCursor, Viewport};
 
 // Re-exports for convenience
 pub use termide_clipboard as clipboard;

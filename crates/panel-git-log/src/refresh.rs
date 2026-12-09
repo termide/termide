@@ -61,8 +61,7 @@ impl GitLogPanel {
         self.commits.clear();
         self.loaded_commits = 0;
         self.graph_width = 0;
-        self.selected = 0;
-        self.scroll = 0;
+        self.cursor.reset();
         self.follow_end = false;
         self.scroll_target = None;
         self.scanned = 0;
@@ -166,7 +165,7 @@ impl GitLogPanel {
                     .selected_commit()
                     .filter(|c| !c.hash.is_empty())
                     .map(|c| c.hash.clone()),
-                offset: self.selected.saturating_sub(self.scroll),
+                offset: self.cursor.selected.saturating_sub(self.cursor.offset),
             });
         } else {
             stream.request(PAGE);
@@ -225,11 +224,14 @@ impl GitLogPanel {
                 .and_then(|hash| self.commits.iter().position(|c| c.hash == hash));
             match found {
                 Some(index) => {
-                    self.selected = index;
-                    self.scroll = index.saturating_sub(reload.offset);
+                    self.cursor.selected = index;
+                    self.cursor.offset = index.saturating_sub(reload.offset);
                 }
                 None => {
-                    self.selected = self.selected.min(self.commits.len().saturating_sub(1));
+                    self.cursor.selected = self
+                        .cursor
+                        .selected
+                        .min(self.commits.len().saturating_sub(1));
                     self.ensure_visible();
                 }
             }
@@ -240,9 +242,9 @@ impl GitLogPanel {
         }
         if let Some(hash) = self.seek.as_deref() {
             if let Some(index) = self.commits.iter().position(|c| c.hash == hash) {
-                self.selected = index;
+                self.cursor.selected = index;
                 // Ahead of it, a third of the view for context.
-                self.scroll = index.saturating_sub(self.visible_rows() / 3);
+                self.cursor.offset = index.saturating_sub(self.visible_rows() / 3);
                 self.seek = None;
             } else if self.log_done {
                 self.seek = None;
@@ -250,7 +252,7 @@ impl GitLogPanel {
         }
         let last = self.commits.len().saturating_sub(1);
         if self.follow_end {
-            self.selected = last;
+            self.cursor.selected = last;
             self.ensure_visible();
             self.follow_end = !self.log_done;
         }
@@ -258,8 +260,11 @@ impl GitLogPanel {
             let visible = self.visible_rows();
             if target + visible <= self.commits.len() || self.log_done {
                 self.scroll_target = None;
-                self.scroll = target.min(self.commits.len().saturating_sub(visible));
-                self.selected = self.selected.clamp(self.scroll, last.max(self.scroll));
+                self.cursor.offset = target.min(self.commits.len().saturating_sub(visible));
+                self.cursor.selected = self
+                    .cursor
+                    .selected
+                    .clamp(self.cursor.offset, last.max(self.cursor.offset));
             }
         }
     }
@@ -275,8 +280,8 @@ impl GitLogPanel {
             return;
         };
         let visible = self.visible_rows();
-        let bottom = (self.scroll + visible)
-            .max(self.selected + 1)
+        let bottom = (self.cursor.offset + visible)
+            .max(self.cursor.selected + 1)
             .max(self.scroll_target.map_or(0, |t| t + visible));
         let wanted = bottom + AHEAD_SCREENS * visible;
         let request = if self.follow_end || self.seek.is_some() {
@@ -406,7 +411,7 @@ pub(crate) mod tests {
         assert_eq!(panel.content_rows(), 1200, "the scrollbar spans it all");
 
         // Past two screens from the end of what was read, the next page comes.
-        while panel.selected + 2 * panel.visible_rows() < PAGE {
+        while panel.cursor.selected + 2 * panel.visible_rows() < PAGE {
             panel.move_down();
         }
         panel.ensure_loaded();
@@ -477,7 +482,7 @@ pub(crate) mod tests {
         panel.go_to_end();
         settle(&mut panel, |p| !p.has_more());
         assert_eq!(panel.commits.len(), 1200);
-        assert_eq!(panel.selected, 1199);
+        assert_eq!(panel.cursor.selected, 1199);
         assert_eq!(panel.commits[1199].message, "commit 0");
     }
 
@@ -492,14 +497,14 @@ pub(crate) mod tests {
             settle(&mut panel, idle);
         }
         let hash = panel.selected_commit().unwrap().hash.clone();
-        let offset = panel.selected - panel.scroll;
+        let offset = panel.cursor.selected - panel.cursor.offset;
 
         panel.refresh();
         // The old rows stay up while the log is read again.
         assert_eq!(panel.selected_commit().unwrap().hash, hash);
         settle(&mut panel, |p| idle(p) && p.log_view.is_some());
         assert_eq!(panel.selected_commit().unwrap().hash, hash);
-        assert_eq!(panel.selected - panel.scroll, offset);
+        assert_eq!(panel.cursor.selected - panel.cursor.offset, offset);
         assert!(panel.loaded_commits >= 700);
     }
 }

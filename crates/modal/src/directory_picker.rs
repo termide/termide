@@ -443,7 +443,7 @@ mod tests {
         use crate::base::test_mouse::{drag, press as down, release};
         let root = scratch("mouse");
         let mut modal = DirectoryPickerModal::new(root.clone(), String::new(), String::new());
-        modal.tree.cursor = 2; // `target`
+        modal.tree.cursor.selected = 2; // `target`
         modal.tree.start_rename();
         let area = Rect::new(0, 0, 100, 40);
         modal.render(area, &mut Buffer::empty(area), &Theme::default());
@@ -506,7 +506,7 @@ mod tests {
         press(&mut modal, KeyCode::Down);
         assert_eq!(modal.selected_path(), root.join(".git/objects"));
         press(&mut modal, KeyCode::Char('.'));
-        assert_eq!(modal.tree.cursor, 0);
+        assert_eq!(modal.tree.cursor.selected, 0);
         std::fs::remove_dir_all(root).unwrap();
     }
 

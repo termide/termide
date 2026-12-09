@@ -54,7 +54,7 @@ use termide_core::{
 };
 use termide_modal::FindBar;
 use termide_theme::Theme;
-use termide_ui::{ColorPreview, ScrollBar};
+use termide_ui::{ColorPreview, ScrollBar, ScrollMetrics};
 
 /// State for terminal text search across scrollback and visible buffer.
 struct TerminalSearchState {
@@ -1339,9 +1339,7 @@ impl Panel for Terminal {
                     border_x,
                     area.y,
                     area.height,
-                    scrollbar_offset,
-                    visible_height,
-                    total_lines,
+                    ScrollMetrics::new(scrollbar_offset, visible_height, total_lines),
                     &theme_colors,
                     ctx.is_focused,
                 );

@@ -3,7 +3,7 @@
 use ratatui::{buffer::Buffer, layout::Rect, style::Style};
 use unicode_width::UnicodeWidthStr;
 
-use termide_ui::{diff_line_bg, ScrollBar};
+use termide_ui::{diff_line_bg, ScrollBar, ScrollMetrics};
 
 use crate::{FileStatus, GitDiffPanel, LineKind};
 
@@ -255,9 +255,7 @@ impl GitDiffPanel {
                     border_x,
                     content_area.y,
                     content_area.height,
-                    self.scroll,
-                    self.visible_height,
-                    self.total_lines,
+                    ScrollMetrics::new(self.scroll, self.visible_height, self.total_lines),
                     theme,
                     is_focused,
                 );

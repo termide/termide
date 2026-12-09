@@ -13,6 +13,17 @@ use termide_ui::path_utils::truncate_left;
 
 use crate::OperationSnapshot;
 
+/// The colors a card is drawn in.
+#[derive(Debug, Clone, Copy)]
+pub struct CardColors {
+    /// Text.
+    pub fg: Color,
+    /// The selected card's border.
+    pub accent: Color,
+    /// Other cards' borders and dimmed text.
+    pub disabled: Color,
+}
+
 /// Get icon for operation type
 fn op_type_icon(op_type: &termide_state::OperationType) -> &'static str {
     match op_type {
@@ -58,10 +69,13 @@ fn render_snapshot_card(
     area: Rect,
     buf: &mut Buffer,
     is_selected: bool,
-    fg_color: Color,
-    accent_color: Color,
-    disabled_color: Color,
+    colors: CardColors,
 ) {
+    let CardColors {
+        fg: fg_color,
+        accent: accent_color,
+        disabled: disabled_color,
+    } = colors;
     let border_color = if is_selected {
         accent_color
     } else {
@@ -268,10 +282,13 @@ pub fn render_operations_panel_snapshots(
     area: Rect,
     buf: &mut Buffer,
     is_focused: bool,
-    fg_color: Color,
-    accent_color: Color,
-    disabled_color: Color,
+    colors: CardColors,
 ) -> Vec<(usize, Rect)> {
+    let CardColors {
+        accent: accent_color,
+        disabled: disabled_color,
+        ..
+    } = colors;
     let mut card_areas = Vec::new();
 
     if operations.is_empty() {
@@ -303,15 +320,7 @@ pub fn render_operations_panel_snapshots(
         let op_index = scroll_offset + i;
         let is_selected = is_focused && op_index == selected_index;
 
-        render_snapshot_card(
-            op,
-            card_area,
-            buf,
-            is_selected,
-            fg_color,
-            accent_color,
-            disabled_color,
-        );
+        render_snapshot_card(op, card_area, buf, is_selected, colors);
 
         card_areas.push((op_index, card_area));
         y_offset += card_h;

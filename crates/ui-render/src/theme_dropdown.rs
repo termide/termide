@@ -15,7 +15,7 @@ use unicode_width::UnicodeWidthStr;
 
 use termide_core::ThemeColors;
 use termide_theme::Theme;
-use termide_ui::ScrollBar;
+use termide_ui::{ScrollBar, ScrollMetrics};
 
 use crate::dropdown::ListGeometry;
 
@@ -161,9 +161,7 @@ impl<'a> ThemeDropdown<'a> {
             x + width - 1,            // Right border position
             y + 1,                    // Inside top border
             height.saturating_sub(2), // Inside borders
-            scroll_offset,
-            visible_count,
-            total,
+            ScrollMetrics::new(scroll_offset, visible_count, total),
             &theme_colors,
             true, // Dropdown is always focused when visible
         );
