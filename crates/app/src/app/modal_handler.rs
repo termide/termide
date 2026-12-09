@@ -9,6 +9,16 @@ use crate::PanelExt;
 use termide_modal::ModalResult;
 use termide_ui::path_utils;
 
+mod agent;
+mod commands;
+mod db;
+mod editor;
+mod files;
+mod git;
+mod panel_prompts;
+mod projects;
+mod remote;
+
 impl App {
     /// Handle keyboard event in modal window
     pub(super) fn handle_modal_key(&mut self, key: crossterm::event::KeyEvent) -> Result<()> {
@@ -423,815 +433,103 @@ impl App {
 
         if let Some(action) = self.state.take_pending_action() {
             match action {
-                PendingAction::PanelChecklist { action } => {
-                    // Like a selection, to the focused panel that raised it;
-                    // cancelling changes nothing.
-                    if let Some(outcome) = value.get::<termide_core::ChecklistOutcome>() {
-                        if let Some(panel) = self.asking_panel_mut() {
-                            panel.handle_command(termide_core::PanelCommand::ChecklistDone {
-                                action,
-                                checked: outcome.checked.clone(),
-                            });
-                        }
-                        self.state.needs_redraw = true;
-                    }
-                }
-                PendingAction::PanelSelection { action } => {
-                    // Cancelling leaves the panel unanswered on purpose: it
-                    // keeps its pending state and can re-ask. Deliver to the
-                    // focused panel — the one that raised the prompt — not the
-                    // first that happens to handle it, so with several panels of
-                    // the same kind open the answer lands where it was asked.
-                    // A list answers with the rows picked, a row of
-                    // buttons (`ShowChoice`) with the one pressed.
-                    if let Some(index) = value
-                        .get::<Vec<usize>>()
-                        .and_then(|picked| picked.first().copied())
-                        .or_else(|| value.get::<usize>().copied())
-                    {
-                        if let Some(panel) = self.asking_panel_mut() {
-                            panel.handle_command(termide_core::PanelCommand::SelectionMade {
-                                action,
-                                index,
-                            });
-                        }
-                        self.state.needs_redraw = true;
-                    }
-                }
-                PendingAction::PanelInput { action } => {
-                    // The typed answer goes to the focused panel that raised the
-                    // prompt (e.g. renaming a session), not the first panel that
-                    // recognises the action — otherwise, with several agent
-                    // panels open, the wrong session would be renamed.
-                    if let Some(text) = value.get::<String>() {
-                        if let Some(panel) = self.asking_panel_mut() {
-                            panel.handle_command(termide_core::PanelCommand::InputSubmitted {
-                                action,
-                                text: text.clone(),
-                            });
-                        }
-                        self.state.needs_redraw = true;
-                    }
-                }
-                PendingAction::PanelConfirm { action } => {
-                    // Only an accepted confirmation reaches the panel; on cancel
-                    // it stays as it was. As with the input and selection
-                    // prompts, deliver to the focused panel that raised it.
-                    if value.get::<bool>().copied().unwrap_or(false) {
-                        if let Some(panel) = self.asking_panel_mut() {
-                            panel.handle_command(termide_core::PanelCommand::Confirmed { action });
-                        }
-                        self.state.needs_redraw = true;
-                    }
-                }
-                PendingAction::CreateFile { directory } => {
-                    self.handle_create_file(directory, value)?;
-                }
-                PendingAction::ViewPath { base_dir } => {
-                    self.handle_view_path(base_dir, value)?;
-                }
-                PendingAction::Vault => {
-                    self.vault_prompt_confirmed(value);
-                }
-                PendingAction::CreateDirectory { directory } => {
-                    self.handle_create_directory(directory, value)?;
-                }
-                PendingAction::DeletePath { paths } => {
-                    self.handle_delete_path(paths, value, false)?;
-                }
-                PendingAction::TrashPath { paths } => {
-                    self.handle_delete_path(paths, value, true)?;
-                }
-                PendingAction::DeleteRemotePath { paths, vfs_manager } => {
-                    self.handle_delete_remote_path(paths, vfs_manager, value)?;
-                }
-                PendingAction::CleanupPartialRemote { path, vfs_manager } => {
-                    // Confirmed → delete in the background; the tick's
-                    // `check_remote_move_deletes` logs the outcome and
-                    // re-lists the file managers once it is done.
-                    if value.get::<bool>().copied().unwrap_or(false) {
-                        let op = vfs_manager.delete(&path);
-                        self.state
-                            .remote_move_deletes
-                            .push(crate::state::RemoteDelete {
-                                path,
-                                op,
-                                kind: crate::state::RemoteDeleteKind::CancelledUpload,
-                            });
-                    }
-                }
-                PendingAction::SaveFileAs { directory } => {
-                    self.handle_save_file_as(directory, value)?;
-                }
-                PendingAction::SaveContentAs { directory, content } => {
-                    self.handle_save_content_as(directory, content, value)?;
-                }
-                PendingAction::ConfirmSaveFileAs { path, executable } => {
-                    self.handle_confirm_save_file_as(path, executable, value)?;
-                }
-                PendingAction::ConfirmSaveContentAs { path, content } => {
-                    self.handle_confirm_save_content_as(path, content, value)?;
-                }
-                PendingAction::SaveBinary => {
-                    if value.get::<bool>().copied().unwrap_or(false) {
-                        if let Some(panel) = self.layout_manager.active_panel_mut() {
-                            if let Some(bin) =
-                                panel.downcast_mut::<termide_panel_binary::BinaryPanel>()
-                            {
-                                match bin.save() {
-                                    Ok(Some(bak)) => {
-                                        let name = bak
-                                            .file_name()
-                                            .map(|n| n.to_string_lossy().into_owned())
-                                            .unwrap_or_default();
-                                        self.state.set_info(
-                                            termide_i18n::t().status_saved_backup_fmt(&name),
-                                        )
-                                    }
-                                    Ok(None) => {}
-                                    Err(e) => self.show_error_modal(
-                                        termide_i18n::t().status_error_save(&e.to_string()),
-                                    ),
-                                }
-                            }
-                        }
-                    }
-                }
-                PendingAction::ClosePanel => {
-                    self.handle_close_panel(value)?;
-                }
-                PendingAction::CloseEditorWithSave => {
-                    self.handle_close_editor_with_save(value)?;
-                }
-                PendingAction::StopEditing { path } => {
-                    if let Some(&choice) = value.get::<usize>() {
-                        self.stop_editing(&path, choice);
-                    }
-                }
-                PendingAction::CloseEditorExternal => {
-                    self.handle_close_editor_external(value)?;
-                }
-                PendingAction::CloseEditorConflict => {
-                    self.handle_close_editor_conflict(value)?;
-                }
-                PendingAction::OverwriteRemoteSave {
-                    editor_path,
-                    server_mtime,
-                    close_after,
-                } => {
-                    if value.get::<bool>().copied().unwrap_or(false) {
-                        self.overwrite_remote_save(editor_path, server_mtime, close_after);
-                    }
-                }
-                PendingAction::CopyPath {
-                    sources,
-                    target_directory,
-                    create_symlink,
-                    create_relative_symlink,
-                } => {
-                    self.handle_copy_path(
-                        sources,
-                        target_directory,
-                        create_symlink,
-                        create_relative_symlink,
-                        value,
-                    )?;
-                }
-                PendingAction::MovePath {
-                    sources,
-                    target_directory,
-                } => {
-                    // A move consumes the cut it came from — pasting the same
-                    // list again would try to move sources that are already
-                    // gone. Only on a confirmed Yes: cancelling keeps the cut
-                    // alive, and only for a matching list, so renaming an
-                    // unrelated file does not drop a live cut.
-                    if *value.get::<bool>().unwrap_or(&false) && termide_clipboard::is_cut(&sources)
-                    {
-                        termide_clipboard::clear_cut();
-                    }
-                    self.handle_move_path(sources, target_directory, value)?;
-                }
-                PendingAction::PackPaths { sources, level } => {
-                    self.handle_pack_paths(sources, level, value)?;
-                }
-                PendingAction::UnpackArchives { archives } => {
-                    self.handle_unpack_archives(archives, value)?;
-                }
-                PendingAction::ConfirmUnpack { plan } => {
-                    self.handle_confirm_unpack(plan, value)?;
-                }
-                PendingAction::UnpackPassword { plan } => {
-                    self.handle_unpack_password(plan, value)?;
-                }
-                PendingAction::SelectByMask { select } => {
-                    if let Some(mask) = value.get::<String>() {
-                        if let Some(fm) = self.active_file_manager_mut() {
-                            fm.apply_selection_mask(mask, select);
-                        }
-                    }
-                }
-                PendingAction::ArchivePassword { archive } => {
-                    if let Some(password) = value.get::<String>() {
-                        // To the panel that asked: a question that waited
-                        // behind another may show after the focus moved.
-                        let asker = self
-                            .layout_manager
-                            .iter_all_panels_mut()
-                            .filter_map(|panel| panel.as_file_manager_mut())
-                            .position(|fm| fm.awaits_archive_password(&archive));
-                        let fm = match asker {
-                            Some(at) => self
-                                .layout_manager
-                                .iter_all_panels_mut()
-                                .filter_map(|panel| panel.as_file_manager_mut())
-                                .nth(at),
-                            None => self.active_file_manager_mut(),
-                        };
-                        if let Some(fm) = fm {
-                            fm.open_archive_with_password(archive, password.clone());
-                        }
-                    }
-                }
-                PendingAction::HostKey { url, fingerprint } => {
-                    self.answer_host_key(&url, &fingerprint, host_key_answer(&value));
-                }
-                PendingAction::BatchFileOperation { operation } => {
-                    self.process_batch_operation(operation);
-                }
-                PendingAction::ContinueBatchOperation { operation } => {
-                    self.handle_continue_batch_operation(operation, value)?;
-                }
-                PendingAction::RenameWithPattern {
-                    operation,
-                    original_name,
-                    all,
-                } => {
-                    self.handle_rename_with_pattern(operation, original_name, all, value)?;
-                }
-                PendingAction::ChangeEditorTabSize => {
-                    if let Some(text) = value.get::<String>() {
-                        if let Ok(n) = text.trim().parse::<usize>() {
-                            let n = n.clamp(1, 16);
-                            if let Some(panel) = self.layout_manager.active_panel_mut() {
-                                if let Some(editor) = panel.as_editor_mut() {
-                                    editor.set_tab_size_override(Some(n));
-                                }
-                            }
-                        }
-                    }
-                }
-                PendingAction::GotoLine => {
-                    if let Some(text) = value.get::<String>() {
-                        // Accept "line" or "line:column" (1-based, matching the
-                        // status-bar Pos display).
-                        let raw = text.trim();
-                        let mut parts = raw.splitn(2, ':');
-                        if let Some(Ok(line)) = parts.next().map(|s| s.trim().parse::<usize>()) {
-                            if line > 0 {
-                                let column = parts
-                                    .next()
-                                    .and_then(|s| s.trim().parse::<usize>().ok())
-                                    .filter(|&c| c > 0)
-                                    .map(|c| c - 1)
-                                    .unwrap_or(0);
-                                self.event_goto_position(line - 1, column);
-                            }
-                        }
-                    }
-                }
-                PendingAction::QuitApplication => {
-                    // Only an accepted answer quits. Quit always asks behind a
-                    // ConfirmModal, whose result is a `bool`; every other arm of
-                    // this match checks that bool and this one did not, so a
-                    // quit the user refused — or an answer from any other modal
-                    // — ended the application.
-                    if quit_is_confirmed(&value) {
-                        self.state.quit();
-                    }
-                }
-                // Closing the settings carries nothing: they save as they change.
-                PendingAction::Settings => {}
-                PendingAction::CancelOperation(op_id) => {
-                    // User confirmed cancelling the background operation.
-                    if value.get::<bool>().copied().unwrap_or(false) {
-                        self.event_cancel_operation(op_id);
-                    }
-                }
-                PendingAction::ReplaceInContent { replace_with } => {
-                    // User confirmed replacing all content-search matches.
-                    if value.get::<bool>().copied().unwrap_or(false) {
-                        self.start_content_replace(&replace_with);
-                    }
-                }
-                PendingAction::SwitchProject => {
-                    self.handle_switch_project(value)?;
-                }
-                PendingAction::CloseProject { root, from } => {
-                    if value.get::<bool>().copied().unwrap_or(false) {
-                        self.close_project(&root, from)?;
-                    } else {
-                        self.return_to_projects(from)?;
-                    }
-                }
-                PendingAction::TransferProject { root, copy, from } => {
-                    match value.get::<String>().cloned() {
-                        Some(input) => {
-                            self.handle_transfer_project_input(root, copy, &input, from)?
-                        }
-                        None => self.return_to_projects(from)?,
-                    }
-                }
-                PendingAction::ConfirmProjectMove { root, target, from } => {
-                    if value.get::<bool>().copied().unwrap_or(false) {
-                        self.start_project_transfer(root, target, false)?;
-                    } else {
-                        self.return_to_projects(from)?;
-                    }
-                }
-                PendingAction::NewProject => {
-                    self.handle_new_project_result(value)?;
-                }
-                PendingAction::DeleteProject { path, from } => {
-                    // A confirmation when the project has no agent sessions,
-                    // else a choice: with them, without them, or cancel.
-                    let sessions = match (value.get::<bool>(), value.get::<usize>()) {
-                        (Some(true), _) | (_, Some(1)) => Some(false),
-                        (_, Some(0)) => Some(true),
-                        _ => None,
-                    };
-                    match sessions {
-                        Some(sessions) => self.handle_delete_project(&path, sessions, from)?,
-                        None => self.return_to_projects(from)?,
-                    }
-                }
-                PendingAction::DeleteBookmark {
-                    path,
-                    is_project,
-                    group,
-                    selected,
-                } => {
-                    if value.get::<bool>().copied().unwrap_or(false) {
-                        if is_project {
-                            if let Some(ref mut proj) = self.state.project_bookmarks {
-                                proj.remove_in_group(&path, group.as_deref());
-                                let proj_dir = self.state.project_root.join(".termide");
-                                if let Err(e) = proj.save_to_dir(&proj_dir) {
-                                    self.state.set_error(
-                                        termide_i18n::t()
-                                            .bookmarks_save_project_failed_fmt(&e.to_string()),
-                                    );
-                                }
-                            }
-                        } else {
-                            self.state
-                                .bookmarks
-                                .remove_in_group(&path, group.as_deref());
-                            self.state.save_bookmarks();
-                        }
-                    }
-                    self.reopen_bookmarks_menu(group, is_project, selected);
-                }
-                PendingAction::DeleteBookmarkGroup {
-                    group,
-                    is_project,
-                    selected,
-                } => {
-                    if value.get::<bool>().copied().unwrap_or(false) {
-                        if is_project {
-                            if let Some(ref mut proj) = self.state.project_bookmarks {
-                                proj.remove_group(&group);
-                                let proj_dir = self.state.project_root.join(".termide");
-                                if let Err(e) = proj.save_to_dir(&proj_dir) {
-                                    self.state.set_error(
-                                        termide_i18n::t()
-                                            .bookmarks_save_project_failed_fmt(&e.to_string()),
-                                    );
-                                }
-                            }
-                        } else {
-                            self.state.bookmarks.remove_group(&group);
-                            self.state.save_bookmarks();
-                        }
-                    }
-                    self.reopen_bookmarks_menu(None, false, selected);
-                }
-                PendingAction::EditBookmark {
-                    original_path,
-                    original_group,
-                    was_project,
-                    selected,
-                    ..
-                } => {
-                    use termide_modal::BookmarkAddResult;
-                    let result_group = value
-                        .get::<BookmarkAddResult>()
-                        .and_then(|r| r.group.clone());
-                    let result_is_project = value
-                        .get::<BookmarkAddResult>()
-                        .is_some_and(|r| r.is_project);
-                    let result_path = value.get::<BookmarkAddResult>().map(|r| r.path.clone());
-                    if let Some(err) = self.handle_edit_bookmark_result(
-                        value,
-                        &original_path,
-                        original_group.as_deref(),
-                        was_project,
-                    )? {
-                        self.show_bookmark_error(&err);
-                    } else if let Some(path) = result_path {
-                        let back = super::vault::BookmarkReturn {
-                            group: result_group.clone(),
-                            is_project: result_is_project,
-                            selected,
-                        };
-                        if self.offer_bookmark_password_move(&path, back) {
-                            return Ok(());
-                        }
-                    }
-                    self.reopen_bookmarks_menu(result_group, result_is_project, selected);
-                }
-                PendingAction::RelinkProject { root, from } => {
-                    match value.get::<std::path::PathBuf>().cloned() {
-                        Some(target) => self.relink_project(root, target, from)?,
-                        None => self.return_to_projects(from)?,
-                    }
-                }
-                PendingAction::RelinkSessions { dir, cwd } => {
-                    match value.get::<std::path::PathBuf>().cloned() {
-                        Some(target) => self.relink_sessions(dir, cwd, target)?,
-                        None => self.reopen_ai_menu(termide_state::AiSection::Sessions),
-                    }
-                }
-                // Navigation actions are handled in key_handler, should not get here
-                PendingAction::NextPanel | PendingAction::PrevPanel => {}
-                // Git actions will open panels directly, should not get here
-                PendingAction::OpenGitStatus | PendingAction::OpenGitLog => {}
-                // Git file action from File Info modal
-                PendingAction::GitFileAction {
-                    file_path,
-                    repo_path,
-                    is_staged,
-                } => {
-                    self.handle_git_file_action(value, &file_path, &repo_path, is_staged)?;
-                }
-                // Git commit action
-                PendingAction::GitCommit { repo_path } => {
-                    self.handle_git_commit(value, &repo_path)?;
-                }
-                // Git revert file action (with confirmation)
-                PendingAction::GitRevertFile {
-                    file_path,
-                    repo_path,
-                    is_staged,
-                } => {
-                    self.handle_git_revert_file(value, &file_path, &repo_path, is_staged)?;
-                }
-                // Git revert all changes action (with confirmation)
-                PendingAction::GitRevertAll { repo_path } => {
-                    self.handle_git_revert_all(value, &repo_path)?;
-                }
-                // Switch active panel's working directory
-                PendingAction::SwitchDirectory => {
-                    self.handle_switch_directory(value)?;
-                }
-                PendingAction::ChangeAgentCwd { session, cwd } => {
-                    self.handle_change_agent_cwd(value, session.as_deref(), &cwd)?;
-                }
-                // Add bookmark
-                PendingAction::AddBookmark { selected, .. } => {
-                    use termide_modal::BookmarkAddResult;
-                    let result_group = value
-                        .get::<BookmarkAddResult>()
-                        .and_then(|r| r.group.clone());
-                    let result_is_project = value
-                        .get::<BookmarkAddResult>()
-                        .is_some_and(|r| r.is_project);
-                    let result_path = value.get::<BookmarkAddResult>().map(|r| r.path.clone());
-                    if let Some(err) = self.handle_add_bookmark_result(value)? {
-                        self.show_bookmark_error(&err);
-                    } else if let Some(path) = result_path {
-                        let back = super::vault::BookmarkReturn {
-                            group: result_group.clone(),
-                            is_project: result_is_project,
-                            selected,
-                        };
-                        if self.offer_bookmark_password_move(&path, back) {
-                            return Ok(());
-                        }
-                    }
-                    self.reopen_bookmarks_menu(result_group, result_is_project, selected);
-                }
-                // Go to path/URL
-                PendingAction::GoToPath { current_directory } => {
-                    self.handle_goto_path(&current_directory, value)?;
-                }
-                // VFS message / connection-error recovery dialog. Plain "OK"
-                // modals return id "ok" (ignored); the dead-session dialog
-                // returns reconnect / go_local / close.
-                PendingAction::VfsMessage => {}
-                PendingAction::ConnectionLost { ticket } => {
-                    self.handle_connection_lost_answer(ticket, value);
-                }
-                // Handle cancelled copy/move operation cleanup
-                PendingAction::CancelCopyCleanup {
-                    partial_path,
-                    all_dest_paths,
-                    is_directory,
-                    batch_operation,
-                } => {
-                    self.handle_cancel_copy_cleanup(
-                        partial_path,
-                        all_dest_paths,
-                        is_directory,
-                        batch_operation,
-                        value,
-                    )?;
-                }
-                // Change file permissions (applied live via try_apply_permissions_live)
-                PendingAction::ChangePermissions { .. } => {}
-                // Follow symlink — navigate to target
-                PendingAction::FollowSymlink { target_path } => {
-                    self.handle_follow_symlink(value, &target_path)?;
-                }
-                // Handle conflict resolution for OperationManager operations
-                PendingAction::ResolveOperationConflict { conflict, renamed } => {
-                    self.handle_resolve_operation_conflict(conflict, renamed, value);
-                }
-                PendingAction::RenameOperationConflict { conflict } => {
-                    self.handle_rename_operation_conflict(conflict, value);
-                }
-                // LSP rename symbol: user confirmed new name in the input modal
-                PendingAction::LspRenameSymbol {
-                    file_path,
-                    line,
-                    column,
-                } => {
-                    self.handle_lsp_rename_symbol(file_path, line, column, value)?;
-                }
-                // Command palette: user chose a command by index
-                PendingAction::CommandPalette => {
-                    self.handle_command_palette_result(value)?;
-                }
-                // Git stash push: create new stash with user message
-                PendingAction::GitStashPush { repo_path } => {
-                    self.handle_git_stash_push(repo_path, value)?;
-                }
-                // Git stash drop: drop stash after confirmation
-                PendingAction::GitStashDrop { repo_path, index } => {
-                    self.handle_git_stash_drop(repo_path, index, value)?;
-                }
-                // Git stash rename: change message
-                PendingAction::GitStashRename { repo_path, index } => {
-                    if let Some(new_message) = value.get::<String>() {
-                        let new_message = new_message.trim();
-                        if !new_message.is_empty() {
-                            let new_message = new_message.to_string();
-                            self.spawn_git_command(
-                                &repo_path,
-                                crate::state::GitJobKind::StashRename,
-                                move |repo| termide_git::stash_rename(repo, index, &new_message),
-                            );
-                        }
-                    }
-                }
-                // Git stash action: user chose from context menu (Pop/Apply/Drop/Diff)
-                PendingAction::GitStashAction {
-                    repo_path,
-                    index,
-                    ref_str,
-                } => {
-                    self.handle_git_stash_action(repo_path, index, ref_str, value)?;
-                }
-                PendingAction::CreateCommand => {
-                    use termide_modal::CommandConfigResult;
-                    if let Some(result) = value.get::<CommandConfigResult>() {
-                        self.handle_command_config_result(result)?;
-                    }
-                    self.state.cache.commands_registry = None;
-                    self.state.cache.hotkey_table = None;
-                }
-                PendingAction::EditCommand {
-                    command_name,
-                    is_project,
-                    ..
-                } => {
-                    use termide_modal::CommandConfigResult;
-                    if let Some(result) = value.get::<CommandConfigResult>() {
-                        self.handle_edit_command_config_result(command_name, is_project, result)?;
-                    }
-                }
-                PendingAction::ChooseDebugLaunch => {
-                    self.handle_debug_choice(value)?;
-                }
-                PendingAction::DebugSetup => {
-                    use termide_modal::CommandParamsResult;
-                    if let Some(result) = value.get::<CommandParamsResult>() {
-                        self.handle_debug_setup(&result.values)?;
-                    }
-                }
-                PendingAction::PluginWindow { request } => {
-                    self.answer_plugin_window(request, &value);
-                }
-                PendingAction::ConfirmProjectCommand { command } => {
-                    if value.get::<bool>().copied().unwrap_or(false) {
-                        // The command as it was shown, not as the file may
-                        // read by now.
-                        self.approve_shown_command(&command);
-                        self.start_command(command)?;
-                    }
-                }
-                PendingAction::TrustLanguageWorkspace { lang, root } => {
-                    if value.get::<bool>().copied().unwrap_or(false) {
-                        self.trust_language_workspace(&lang, &root);
-                    }
-                }
-                PendingAction::ApproveProjectCommand { command } => {
-                    if value.get::<bool>().copied().unwrap_or(false) {
-                        self.approve_shown_command(&command);
-                    }
-                }
-                PendingAction::RunCommandWithParams { command } => {
-                    use termide_modal::CommandParamsResult;
-                    if let Some(result) = value.get::<CommandParamsResult>() {
-                        self.run_command_with_params(&command, &result.values)?;
-                    }
-                }
-                PendingAction::DeleteCommand {
-                    command_name,
-                    is_project,
-                    ..
-                } => {
-                    if value.get::<bool>().copied().unwrap_or(false) {
-                        let config_dir = if is_project {
-                            self.project_root.join(".termide")
-                        } else {
-                            termide_config::get_config_dir()
-                                .unwrap_or_else(|_| std::path::PathBuf::from("."))
-                        };
-                        let mut metadata =
-                            termide_config::commands::CommandsMetadata::load(&config_dir);
-                        metadata.entries.remove(&command_name);
-                        if let Err(e) = metadata.save(&config_dir) {
-                            self.state.set_error(
-                                termide_i18n::t()
-                                    .settings_save_failed_fmt(&format!("commands.toml: {e}")),
-                            );
-                        }
-                        self.state.cache.commands_registry = None;
-                        self.state.cache.hotkey_table = None;
-                        self.state.needs_redraw = true;
-                    }
-                }
-                PendingAction::RenameCommand {
-                    command_name,
-                    is_project,
-                    group,
-                    selected,
-                } => {
-                    let mut taken = None;
-                    if let Some(new_name) = value.get::<String>() {
-                        let sanitized = termide_modal::sanitize_filename(new_name.trim());
-                        if !sanitized.is_empty() && sanitized != command_name {
-                            let config_dir = if is_project {
-                                self.project_root.join(".termide")
-                            } else {
-                                termide_config::get_config_dir()
-                                    .unwrap_or_else(|_| std::path::PathBuf::from("."))
-                            };
-                            let mut metadata =
-                                termide_config::commands::CommandsMetadata::load(&config_dir);
-                            if metadata.entries.contains_key(&sanitized) {
-                                // Renaming onto another command would replace it.
-                                taken = Some(sanitized);
-                            } else if let Some(entry) = metadata.entries.remove(&command_name) {
-                                metadata.entries.insert(sanitized, entry);
-                                if let Err(e) = metadata.save(&config_dir) {
-                                    self.state.set_error(
-                                        termide_i18n::t().settings_save_failed_fmt(&format!(
-                                            "commands.toml: {e}"
-                                        )),
-                                    );
-                                }
-                            }
-                            self.state.cache.commands_registry = None;
-                            self.state.cache.hotkey_table = None;
-                        }
-                    }
-                    match taken {
-                        Some(name) => {
-                            self.show_error_modal(termide_i18n::t().command_name_taken_fmt(&name))
-                        }
-                        None => self.reopen_commands_menu(group, selected),
-                    }
-                }
-                PendingAction::AiCreate {
-                    section,
-                    scope_global,
-                } => {
-                    if let Some(name) = value.get::<String>() {
-                        self.ai_create_item(section, scope_global, name)?;
-                    }
-                }
-                PendingAction::AiDelete { section, path } => {
-                    if value.get::<bool>().copied().unwrap_or(false) {
-                        self.ai_delete_item(section, &path)?;
-                        self.reopen_ai_menu(section);
-                    }
-                }
-                PendingAction::AiRename { section, path } => {
-                    if let Some(new_name) = value.get::<String>() {
-                        self.ai_rename_item(section, &path, new_name)?;
-                    }
-                    self.reopen_ai_menu(section);
-                }
-                PendingAction::RenameBookmark {
-                    path,
-                    group,
-                    is_project,
-                    selected,
-                } => {
-                    if let Some(new_name) = value.get::<String>() {
-                        if !new_name.is_empty() {
-                            let config = if is_project {
-                                self.state.project_bookmarks.as_mut()
-                            } else {
-                                Some(&mut self.state.bookmarks)
-                            };
-                            if let Some(config) = config {
-                                if let Some(bm) = config.find_mut(&path) {
-                                    bm.description = Some(new_name.clone());
-                                }
-                                if let Err(e) = config.save() {
-                                    self.state.set_error(
-                                        termide_i18n::t().bookmarks_save_failed_fmt(&e.to_string()),
-                                    );
-                                }
-                            }
-                        }
-                    }
-                    self.reopen_bookmarks_menu(group, is_project, selected);
-                }
-                PendingAction::DbFilter => {
-                    use termide_modal::DbFilterResult;
-                    if let Some(result) = value.get::<DbFilterResult>() {
-                        if let Some(panel) = self.layout_manager.active_panel_mut() {
-                            if let Some(db) = panel.downcast_mut::<termide_panel_db::DbPanel>() {
-                                db.apply_filter_result(result.clone());
-                            }
-                        }
-                    }
-                }
-                PendingAction::DbRowEdit {
-                    row,
-                    tsv,
-                    json,
-                    insert,
-                } => {
-                    use termide_modal::DbRowEditResult;
-                    if let Some(result) = value.get::<DbRowEditResult>() {
-                        // A copy button reports itself instead of changes; the
-                        // formats travelled with the action so no call back into
-                        // the panel is needed.
-                        if let Some(id) = result.copy.as_deref() {
-                            let text = match id {
-                                "json" => Some(json),
-                                "insert" => Some(insert),
-                                "tsv" => Some(tsv),
-                                _ => None,
-                            };
-                            if let Some(text) = text {
-                                if let Err(e) = termide_clipboard::copy(&text) {
-                                    log::error!("Failed to copy to clipboard: {}", e);
-                                } else {
-                                    self.state
-                                        .set_info(termide_i18n::t().db_copied().to_string());
-                                }
-                            }
-                        } else if let Some(panel) = self.layout_manager.active_panel_mut() {
-                            if let Some(db) = panel.downcast_mut::<termide_panel_db::DbPanel>() {
-                                db.apply_row_edit(row, result.clone());
-                            }
-                        }
-                    }
-                }
-                PendingAction::DbConnectionError => {
-                    use termide_modal::InfoActionResult;
-                    if let Some(InfoActionResult::Action(id)) = value.get::<InfoActionResult>() {
-                        match id.as_str() {
-                            "reconnect" => {
-                                if let Some(panel) = self.layout_manager.active_panel_mut() {
-                                    if let Some(db) =
-                                        panel.downcast_mut::<termide_panel_db::DbPanel>()
-                                    {
-                                        db.reconnect();
-                                    }
-                                }
-                            }
-                            "close" => self.close_panel_at_index(),
-                            _ => {}
-                        }
-                    }
-                }
+                PendingAction::PanelChecklist { .. }
+                | PendingAction::PanelSelection { .. }
+                | PendingAction::PanelInput { .. }
+                | PendingAction::PanelConfirm { .. } => self.panel_prompt_result(action, value)?,
+                PendingAction::CreateFile { .. }
+                | PendingAction::ViewPath { .. }
+                | PendingAction::CreateDirectory { .. }
+                | PendingAction::DeletePath { .. }
+                | PendingAction::TrashPath { .. }
+                | PendingAction::DeleteRemotePath { .. }
+                | PendingAction::CleanupPartialRemote { .. }
+                | PendingAction::SaveFileAs { .. }
+                | PendingAction::SaveContentAs { .. }
+                | PendingAction::ConfirmSaveFileAs { .. }
+                | PendingAction::ConfirmSaveContentAs { .. }
+                | PendingAction::SaveBinary
+                | PendingAction::CopyPath { .. }
+                | PendingAction::MovePath { .. }
+                | PendingAction::PackPaths { .. }
+                | PendingAction::UnpackArchives { .. }
+                | PendingAction::ConfirmUnpack { .. }
+                | PendingAction::UnpackPassword { .. }
+                | PendingAction::SelectByMask { .. }
+                | PendingAction::ArchivePassword { .. }
+                | PendingAction::BatchFileOperation { .. }
+                | PendingAction::ContinueBatchOperation { .. }
+                | PendingAction::RenameWithPattern { .. }
+                | PendingAction::CancelOperation(_)
+                | PendingAction::ReplaceInContent { .. }
+                | PendingAction::SwitchDirectory
+                | PendingAction::GoToPath { .. }
+                | PendingAction::CancelCopyCleanup { .. }
+                | PendingAction::ChangePermissions { .. }
+                | PendingAction::FollowSymlink { .. }
+                | PendingAction::ResolveOperationConflict { .. }
+                | PendingAction::RenameOperationConflict { .. } => {
+                    self.file_result(action, value)?
+                }
+                PendingAction::HostKey { .. }
+                | PendingAction::VfsMessage
+                | PendingAction::ConnectionLost { .. } => self.remote_result(action, value)?,
+                PendingAction::Vault
+                | PendingAction::ClosePanel
+                | PendingAction::CloseEditorWithSave
+                | PendingAction::StopEditing { .. }
+                | PendingAction::CloseEditorExternal
+                | PendingAction::CloseEditorConflict
+                | PendingAction::OverwriteRemoteSave { .. }
+                | PendingAction::ChangeEditorTabSize
+                | PendingAction::GotoLine
+                | PendingAction::QuitApplication
+                | PendingAction::Settings
+                | PendingAction::NextPanel
+                | PendingAction::PrevPanel
+                | PendingAction::LspRenameSymbol { .. }
+                | PendingAction::CommandPalette
+                | PendingAction::PluginWindow { .. } => self.editor_result(action, value)?,
+                PendingAction::SwitchProject
+                | PendingAction::CloseProject { .. }
+                | PendingAction::TransferProject { .. }
+                | PendingAction::ConfirmProjectMove { .. }
+                | PendingAction::NewProject
+                | PendingAction::DeleteProject { .. }
+                | PendingAction::DeleteBookmark { .. }
+                | PendingAction::DeleteBookmarkGroup { .. }
+                | PendingAction::EditBookmark { .. }
+                | PendingAction::RelinkProject { .. }
+                | PendingAction::AddBookmark { .. }
+                | PendingAction::RenameBookmark { .. } => self.project_result(action, value)?,
+                PendingAction::OpenGitStatus
+                | PendingAction::OpenGitLog
+                | PendingAction::GitFileAction { .. }
+                | PendingAction::GitCommit { .. }
+                | PendingAction::GitRevertFile { .. }
+                | PendingAction::GitRevertAll { .. }
+                | PendingAction::GitStashPush { .. }
+                | PendingAction::GitStashDrop { .. }
+                | PendingAction::GitStashRename { .. }
+                | PendingAction::GitStashAction { .. } => self.git_result(action, value)?,
+                PendingAction::CreateCommand
+                | PendingAction::EditCommand { .. }
+                | PendingAction::ChooseDebugLaunch
+                | PendingAction::DebugSetup
+                | PendingAction::ConfirmProjectCommand { .. }
+                | PendingAction::TrustLanguageWorkspace { .. }
+                | PendingAction::ApproveProjectCommand { .. }
+                | PendingAction::RunCommandWithParams { .. }
+                | PendingAction::DeleteCommand { .. }
+                | PendingAction::RenameCommand { .. } => self.command_result(action, value)?,
+                PendingAction::RelinkSessions { .. }
+                | PendingAction::ChangeAgentCwd { .. }
+                | PendingAction::AiCreate { .. }
+                | PendingAction::AiDelete { .. }
+                | PendingAction::AiRename { .. } => self.agent_result(action, value)?,
+                PendingAction::DbFilter
+                | PendingAction::DbRowEdit { .. }
+                | PendingAction::DbConnectionError => self.db_result(action, value)?,
             }
         }
         Ok(())
