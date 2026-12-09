@@ -219,10 +219,11 @@ pub(crate) fn integrate(cmd: &mut CommandBuilder, shell_path: &str, env: &[(Stri
 #[cfg(all(test, unix))]
 mod tests {
     use std::path::Path;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use crate::terminal::marks::ShellCommand;
     use crate::Terminal;
+    use termide_test_support::poll_until;
 
     /// A terminal of `program` in a scratch home with `files` written there;
     /// `None` when the shell is not installed.
@@ -258,15 +259,12 @@ mod tests {
 
     /// Wait until the terminal's commands pass `test`, or fail with them.
     fn wait_for(term: &Terminal, what: &str, test: impl Fn(&[ShellCommand]) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            let seen = commands(term);
-            if test(&seen) {
-                return;
-            }
-            assert!(Instant::now() < deadline, "{what}: {seen:?}");
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        let mut seen = Vec::new();
+        let held = poll_until(Duration::from_secs(20), || {
+            seen = commands(term);
+            test(&seen)
+        });
+        assert!(held, "{what}: {seen:?}");
     }
 
     fn screen_text(term: &Terminal) -> String {

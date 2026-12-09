@@ -227,6 +227,7 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
+    use termide_test_support::{poll_until, wait_until};
 
     /// A writer stuck the way a PTY is when its program stops reading:
     /// each write waits until the test lets it through.
@@ -260,10 +261,9 @@ mod tests {
     }
 
     fn wait_for(written: &Mutex<Vec<u8>>, expected: &[u8]) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while written.lock().unwrap().as_slice() != expected && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        poll_until(Duration::from_secs(5), || {
+            written.lock().unwrap().as_slice() == expected
+        });
         assert_eq!(written.lock().unwrap().as_slice(), expected);
     }
 
@@ -339,13 +339,8 @@ mod tests {
         let (input, gate, _written) = stuck();
         drop(gate);
         input.send(b"x".to_vec()).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            match input.send(b"y".to_vec()) {
-                Err(InputError::Closed) => break,
-                _ if Instant::now() > deadline => panic!("queue never closed"),
-                _ => std::thread::sleep(Duration::from_millis(5)),
-            }
-        }
+        wait_until(Duration::from_secs(5), "the queue closes", || {
+            matches!(input.send(b"y".to_vec()), Err(InputError::Closed))
+        });
     }
 }

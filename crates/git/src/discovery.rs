@@ -272,6 +272,7 @@ pub fn get_repo_name(repo: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use termide_test_support::git;
 
     // A project that is a folder of repositories: the repository enclosing it
     // (a whole-home dotfiles repo, say) is not its own and must not be listed.
@@ -330,15 +331,6 @@ mod tests {
         let kept = without_ancestor_repos(&[repo_a.clone(), sibling.clone()], &proj);
         let _ = fs::remove_dir_all(&tmp);
         assert_eq!(kept, vec![repo_a, sibling], "a sibling repo was dropped");
-    }
-
-    fn git(dir: &Path, args: &[&str]) {
-        let out = std::process::Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}: {out:?}");
     }
 
     // Clones inside a repository that it ignores or does not track are listed,

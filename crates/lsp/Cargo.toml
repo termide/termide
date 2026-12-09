@@ -21,4 +21,5 @@ url.workspace = true
 termide-fsutil = { path = "../fsutil" }
 
 [dev-dependencies]
+termide-test-support = { path = "../test-support" }
 tempfile.workspace = true

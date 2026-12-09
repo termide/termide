@@ -91,4 +91,5 @@ termide-walk = { path = "../walk" }
 
 [dev-dependencies]
 termide-agent-core = { path = "../agent-core", features = ["test-support"] }
+termide-test-support = { path = "../test-support" }
 tempfile.workspace = true

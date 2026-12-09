@@ -60,4 +60,5 @@ tree-sitter-ruby.workspace = true
 tree-sitter-php.workspace = true
 
 [dev-dependencies]
+termide-test-support = { path = "../test-support" }
 tempfile.workspace = true

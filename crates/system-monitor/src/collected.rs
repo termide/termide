@@ -79,13 +79,12 @@ impl<T: Clone + Send + 'static> Collected<T> {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+    use termide_test_support::wait_until;
 
     fn wait_for(landed: &AtomicU64, count: u64) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while landed.load(Ordering::Relaxed) < count {
-            assert!(Instant::now() < deadline, "the reading never landed");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        wait_until(Duration::from_secs(5), "the reading lands", || {
+            landed.load(Ordering::Relaxed) >= count
+        });
     }
 
     #[test]

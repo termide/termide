@@ -36,3 +36,4 @@ nix = { workspace = true, features = ["signal", "process"] }
 windows-sys = { workspace = true, features = ["Wdk_System_Threading", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
 
 [dev-dependencies]
+termide-test-support = { path = "../test-support" }

@@ -21,4 +21,5 @@ termide-fsutil = { path = "../fsutil" }
 termide-i18n = { path = "../i18n" }
 
 [dev-dependencies]
+termide-test-support = { path = "../test-support" }
 tempfile.workspace = true

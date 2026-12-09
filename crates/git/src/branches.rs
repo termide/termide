@@ -180,24 +180,7 @@ pub fn get_ahead_behind(repo: &Path) -> (usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
-
-    fn git(dir: &Path, args: &[&str]) {
-        let status = Command::new("git")
-            .args([
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "-c",
-                "commit.gpgsign=false",
-            ])
-            .args(args)
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        assert!(status.status.success(), "git {args:?}: {status:?}");
-    }
+    use termide_test_support::git;
 
     /// A repository on `main` with a branch `side` one commit ahead, and a
     /// branch `wt` checked out in a linked worktree next to it.

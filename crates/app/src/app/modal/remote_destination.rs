@@ -378,13 +378,11 @@ mod tests {
     use super::*;
 
     fn wait_for(resolves: &mut DestinationResolves) -> Option<(VfsPath, bool)> {
-        for _ in 0..500 {
-            if let Some((answer, _)) = resolves.take_finished().pop() {
-                return answer;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        panic!("the destination was never resolved");
+        termide_test_support::wait_for(
+            Duration::from_secs(5),
+            "the destination is resolved",
+            || resolves.take_finished().pop().map(|(answer, _)| answer),
+        )
     }
 
     fn next_upload() -> AfterResolve {

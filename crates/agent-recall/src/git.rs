@@ -439,22 +439,7 @@ pub fn open(
 pub(crate) mod tests {
     use super::*;
     use crate::text::query_words;
-
-    pub(crate) fn git(dir: &Path, args: &[&str]) {
-        let status = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@t")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@t")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .unwrap();
-        assert!(status.success(), "git {args:?}");
-    }
+    use termide_test_support::git;
 
     pub(crate) fn repo_with(dir: &Path, commits: &[(&str, &str, &str)]) {
         std::fs::create_dir_all(dir).unwrap();

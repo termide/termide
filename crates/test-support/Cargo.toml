@@ -1,0 +1,14 @@
+[package]
+name = "termide-test-support"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Test helpers shared across termide crates: hermetic git repositories and polling"
+publish = false
+
+[dependencies]
+dunce.workspace = true
+tempfile.workspace = true

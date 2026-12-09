@@ -1,32 +1,18 @@
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
+use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use termide_core::{KeyChord, Panel, PanelEvent};
 use termide_i18n::t;
+use termide_test_support::{git, wait_for, wait_until};
+
+/// How long the git workers get before a test gives up on them.
+const GIT_WAIT: Duration = Duration::from_secs(10);
 
 use super::super::build_editor_hotkey_table;
 use crate::{
     Editor, EditorConfig, REVERT_CHANGE_ACTION, STAGE_CHANGE_ACTION, UNSTAGE_CHANGE_ACTION,
 };
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .args([
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@t",
-            "-c",
-            "commit.gpgsign=false",
-        ])
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "git {args:?}: {out:?}");
-    String::from_utf8(out.stdout).unwrap()
-}
 
 const COMMITTED: &str = "a\nb\nc\nd\ne\nf\ng\nh\n";
 
@@ -50,11 +36,9 @@ fn editor() -> (tempfile::TempDir, PathBuf, Editor) {
 /// Let the git markers catch up with the index and the text.
 fn settle(e: &mut Editor) {
     e.update_git_diff();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !e.check_git_diff_receiver() {
-        assert!(std::time::Instant::now() < deadline, "no git diff");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    wait_until(GIT_WAIT, "the git diff lands", || {
+        e.check_git_diff_receiver()
+    });
     let text = e.buffer.to_string();
     e.git
         .diff_cache
@@ -66,17 +50,7 @@ fn settle(e: &mut Editor) {
 
 /// Wait for the line action to land, and apply it.
 fn finish(e: &mut Editor) -> Vec<PanelEvent> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    loop {
-        if let Some(events) = e.poll_line_op() {
-            return events;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the line action never landed"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    wait_for(GIT_WAIT, "the line action lands", || e.poll_line_op())
 }
 
 /// Replace line `line` (0-based) of the text with `text`, unsaved.
@@ -212,11 +186,9 @@ fn a_freshly_opened_file_offers_nothing_on_an_unchanged_line() {
     let mut e = Editor::open_file_with_config(repo.join("f"), EditorConfig::default()).unwrap();
     // Opening does not wait for git: no markers until the load lands.
     assert!(!e.git.diff_cache.as_ref().unwrap().has_original());
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !e.check_git_diff_receiver() {
-        assert!(std::time::Instant::now() < deadline, "no git diff");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    wait_until(GIT_WAIT, "the git diff lands", || {
+        e.check_git_diff_receiver()
+    });
     assert!(actions(&e).is_empty(), "line 1 is as committed");
     e.cursor.line = 1;
     assert_eq!(actions(&e), [STAGE_CHANGE_ACTION, REVERT_CHANGE_ACTION]);
@@ -224,12 +196,12 @@ fn a_freshly_opened_file_offers_nothing_on_an_unchanged_line() {
 
 /// Wait for the git workers until `done` holds.
 fn poll_until(e: &mut Editor, done: impl Fn(&Editor) -> bool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !done(e) {
-        assert!(std::time::Instant::now() < deadline, "no git diff");
-        e.check_git_diff_receiver();
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    wait_until(GIT_WAIT, "the git diff lands", || {
+        done(e) || {
+            e.check_git_diff_receiver();
+            false
+        }
+    });
 }
 
 #[test]

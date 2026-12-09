@@ -968,25 +968,10 @@ mod tests {
 
     #[test]
     fn the_background_load_diffs_the_text_it_is_given() {
-        let dir = tempfile::tempdir().unwrap();
-        let repo = dir.path();
-        let git = |args: &[&str]| {
-            let ok = std::process::Command::new("git")
-                .args(args)
-                .current_dir(repo)
-                .env("GIT_AUTHOR_NAME", "t")
-                .env("GIT_AUTHOR_EMAIL", "t@t")
-                .env("GIT_COMMITTER_NAME", "t")
-                .env("GIT_COMMITTER_EMAIL", "t@t")
-                .status()
-                .unwrap()
-                .success();
-            assert!(ok, "git {args:?}");
-        };
-        git(&["init", "-q"]);
-        std::fs::write(repo.join("f"), "a\nb\n").unwrap();
-        git(&["add", "f"]);
-        git(&["commit", "-q", "-m", "one"]);
+        let temp = termide_test_support::TempRepo::new();
+        let repo = temp.path();
+        temp.write("f", "a\nb\n");
+        temp.commit_all("one");
 
         let path = repo.join("f");
         let mut cache = GitDiffCache::new();

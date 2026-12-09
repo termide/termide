@@ -1,17 +1,5 @@
 use super::*;
-use std::process::Command;
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-        .args(["-c", "commit.gpgsign=false", "-c", "color.ui=never"])
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "git {args:?}: {out:?}");
-    String::from_utf8(out.stdout).unwrap()
-}
+use termide_test_support::{git, git_command, TempRepo};
 
 /// Ten lines, `line 1` to `line 10`, with line `n` (1-based) of each pair
 /// replaced; a `None` text removes the line.
@@ -29,13 +17,10 @@ fn text(changes: &[(usize, Option<&str>)]) -> String {
 
 /// A repository with `f` committed as [`text`] has it unchanged.
 fn repo() -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
-    let repo = dir.path().to_path_buf();
-    git(&repo, &["init", "-q", "-b", "main"]);
-    std::fs::write(repo.join("f"), text(&[])).unwrap();
-    git(&repo, &["add", "f"]);
-    git(&repo, &["commit", "-q", "-m", "one"]);
-    (dir, repo)
+    let repo = TempRepo::new();
+    repo.write("f", text(&[]));
+    repo.commit_all("one");
+    repo.into_parts()
 }
 
 fn index(repo: &Path) -> String {
@@ -108,12 +93,10 @@ fn a_conflicted_file_is_refused() {
     git(&repo, &["checkout", "-q", "main"]);
     std::fs::write(repo.join("f"), text(&[(1, Some("ours"))])).unwrap();
     git(&repo, &["commit", "-qam", "ours"]);
-    // The identity is given here too: a runner without one (CI's Ubuntu)
-    // refuses the merge before it gets to the conflict.
-    let merge = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+    // Through `git_command`, which gives the identity a runner without one
+    // (CI's Ubuntu) lacks: git refuses the merge before the conflict.
+    let merge = git_command(&repo)
         .args(["merge", "-q", "other"])
-        .current_dir(&repo)
         .output()
         .unwrap();
     assert!(!merge.status.success());
@@ -139,11 +122,7 @@ fn an_index_version_that_is_not_text_is_refused_not_taken_as_empty() {
     let error = index_version(&latin1).unwrap_err();
     assert!(error.contains("cannot read"), "{error}");
     assert!(stage_lines(&latin1, "café\nmore\n", 1..=1).is_err());
-    let staged = Command::new("git")
-        .args(["show", ":l"])
-        .current_dir(&repo)
-        .output()
-        .unwrap();
+    let staged = git_command(&repo).args(["show", ":l"]).output().unwrap();
     assert_eq!(staged.stdout, b"caf\xe9\n");
 }
 

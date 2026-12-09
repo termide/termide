@@ -1,6 +1,6 @@
 use super::*;
 use std::path::PathBuf;
-use std::process::Command;
+use termide_test_support::{git, TempRepo};
 
 const HEADER: &str = "diff --git a/f b/f\nindex 1..2 100644\n--- a/f\n+++ b/f\n";
 
@@ -66,28 +66,14 @@ fn carriage_returns_and_missing_newlines_survive_the_cut() {
 
 // --- On a repository -------------------------------------------------------
 
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-        .args(["-c", "commit.gpgsign=false", "-c", "color.ui=never"])
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "git {args:?}: {out:?}");
-    String::from_utf8(out.stdout).unwrap()
-}
-
 /// A repository whose `f` has twenty lines committed, and lines 2 and 19
 /// changed in the working tree: two hunks.
 fn repo() -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
-    let repo = dir.path().to_path_buf();
-    git(&repo, &["init", "-q", "-b", "main"]);
+    let temp = TempRepo::new();
     let lines: Vec<String> = (1..=20).map(|n| format!("line {n}")).collect();
-    std::fs::write(repo.join("f"), lines.join("\n") + "\n").unwrap();
-    git(&repo, &["add", "f"]);
-    git(&repo, &["commit", "-q", "-m", "one"]);
+    temp.write("f", lines.join("\n") + "\n");
+    temp.commit_all("one");
+    let (dir, repo) = temp.into_parts();
     let mut changed = lines.clone();
     changed[1] = "line two".into();
     changed[18] = "line nineteen".into();
