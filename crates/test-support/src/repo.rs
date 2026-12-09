@@ -15,7 +15,10 @@ pub struct TempRepo {
 
 impl TempRepo {
     /// An empty repository, no commit yet.
-    #[allow(clippy::new_without_default)]
+    #[expect(
+        clippy::new_without_default,
+        reason = "new() runs git on a fresh temp dir, which a Default impl should not hide"
+    )]
     pub fn new() -> Self {
         let dir = tempfile::tempdir().expect("temp dir");
         let root = dunce::canonicalize(dir.path()).expect("canonical temp dir");

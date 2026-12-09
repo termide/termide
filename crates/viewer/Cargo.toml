@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Read-only rich-text viewer panel core shared by termide's HTML and Markdown panels"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 crossterm.workspace = true
 percent-encoding.workspace = true

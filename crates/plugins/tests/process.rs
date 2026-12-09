@@ -34,8 +34,10 @@ done
 const WAIT: Duration = Duration::from_secs(5);
 
 #[test]
-// Unix only: no verbatim `\\?\` paths to guard against.
-#[allow(clippy::disallowed_methods)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a Unix-only test: std returns no verbatim `\\\\?\\` paths here"
+)]
 fn a_script_plugin_runs_in_its_directory_and_stops_cleanly() {
     let root = tempfile::tempdir().unwrap();
     let out = root.path().join("out");

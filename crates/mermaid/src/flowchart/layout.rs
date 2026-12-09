@@ -19,7 +19,10 @@ const ROW_GAP: usize = 1;
 
 /// Place every node. The primary axis comes from the rank; the cross axis is
 /// solved by [`assign_cross`] to straighten edges.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the layout inputs are independent and passed as they are"
+)]
 pub(super) fn layout(
     direction: Direction,
     groups: &[Vec<usize>],

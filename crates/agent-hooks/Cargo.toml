@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Command hooks of the termide coding agent: external programs on tool calls, JSON in, JSON out"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 log.workspace = true
 serde_json.workspace = true

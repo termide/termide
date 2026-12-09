@@ -14,6 +14,20 @@ authors = ["Nick Nizovtsev"]
 license = "MIT"
 repository = "https://github.com/termide/termide"
 
+# Every crate inherits these with `[lints] workspace = true`; CI and the
+# pre-commit hook run clippy with `-D warnings`, so a `warn` here gates.
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+# A lint is silenced with `#[expect(lint, reason = "...")]`, which fails once
+# the lint stops firing. `#[allow]` is left for code where the lint fires on
+# some targets only, and says why.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
 [workspace.dependencies]
 # Core dependencies
 anyhow = "1.0"
@@ -229,6 +243,9 @@ auto-req = "no"
 # Debian 11) is refused at install instead of failing at the first start.
 [package.metadata.generate-rpm.requires]
 "libc.so.6(GLIBC_2.34)(64bit)" = "*"
+
+[lints]
+workspace = true
 
 [dependencies]
 # The root binary is a thin shell: CLI parsing, terminal setup, config load and

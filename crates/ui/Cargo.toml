@@ -9,6 +9,9 @@ repository.workspace = true
 description = "UI components for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 ratatui.workspace = true
 crossterm.workspace = true

@@ -9,6 +9,9 @@ repository.workspace = true
 description = "State types and data structures for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 chrono.workspace = true
 ratatui.workspace = true

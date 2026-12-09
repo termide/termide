@@ -74,7 +74,10 @@ pub struct Usage {
     pub thinking: u64,
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)]
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
 fn is_zero_u64(n: &u64) -> bool {
     *n == 0
 }
@@ -263,7 +266,10 @@ pub struct MessageOrigin {
     pub hops: u32,
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)]
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
 fn is_zero(value: &u32) -> bool {
     *value == 0
 }

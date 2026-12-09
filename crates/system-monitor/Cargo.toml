@@ -9,6 +9,9 @@ repository.workspace = true
 description = "System resource monitoring for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 sysinfo.workspace = true
 starship-battery.workspace = true

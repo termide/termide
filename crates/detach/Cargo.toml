@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Detached (daemonised) instance hosting for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow.workspace = true
 dirs.workspace = true

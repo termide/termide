@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Virtual File System abstraction for termide with network filesystem support"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 thiserror.workspace = true
 url.workspace = true

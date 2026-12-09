@@ -490,7 +490,10 @@ impl App {
 
     /// A remote-to-remote copy/move of a single entry, its destination
     /// resolved: ask about a taken name, or start it.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the operation's state is passed as it was when it paused"
+    )]
     pub(in crate::app::modal) fn continue_remote_to_remote_operation(
         &mut self,
         operation_type: BatchOperationType,

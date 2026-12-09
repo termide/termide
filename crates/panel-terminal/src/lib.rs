@@ -1,6 +1,3 @@
-// Allow some clippy lints for VT100 implementation
-#![allow(clippy::needless_range_loop)]
-
 pub mod agent_shell;
 mod clipboard;
 mod closing;
@@ -204,7 +201,7 @@ fn device_name(_master: &(dyn MasterPty + Send)) -> Option<std::path::PathBuf> {
 /// told.
 #[cfg_attr(
     not(any(target_os = "linux", target_os = "macos", windows)),
-    allow(unused_variables)
+    expect(unused_variables, reason = "no cwd query on this platform")
 )]
 pub(crate) fn live_shell_cwd(
     pid: Option<u32>,
@@ -236,7 +233,13 @@ pub(crate) fn live_shell_cwd(
         return pid.and_then(windows_proc::shell_cwd);
     }
 
-    #[allow(unreachable_code)]
+    #[cfg_attr(
+        any(target_os = "linux", target_os = "macos", windows),
+        expect(
+            unreachable_code,
+            reason = "the fallback for platforms without a cwd query"
+        )
+    )]
     None
 }
 
@@ -362,7 +365,10 @@ impl Terminal {
     }
 
     /// Finalize terminal construction from spawned PTY components.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the terminal's parts are assembled here from the caller's"
+    )]
     fn build(
         pty: Arc<Mutex<Box<dyn MasterPty + Send>>>,
         input: pty_input::PtyInput,

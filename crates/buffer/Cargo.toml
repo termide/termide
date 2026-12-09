@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Text buffer with rope data structure for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 termide-fsutil.workspace = true
 ropey.workspace = true

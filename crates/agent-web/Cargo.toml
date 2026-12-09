@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Web tools of the termide coding agent: fetch and web_search, over HTTP or a local Chrome"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 base64.workspace = true
 log.workspace = true

@@ -394,7 +394,10 @@ impl GitLogPanel {
 
     /// Render refs with colors
     /// Returns the x position after rendering
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
+    )]
     fn render_refs(
         &self,
         start_x: u16,

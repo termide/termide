@@ -162,7 +162,11 @@ impl Modal for HelpModal {
     type Result = ();
 
     fn render(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a share of a u16 width is a non-negative value within u16"
+        )]
         let max_width = (f32::from(area.width) * MODAL_MAX_WIDTH_PERCENTAGE_WIDE) as u16;
         let width = max_width.clamp(40, MAX_WIDTH).min(area.width);
         let height = area

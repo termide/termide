@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Language Server Protocol integration for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow.workspace = true
 dunce.workspace = true

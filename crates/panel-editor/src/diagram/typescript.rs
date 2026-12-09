@@ -55,7 +55,6 @@ pub(crate) fn generate(source: &str, file_path: Option<&Path>, tsx: bool) -> Opt
     model.render()
 }
 
-#[allow(clippy::too_many_arguments)]
 fn dispatch(
     decl: Node,
     exported: bool,

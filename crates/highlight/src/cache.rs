@@ -67,7 +67,10 @@ pub trait LineHighlighter: Send + Sync {
 /// Highlighted lines cache for incremental highlighting.
 pub struct HighlightCache {
     /// Highlighted lines: line number -> (vector of segments, last access time)
-    #[allow(clippy::type_complexity)]
+    #[expect(
+        clippy::type_complexity,
+        reason = "a line-indexed cache of styled spans; an alias would only move the type"
+    )]
     lines: HashMap<usize, (Vec<(Cow<'static, str>, Style)>, u64)>,
     /// Current language
     language: Option<String>,

@@ -756,7 +756,10 @@ pub(crate) fn get_visual_row_bounds(
 /// - `show_git_diff`: Whether git diff display is enabled
 ///
 /// Returns (buffer_line, column_offset, chunk_end, is_virtual_line).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the cache and the layout inputs are passed as they are"
+)]
 pub(crate) fn visual_row_to_buffer_position_cached(
     cache: &mut RenderingCache,
     buffer: &TextBuffer,

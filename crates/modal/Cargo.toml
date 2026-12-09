@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Modal dialog system for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 # External
 anyhow.workspace = true

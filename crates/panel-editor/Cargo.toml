@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Text editor panel for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 # External
 anyhow.workspace = true

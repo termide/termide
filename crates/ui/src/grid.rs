@@ -321,7 +321,10 @@ impl<'a, R: GridRows + ?Sized> Grid<'a, R> {
     }
 
     /// Draw into `area`: the header on its first row, data below.
-    #[allow(clippy::needless_range_loop)]
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "the column index addresses names, widths and each row's cells"
+    )]
     pub fn render(
         mut self,
         area: Rect,
@@ -556,7 +559,10 @@ fn pad(s: &str, w: usize) -> String {
 /// stays editable; the cursor cell and the selection are inverse video, as in
 /// any other text field. While the value is being saved the text is dimmed and
 /// no cursor is drawn.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
+)]
 fn render_cell_editor(
     buf: &mut Buffer,
     x: u16,

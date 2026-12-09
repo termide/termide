@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Parser-agnostic rich-text layout engine for termide (styled runs to wrapped ratatui lines)"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 ratatui.workspace = true
 unicode-width.workspace = true

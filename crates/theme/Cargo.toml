@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Theme system for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 ratatui.workspace = true
 serde.workspace = true

@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Shared HTTP client setup for termide: TLS trusting the bundled and the system roots"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 log.workspace = true
 ureq.workspace = true

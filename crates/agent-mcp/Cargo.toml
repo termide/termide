@@ -9,6 +9,9 @@ repository.workspace = true
 description = "MCP client for the termide coding agent: tools from servers over stdio or Streamable HTTP"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 base64.workspace = true
 getrandom.workspace = true

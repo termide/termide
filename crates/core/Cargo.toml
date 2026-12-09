@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Core types and traits for termide panels"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 ratatui.workspace = true
 crossterm.workspace = true

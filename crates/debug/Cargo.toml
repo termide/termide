@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Breakpoints and command-line debugger launches for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow.workspace = true
 dunce.workspace = true

@@ -246,7 +246,10 @@ pub(super) fn worker_download_file(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the transfer's handle, paths and progress are passed as they are"
+)]
 pub(super) fn worker_download_dir(
     handle: &SftpHandle,
     remote: &Path,
@@ -475,7 +478,10 @@ fn restore_mode(handle: &SftpHandle, path: &Path, mode: u32) -> VfsResult<()> {
 
 /// Write `local` into `remote`, a fresh file when `exclusive`; a file
 /// created gets `mode` (less the server's umask).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the transfer's handle, paths and progress are passed as they are"
+)]
 fn upload_to(
     handle: &SftpHandle,
     local: &Path,

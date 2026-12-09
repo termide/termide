@@ -9,6 +9,9 @@ repository.workspace = true
 description = "termide plugins: global programs run beside the editor, spoken to over JSON-RPC on stdio"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 log.workspace = true
 serde.workspace = true

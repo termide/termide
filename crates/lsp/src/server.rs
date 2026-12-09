@@ -247,7 +247,10 @@ impl LspServer {
     }
 
     /// Send initialize request
-    #[allow(deprecated)] // root_uri is deprecated but still widely used
+    #[expect(
+        deprecated,
+        reason = "root_uri is deprecated but still widely used by servers"
+    )]
     fn initialize(
         &mut self,
         workspace_root: PathBuf,

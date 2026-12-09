@@ -26,7 +26,10 @@ const DIR_COLLAPSED: &str = if cfg!(windows) { "►" } else { "▶" };
 /// clamped to `max_height` rows. Returns the scroll actually used — `scroll`, moved
 /// only as far as it takes to keep the cursor in a window the buffer may have made
 /// smaller — for the caller to keep for the next frame and its mouse hit-tests.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
+)]
 pub fn render_simple_dropdown(
     rows: &[RepoRow],
     selected: usize,

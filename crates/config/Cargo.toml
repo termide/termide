@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Configuration management for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 termide-fsutil.workspace = true
 serde.workspace = true

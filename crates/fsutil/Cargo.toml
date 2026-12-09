@@ -9,6 +9,9 @@ repository.workspace = true
 description = "File-system helpers shared across termide crates"
 publish = false
 
+[lints]
+workspace = true
+
 [target.'cfg(unix)'.dependencies]
 # The effective uid a private directory must belong to.
 libc.workspace = true

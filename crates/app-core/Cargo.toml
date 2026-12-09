@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Core traits and types for termide app modules"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 anyhow.workspace = true
 

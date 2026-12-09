@@ -434,8 +434,10 @@ fn respond(stream: &mut TcpStream, status: &str, body: &str) -> std::io::Result<
 struct ConnectionSlot(Arc<AtomicUsize>);
 
 impl ConnectionSlot {
-    // `try_update`, its new name, is younger than the workspace's MSRV.
-    #[allow(deprecated)]
+    #[expect(
+        deprecated,
+        reason = "fetch_update's new name, try_update, is younger than the workspace's MSRV"
+    )]
     fn take(open: &Arc<AtomicUsize>) -> Option<Self> {
         open.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
             (n < MAX_CONNECTIONS).then_some(n + 1)

@@ -110,8 +110,10 @@ impl Shared {
     /// What the agent was told of plan mode may be gone from its context —
     /// it compacted, or a session of its was resumed — so the next turn
     /// tells it again. A session never told of plan mode needs nothing.
-    // `try_update`, its new name, is younger than the workspace's MSRV.
-    #[allow(deprecated)]
+    #[expect(
+        deprecated,
+        reason = "fetch_update's new name, try_update, is younger than the workspace's MSRV"
+    )]
     pub(crate) fn plan_told_stale(&self) {
         let _ = self
             .told_plan

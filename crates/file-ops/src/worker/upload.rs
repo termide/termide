@@ -63,7 +63,6 @@ impl UploadWorker {
     }
 
     /// Scan local directory to count files and total size with progress reporting.
-    #[allow(clippy::only_used_in_recursion)]
     fn scan_local_directory(
         &self,
         path: &Path,

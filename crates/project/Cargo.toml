@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Saved project layouts for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 termide-fsutil.workspace = true
 anyhow.workspace = true

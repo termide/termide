@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Model providers for the termide coding agent (OpenAI-compatible chat completions)"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 log.workspace = true
 serde_json.workspace = true

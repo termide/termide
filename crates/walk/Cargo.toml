@@ -9,6 +9,9 @@ repository.workspace = true
 description = "Walking a project tree the way git sees it, for termide"
 publish = false
 
+[lints]
+workspace = true
+
 [dependencies]
 ignore.workspace = true
 

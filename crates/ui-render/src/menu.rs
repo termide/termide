@@ -152,7 +152,6 @@ pub struct MenuLayout {
 /// attention mark. Widths depend on the translated labels, so these are
 /// rebuilt (and leaked) alongside [`get_menu_items`] on a language switch;
 /// see that function for the leak/`&'static` rationale.
-#[allow(clippy::type_complexity)]
 static CACHED_LAYOUT: std::sync::RwLock<Option<(u64, [&'static MenuLayout; 2])>> =
     std::sync::RwLock::new(None);
 
