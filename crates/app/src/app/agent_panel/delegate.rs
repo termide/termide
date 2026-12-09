@@ -460,7 +460,10 @@ impl Subagents {
     /// connection names one, nobody to ask — the agent's own permission
     /// requests are refused with the reason a subagent's calls get — and the
     /// process gone once the task is.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the run state is handed down from run_delegate"
+    )]
     fn run_cli(
         &self,
         run: CliSubagent,

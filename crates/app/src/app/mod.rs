@@ -29,11 +29,6 @@ use crate::PanelExt;
 // Panel trait re-export
 pub use termide_core::Panel;
 
-#[expect(
-    clippy::allow_attributes,
-    clippy::allow_attributes_without_reason,
-    reason = "agent_panel.rs is being split on another branch; its two allows move with it"
-)]
 pub mod agent_panel;
 mod api_keys;
 mod background_ops;

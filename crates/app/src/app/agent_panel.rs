@@ -259,7 +259,10 @@ pub(crate) fn restore_agent_panel(
 /// [`restore_agent_panel`] for a panel taking the place of the one numbered
 /// `panel_id`, whose number it keeps; `None` gives it a number of its own.
 /// `fork_from` is the agent's session a fork's copy branches off.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the panel id and the fork source are independent overrides"
+)]
 fn restore_numbered_agent_panel(
     settings: &AiSettings,
     project_root: &Path,
