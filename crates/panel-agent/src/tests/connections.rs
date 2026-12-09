@@ -734,21 +734,15 @@ impl Reconnecting {
 }
 
 impl Backend for Reconnecting {
+    termide_agent_core::null_backend!(except prompt, abort, is_busy, update, compact);
     fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
         Err(PromptError::Busy)
-    }
-    fn steer(&self, _message: UserMessage) {}
-    fn queue_lens(&self) -> (usize, usize) {
-        (0, 0)
     }
     fn abort(&self) {
         self.stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
     fn is_busy(&self) -> bool {
         !self.idle.load(std::sync::atomic::Ordering::SeqCst)
-    }
-    fn drain(&self) -> Vec<AgentEvent> {
-        Vec::new()
     }
     fn set_model(&self, _model: ModelSpec) -> Result<(), PromptError> {
         Ok(())
@@ -762,9 +756,6 @@ impl Backend for Reconnecting {
     }
     fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
         Err(PromptError::Busy)
-    }
-    fn into_agent(self: Box<Self>) -> Option<Agent> {
-        None
     }
 }
 

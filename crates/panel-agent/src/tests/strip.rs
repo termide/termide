@@ -54,6 +54,7 @@ struct Steers {
 }
 
 impl Backend for Steers {
+    termide_agent_core::null_backend!(except prompt, steer, queue_lens, is_busy);
     fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
         Err(PromptError::Busy)
     }
@@ -70,21 +71,8 @@ impl Backend for Steers {
     fn handed_over(&self) -> usize {
         self.handed.load(std::sync::atomic::Ordering::SeqCst)
     }
-    fn abort(&self) {}
     fn is_busy(&self) -> bool {
         true
-    }
-    fn drain(&self) -> Vec<AgentEvent> {
-        Vec::new()
-    }
-    fn update(&self, _update: Box<dyn FnOnce(&mut Agent) + Send>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
-    }
-    fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
-        Err(PromptError::Unsupported)
-    }
-    fn into_agent(self: Box<Self>) -> Option<Agent> {
-        None
     }
 }
 

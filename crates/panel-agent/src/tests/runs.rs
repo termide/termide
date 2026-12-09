@@ -960,19 +960,12 @@ fn a_model_that_cannot_be_asked_to_reason_has_no_chip() {
 struct Running(Arc<Mutex<Vec<ModelSpec>>>, Arc<Mutex<Vec<Option<Refit>>>>);
 
 impl Backend for Running {
+    termide_agent_core::null_backend!(except prompt, is_busy, update, compact);
     fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
         Err(PromptError::Busy)
     }
-    fn steer(&self, _message: UserMessage) {}
-    fn queue_lens(&self) -> (usize, usize) {
-        (0, 0)
-    }
-    fn abort(&self) {}
     fn is_busy(&self) -> bool {
         true
-    }
-    fn drain(&self) -> Vec<AgentEvent> {
-        Vec::new()
     }
     fn set_model(&self, model: ModelSpec) -> Result<(), PromptError> {
         self.0.lock().unwrap().push(model);
@@ -986,9 +979,6 @@ impl Backend for Running {
     }
     fn compact(&self, _focus: Option<String>) -> Result<(), PromptError> {
         Err(PromptError::Busy)
-    }
-    fn into_agent(self: Box<Self>) -> Option<Agent> {
-        None
     }
 }
 

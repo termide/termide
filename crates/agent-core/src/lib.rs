@@ -56,6 +56,8 @@ pub mod shell;
 pub mod spend;
 pub mod suggest;
 pub mod terminals;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 pub mod tool;
 pub mod tool_text;
 pub mod usage;

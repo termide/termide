@@ -1,4 +1,5 @@
 use super::*;
+use termide_agent_core::test_support::{text_reply, tool_reply, ScriptedProvider};
 use termide_agent_core::{AGENT_FILE, DEFAULT_AGENT_FILE, SEED_TOOLS};
 
 /// What a project brings that runs programs waits for the user: its
@@ -519,6 +520,7 @@ struct FakeCli {
 }
 
 impl Backend for FakeCli {
+    termide_agent_core::null_backend!(except prompt, abort, is_busy, drain);
     fn prompt(&self, message: UserMessage) -> Result<(), termide_agent_core::PromptError> {
         use termide_agent_core::StopReason;
         self.prompted.lock().unwrap().push(message.model_text());
@@ -585,10 +587,6 @@ impl Backend for FakeCli {
         ]);
         Ok(())
     }
-    fn steer(&self, _message: UserMessage) {}
-    fn queue_lens(&self) -> (usize, usize) {
-        (0, 0)
-    }
     fn abort(&self) {
         self.events.lock().unwrap().push_back(AgentEvent::AgentEnd);
     }
@@ -602,15 +600,6 @@ impl Backend for FakeCli {
         }
         events
     }
-    fn update(
-        &self,
-        _update: Box<dyn FnOnce(&mut Agent) + Send>,
-    ) -> Result<(), termide_agent_core::PromptError> {
-        Err(termide_agent_core::PromptError::Unsupported)
-    }
-    fn compact(&self, _focus: Option<String>) -> Result<(), termide_agent_core::PromptError> {
-        Err(termide_agent_core::PromptError::Unsupported)
-    }
     fn available_models(&self) -> Vec<termide_agent_core::BackendModel> {
         ["claude-opus-5", "claude-haiku-5"]
             .map(|id| termide_agent_core::BackendModel {
@@ -622,9 +611,6 @@ impl Backend for FakeCli {
     fn select_model(&self, model_id: String) -> Result<(), String> {
         *self.picked.lock().unwrap() = Some(model_id);
         Ok(())
-    }
-    fn into_agent(self: Box<Self>) -> Option<Agent> {
-        None
     }
 }
 
@@ -1334,33 +1320,8 @@ fn a_saved_setup_seeds_the_fresh_session_of_a_restore() {
 }
 
 /// A provider listing `ids`.
-struct Lists(Vec<&'static str>);
-
-impl Provider for Lists {
-    fn name(&self) -> &str {
-        "lists"
-    }
-
-    fn stream(
-        &self,
-        _: &termide_agent_core::Request<'_>,
-        _: &mut dyn FnMut(termide_agent_core::StreamEvent),
-        _: &CancelToken,
-    ) -> termide_agent_core::AssistantMessage {
-        unreachable!("only asked for its models")
-    }
-
-    fn list_models(&self) -> Result<Vec<termide_agent_core::ModelInfo>, String> {
-        Ok(self
-            .0
-            .iter()
-            .map(|id| termide_agent_core::ModelInfo {
-                id: (*id).to_string(),
-                name: None,
-                context_window: None,
-            })
-            .collect())
-    }
+fn lists(ids: &[&str]) -> ScriptedProvider {
+    ScriptedProvider::never_called().named("lists").listing(ids)
 }
 
 /// A provider that answers with the model it was asked for, counting how
@@ -1431,10 +1392,10 @@ fn a_side_call_with_no_model_named_asks_the_first_listed_once() {
 
 #[test]
 fn a_model_left_to_the_provider_is_its_first() {
-    let provider = Lists(vec!["first", "second"]);
+    let provider = lists(&["first", "second"]);
     assert_eq!(resolve_model(&provider, "").as_deref(), Some("first"));
     assert_eq!(resolve_model(&provider, "named").as_deref(), Some("named"));
-    assert_eq!(resolve_model(&Lists(vec![]), ""), None);
+    assert_eq!(resolve_model(&lists(&[]), ""), None);
 }
 
 #[test]
@@ -1557,60 +1518,6 @@ fn a_stopped_parent_stops_its_subagent_at_once() {
         .filter(|kind| !kind.is_empty())
         .collect();
     assert_eq!(kinds, vec!["start", "end"]);
-}
-
-/// A model that reads a file, then says what it was told.
-struct ReadsThenTells(std::sync::Mutex<Vec<String>>);
-
-impl Provider for ReadsThenTells {
-    fn name(&self) -> &str {
-        "reads"
-    }
-
-    fn stream(
-        &self,
-        request: &termide_agent_core::Request<'_>,
-        _: &mut dyn FnMut(termide_agent_core::StreamEvent),
-        _: &CancelToken,
-    ) -> AssistantMessage {
-        use termide_agent_core::{AssistantContent, StopReason};
-        let results: Vec<String> = request
-            .messages
-            .iter()
-            .filter_map(|message| match message {
-                Message::ToolResult(result) => Some(result.plain_text()),
-                _ => None,
-            })
-            .collect();
-        let first = results.is_empty();
-        self.0.lock().unwrap().extend(results);
-        let content = if first {
-            AssistantContent::ToolCall(ToolCall {
-                id: "r1".into(),
-                name: "read".into(),
-                arguments: serde_json::json!({ "path": "notes.txt" }),
-                extra_content: None,
-            })
-        } else {
-            AssistantContent::Text {
-                text: "done".into(),
-            }
-        };
-        AssistantMessage {
-            content: vec![content],
-            stop_reason: if first {
-                StopReason::ToolUse
-            } else {
-                StopReason::Stop
-            },
-            usage: termide_agent_core::Usage::default(),
-            provider: "reads".into(),
-            model: request.model.id.clone(),
-            error_message: None,
-            failure: None,
-            timestamp: 0,
-        }
-    }
 }
 
 /// A model that switches its panel to plan mode, as the user does mid-task,
@@ -1747,7 +1654,23 @@ fn a_subagents_calls_go_through_the_command_hooks() {
     std::fs::write(tmp.path().join("notes.txt"), "the notes").unwrap();
     let dirs = AgentDirs::new(tmp.path(), Some(tmp.path()), None);
     let settings = with_cloud();
-    let provider = Arc::new(ReadsThenTells(std::sync::Mutex::new(Vec::new())));
+    // A model that reads a file, then says what it was told; once for each
+    // of the two runs below.
+    let reads_then_tells = || {
+        [
+            tool_reply(
+                vec![("r1", "read", serde_json::json!({ "path": "notes.txt" }))],
+                termide_agent_core::StopReason::ToolUse,
+            ),
+            text_reply("done"),
+        ]
+    };
+    let provider = Arc::new(ScriptedProvider::new(
+        reads_then_tells()
+            .into_iter()
+            .chain(reads_then_tells())
+            .collect(),
+    ));
     let mut active = active_on(&settings, "local");
     active.provider = provider.clone();
     let subagents = Subagents {
@@ -1787,7 +1710,7 @@ fn a_subagents_calls_go_through_the_command_hooks() {
     );
     assert_eq!(result.answer, Ok("done".to_string()));
     {
-        let seen = provider.0.lock().unwrap();
+        let seen = provider.tool_results_seen();
         assert!(
             seen.iter().any(|text| text.contains("held by a hook")),
             "{seen:?}"
@@ -1799,7 +1722,7 @@ fn a_subagents_calls_go_through_the_command_hooks() {
     }
 
     // The guards the delegating panel's run hands down hold its calls too.
-    provider.0.lock().unwrap().clear();
+    provider.seen.lock().unwrap().clear();
     let subagents = Subagents {
         hooks: None,
         ..subagents
@@ -1826,7 +1749,7 @@ fn a_subagents_calls_go_through_the_command_hooks() {
         &mut |_| {},
     );
     assert_eq!(result.answer, Ok("done".to_string()));
-    let seen = provider.0.lock().unwrap();
+    let seen = provider.tool_results_seen();
     assert!(
         seen.iter().any(|text| text.contains("held by a hook")),
         "{seen:?}"
