@@ -197,6 +197,32 @@ fn copy_dir_attributes(source: &Path, dest: &Path) {
     }
 }
 
+/// The progress of one copy, threaded through the recursion: its controls,
+/// where it reports, and the running and total counts it reports.
+struct CopyRun<'a> {
+    control: &'a OperationControl,
+    progress_tx: &'a mpsc::Sender<OperationProgress>,
+    bytes_copied: &'a mut u64,
+    total_bytes: u64,
+    files_copied: &'a mut usize,
+    total_files: usize,
+    start_time: Instant,
+}
+
+impl CopyRun<'_> {
+    /// Report the transfer at `source`.
+    fn report(&self, source: &Path) {
+        let _ = self.progress_tx.send(transfer_progress(
+            source,
+            *self.bytes_copied,
+            self.total_bytes,
+            *self.files_copied,
+            self.total_files,
+            self.start_time,
+        ));
+    }
+}
+
 /// Worker for local file/directory copy operations.
 pub struct LocalCopyWorker {
     /// Source paths.
@@ -285,19 +311,13 @@ impl LocalCopyWorker {
     }
 
     /// Copy a single file with progress.
-    #[allow(clippy::too_many_arguments)]
     fn copy_file(
         &self,
         source: &Path,
         dest: &Path,
-        control: &OperationControl,
-        progress_tx: &mpsc::Sender<OperationProgress>,
-        bytes_copied: &mut u64,
-        total_bytes: u64,
-        files_copied: &mut usize,
-        total_files: usize,
-        start_time: Instant,
+        run: &mut CopyRun<'_>,
     ) -> Result<(), OperationError> {
+        let control = run.control;
         control.check_cancelled()?;
         control.wait_if_paused()?;
 
@@ -322,7 +342,7 @@ impl LocalCopyWorker {
             {
                 fs::copy(source, dest)?;
             }
-            *files_copied += 1;
+            *run.files_copied += 1;
         } else if !metadata.is_file() {
             // Opening a FIFO blocks until a writer comes; a device such as
             // /dev/zero never ends; a socket cannot be opened at all.
@@ -349,19 +369,12 @@ impl LocalCopyWorker {
 
                 dest_file.as_file_mut().write_all(&buffer[..bytes_read])?;
                 file_bytes_copied += bytes_read as u64;
-                *bytes_copied += bytes_read as u64;
+                *run.bytes_copied += bytes_read as u64;
 
-                let _ = progress_tx.send(transfer_progress(
-                    source,
-                    *bytes_copied,
-                    total_bytes,
-                    *files_copied,
-                    total_files,
-                    start_time,
-                ));
+                run.report(source);
             }
 
-            *files_copied += 1;
+            *run.files_copied += 1;
 
             // Verify file size
             if file_bytes_copied != file_size {
@@ -395,34 +408,21 @@ impl LocalCopyWorker {
         }
 
         if self.entry_progress_due() {
-            let _ = progress_tx.send(transfer_progress(
-                source,
-                *bytes_copied,
-                total_bytes,
-                *files_copied,
-                total_files,
-                start_time,
-            ));
+            run.report(source);
         }
 
         Ok(())
     }
 
     /// Copy a directory recursively.
-    #[allow(clippy::too_many_arguments)]
     fn copy_directory(
         &self,
         source: &Path,
         dest: &Path,
-        control: &OperationControl,
-        progress_tx: &mpsc::Sender<OperationProgress>,
-        bytes_copied: &mut u64,
-        total_bytes: u64,
-        files_copied: &mut usize,
-        total_files: usize,
-        start_time: Instant,
+        run: &mut CopyRun<'_>,
         depth: usize,
     ) -> Result<(), OperationError> {
+        let control = run.control;
         if depth > termide_vfs::MAX_RECURSION_DEPTH {
             return Err(OperationError::Invalid(format!(
                 "Directory nesting too deep (> {})",
@@ -436,14 +436,7 @@ impl LocalCopyWorker {
         // Create destination directory
         fs::create_dir_all(dest)?;
         if self.entry_progress_due() {
-            let _ = progress_tx.send(transfer_progress(
-                source,
-                *bytes_copied,
-                total_bytes,
-                *files_copied,
-                total_files,
-                start_time,
-            ));
+            run.report(source);
         }
 
         for entry in fs::read_dir(source)? {
@@ -454,30 +447,9 @@ impl LocalCopyWorker {
             let metadata = fs::symlink_metadata(&entry_path)?;
 
             if metadata.is_dir() && !metadata.is_symlink() {
-                self.copy_directory(
-                    &entry_path,
-                    &dest_path,
-                    control,
-                    progress_tx,
-                    bytes_copied,
-                    total_bytes,
-                    files_copied,
-                    total_files,
-                    start_time,
-                    depth + 1,
-                )?;
+                self.copy_directory(&entry_path, &dest_path, run, depth + 1)?;
             } else {
-                self.copy_file(
-                    &entry_path,
-                    &dest_path,
-                    control,
-                    progress_tx,
-                    bytes_copied,
-                    total_bytes,
-                    files_copied,
-                    total_files,
-                    start_time,
-                )?;
+                self.copy_file(&entry_path, &dest_path, run)?;
             }
         }
 
@@ -685,31 +657,19 @@ impl OperationWorker for LocalCopyWorker {
                 }
             }
 
+            let mut run = CopyRun {
+                control,
+                progress_tx,
+                bytes_copied: &mut bytes_copied,
+                total_bytes,
+                files_copied: &mut files_copied,
+                total_files,
+                start_time,
+            };
             let result = if metadata.is_dir() && !metadata.is_symlink() {
-                self.copy_directory(
-                    source,
-                    &final_dest,
-                    control,
-                    progress_tx,
-                    &mut bytes_copied,
-                    total_bytes,
-                    &mut files_copied,
-                    total_files,
-                    start_time,
-                    0,
-                )
+                self.copy_directory(source, &final_dest, &mut run, 0)
             } else {
-                self.copy_file(
-                    source,
-                    &final_dest,
-                    control,
-                    progress_tx,
-                    &mut bytes_copied,
-                    total_bytes,
-                    &mut files_copied,
-                    total_files,
-                    start_time,
-                )
+                self.copy_file(source, &final_dest, &mut run)
             };
 
             match result {

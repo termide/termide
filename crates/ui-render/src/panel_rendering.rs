@@ -337,6 +337,8 @@ mod tests {
             let area = Rect::new(0, 0, 30, 4);
             let mut buf = Buffer::empty(area);
             let params = ExpandedPanelParams {
+                is_focused: true,
+                panel_index: 0,
                 tab_size: 4,
                 word_wrap: false,
                 terminal_width: 30,
@@ -344,9 +346,7 @@ mod tests {
                 omit_bottom_border: false,
                 omit_menu_button,
             };
-            render_expanded_panel(
-                &mut panel, area, &mut buf, true, 0, &theme, &config, params, 1,
-            );
+            render_expanded_panel(&mut panel, area, &mut buf, &theme, &config, params);
             (0..30)
                 .map(|x| buf[(x, 0)].symbol().to_string())
                 .collect::<String>()
@@ -445,6 +445,9 @@ pub fn render_v_divider_ghost(
 /// Parameters for rendering expanded panels.
 #[derive(Clone, Copy)]
 pub struct ExpandedPanelParams {
+    pub is_focused: bool,
+    /// The panel's index across the layout, which its header buttons report.
+    pub panel_index: usize,
     pub tab_size: usize,
     pub word_wrap: bool,
     pub terminal_width: u16,
@@ -576,18 +579,19 @@ pub fn render_collapsed_panel(
 }
 
 /// Render expanded panel (full border with content).
-#[allow(clippy::too_many_arguments)]
 pub fn render_expanded_panel(
     panel: &mut Box<dyn Panel>,
     area: Rect,
     buf: &mut Buffer,
-    is_focused: bool,
-    panel_index: usize,
     theme: &Theme,
     config: &Arc<Config>,
     params: ExpandedPanelParams,
-    _group_size: usize,
 ) {
+    let ExpandedPanelParams {
+        is_focused,
+        panel_index,
+        ..
+    } = params;
     if area.height == 0 || area.width == 0 {
         return;
     }

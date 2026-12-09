@@ -477,7 +477,6 @@ impl Terminal {
     /// fish (bash for any other), run with its init script, with `env`
     /// added (a `PATH` with the command shims first, say), its output logged
     /// to `log`. The terminal is titled `title`.
-    #[allow(clippy::too_many_arguments)]
     pub fn new_agent_shell(
         rows: u16,
         cols: u16,
