@@ -919,6 +919,59 @@ fn a_log_without_a_connection_reopens_on_one_of_its_provider() {
     assert_eq!(reopened.as_deref(), Some("local"));
 }
 
+/// A log's model survives the connection being read anew: a model picked by
+/// hand, and a window the log recorded, reach the panel and what runs on it —
+/// while an id of another provider, and an empty one (a connection left to the
+/// provider's choice), leave the configured model to stand.
+#[test]
+fn a_session_reopens_on_the_model_it_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = Session::create(dir.path(), dir.path()).unwrap();
+    let mut settings = with_cloud();
+    let on = |settings: &AiSettings, session: &Session| {
+        session_connection(settings, Some(session)).map(|(_, connection)| connection)
+    };
+    // Nothing recorded: the connection's own model and window.
+    let connection = on(&settings, &session).unwrap();
+    assert_eq!(connection.model, "local-model");
+    session
+        .append_connection_change("cloud")
+        .and_then(|_| {
+            session.append_model_change("anthropic_compatible", "claude-y", Some(500_000))
+        })
+        .unwrap();
+    // The model the connection names today is `claude-x`; the log ran on
+    // `claude-y` at its own window, and that is what the panel gets.
+    let connection = on(&settings, &session).unwrap();
+    assert_eq!(connection.model, "claude-y");
+    assert_eq!(connection.context_window_fallback, Some(500_000));
+    assert_eq!(connection.effective_context_window(), 500_000);
+    // The endpoint still answers: the provider is the connection's.
+    assert_eq!(connection.provider, settings.connections["cloud"].provider);
+    // A recorded model of another provider — a log naming no connection
+    // takes the provider's first connection, which may have moved — is not
+    // an id that endpoint serves: the configured model stands.
+    session
+        .append_model_change("openai_compatible", "qwen", None)
+        .unwrap();
+    let connection = on(&settings, &session).unwrap();
+    assert_eq!(connection.model, "claude-x");
+    // An empty one leaves the provider to choose.
+    settings.connections.get_mut("cloud").unwrap().model = String::new();
+    session
+        .append_model_change("anthropic_compatible", "", Some(400_000))
+        .unwrap();
+    let connection = on(&settings, &session).unwrap();
+    assert!(connection.model.is_empty());
+    // A window the log recorded without one keeps the connection's.
+    session
+        .append_model_change("anthropic_compatible", "claude-z", None)
+        .unwrap();
+    let connection = on(&settings, &session).unwrap();
+    assert_eq!(connection.model, "claude-z");
+    assert_eq!(connection.context_window_fallback, Some(200_000));
+}
+
 #[test]
 fn a_fork_is_named_after_its_source_with_a_counter_that_stays_unique() {
     let dir = tempfile::tempdir().unwrap();

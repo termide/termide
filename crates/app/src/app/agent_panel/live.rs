@@ -106,7 +106,7 @@ impl App {
         };
         // One view at a time: another one gives its cards back first.
         self.close_overlay();
-        let mut view = self.delegate_view();
+        let mut view = self.delegate_view(watch.session());
         view.set_in_overlay(true);
         view.start_watch(watch);
         self.layout_manager.overlay = Some(Box::new(view));
@@ -118,14 +118,23 @@ impl App {
     /// until the task is over: it only reads the log, and the delegate's own
     /// agent — an external one would start a process of its own — comes with
     /// its session once it opens.
-    fn delegate_view(&self) -> AgentPanel {
+    ///
+    /// Built on the connection and the model the task's log recorded, not on
+    /// the one new panels start on: the chip and the banner would name another
+    /// endpoint than the task runs on, and the view takes that session over
+    /// once the task is over, on whatever endpoint it was built with. Read
+    /// only, to tell what to build it on: the task holds its own log.
+    fn delegate_view(&self, log: &std::path::Path) -> AgentPanel {
         let settings = self.project_ai_settings();
+        let session = termide_agent_core::Session::open_read_only(log)
+            .map_err(|error| log::warn!("cannot read the task's log {}: {error}", log.display()))
+            .ok();
         let setup = agent_setup(
             &settings,
             self.project_root.clone(),
             &self.project_root,
             DEFAULT_AGENT,
-            None,
+            session,
         );
         AgentPanel::new(setup)
     }
@@ -151,7 +160,7 @@ impl App {
             return Ok(());
         }
         if let Some(watch) = termide_panel_agent::live::watch(panel, call) {
-            let mut view = self.delegate_view();
+            let mut view = self.delegate_view(watch.session());
             view.start_watch(watch);
             self.add_panel_without_focus(Box::new(view));
         } else if let Some(path) = session.filter(|path| path.exists()) {

@@ -177,6 +177,14 @@ impl Watch {
     pub fn is_paused(&self) -> bool {
         self.control.is_paused()
     }
+
+    /// The task's session log: the connection and the model it recorded are
+    /// what a view of this task must be built on, and what it takes over once
+    /// the task is over.
+    #[must_use]
+    pub fn session(&self) -> &Path {
+        &self.session
+    }
 }
 
 impl Drop for Watch {

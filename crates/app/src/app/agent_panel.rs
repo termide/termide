@@ -1228,6 +1228,16 @@ fn resolve_model(provider: &dyn Provider, model: &str) -> Option<String> {
 
 /// The connection `session` runs on: the one it recorded while that still
 /// exists, else the one new sessions start on.
+///
+/// The model and the window are the ones the log's last `model_change` on
+/// that branch recorded, not what the connection holds today: the connection
+/// is read anew, and a model picked by hand or an endpoint's list changed
+/// since the session got there. The configured model stands in only when the
+/// log recorded none — a connection left empty for the provider to choose
+/// from, and an id the endpoint lists only when asked. The branch must match
+/// the connection too: a log that names no connection records the model of a
+/// provider's connection, and a copy of one records what its source ran on,
+/// which a connection of another provider would not serve.
 fn session_connection(
     settings: &AiSettings,
     session: Option<&Session>,
@@ -1255,7 +1265,17 @@ fn session_connection(
     let name = recorded
         .or_else(by_provider)
         .or_else(|| settings.default_connection().map(str::to_string))?;
-    let connection = settings.connections[&name].clone();
+    let mut connection = settings.connections[&name].clone();
+    if let Some(model) = session
+        .and_then(Session::current_model)
+        .filter(|model| !model.id.trim().is_empty())
+        .filter(|model| model.provider == connection.provider)
+    {
+        connection.model = model.id;
+        if let Some(window) = model.context_window {
+            connection.context_window_fallback = Some(window);
+        }
+    }
     Some((name, connection))
 }
 
