@@ -91,7 +91,24 @@ mod imp {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(not(unix))]
+mod imp {
+    pub fn divert() {}
+    pub fn restore() {}
+}
+
+/// Send stderr to the journal. Idempotent. Call once the logger is up.
+pub fn divert() {
+    imp::divert();
+}
+
+/// Give stderr back its original target. Idempotent; a no-op when not diverted.
+pub fn restore() {
+    imp::restore();
+}
+
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
@@ -133,20 +150,4 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
-}
-
-#[cfg(not(unix))]
-mod imp {
-    pub fn divert() {}
-    pub fn restore() {}
-}
-
-/// Send stderr to the journal. Idempotent. Call once the logger is up.
-pub fn divert() {
-    imp::divert();
-}
-
-/// Give stderr back its original target. Idempotent; a no-op when not diverted.
-pub fn restore() {
-    imp::restore();
 }

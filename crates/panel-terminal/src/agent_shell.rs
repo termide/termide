@@ -960,7 +960,8 @@ mod tests {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod shell_tests {
     use super::*;
 

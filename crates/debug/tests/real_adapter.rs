@@ -2,6 +2,11 @@
 //! adapter installed and, for lldb, the right to debug processes. Run with
 //! `cargo test -p termide-debug --test real_adapter -- --ignored --nocapture`.
 
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helpers outside `#[test]` functions panic on setup failure"
+)]
+
 use std::path::Path;
 use std::time::{Duration, Instant};
 

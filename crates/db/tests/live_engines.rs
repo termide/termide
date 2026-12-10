@@ -18,6 +18,11 @@
 //! Each test creates and drops its own table (`termide_it_users`,
 //! `termide_it_catalog`), so they can run in parallel against one database.
 
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helpers outside `#[test]` functions panic on setup failure"
+)]
+
 use termide_db::{Condition, DbConnection, DbValue, FilterOp, PageRequest, SortDir, TypeCategory};
 
 fn env_url(key: &str) -> Option<String> {

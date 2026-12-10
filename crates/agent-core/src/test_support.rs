@@ -4,6 +4,11 @@
 //! nothing behind them. Built for this crate's tests and, through the
 //! `test-support` feature, for other crates' dev-dependencies.
 
+#![expect(
+    clippy::unwrap_used,
+    reason = "a test fake: a poisoned lock means a test already panicked"
+)]
+
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};

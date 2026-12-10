@@ -216,7 +216,8 @@ pub(crate) fn integrate(cmd: &mut CommandBuilder, shell_path: &str, env: &[(Stri
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use std::path::Path;
     use std::time::Duration;
