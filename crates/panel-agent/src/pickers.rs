@@ -7,6 +7,7 @@ use termide_agent_core::{
     BackendOption, Mode, ModelInfo, ModelSpec, PromptError, Reconnect, ReviewerSetup,
     ThinkingLevel, MODEL_OPTION,
 };
+use termide_core::model_label::model_labels;
 use termide_core::{InputAction, PanelEvent, SelectAction};
 
 use crate::pending::Pending;
@@ -92,17 +93,18 @@ impl AgentPanel {
                 },
             );
         }
-        let mut options: Vec<String> = models
+        let listed: Vec<(&str, Option<&str>)> = models
             .iter()
-            .map(|m| {
-                let mark = current_mark(m.id == self.model.id);
-                match &m.name {
-                    Some(name) => format!("{mark}{name} · {}", m.id),
-                    None => format!("{mark}{}", m.id),
-                }
-            })
+            .map(|m| (m.id.as_str(), m.name.as_deref()))
+            .collect();
+        let mut options: Vec<String> = model_labels(&listed)
+            .into_iter()
+            .zip(&models)
+            .map(|(label, m)| format!("{}{label}", current_mark(m.id == self.model.id)))
             .collect();
         options.push(format!("  {}", t.agent_model_other()));
+        // The chip names the model from this list until the connection changes.
+        self.model_names = models.clone();
         self.model_choices = models;
         PanelEvent::ShowSelect {
             title: t.agent_change_model().to_string(),
@@ -128,15 +130,16 @@ impl AgentPanel {
             return vec![PanelEvent::NeedsRedraw];
         }
         let current = self.runtime.current_model();
-        let options = models
+        let listed: Vec<(&str, Option<&str>)> = models
             .iter()
-            .map(|m| {
+            .map(|m| (m.id.as_str(), Some(m.name.as_str())))
+            .collect();
+        let options = model_labels(&listed)
+            .into_iter()
+            .zip(&models)
+            .map(|(label, m)| {
                 let mark = current_mark(current.as_deref() == Some(m.id.as_str()));
-                if m.name == m.id {
-                    format!("{mark}{}", m.id)
-                } else {
-                    format!("{mark}{} · {}", m.name, m.id)
-                }
+                format!("{mark}{label}")
             })
             .collect();
         self.acp_models = models;
@@ -699,6 +702,8 @@ impl AgentPanel {
         let in_run = in_place && self.runtime.is_busy();
         let left = self.connection.clone();
         self.provider = Arc::clone(&choice.provider);
+        // Another endpoint names its models its own way.
+        self.model_names.clear();
         self.provider_kind = choice.kind.clone();
         self.connection = choice.name.clone();
         // What a later settings edit is measured against.
@@ -1040,6 +1045,8 @@ impl AgentPanel {
             connections.activate(&choice);
         }
         self.provider = Arc::clone(&choice.provider);
+        // Another endpoint names its models its own way.
+        self.model_names.clear();
         self.provider_kind = choice.kind.clone();
         self.provider_backend = choice.backend.clone();
         // The meter stays the panel's, as on a switch.

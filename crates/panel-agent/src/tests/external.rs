@@ -527,6 +527,26 @@ fn an_external_agent_spins_in_place_of_its_model_while_starting() {
 }
 
 #[test]
+fn an_external_agents_model_picker_lists_names_alone() {
+    let mut panel = AgentPanel::new(AgentPanelSetup {
+        backend: Some(Arc::new(|_setup: BackendSetup| {
+            Ok(Box::new(ModelBackend {
+                picked: Arc::default(),
+                starting: Arc::default(),
+            }) as Box<dyn Backend>)
+        })),
+        ..setup(vec![])
+    });
+    panel.tick();
+    let events = panel.handle_status_action(MODEL_ACTION);
+    let Some(PanelEvent::ShowSelect { options, .. }) = events.first() else {
+        panic!("no picker: {events:?}");
+    };
+    assert_eq!(options, &["● Fast", "  Slow"]);
+    assert_eq!(chip(&panel, MODEL_ACTION), "Fast");
+}
+
+#[test]
 fn an_external_agents_settings_change_during_a_run_and_outlive_a_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let asked = Arc::new(Mutex::new(Vec::new()));

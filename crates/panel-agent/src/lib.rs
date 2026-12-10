@@ -1049,6 +1049,10 @@ pub struct AgentPanel {
     working_mode: Mode,
     /// Models offered by the last picker, in the order they were shown.
     model_choices: Vec<ModelInfo>,
+    /// The connection's models as its picker last listed them, kept for the
+    /// names the chip shows (ids only are stored); cleared on a change of
+    /// connection.
+    model_names: Vec<ModelInfo>,
     /// The external (ACP) agent's models, filled while its picker is open.
     acp_models: Vec<BackendModel>,
     /// Whether the external agent advertised any models (so a Model chip and
@@ -1604,6 +1608,7 @@ impl AgentPanel {
             mode,
             working_mode,
             model_choices: Vec::new(),
+            model_names: Vec::new(),
             acp_models: Vec::new(),
             acp_has_models: false,
             pending_acp_choices,

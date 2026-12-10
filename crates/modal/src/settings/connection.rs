@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 
 use termide_config::{Connection, SideModel};
+use termide_core::model_label::model_labels;
 use termide_core::SecretText;
 use termide_i18n as i18n;
 
@@ -454,11 +455,13 @@ impl SettingsModal {
                 let model = if connection.model.is_empty() {
                     i18n::t().settings_ai_model_auto().to_string()
                 } else {
-                    // The listed model's name, as its dropdown shows it.
-                    self.model_options
+                    // The listed model's label, as its dropdown shows it.
+                    let at = self
+                        .model_options
                         .iter()
-                        .find(|(id, _)| *id == connection.model)
-                        .map_or_else(|| connection.model.clone(), |(_, name)| name.clone())
+                        .position(|(id, _)| *id == connection.model);
+                    at.and_then(|at| model_option_labels(&self.model_options).into_iter().nth(at))
+                        .unwrap_or_else(|| connection.model.clone())
                 };
                 self.while_loading(model)
             }
@@ -1115,10 +1118,11 @@ impl SettingsModal {
 /// current value kept present), then a "type an id" escape that opens inline
 /// editing. With no fetched models — a CLI provider, or an endpoint that
 /// cannot list — only auto, the current value and the escape show, so typing
-/// still works. A model shows its name, as the agent panel's picker does.
+/// still works. A model is labelled as the agent panel's picker labels it
+/// (see [`model_labels`]).
 pub(super) fn model_enum_options(current: &str, model_options: &[(String, String)]) -> EnumOptions {
     let mut values: Vec<String> = model_options.iter().map(|(id, _)| id.clone()).collect();
-    let mut labels: Vec<String> = model_options.iter().map(|(_, name)| name.clone()).collect();
+    let mut labels = model_option_labels(model_options);
     if !current.is_empty() && !values.iter().any(|v| v == current) {
         values.insert(0, current.to_string());
         labels.insert(0, current.to_string());
@@ -1133,6 +1137,16 @@ pub(super) fn model_enum_options(current: &str, model_options: &[(String, String
         labels,
         current: current_index,
     }
+}
+
+/// The labels of the fetched models, `(id, name)` each; a name equal to the
+/// id stands for none.
+fn model_option_labels(model_options: &[(String, String)]) -> Vec<String> {
+    let listed: Vec<(&str, Option<&str>)> = model_options
+        .iter()
+        .map(|(id, name)| (id.as_str(), Some(name.as_str())))
+        .collect();
+    model_labels(&listed)
 }
 
 #[cfg(test)]
@@ -1468,6 +1482,26 @@ mod tests {
         modal.apply_connection_enum(PROVIDER, "codex");
         let (_, asked) = modal.take_model_fetch_request().expect("a fetch request");
         assert_eq!(asked.provider, "codex");
+    }
+
+    #[test]
+    fn the_model_dropdown_adds_the_id_only_where_a_name_repeats() {
+        let mut modal = ai_modal(with_local());
+        modal.open_connection("local".into());
+        modal.set_model_options(vec![
+            ("qwen".into(), "Qwen".into()),
+            ("qwen-large".into(), "Qwen".into()),
+            ("glm".into(), "GLM".into()),
+            ("bare".into(), "bare".into()),
+        ]);
+        let options = modal.connection_enum_options(MODEL).unwrap();
+        assert_eq!(
+            options.labels[1..5],
+            ["Qwen · qwen", "Qwen · qwen-large", "GLM", "bare"]
+        );
+        // The field shows the stored model as its dropdown row does.
+        assert_eq!(modal.connection_value(MODEL), "Qwen · qwen");
+        assert_eq!(modal.config.ai.connections["local"].model, "qwen");
     }
 
     #[test]

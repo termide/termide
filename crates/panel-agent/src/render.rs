@@ -11,6 +11,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use termide_agent_core::ThinkingLevel;
+use termide_core::model_label::model_label;
 use termide_core::{RenderContext, SegmentKind, StatusSegment, ThemeColors};
 use termide_panel_image::inline::Graphics;
 use termide_richtext::{resolve_line_slots, resolve_slots_in};
@@ -374,8 +375,8 @@ impl AgentPanel {
 
     /// The model as the banner and the chip show it: a spinner while an
     /// external agent is still starting, `auto` while the model is left to
-    /// the provider and not known yet, else the name an external agent gives
-    /// it (its id when it gives none).
+    /// the provider and not known yet, else its name (see [`Self::model_name`];
+    /// its id when none is known).
     pub(crate) fn model_display(&self) -> String {
         if self.external && self.runtime.is_starting() {
             termide_config::constants::spinner_frame().to_string()
@@ -426,16 +427,23 @@ impl AgentPanel {
     }
 
     /// The human name of model `id`: the one an external agent advertised
-    /// for it, else the id itself.
+    /// for it, or the connection's model list gave it when its picker last
+    /// listed them, else the id itself.
     pub(crate) fn model_name(&self, id: &str) -> String {
         if !self.external {
-            return id.to_string();
+            let name = self
+                .model_names
+                .iter()
+                .find(|model| model.id == id)
+                .and_then(|model| model.name.as_deref());
+            return model_label(id, name);
         }
-        self.runtime
-            .available_models()
-            .into_iter()
+        let models = self.runtime.available_models();
+        let name = models
+            .iter()
             .find(|model| model.id == id)
-            .map_or_else(|| id.to_string(), |model| model.name)
+            .map(|model| model.name.as_str());
+        model_label(id, name)
     }
 
     /// The connection as the status-bar chip shows it: its name alone, the
