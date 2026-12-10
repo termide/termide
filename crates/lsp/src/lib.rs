@@ -1051,6 +1051,7 @@ impl Drop for LspManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use termide_test_support::wait_until;
 
     /// A server percent-encodes spaces and non-ASCII names in its URIs; the

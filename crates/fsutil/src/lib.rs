@@ -161,99 +161,6 @@ fn sync_dir(dir: &Path) {
     let _ = dir;
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn leftovers(dir: &Path) -> Vec<String> {
-        fs::read_dir(dir)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .filter(|n| n.ends_with(".termide-tmp"))
-            .collect()
-    }
-
-    #[test]
-    fn replaces_an_existing_file_and_leaves_no_temp_behind() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("f.txt");
-        fs::write(&path, "a much longer old content").unwrap();
-        write_atomic(&path, b"new").unwrap();
-        assert_eq!(fs::read(&path).unwrap(), b"new");
-        write_atomic(&dir.path().join("created.txt"), b"x").unwrap();
-        assert!(leftovers(dir.path()).is_empty());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn keeps_permissions_symlinks_and_hard_links() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let script = dir.path().join("script.sh");
-        fs::write(&script, "old").unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o751)).unwrap();
-        write_atomic(&script, b"new").unwrap();
-        let mode = fs::metadata(&script).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o751);
-
-        let link = dir.path().join("link.sh");
-        std::os::unix::fs::symlink("script.sh", &link).unwrap();
-        write_atomic(&link, b"through").unwrap();
-        assert!(fs::symlink_metadata(&link)
-            .unwrap()
-            .file_type()
-            .is_symlink());
-        assert_eq!(fs::read(&script).unwrap(), b"through");
-
-        let twin = dir.path().join("twin.sh");
-        fs::hard_link(&script, &twin).unwrap();
-        write_atomic(&script, b"both").unwrap();
-        assert_eq!(fs::read(&twin).unwrap(), b"both");
-    }
-
-    /// A special file is written into, not replaced by a plain file.
-    #[cfg(unix)]
-    #[test]
-    fn a_special_file_is_not_replaced() {
-        use std::os::unix::fs::FileTypeExt;
-        let dir = tempfile::tempdir().unwrap();
-        let pipe = dir.path().join("pipe");
-        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
-        if !made.is_ok_and(|s| s.success()) {
-            return;
-        }
-        let reader = {
-            let pipe = pipe.clone();
-            std::thread::spawn(move || fs::read(pipe).unwrap())
-        };
-        write_atomic(&pipe, b"through").unwrap();
-        assert_eq!(reader.join().unwrap(), b"through");
-        assert!(fs::symlink_metadata(&pipe).unwrap().file_type().is_fifo());
-    }
-
-    /// A write that cannot complete leaves the previous file whole and no
-    /// temporary file behind.
-    #[test]
-    fn a_failed_write_keeps_the_previous_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("session.toml");
-        fs::write(&path, "previous").unwrap();
-        // Renaming a file over a non-empty directory fails after the
-        // temporary file was written.
-        let blocked = dir.path().join("blocked");
-        fs::create_dir(&blocked).unwrap();
-        fs::write(blocked.join("x"), "").unwrap();
-        assert!(write_atomic(&blocked, b"new").is_err());
-        assert_eq!(fs::read_to_string(&path).unwrap(), "previous");
-        let mut names: Vec<_> = fs::read_dir(dir.path())
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        names.sort();
-        assert_eq!(names, ["blocked", "session.toml"]);
-    }
-}
-
 /// A directory for `name` under the system's temporary directory that only
 /// this user can reach: `<tmp>/termide-<uid>/<name>` on Unix, created
 /// owner-only (`0700`). A directory already there is used only when it is
@@ -396,5 +303,98 @@ mod path_tests {
         };
         assert!(found(path.clone()), "the stand-in is reachable through `.`");
         assert!(!found(absolute_entries(&path)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn leftovers(dir: &Path) -> Vec<String> {
+        fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".termide-tmp"))
+            .collect()
+    }
+
+    #[test]
+    fn replaces_an_existing_file_and_leaves_no_temp_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.txt");
+        fs::write(&path, "a much longer old content").unwrap();
+        write_atomic(&path, b"new").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        write_atomic(&dir.path().join("created.txt"), b"x").unwrap();
+        assert!(leftovers(dir.path()).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn keeps_permissions_symlinks_and_hard_links() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("script.sh");
+        fs::write(&script, "old").unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o751)).unwrap();
+        write_atomic(&script, b"new").unwrap();
+        let mode = fs::metadata(&script).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o751);
+
+        let link = dir.path().join("link.sh");
+        std::os::unix::fs::symlink("script.sh", &link).unwrap();
+        write_atomic(&link, b"through").unwrap();
+        assert!(fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(fs::read(&script).unwrap(), b"through");
+
+        let twin = dir.path().join("twin.sh");
+        fs::hard_link(&script, &twin).unwrap();
+        write_atomic(&script, b"both").unwrap();
+        assert_eq!(fs::read(&twin).unwrap(), b"both");
+    }
+
+    /// A special file is written into, not replaced by a plain file.
+    #[cfg(unix)]
+    #[test]
+    fn a_special_file_is_not_replaced() {
+        use std::os::unix::fs::FileTypeExt;
+        let dir = tempfile::tempdir().unwrap();
+        let pipe = dir.path().join("pipe");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        if !made.is_ok_and(|s| s.success()) {
+            return;
+        }
+        let reader = {
+            let pipe = pipe.clone();
+            std::thread::spawn(move || fs::read(pipe).unwrap())
+        };
+        write_atomic(&pipe, b"through").unwrap();
+        assert_eq!(reader.join().unwrap(), b"through");
+        assert!(fs::symlink_metadata(&pipe).unwrap().file_type().is_fifo());
+    }
+
+    /// A write that cannot complete leaves the previous file whole and no
+    /// temporary file behind.
+    #[test]
+    fn a_failed_write_keeps_the_previous_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.toml");
+        fs::write(&path, "previous").unwrap();
+        // Renaming a file over a non-empty directory fails after the
+        // temporary file was written.
+        let blocked = dir.path().join("blocked");
+        fs::create_dir(&blocked).unwrap();
+        fs::write(blocked.join("x"), "").unwrap();
+        assert!(write_atomic(&blocked, b"new").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "previous");
+        let mut names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["blocked", "session.toml"]);
     }
 }

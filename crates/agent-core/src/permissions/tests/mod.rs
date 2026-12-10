@@ -1,4 +1,6 @@
-use super::shell::{globbing_words, shell_words, MAX_GLOB_MATCHES};
+use super::shell::shell_words;
+#[cfg(unix)]
+use super::shell::{globbing_words, MAX_GLOB_MATCHES};
 use super::*;
 use serde_json::json;
 use std::path::PathBuf;
