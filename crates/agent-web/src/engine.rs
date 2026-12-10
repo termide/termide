@@ -310,6 +310,17 @@ challenge = ["#challenge-form"]
 </div>
 </body></html>"#;
 
+    /// Every engine termide ships parses, so none of them silently drops
+    /// out of the search after a change to the TOML reader.
+    #[test]
+    fn every_shipped_engine_parses() {
+        for (name, text) in termide_agent_core::SEED_ENGINES {
+            if let Err(error) = Engine::from_toml(text) {
+                panic!("engine {name}: {error}");
+            }
+        }
+    }
+
     #[test]
     fn a_page_fetched_without_a_browser_reads_like_one_in_it() {
         let shipped = Engine::from_toml(include_str!(
