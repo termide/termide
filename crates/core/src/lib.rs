@@ -26,6 +26,7 @@ pub mod graphics_cells;
 pub mod hotkey_table;
 pub mod key_chord;
 pub mod links;
+pub mod model_label;
 pub mod operation_id;
 pub mod panel;
 pub mod scrollbar;

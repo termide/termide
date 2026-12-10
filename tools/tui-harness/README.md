@@ -94,6 +94,8 @@ with a permission card), `agent-switch-mid-run` (a model and a reasoning
 level picked from the status bar while that task waits on its card, the
 model only after the card asking about the prompt cache it loses, shown
 as `→ other-model` until the next step asks for it),
+`agent-model-names` (the mock's OpenRouter list in the model picker by
+name alone, and the picked model's name on the Model chip),
 `agent-switch-connection-mid-run` (a second connection picked the same way,
 the run not refused, its next step asking that connection's model),
 `agent-switch-connection-after-run` (the Codex stand-in's connection picked

@@ -1,0 +1,29 @@
+# A gateway that names its models (the mock's OpenRouter list): the model
+# picker shows the names alone, the current model it does not list by its
+# id, and once one is picked the Model chip shows its name. The status bar
+# is wide enough to show the Model chip.
+size 200x36
+mock-llm openrouter
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+# The Model chip opens the picker; the configured model is not listed.
+click "qwen3-coder-30b-a3b" -1
+wait "Enter a model id" 10
+expect "● qwen3-coder-30b-a3b"
+expect "Anthropic: Claude Opus 5.5"
+expect-not "· anthropic/claude-opus-5.5"
+snapshot picker
+# The current model first, then the list in its order.
+key Down Down Enter
+wait "Model: Anthropic: Claude Opus 5.5" 10
+expect-not "Model: anthropic/claude-opus-5.5"
+snapshot chip
+# It opens again with the picked model marked by its name.
+click "Anthropic: Claude Opus 5.5" -1
+wait "Enter a model id" 10
+expect "● Anthropic: Claude Opus 5.5"
+key Esc
+quit

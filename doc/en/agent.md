@@ -1186,9 +1186,12 @@ pasted pictures, the model has to read images: a text-only model's server
 refuses the request.
 
 **Model** asks the endpoint for the models it serves and lists them, the
-current one marked `●` and each by the name the endpoint gives it beside its
-id (OpenRouter's `Anthropic: Claude Sonnet 5 · anthropic/claude-sonnet-5`,
-Anthropic's `Claude Opus 5 · claude-opus-5`; OpenAI gives none, so the id alone shows); the last entry lets you type an id instead, which is
+current one marked `●` and each by the name the endpoint gives it
+(OpenRouter's `Anthropic: Claude Sonnet 5`, Anthropic's `Claude Opus 5`); a
+model it gives no name shows its id (OpenAI gives none), and two models of
+the same name show their ids after it, `Opus · opus[1m]`. The Model chip
+then shows the name too; the settings and the session keep the id. The last
+entry lets you type an id instead, which is
 also what you get when the endpoint cannot list its models. The switch takes
 effect on your next request and stays with the session: it is written to the
 session log — with the provider it runs on — so reopening that session brings

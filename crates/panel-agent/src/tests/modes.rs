@@ -88,8 +88,8 @@ fn model_switches_are_recorded_and_followed_on_resume() {
     assert_eq!(chip(&panel, MODEL_ACTION), "m");
 
     // The chip fetches the list off-thread; the picker marks the current
-    // model, names a model by the name the endpoint gives it beside its id,
-    // and ends with the typed-id entry.
+    // model, shows a model by the name the endpoint gives it (its id when it
+    // gives none), and ends with the typed-id entry.
     let events = panel.handle_status_action(MODEL_ACTION);
     assert!(matches!(
         events.first(),
@@ -99,12 +99,11 @@ fn model_switches_are_recorded_and_followed_on_resume() {
     let PanelEvent::ShowSelect { options, .. } = &picker else {
         unreachable!()
     };
-    assert_eq!(
-        options,
-        &["  Big Model · big", "● m", "  Enter a model id…"]
-    );
+    assert_eq!(options, &["  Big Model", "● m", "  Enter a model id…"]);
     select(&mut panel, &picker, 0);
-    assert_eq!(chip(&panel, MODEL_ACTION), "big");
+    // The chip names the model the list named; the session keeps the id.
+    assert_eq!(chip(&panel, MODEL_ACTION), "Big Model");
+    assert_eq!(panel.model.id, "big");
     // The endpoint's context window comes along with the id.
     assert_eq!(panel.model.context_window, 64_000);
     // A fresh session updates the banner in place: the switch leaves no
@@ -134,7 +133,8 @@ fn model_switches_are_recorded_and_followed_on_resume() {
     // A new session starts on the current model; the last picker entry
     // asks for an id by hand.
     panel.handle_status_action(NEW_SESSION_ACTION);
-    assert_eq!(chip(&panel, MODEL_ACTION), "big");
+    // The connection's list still names it.
+    assert_eq!(chip(&panel, MODEL_ACTION), "Big Model");
     panel.handle_status_action(MODEL_ACTION);
     let picker = wait_for(&mut panel, |e| matches!(e, PanelEvent::ShowSelect { .. }));
     select(&mut panel, &picker, 2);
@@ -164,7 +164,8 @@ fn model_switches_are_recorded_and_followed_on_resume() {
         .position(|s| s.path == first_path)
         .unwrap();
     panel.resume_choice(index);
-    assert_eq!(chip(&panel, MODEL_ACTION), "big");
+    assert_eq!(chip(&panel, MODEL_ACTION), "Big Model");
+    assert_eq!(panel.model.id, "big");
     // The window comes back from the log too.
     assert_eq!(panel.model.context_window, 64_000);
 }
