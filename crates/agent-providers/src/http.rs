@@ -7,7 +7,9 @@ use std::io::{BufRead, BufReader};
 use std::time::Duration;
 
 use serde_json::Value;
-use termide_agent_core::{AssistantMessage, Attribution, CancelToken, StopReason, StreamEvent};
+use termide_agent_core::{
+    AssistantMessage, Attribution, CancelToken, ModelInfo, StopReason, StreamEvent,
+};
 
 use crate::attribution;
 use crate::retry::{Failure, RetryPolicy};
@@ -268,6 +270,49 @@ pub(crate) fn build_agent(connect: Duration, read: Duration) -> ureq::Agent {
         .build()
 }
 
+/// Models from a `GET /models` body, for either API: `{"data": [{"id": …}]}`
+/// (OpenAI, Anthropic), or a bare array of objects or strings as some servers
+/// return. Sorted by id, duplicates dropped. The name shown for a model is
+/// its `name` (OpenRouter's "Anthropic: Claude …") or `display_name`
+/// (Anthropic's "Claude Opus 5"), when it says more than the id; the context
+/// window is `max_model_len` (vLLM, omlx) or `context_length` (OpenRouter and
+/// other gateways), when present. Only the id is ever stored or sent: the
+/// name is for showing.
+pub(crate) fn parse_model_list(body: &str) -> Result<Vec<ModelInfo>, String> {
+    let value: Value =
+        serde_json::from_str(body).map_err(|error| format!("model list is not JSON: {error}"))?;
+    let items = value
+        .get("data")
+        .and_then(Value::as_array)
+        .or_else(|| value.as_array())
+        .ok_or_else(|| "model list has no `data` array".to_string())?;
+    let mut models: Vec<ModelInfo> = items
+        .iter()
+        .filter_map(|item| {
+            let id = item
+                .get("id")
+                .and_then(Value::as_str)
+                .or_else(|| item.as_str())?;
+            Some(ModelInfo {
+                id: id.to_string(),
+                name: ["name", "display_name"]
+                    .iter()
+                    .filter_map(|field| item.get(*field).and_then(Value::as_str))
+                    .map(str::trim)
+                    .find(|name| !name.is_empty() && *name != id)
+                    .map(str::to_string),
+                context_window: ["max_model_len", "context_length"]
+                    .iter()
+                    .find_map(|field| item.get(*field).and_then(Value::as_u64))
+                    .filter(|len| *len > 0),
+            })
+        })
+        .collect();
+    models.sort_by(|a, b| a.id.cmp(&b.id));
+    models.dedup_by(|a, b| a.id == b.id);
+    Ok(models)
+}
+
 /// Pull the human-readable message out of an error body when it is the usual
 /// `{"error": {"message": ...}}` envelope; otherwise return the body trimmed.
 pub(crate) fn error_text(body: &str) -> String {
@@ -282,5 +327,124 @@ pub(crate) fn error_text(body: &str) -> String {
         "no error body".to_string()
     } else {
         text.chars().take(500).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn model(id: &str, name: Option<&str>, context_window: Option<u64>) -> ModelInfo {
+        ModelInfo {
+            id: id.into(),
+            name: name.map(str::to_string),
+            context_window,
+        }
+    }
+
+    #[test]
+    fn model_list_accepts_bare_arrays_and_rejects_other_shapes() {
+        let ids: Vec<String> = parse_model_list(r#"[{"id":"b"},"a"]"#)
+            .unwrap()
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(ids, vec!["a".to_string(), "b".to_string()]);
+        assert!(parse_model_list(r#"{"models": []}"#)
+            .unwrap_err()
+            .contains("no `data` array"));
+        assert!(parse_model_list("<html>").unwrap_err().contains("not JSON"));
+    }
+
+    #[test]
+    fn model_list_takes_a_gateways_names_and_windows() {
+        // OpenRouter's shape: `name` and `context_length` beside the id.
+        let models = parse_model_list(
+            r#"{"data":[
+                {"id":"anthropic/claude-sonnet-5","name":"Anthropic: Claude Sonnet 5","context_length":1000000},
+                {"id":"qwen","name":"qwen","context_length":0}
+            ]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            models,
+            vec![
+                model(
+                    "anthropic/claude-sonnet-5",
+                    Some("Anthropic: Claude Sonnet 5"),
+                    Some(1_000_000)
+                ),
+                model("qwen", None, None),
+            ]
+        );
+    }
+
+    /// Anthropic's `/v1/models` page: `display_name` is the name shown,
+    /// newest first on the wire, sorted by id here. Its `max_input_tokens`
+    /// is not taken for the context window.
+    #[test]
+    fn model_list_takes_anthropics_display_names() {
+        let models = parse_model_list(
+            r#"{
+              "data": [
+                {"type":"model","id":"claude-opus-5-5","display_name":"Claude Opus 5.5",
+                 "created_at":"2026-09-21T00:00:00Z","lifecycle":"active","line":"opus",
+                 "max_input_tokens":1000000,"max_tokens":128000,"capabilities":null},
+                {"type":"model","id":"claude-haiku-4-5-20251001","display_name":"Claude Haiku 4.5",
+                 "created_at":"2025-10-01T00:00:00Z","lifecycle":"active","line":"haiku"},
+                {"type":"model","id":"claude-legacy","display_name":"  "}
+              ],
+              "has_more": false,
+              "first_id": "claude-opus-5-5",
+              "last_id": "claude-legacy"
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            models,
+            vec![
+                model("claude-haiku-4-5-20251001", Some("Claude Haiku 4.5"), None),
+                model("claude-legacy", None, None),
+                model("claude-opus-5-5", Some("Claude Opus 5.5"), None),
+            ]
+        );
+    }
+
+    /// OpenAI's own list has no name at all: the id is what shows.
+    #[test]
+    fn model_list_of_openai_shows_ids() {
+        let models = parse_model_list(
+            r#"{"object":"list","data":[
+                {"id":"gpt-5.2","object":"model","created":1765000000,"owned_by":"system"},
+                {"id":"gpt-5.2-mini","object":"model","created":1765000000,"owned_by":"system"}
+            ]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            models,
+            vec![
+                model("gpt-5.2", None, None),
+                model("gpt-5.2-mini", None, None)
+            ]
+        );
+    }
+
+    /// A `name` that only repeats the id gives way to a `display_name`.
+    #[test]
+    fn model_list_prefers_a_name_that_says_more_than_the_id() {
+        let models = parse_model_list(
+            r#"{"data":[
+                {"id":"m","name":"m","display_name":"Model M"},
+                {"id":"n","name":"Model N","display_name":"Other N"}
+            ]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            models,
+            vec![
+                model("m", Some("Model M"), None),
+                model("n", Some("Model N"), None)
+            ]
+        );
     }
 }

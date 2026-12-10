@@ -1187,7 +1187,8 @@ refuses the request.
 
 **Model** asks the endpoint for the models it serves and lists them, the
 current one marked `●` and each by the name the endpoint gives it beside its
-id (OpenRouter's `Anthropic: Claude Sonnet 5 · anthropic/claude-sonnet-5`); the last entry lets you type an id instead, which is
+id (OpenRouter's `Anthropic: Claude Sonnet 5 · anthropic/claude-sonnet-5`,
+Anthropic's `Claude Opus 5 · claude-opus-5`; OpenAI gives none, so the id alone shows); the last entry lets you type an id instead, which is
 also what you get when the endpoint cannot list its models. The switch takes
 effect on your next request and stays with the session: it is written to the
 session log — with the provider it runs on — so reopening that session brings
