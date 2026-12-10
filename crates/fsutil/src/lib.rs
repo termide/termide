@@ -278,7 +278,8 @@ fn absolute_entries(paths: &OsStr) -> OsString {
         .unwrap_or_default()
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod path_tests {
     use super::*;
 

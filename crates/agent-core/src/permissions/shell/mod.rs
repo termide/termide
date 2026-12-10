@@ -27,7 +27,8 @@ pub(super) use places::{home, names_a_place_outside, reaches_beyond, reads_outsi
 pub(super) use words::globbing_words;
 #[cfg(test)]
 pub(super) use words::shell_words;
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 pub(super) use words::MAX_GLOB_MATCHES;
 
 /// One part of a command line as the rules see it.

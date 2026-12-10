@@ -210,7 +210,8 @@ pub fn exit_status(signal: i32) -> i32 {
     128 + signal
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
 

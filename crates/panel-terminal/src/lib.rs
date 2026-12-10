@@ -1959,7 +1959,8 @@ impl Drop for Terminal {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod device_tests {
     use super::*;
     use std::io::Write;

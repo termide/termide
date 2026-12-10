@@ -808,7 +808,8 @@ mod tests {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod lifecycle_tests {
     use super::*;
     use std::time::Duration;

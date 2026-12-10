@@ -1034,7 +1034,8 @@ mod cli_tests {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod completion_tests {
     use super::*;
     use clap::CommandFactory;

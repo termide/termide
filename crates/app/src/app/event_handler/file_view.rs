@@ -587,7 +587,8 @@ fn remote_edit_copy(filename: &str) -> std::io::Result<std::path::PathBuf> {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
 

@@ -167,7 +167,8 @@ fn read_loop(replies: File, pending: Pending, closed: Arc<AtomicBool>) {
         .clear();
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
 
