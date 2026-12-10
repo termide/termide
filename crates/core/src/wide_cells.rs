@@ -7,14 +7,14 @@
 //! after VS16 (Ghostty, WezTerm, iTerm2) already advanced the cursor past
 //! their own spacer, so that blank lands one column further right and
 //! everything after it on the row shifts — the "doubled letters and shifted
-//! borders" artifact. A cell flagged `skip` is never emitted, and the diff
+//! borders" artifact. A cell marked `CellDiffOption::Skip` is never emitted, and the diff
 //! honours the flag for those trailing updates too, so marking the tail of
 //! every such emoji restores the plain "wide symbol, skip one cell" output.
 
-use ratatui::buffer::Buffer;
+use ratatui::buffer::{Buffer, CellDiffOption};
 use unicode_width::UnicodeWidthStr;
 
-/// Flag the trailing cell of every VS16-widened emoji in `buf` as `skip`.
+/// Mark the trailing cell of every VS16-widened emoji in `buf` to be skipped.
 ///
 /// Call after a frame is rendered and before it is flushed. No-op when the
 /// host terminal keeps such emoji narrow (see
@@ -36,7 +36,7 @@ pub fn mark_variation_selector_tails(buf: &mut Buffer) {
         }
         let symbol = cells[i].symbol();
         if symbol.contains('\u{FE0F}') && symbol.width() > 1 {
-            cells[i + 1].skip = true;
+            cells[i + 1].set_diff_option(CellDiffOption::Skip);
         }
     }
 }
@@ -57,9 +57,12 @@ mod tests {
         let mut buf = Buffer::empty(area);
         buf.set_string(0, 0, "a\u{23F1}\u{FE0F}b", Style::default());
         mark_variation_selector_tails(&mut buf);
-        assert!(buf[(2, 0)].skip, "the spacer after the emoji is skipped");
-        assert!(!buf[(1, 0)].skip);
-        assert!(!buf[(3, 0)].skip);
+        assert!(
+            buf[(2, 0)].diff_option == CellDiffOption::Skip,
+            "the spacer after the emoji is skipped"
+        );
+        assert!(buf[(1, 0)].diff_option == CellDiffOption::None);
+        assert!(buf[(3, 0)].diff_option == CellDiffOption::None);
         let previous = Buffer::filled(area, ratatui::buffer::Cell::new("x"));
         let updates: Vec<u16> = previous.diff(&buf).into_iter().map(|(x, _, _)| x).collect();
         assert_eq!(updates, vec![0, 1, 3, 4, 5]);
@@ -68,7 +71,10 @@ mod tests {
         let mut buf = Buffer::empty(area);
         buf.set_string(0, 0, "a\u{23F1}\u{FE0F}b", Style::default());
         mark_variation_selector_tails(&mut buf);
-        assert!(buf.content.iter().all(|c| !c.skip));
+        assert!(buf
+            .content
+            .iter()
+            .all(|c| c.diff_option == CellDiffOption::None));
         unicode_width::set_variation_selectors_change_width(true);
     }
 }

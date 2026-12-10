@@ -14,7 +14,7 @@
 //! follows the overlay has plain anchors that differ from these, so the diff
 //! sends them again and the image repaints over the leftovers.
 
-use ratatui::buffer::{Buffer, Cell};
+use ratatui::buffer::{Buffer, Cell, CellDiffOption};
 
 /// Graphics cells of a frame, captured after the panels are drawn and before
 /// any overlay.
@@ -24,6 +24,18 @@ pub struct GraphicsCells {
     anchors: Vec<usize>,
     /// Cells an image covers without drawing (`skip`).
     covered: Vec<usize>,
+}
+
+/// Whether the frame diff leaves `cell` alone. `ratatui-image` still marks
+/// the cells an image covers with the deprecated `skip` field, which the
+/// diff honours beside `CellDiffOption::Skip`.
+fn is_skipped(cell: &Cell) -> bool {
+    #[expect(
+        deprecated,
+        reason = "ratatui-image 10 marks covered cells with Cell::skip"
+    )]
+    let legacy = cell.skip;
+    legacy || matches!(cell.diff_option, CellDiffOption::Skip)
 }
 
 /// A graphics escape sequence is the only thing that puts ESC into a cell.
@@ -48,7 +60,7 @@ impl GraphicsCells {
         for (i, cell) in buf.content.iter().enumerate() {
             if is_anchor(cell) {
                 cells.anchors.push(i);
-            } else if cell.skip {
+            } else if is_skipped(cell) {
                 cells.covered.push(i);
             }
         }
@@ -64,14 +76,14 @@ impl GraphicsCells {
     pub fn hold_overdrawn_anchors(&self, buf: &mut Buffer) {
         let cells = &mut buf.content;
         let overdrawn = self.anchors.iter().any(|&i| !is_anchor(&cells[i]))
-            || self.covered.iter().any(|&i| !cells[i].skip);
+            || self.covered.iter().any(|&i| !is_skipped(&cells[i]));
         if !overdrawn {
             return;
         }
         for &i in &self.anchors {
             let cell = &mut cells[i];
             if is_anchor(cell) && !is_kitty_transmit(cell.symbol()) {
-                cell.skip = true;
+                cell.set_diff_option(CellDiffOption::Skip);
             }
         }
     }
@@ -90,6 +102,15 @@ mod tests {
         height: 4,
     };
 
+    /// Covers a cell as `ratatui-image` does.
+    fn mark_covered(cell: &mut Cell) {
+        #[expect(
+            deprecated,
+            reason = "ratatui-image 10 marks covered cells with Cell::skip"
+        )]
+        cell.set_skip(true);
+    }
+
     /// Panels: an image in rows 1..3, columns 2..6, one anchor per row like
     /// Kitty placeholders, the rest of the image skipped.
     fn panels(anchor: &str) -> Buffer {
@@ -97,7 +118,7 @@ mod tests {
         for y in 1..3 {
             buf[(2, y)].set_symbol(anchor);
             for x in 3..6 {
-                buf[(x, y)].skip = true;
+                mark_covered(&mut buf[(x, y)]);
             }
         }
         buf
@@ -128,7 +149,7 @@ mod tests {
         let cells = GraphicsCells::capture(&with_overlay);
         draw_overlay(&mut with_overlay);
         cells.hold_overdrawn_anchors(&mut with_overlay);
-        assert!(with_overlay[(2, 1)].skip && with_overlay[(2, 2)].skip);
+        assert!(is_skipped(&with_overlay[(2, 1)]) && is_skipped(&with_overlay[(2, 2)]));
         assert!(updated(&image, &with_overlay).iter().all(|&(x, _)| x >= 4));
 
         let mut after = panels("\x1b[simg");
@@ -143,13 +164,13 @@ mod tests {
         let cells = GraphicsCells::capture(&buf);
         buf.set_string(0, 0, "menu", Style::default());
         cells.hold_overdrawn_anchors(&mut buf);
-        assert!(!buf[(2, 1)].skip && !buf[(2, 2)].skip);
+        assert!(!is_skipped(&buf[(2, 1)]) && !is_skipped(&buf[(2, 2)]));
     }
 
     #[test]
     fn frames_without_graphics_capture_nothing() {
         let mut buf = Buffer::filled(AREA, Cell::new("."));
-        buf[(1, 1)].skip = true;
+        mark_covered(&mut buf[(1, 1)]);
         let cells = GraphicsCells::capture(&buf);
         assert!(cells.anchors.is_empty() && cells.covered.is_empty());
     }
@@ -161,7 +182,7 @@ mod tests {
             let cells = GraphicsCells::capture(&buf);
             draw_overlay(&mut buf);
             cells.hold_overdrawn_anchors(&mut buf);
-            assert!(!buf[(2, 1)].skip, "{transmit:?}");
+            assert!(!is_skipped(&buf[(2, 1)]), "{transmit:?}");
         }
         assert!(!is_kitty_transmit("\x1bPtmux;\x1b\x1b[4X"));
     }
