@@ -329,19 +329,14 @@ pub fn copy(text: &str) -> Result<(), String> {
     }
 
     // Try arboard first (works with display server)
-    let arboard_result = copy_arboard(text);
-
-    if arboard_result.is_ok() {
+    let Err(arboard_err) = copy_arboard(text) else {
         set_local(None);
         clear_cut();
         return Ok(());
-    }
+    };
 
     // Fall back to OSC 52 for other failures
-    log::warn!(
-        "arboard failed ({}), falling back to OSC 52",
-        arboard_result.unwrap_err()
-    );
+    log::warn!("arboard failed ({arboard_err}), falling back to OSC 52");
     osc52_copy_kept(text)
 }
 

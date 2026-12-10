@@ -27,6 +27,9 @@ allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 dbg_macro = "warn"
 todo = "warn"
+# Outside tests (see `allow-unwrap-in-tests` in clippy.toml) a value that
+# cannot fail says why with `.expect("...")`; one that can is handled.
+unwrap_used = "warn"
 
 [workspace.dependencies]
 # Core dependencies

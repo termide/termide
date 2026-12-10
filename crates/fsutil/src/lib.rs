@@ -307,7 +307,8 @@ fn euid() -> u32 {
     unsafe { libc::geteuid() }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod private_dir_tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;

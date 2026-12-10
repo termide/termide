@@ -231,7 +231,7 @@ fn extract_xml_elements(source: &str) -> Vec<SymbolInfo> {
             // Closing tag (must start with </)
             if tag_rest.starts_with("</") {
                 if let Some(caps) = XML_CLOSE_RE.captures(tag_rest) {
-                    let m = caps.get(0).unwrap();
+                    let m = caps.get(0).expect("group 0 is the whole match");
                     let tag = caps.get(1).map(|c| c.as_str()).unwrap_or("");
                     if let Some(p) = stack.iter().rposition(|t| t == tag) {
                         stack.truncate(p);
@@ -245,7 +245,7 @@ fn extract_xml_elements(source: &str) -> Vec<SymbolInfo> {
 
             // Self-closing tag (check before open since both start with <tag)
             if let Some(caps) = XML_SELF_CLOSE_RE.captures(tag_rest) {
-                let m = caps.get(0).unwrap();
+                let m = caps.get(0).expect("group 0 is the whole match");
                 // Ensure the match starts at position 0 in tag_rest
                 if m.start() == 0 {
                     let tag = caps.get(1).map(|c| c.as_str()).unwrap_or("");
@@ -266,7 +266,7 @@ fn extract_xml_elements(source: &str) -> Vec<SymbolInfo> {
 
             // Opening tag
             if let Some(caps) = XML_OPEN_RE.captures(tag_rest) {
-                let m = caps.get(0).unwrap();
+                let m = caps.get(0).expect("group 0 is the whole match");
                 if m.start() == 0 {
                     let tag = caps.get(1).map(|c| c.as_str()).unwrap_or("");
                     if !tag.is_empty() {

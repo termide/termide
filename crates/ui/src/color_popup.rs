@@ -13,7 +13,7 @@ use ratatui::{
 use regex::Regex;
 
 static HEX_COLOR_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b").unwrap());
+    LazyLock::new(|| Regex::new(r"#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b").expect("valid regex"));
 
 /// Find a hex color in `text` covering grapheme column `col`.
 ///

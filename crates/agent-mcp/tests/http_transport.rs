@@ -3,6 +3,11 @@
 //! answers — over a real socket, so the framing is tested and not only the
 //! parsing.
 
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helpers outside `#[test]` functions panic on setup failure"
+)]
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{self, Receiver};

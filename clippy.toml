@@ -1,3 +1,7 @@
+# Clippy takes only a bare `#[cfg(test)]` for a test module, so a module
+# that `unwrap`s is gated `#[cfg(test)] #[cfg(unix)]`, not `all(test, unix)`.
+allow-unwrap-in-tests = true
+
 disallowed-methods = [
     # On Windows these return verbatim paths (`\\?\D:\...`), which then leak
     # into titles, prompts, saved state and child processes. `dunce` drops the

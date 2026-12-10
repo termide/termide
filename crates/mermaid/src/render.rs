@@ -195,8 +195,14 @@ fn draw_note(
         }
         NotePlacement::RightOf => center[targets[0]] + box_w[targets[0]] / 2 + 2,
         NotePlacement::Over => {
-            let first = *targets.iter().min().unwrap();
-            let last = *targets.iter().max().unwrap();
+            let first = *targets
+                .iter()
+                .min()
+                .expect("the parser drops a note with no target");
+            let last = *targets
+                .iter()
+                .max()
+                .expect("the parser drops a note with no target");
             let mid = (center[first] + center[last]) / 2;
             mid.saturating_sub(inner / 2 + 1)
         }

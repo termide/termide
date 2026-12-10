@@ -98,7 +98,8 @@ pub(crate) fn resolve_path(ctx: &ToolContext, raw: &str) -> Result<PathBuf, Stri
     })
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 pub(crate) mod test_support {
     use std::path::Path;
     use std::time::Duration;

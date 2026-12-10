@@ -4,6 +4,11 @@
 //! connection per request, as a real one does, so the stream stays open
 //! while requests come and go.
 
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helpers outside `#[test]` functions panic on setup failure"
+)]
+
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};

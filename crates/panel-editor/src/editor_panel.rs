@@ -842,9 +842,9 @@ impl Editor {
         let key = chord.raw;
 
         // The syntax-language picker owns input while open.
-        if self.syntax_picker.is_some() {
+        if let Some(picker) = self.syntax_picker.as_mut() {
             use crate::syntax_picker::PickerAction;
-            match self.syntax_picker.as_mut().unwrap().handle_key(key) {
+            match picker.handle_key(key) {
                 PickerAction::Select(lang) => self.apply_syntax(&lang),
                 PickerAction::Cancel => self.syntax_picker = None,
                 PickerAction::None => {}
@@ -1052,9 +1052,9 @@ impl Editor {
         panel_area: Rect,
     ) -> Vec<PanelEvent> {
         // The language picker owns the mouse while open (scroll / click / click-away).
-        if self.syntax_picker.is_some() {
+        if let Some(picker) = self.syntax_picker.as_mut() {
             use crate::syntax_picker::PickerAction;
-            match self.syntax_picker.as_mut().unwrap().handle_mouse(mouse) {
+            match picker.handle_mouse(mouse) {
                 PickerAction::Select(lang) => self.apply_syntax(&lang),
                 PickerAction::Cancel => self.syntax_picker = None,
                 PickerAction::None => {}

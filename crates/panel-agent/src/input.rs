@@ -1867,26 +1867,34 @@ impl AgentPanel {
                     let hit = self
                         .pending
                         .as_ref()
-                        .unwrap()
+                        .expect("pending checked above")
                         .form()
                         .hit(event.column, event.row);
                     if let Some(index) = hit {
                         if self.form_clicks.click(index) >= 2 {
                             self.form_clicks.reset();
-                            let action =
-                                self.pending.as_mut().unwrap().form_mut().activate_at(index);
+                            let action = self
+                                .pending
+                                .as_mut()
+                                .expect("pending checked above")
+                                .form_mut()
+                                .activate_at(index);
                             if self.apply_form_action(action) {
                                 return vec![PanelEvent::NeedsRedraw];
                             }
                         } else {
-                            self.pending.as_mut().unwrap().form_mut().select(index);
+                            self.pending
+                                .as_mut()
+                                .expect("pending checked above")
+                                .form_mut()
+                                .select(index);
                         }
                         return vec![PanelEvent::NeedsRedraw];
                     }
                     if self
                         .pending
                         .as_mut()
-                        .unwrap()
+                        .expect("pending checked above")
                         .form_mut()
                         .click_select(event.column, event.row)
                     {

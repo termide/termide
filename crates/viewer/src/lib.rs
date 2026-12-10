@@ -551,7 +551,11 @@ pub trait ViewerPanel {
                 view.close_find();
                 return Some(vec![PanelEvent::NeedsRedraw]);
             }
-            let action = view.find_bar.as_mut().unwrap().handle_key(key);
+            let action = view
+                .find_bar
+                .as_mut()
+                .expect("checked open above")
+                .handle_key(key);
             return Some(match action {
                 Some(a) => view.handle_find_action(a),
                 None => vec![PanelEvent::NeedsRedraw],

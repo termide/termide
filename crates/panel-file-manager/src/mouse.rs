@@ -27,7 +27,10 @@ impl FileManager {
                 .as_ref()
                 .is_some_and(|b| b.mouse_hits(mouse));
             if on_bar {
-                let mut bar = self.search_bar.take().unwrap();
+                let mut bar = self
+                    .search_bar
+                    .take()
+                    .expect("on_bar holds only with a bar");
                 let action = bar.handle_mouse(mouse);
                 self.search_bar = Some(bar);
                 self.bar_focus = BarFocus::Input;

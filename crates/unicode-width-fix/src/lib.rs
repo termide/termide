@@ -178,6 +178,10 @@
 
 pub use tables::UNICODE_VERSION;
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "generated upstream tables, kept verbatim; the unwrap is a 7-bit mask into usize"
+)]
 mod tables;
 
 use core::sync::atomic::{AtomicBool, Ordering};
