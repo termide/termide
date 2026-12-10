@@ -117,6 +117,7 @@ elif [ "$AGENT" = termide ]; then
     --ae 'TERMIDE_API_KEY=${TERMIDE_API_KEY}' \
     --ae "TERMIDE_REASONING=$REASONING" \
     --ae "TERMIDE_REASONING_BUDGET=$REASONING_BUDGET" \
+    ${TERMIDE_AGENT_MD:+--ae "TERMIDE_AGENT_MD=$TERMIDE_AGENT_MD"} \
     "$@"
 else
   # Harbor's own agents read the key from this variable and take the

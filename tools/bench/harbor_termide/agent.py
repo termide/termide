@@ -178,6 +178,15 @@ class TermideAgent(BaseInstalledAgent):
             remote_path=f"{CONFIG_HOME}/termide/config.toml",
             filename="config.toml",
         )
+        prompt = self._get_env("TERMIDE_AGENT_MD")
+        if prompt:
+            # An experiment: this file replaces the default agent's prompt.
+            await self._upload_config_text(
+                environment,
+                content=Path(prompt).expanduser().read_text(),
+                remote_path=f"{CONFIG_HOME}/termide/ai/agents/default/AGENT.md",
+                filename="AGENT.md",
+            )
         if self._provider() == "claude_code":
             await self._write_acp_agent(environment)
 
