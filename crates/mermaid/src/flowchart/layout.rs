@@ -21,7 +21,7 @@ const ROW_GAP: usize = 1;
 /// solved by [`assign_cross`] to straighten edges.
 #[expect(
     clippy::too_many_arguments,
-    reason = "the layout inputs are independent and passed as they are"
+    reason = "the layered graph is held as parallel per-node arrays built by separate passes at the one call site; a struct would only borrow them for this call"
 )]
 pub(super) fn layout(
     direction: Direction,

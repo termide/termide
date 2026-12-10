@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use super::super::App;
 use super::batch_handler::{make_copy_or_move_request, name_is_not_utf8, source_name};
-use super::remote_destination::AfterResolve;
+use super::remote_destination::{AfterResolve, RemoteToRemoteCopy};
 use crate::state::{
     ActiveModal, BatchOperation, BatchOperationType, PendingAction, SourceLocation,
 };
@@ -322,11 +322,13 @@ impl App {
         match self.start_tracked_operation(
             request,
             vfs_manager,
-            op_type,
-            source_display,
-            dest_display,
-            total_files,
-            0, // bytes will be updated during progress
+            crate::state::TrackedOperation {
+                op_type,
+                source: source_display,
+                dest: dest_display,
+                total_files,
+                total_bytes: 0, // bytes will be updated during progress
+            },
         ) {
             Ok(operation_id) => {
                 if let Some(upload) = &mut self.state.batch.pending_upload {
@@ -476,35 +478,35 @@ impl App {
             remote_dest,
             src_name,
             remote_url.ends_with('/'),
-            AfterResolve::RemoteToRemote {
+            AfterResolve::RemoteToRemote(RemoteToRemoteCopy {
                 operation_type,
                 sources,
                 remote_url: remote_url.to_string(),
                 vfs_manager,
                 vfs_current_path,
                 vfs_source,
-            },
+            }),
         );
         Ok(())
     }
 
     /// A remote-to-remote copy/move of a single entry, its destination
     /// resolved: ask about a taken name, or start it.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the operation's state is passed as it was when it paused"
-    )]
     pub(in crate::app::modal) fn continue_remote_to_remote_operation(
         &mut self,
-        operation_type: BatchOperationType,
-        sources: Vec<PathBuf>,
-        remote_url: &str,
-        vfs_manager: std::sync::Arc<termide_vfs::VfsManager>,
-        vfs_current_path: VfsPath,
-        vfs_source: VfsPath,
+        copy: RemoteToRemoteCopy,
         vfs_dest: VfsPath,
         dest_exists: bool,
     ) {
+        let RemoteToRemoteCopy {
+            operation_type,
+            sources,
+            remote_url,
+            vfs_manager,
+            vfs_current_path,
+            vfs_source,
+        } = copy;
+        let remote_url = remote_url.as_str();
         use crate::state::OperationType;
 
         let is_move = operation_type == BatchOperationType::Move;
@@ -547,11 +549,13 @@ impl App {
         match self.start_tracked_operation(
             request,
             vfs_manager,
-            op_type,
-            source_url,
-            dest_url,
-            total_files,
-            0,
+            crate::state::TrackedOperation {
+                op_type,
+                source: source_url,
+                dest: dest_url,
+                total_files,
+                total_bytes: 0,
+            },
         ) {
             Ok(operation_id) => {
                 self.state.active_operation_id = Some(operation_id);

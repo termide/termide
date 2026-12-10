@@ -367,7 +367,7 @@ impl Terminal {
     /// Finalize terminal construction from spawned PTY components.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the terminal's parts are assembled here from the caller's"
+        reason = "a constructor taking the panel's fields one by one; a struct of them would duplicate the panel's own fields"
     )]
     fn build(
         pty: Arc<Mutex<Box<dyn MasterPty + Send>>>,

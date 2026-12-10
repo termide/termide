@@ -33,14 +33,7 @@ pub(in crate::app::modal) enum AfterResolve {
         vfs_manager: Arc<VfsManager>,
     },
     /// A single entry copied or moved on its own server.
-    RemoteToRemote {
-        operation_type: BatchOperationType,
-        sources: Vec<PathBuf>,
-        remote_url: String,
-        vfs_manager: Arc<VfsManager>,
-        vfs_current_path: VfsPath,
-        vfs_source: VfsPath,
-    },
+    RemoteToRemote(RemoteToRemoteCopy),
     /// The current item of the batch operation held in `pending_action`:
     /// with `ask`, a taken name is settled as the batch's conflict mode
     /// says; without, the user already chose to overwrite it.
@@ -54,6 +47,17 @@ pub(in crate::app::modal) enum AfterResolve {
         upload: PendingBatchUpload,
         next_source: PathBuf,
     },
+}
+
+/// A single entry copied or moved on its own server, waiting for its
+/// destination to be resolved.
+pub(in crate::app::modal) struct RemoteToRemoteCopy {
+    pub(in crate::app::modal) operation_type: BatchOperationType,
+    pub(in crate::app::modal) sources: Vec<PathBuf>,
+    pub(in crate::app::modal) remote_url: String,
+    pub(in crate::app::modal) vfs_manager: Arc<VfsManager>,
+    pub(in crate::app::modal) vfs_current_path: VfsPath,
+    pub(in crate::app::modal) vfs_source: VfsPath,
 }
 
 /// A destination being resolved.
@@ -277,28 +281,12 @@ impl App {
                     dest_exists,
                 );
             }
-            AfterResolve::RemoteToRemote {
-                operation_type,
-                sources,
-                remote_url,
-                vfs_manager,
-                vfs_current_path,
-                vfs_source,
-            } => {
+            AfterResolve::RemoteToRemote(copy) => {
                 let Some((vfs_dest, dest_exists)) = answer else {
                     self.show_error_modal(termide_i18n::t().remote_copy_failed_fmt(RESOLVE_FAILED));
                     return;
                 };
-                self.continue_remote_to_remote_operation(
-                    operation_type,
-                    sources,
-                    &remote_url,
-                    vfs_manager,
-                    vfs_current_path,
-                    vfs_source,
-                    vfs_dest,
-                    dest_exists,
-                );
+                self.continue_remote_to_remote_operation(copy, vfs_dest, dest_exists);
             }
             AfterResolve::BatchItem {
                 target,

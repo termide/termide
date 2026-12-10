@@ -107,6 +107,32 @@ pub fn calculate_content_dimensions(
     (content_width, content_height)
 }
 
+/// What the editor's content area shows: the buffer through its viewport,
+/// with the cursor, selection, search matches, diagnostics and git diff
+/// drawn over it. Borrows only, so building it per frame allocates nothing.
+pub struct EditorContent<'a> {
+    pub buffer: &'a TextBuffer,
+    pub viewport: &'a Viewport,
+    pub cursor: &'a Cursor,
+    pub selection: &'a Option<Selection>,
+    pub search_state: &'a Option<SearchState>,
+    pub diagnostics: &'a [Diagnostic],
+    pub git_diff_cache: &'a Option<GitDiffCache>,
+    pub show_git_diff: bool,
+    pub syntax_highlighting_enabled: bool,
+}
+
+/// How the content is laid out in the area: its size beside the gutter,
+/// the tab stops, and whether and how lines wrap.
+#[derive(Clone, Copy, Debug)]
+pub struct ContentLayout {
+    pub content_width: usize,
+    pub content_height: usize,
+    pub tab_size: usize,
+    pub word_wrap_enabled: bool,
+    pub use_smart_wrap: bool,
+}
+
 /// Render editor content with word wrap or no-wrap mode.
 ///
 /// This is the main orchestrator function that:
@@ -116,31 +142,33 @@ pub fn calculate_content_dimensions(
 /// - Delegates to specialized rendering functions
 ///
 /// Returns the screen cell of the cursor when it is on screen.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
-)]
 pub fn render_editor_content<H: LineHighlighter>(
     buf: &mut Buffer,
     area: Rect,
-    buffer: &TextBuffer,
-    viewport: &Viewport,
-    cursor: &Cursor,
-    git_diff_cache: &Option<GitDiffCache>,
-    syntax_highlighting_enabled: bool,
+    content: EditorContent<'_>,
+    layout: ContentLayout,
     highlight_cache: &mut H,
-    search_state: &Option<SearchState>,
-    selection: &Option<Selection>,
-    diagnostics: &[Diagnostic],
     theme: &Theme,
     is_focused: bool,
-    show_git_diff: bool,
-    word_wrap_enabled: bool,
-    use_smart_wrap: bool,
-    tab_size: usize,
-    content_width: usize,
-    content_height: usize,
 ) -> Option<(u16, u16)> {
+    let EditorContent {
+        buffer,
+        viewport,
+        cursor,
+        selection,
+        search_state,
+        diagnostics,
+        git_diff_cache,
+        show_git_diff,
+        syntax_highlighting_enabled,
+    } = content;
+    let ContentLayout {
+        content_width,
+        content_height,
+        tab_size,
+        word_wrap_enabled,
+        use_smart_wrap,
+    } = layout;
     let line_number_width = line_number_width(buffer.line_count()) as u16;
 
     // Create rendering styles from theme

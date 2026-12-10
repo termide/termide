@@ -148,32 +148,55 @@ impl<'a> Drop for RemoteHandleGuard<'a> {
     }
 }
 
-/// Rolling state shared across one transfer so progress events show the
-/// whole batch's totals (bytes_done / files_done), not just the current
-/// file's contribution.
-pub(super) struct DlState {
-    pub(super) total_files: usize,
-    pub(super) total_bytes: u64,
-    pub(super) files_done: usize,
-    pub(super) bytes_done: u64,
+/// One transfer under way: the session it runs on, the user's pause and
+/// cancel flags, where its progress goes, and the batch's running totals,
+/// so progress events show the whole batch (bytes_done / files_done), not
+/// just the current file's contribution.
+pub(super) struct Transfer<'a, P> {
+    handle: &'a SftpHandle,
+    pause: &'a Arc<AtomicBool>,
+    cancel: &'a Arc<AtomicBool>,
+    progress_tx: &'a std_mpsc::Sender<P>,
+    total_files: usize,
+    total_bytes: u64,
+    files_done: usize,
+    bytes_done: u64,
 }
 
-pub(super) struct UlState {
-    pub(super) total_files: usize,
-    pub(super) total_bytes: u64,
-    pub(super) files_done: usize,
-    pub(super) bytes_done: u64,
+impl<'a, P> Transfer<'a, P> {
+    pub(super) fn new(
+        handle: &'a SftpHandle,
+        pause: &'a Arc<AtomicBool>,
+        cancel: &'a Arc<AtomicBool>,
+        progress_tx: &'a std_mpsc::Sender<P>,
+        total_files: usize,
+        total_bytes: u64,
+    ) -> Self {
+        Self {
+            handle,
+            pause,
+            cancel,
+            progress_tx,
+            total_files,
+            total_bytes,
+            files_done: 0,
+            bytes_done: 0,
+        }
+    }
 }
 
 pub(super) fn worker_download_file(
-    handle: &SftpHandle,
+    t: &mut Transfer<'_, DownloadProgress>,
     remote: &Path,
     local: &Path,
-    pause: &Arc<AtomicBool>,
-    cancel: &Arc<AtomicBool>,
-    progress_tx: &std_mpsc::Sender<DownloadProgress>,
-    state: &mut DlState,
 ) -> VfsResult<()> {
+    let Transfer {
+        handle,
+        pause,
+        cancel,
+        progress_tx,
+        ..
+    } = *t;
     if let Some(parent) = local.parent() {
         std::fs::create_dir_all(parent).map_err(VfsError::Io)?;
     }
@@ -196,11 +219,11 @@ pub(super) fn worker_download_file(
     let current_name = remote.file_name().map(|s| s.to_string_lossy().into_owned());
 
     let _ = progress_tx.send(DownloadProgress {
-        bytes_downloaded: state.bytes_done,
-        total_bytes: state.total_bytes,
+        bytes_downloaded: t.bytes_done,
+        total_bytes: t.total_bytes,
         current_file: current_name.clone(),
-        files_downloaded: state.files_done,
-        total_files: state.total_files,
+        files_downloaded: t.files_done,
+        total_files: t.total_files,
         current_file_bytes: 0,
         current_file_total: file_total,
     });
@@ -223,13 +246,13 @@ pub(super) fn worker_download_file(
         use std::io::Write as _;
         dst.write_all(&chunk).map_err(VfsError::Io)?;
         current_bytes += n as u64;
-        state.bytes_done += n as u64;
+        t.bytes_done += n as u64;
         let _ = progress_tx.send(DownloadProgress {
-            bytes_downloaded: state.bytes_done,
-            total_bytes: state.total_bytes,
+            bytes_downloaded: t.bytes_done,
+            total_bytes: t.total_bytes,
             current_file: current_name.clone(),
-            files_downloaded: state.files_done,
-            total_files: state.total_files,
+            files_downloaded: t.files_done,
+            total_files: t.total_files,
             current_file_bytes: current_bytes,
             current_file_total: file_total,
         });
@@ -242,24 +265,17 @@ pub(super) fn worker_download_file(
         return Err(VfsError::Cancelled);
     }
     dst.persist(local).map_err(VfsError::Io)?;
-    state.files_done += 1;
+    t.files_done += 1;
     Ok(())
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the transfer's handle, paths and progress are passed as they are"
-)]
 pub(super) fn worker_download_dir(
-    handle: &SftpHandle,
+    t: &mut Transfer<'_, DownloadProgress>,
     remote: &Path,
     local: &Path,
-    pause: &Arc<AtomicBool>,
-    cancel: &Arc<AtomicBool>,
-    progress_tx: &std_mpsc::Sender<DownloadProgress>,
-    state: &mut DlState,
     depth: usize,
 ) -> VfsResult<()> {
+    let Transfer { handle, cancel, .. } = *t;
     std::fs::create_dir_all(local).map_err(VfsError::Io)?;
     let p = remote.to_path_buf();
     let entries = handle.dispatch(move |reply| SftpCommand::ListDir { path: p, reply })?;
@@ -281,26 +297,9 @@ pub(super) fn worker_download_dir(
                     remote_child.display()
                 )));
             }
-            worker_download_dir(
-                handle,
-                &remote_child,
-                &local_child,
-                pause,
-                cancel,
-                progress_tx,
-                state,
-                depth - 1,
-            )?;
+            worker_download_dir(t, &remote_child, &local_child, depth - 1)?;
         } else {
-            worker_download_file(
-                handle,
-                &remote_child,
-                &local_child,
-                pause,
-                cancel,
-                progress_tx,
-                state,
-            )?;
+            worker_download_file(t, &remote_child, &local_child)?;
         }
     }
     Ok(())
@@ -325,14 +324,11 @@ fn remote_sibling(remote: &Path, tag: &str) -> std::path::PathBuf {
 /// fails. A symlink at `remote` is written through, as before, rather than
 /// replaced by a file.
 pub(super) fn worker_upload_file(
-    handle: &SftpHandle,
+    t: &mut Transfer<'_, UploadProgress>,
     local: &Path,
     remote: &Path,
-    pause: &Arc<AtomicBool>,
-    cancel: &Arc<AtomicBool>,
-    progress_tx: &std_mpsc::Sender<UploadProgress>,
-    state: &mut UlState,
 ) -> VfsResult<()> {
+    let Transfer { handle, .. } = *t;
     if let Some(parent) = remote.parent() {
         if parent.as_os_str() != "" && parent.as_os_str() != "/" {
             let p = parent.to_path_buf();
@@ -348,17 +344,7 @@ pub(super) fn worker_upload_file(
         Some(meta) => matches!(meta.file_type, VfsFileType::File),
     };
     if !replaces {
-        return upload_to(
-            handle,
-            local,
-            remote,
-            false,
-            None,
-            pause,
-            cancel,
-            progress_tx,
-            state,
-        );
+        return upload_to(t, local, remote, false, None);
     }
 
     let part = remote_sibling(remote, "termide-part");
@@ -382,17 +368,7 @@ pub(super) fn worker_upload_file(
         .as_ref()
         .and_then(|m| m.permissions)
         .map(|m| m & 0o7777);
-    if let Err(e) = upload_to(
-        handle,
-        local,
-        &part,
-        true,
-        mode.map(|m| m & 0o777),
-        pause,
-        cancel,
-        progress_tx,
-        state,
-    ) {
+    if let Err(e) = upload_to(t, local, &part, true, mode.map(|m| m & 0o777)) {
         let _ = remove(&part);
         return Err(e);
     }
@@ -478,21 +454,20 @@ fn restore_mode(handle: &SftpHandle, path: &Path, mode: u32) -> VfsResult<()> {
 
 /// Write `local` into `remote`, a fresh file when `exclusive`; a file
 /// created gets `mode` (less the server's umask).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the transfer's handle, paths and progress are passed as they are"
-)]
 fn upload_to(
-    handle: &SftpHandle,
+    t: &mut Transfer<'_, UploadProgress>,
     local: &Path,
     remote: &Path,
     exclusive: bool,
     mode: Option<u32>,
-    pause: &Arc<AtomicBool>,
-    cancel: &Arc<AtomicBool>,
-    progress_tx: &std_mpsc::Sender<UploadProgress>,
-    state: &mut UlState,
 ) -> VfsResult<()> {
+    let Transfer {
+        handle,
+        pause,
+        cancel,
+        progress_tx,
+        ..
+    } = *t;
     let file_total = std::fs::metadata(local).map(|m| m.len()).unwrap_or(0);
     let mut src = std::fs::File::open(local).map_err(VfsError::Io)?;
 
@@ -512,11 +487,11 @@ fn upload_to(
     let current_name = local.file_name().map(|s| s.to_string_lossy().into_owned());
 
     let _ = progress_tx.send(UploadProgress {
-        bytes_uploaded: state.bytes_done,
-        total_bytes: state.total_bytes,
+        bytes_uploaded: t.bytes_done,
+        total_bytes: t.total_bytes,
         current_file: current_name.clone(),
-        files_uploaded: state.files_done,
-        total_files: state.total_files,
+        files_uploaded: t.files_done,
+        total_files: t.total_files,
         current_file_bytes: 0,
         current_file_total: file_total,
     });
@@ -540,13 +515,13 @@ fn upload_to(
             reply,
         })?;
         current_bytes += n as u64;
-        state.bytes_done += n as u64;
+        t.bytes_done += n as u64;
         let _ = progress_tx.send(UploadProgress {
-            bytes_uploaded: state.bytes_done,
-            total_bytes: state.total_bytes,
+            bytes_uploaded: t.bytes_done,
+            total_bytes: t.total_bytes,
             current_file: current_name.clone(),
-            files_uploaded: state.files_done,
-            total_files: state.total_files,
+            files_uploaded: t.files_done,
+            total_files: t.total_files,
             current_file_bytes: current_bytes,
             current_file_total: file_total,
         });
@@ -555,19 +530,16 @@ fn upload_to(
     if cancelled {
         return Err(VfsError::Cancelled);
     }
-    state.files_done += 1;
+    t.files_done += 1;
     Ok(())
 }
 
 pub(super) fn worker_upload_dir(
-    handle: &SftpHandle,
+    t: &mut Transfer<'_, UploadProgress>,
     local: &Path,
     remote: &Path,
-    pause: &Arc<AtomicBool>,
-    cancel: &Arc<AtomicBool>,
-    progress_tx: &std_mpsc::Sender<UploadProgress>,
-    state: &mut UlState,
 ) -> VfsResult<()> {
+    let Transfer { handle, cancel, .. } = *t;
     let p = remote.to_path_buf();
     handle.dispatch(move |reply| SftpCommand::MkdirRecursive { path: p, reply })?;
     for entry in std::fs::read_dir(local).map_err(VfsError::Io)? {
@@ -580,25 +552,9 @@ pub(super) fn worker_upload_dir(
         let remote_child = remote.join(&name);
         let ft = entry.file_type().map_err(VfsError::Io)?;
         if ft.is_dir() {
-            worker_upload_dir(
-                handle,
-                &local_child,
-                &remote_child,
-                pause,
-                cancel,
-                progress_tx,
-                state,
-            )?;
+            worker_upload_dir(t, &local_child, &remote_child)?;
         } else if ft.is_file() {
-            worker_upload_file(
-                handle,
-                &local_child,
-                &remote_child,
-                pause,
-                cancel,
-                progress_tx,
-                state,
-            )?;
+            worker_upload_file(t, &local_child, &remote_child)?;
         }
     }
     Ok(())
@@ -682,18 +638,9 @@ mod tests {
         let (tx, _rx) = std_mpsc::channel();
         let no = Arc::new(AtomicBool::new(false));
         worker_upload_file(
-            handle,
+            &mut Transfer::new(handle, &no, &no, &tx, 1, 0),
             local,
             remote,
-            &no,
-            &no,
-            &tx,
-            &mut UlState {
-                total_files: 1,
-                total_bytes: 0,
-                files_done: 0,
-                bytes_done: 0,
-            },
         )
     }
 
@@ -767,15 +714,10 @@ mod tests {
         let (tx, rx) = std_mpsc::channel();
         let pause = Arc::new(AtomicBool::new(true));
         let cancel = Arc::new(AtomicBool::new(false));
-        let mut state = UlState {
-            total_files: 1,
-            total_bytes: 3,
-            files_done: 0,
-            bytes_done: 0,
-        };
         std::thread::scope(|s| {
             let upload = s.spawn(|| {
-                worker_upload_file(&handle, &local, &remote, &pause, &cancel, &tx, &mut state)
+                let mut transfer = Transfer::new(&handle, &pause, &cancel, &tx, 1, 3);
+                worker_upload_file(&mut transfer, &local, &remote)
             });
             // The first progress comes once the part is open, before any data.
             rx.recv().unwrap();
@@ -810,13 +752,8 @@ mod tests {
         let (tx, _rx) = std_mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(true));
         let pause = Arc::new(AtomicBool::new(false));
-        let mut state = UlState {
-            total_files: 1,
-            total_bytes: 3,
-            files_done: 0,
-            bytes_done: 0,
-        };
-        let result = worker_upload_file(&handle, &local, &remote, &pause, &cancel, &tx, &mut state);
+        let mut transfer = Transfer::new(&handle, &pause, &cancel, &tx, 1, 3);
+        let result = worker_upload_file(&mut transfer, &local, &remote);
         assert!(matches!(result, Err(VfsError::Cancelled)), "{result:?}");
         assert_eq!(std::fs::read(&remote).unwrap(), b"old");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);

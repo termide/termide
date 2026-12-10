@@ -260,11 +260,13 @@ impl App {
                 let op_id = self.state.next_synthetic_operation_id();
                 self.state.track_operation(
                     op_id,
-                    termide_state::OperationType::CommandBackground,
-                    command_label(&command),
-                    String::new(),
-                    0,
-                    0,
+                    crate::state::TrackedOperation {
+                        op_type: termide_state::OperationType::CommandBackground,
+                        source: command_label(&command),
+                        dest: String::new(),
+                        total_files: 0,
+                        total_bytes: 0,
+                    },
                 );
                 // Track completion in a background thread, polled
                 // from the main loop.
@@ -324,11 +326,13 @@ impl App {
                 let op_id = self.state.next_synthetic_operation_id();
                 self.state.track_operation(
                     op_id,
-                    termide_state::OperationType::CommandReport,
-                    command_label(command),
-                    String::new(),
-                    0,
-                    0,
+                    crate::state::TrackedOperation {
+                        op_type: termide_state::OperationType::CommandReport,
+                        source: command_label(command),
+                        dest: String::new(),
+                        total_files: 0,
+                        total_bytes: 0,
+                    },
                 );
 
                 self.state

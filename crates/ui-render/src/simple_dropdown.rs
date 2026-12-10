@@ -2,6 +2,7 @@
 
 use ratatui::{
     buffer::Buffer,
+    layout::Rect,
     style::{Modifier, Style},
 };
 use unicode_width::UnicodeWidthStr;
@@ -16,32 +17,31 @@ const DIR_COLLAPSED: &str = if cfg!(windows) { "►" } else { "▶" };
 
 /// Render a bordered dropdown list overlay directly into the buffer.
 ///
-/// The dropdown draws a box at `(x, y)` and lists `rows` from `scroll` on, the row
+/// The dropdown draws a box at `bounds`' corner and lists `rows` from `scroll` on, the row
 /// at `cursor` in selection colors and the repository `selected` (an index into
 /// the repositories, not the rows) in cursor color. A directory row is drawn dim,
 /// with the arrow that says whether it is open, and the tree lines before every
 /// row are dim too: the shape of the tree, not things to choose.
 ///
-/// Width auto-fits to the widest row as drawn, clamped to `max_width`. Height is
-/// clamped to `max_height` rows. Returns the scroll actually used — `scroll`, moved
+/// Width auto-fits to the widest row as drawn, clamped to `bounds.width`. Height
+/// is clamped to `bounds.height` rows of the list, borders aside. Returns the scroll actually used — `scroll`, moved
 /// only as far as it takes to keep the cursor in a window the buffer may have made
 /// smaller — for the caller to keep for the next frame and its mouse hit-tests.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
-)]
 pub fn render_simple_dropdown(
     rows: &[RepoRow],
     selected: usize,
     cursor: usize,
     scroll: usize,
-    x: u16,
-    y: u16,
-    max_width: u16,
-    max_height: u16,
+    bounds: Rect,
     buf: &mut Buffer,
     theme: &ThemeColors,
 ) -> usize {
+    let Rect {
+        x,
+        y,
+        width: max_width,
+        height: max_height,
+    } = bounds;
     if rows.is_empty() {
         return 0;
     }
@@ -277,7 +277,15 @@ mod overflow_tests {
             .collect();
         let mut buf = Buffer::empty(Rect::new(0, 0, 57, 15));
         // max_height larger than the buffer, anchored near the bottom-right.
-        render_simple_dropdown(&rows, 29, 29, 0, 50, 13, 80, 25, &mut buf, &colors);
+        render_simple_dropdown(
+            &rows,
+            29,
+            29,
+            0,
+            Rect::new(50, 13, 80, 25),
+            &mut buf,
+            &colors,
+        );
     }
 
     // A directory is drawn dim with its arrow, under the lines of the tree, and it
@@ -291,7 +299,7 @@ mod overflow_tests {
             RepoRow::repo("dcb", 1, 1).at("sigma/dcb"),
         ];
         let mut buf = Buffer::empty(Rect::new(0, 0, 24, 8));
-        render_simple_dropdown(&rows, 1, 2, 0, 0, 0, 24, 6, &mut buf, &colors);
+        render_simple_dropdown(&rows, 1, 2, 0, Rect::new(0, 0, 24, 6), &mut buf, &colors);
 
         let width = (dropdown_rows_width(&rows) + 4) as u16;
         let row = |y: u16| -> String {

@@ -76,7 +76,7 @@ fn render_filter_field(
 /// vertical scroll offset.
 #[expect(
     clippy::too_many_arguments,
-    reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
+    reason = "the placement (anchor, width, span, y, height) and the list (rows, filter, cursor, selection, scroll) are each taken from different fields of the repository and branch selectors at its two call sites"
 )]
 fn render_filtered_dropdown(
     buf: &mut Buffer,
@@ -510,10 +510,12 @@ impl GitStatusPanel {
                     selected_idx,
                     self.dropdown_cursor,
                     self.dropdown_scroll,
-                    dropdown_x,
-                    dropdown_y,
-                    dropdown_width,
-                    max_dropdown_height as u16,
+                    Rect::new(
+                        dropdown_x,
+                        dropdown_y,
+                        dropdown_width,
+                        max_dropdown_height as u16,
+                    ),
                     buf,
                     &theme,
                 );
@@ -576,10 +578,12 @@ impl GitStatusPanel {
                     current_branch_idx,
                     self.dropdown_cursor,
                     self.dropdown_scroll,
-                    dropdown_x,
-                    dropdown_y,
-                    dropdown_width,
-                    max_dropdown_height as u16,
+                    Rect::new(
+                        dropdown_x,
+                        dropdown_y,
+                        dropdown_width,
+                        max_dropdown_height as u16,
+                    ),
                     buf,
                     &theme,
                 );
@@ -670,7 +674,7 @@ impl GitStatusPanel {
     /// Render a tree node line (directory or file) in tree view mode
     #[expect(
         clippy::too_many_arguments,
-        reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
+        reason = "&self, one row's (x, y, width) as the other row renderers here take it, which file tree and row, and the selection and focus"
     )]
     pub(crate) fn render_tree_node_line(
         &self,

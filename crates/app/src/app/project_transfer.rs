@@ -227,15 +227,17 @@ impl App {
         let started = self.start_tracked_operation(
             request,
             Arc::new(termide_vfs::VfsManager::new()),
-            if copy {
-                OperationType::Copy
-            } else {
-                OperationType::Move
+            crate::state::TrackedOperation {
+                op_type: if copy {
+                    OperationType::Copy
+                } else {
+                    OperationType::Move
+                },
+                source: root.display().to_string(),
+                dest: target.display().to_string(),
+                total_files: 1,
+                total_bytes: 0,
             },
-            root.display().to_string(),
-            target.display().to_string(),
-            1,
-            0,
         );
         match started {
             Ok(op_id) => self.project_transfers.push(ProjectTransfer {

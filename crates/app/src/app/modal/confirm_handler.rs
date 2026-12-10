@@ -95,11 +95,13 @@ impl App {
         match self.start_tracked_operation(
             request,
             vfs_manager,
-            op_type,
-            source_display,
-            String::new(),
-            paths_count,
-            0,
+            crate::state::TrackedOperation {
+                op_type,
+                source: source_display,
+                dest: String::new(),
+                total_files: paths_count,
+                total_bytes: 0,
+            },
         ) {
             Ok(_operation_id) => {}
             Err(e) => {

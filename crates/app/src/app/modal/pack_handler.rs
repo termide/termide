@@ -84,11 +84,13 @@ impl App {
         if let Err(e) = self.start_tracked_operation(
             request,
             Arc::new(termide_vfs::VfsManager::new()),
-            OperationType::Pack,
-            source_display,
-            archive.display().to_string(),
-            0,
-            0,
+            crate::state::TrackedOperation {
+                op_type: OperationType::Pack,
+                source: source_display,
+                dest: archive.display().to_string(),
+                total_files: 0,
+                total_bytes: 0,
+            },
         ) {
             log::error!("Failed to start pack operation: {e}");
             self.show_error_modal(e.to_string());

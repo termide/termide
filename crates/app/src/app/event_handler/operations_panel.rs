@@ -12,32 +12,17 @@ impl App {
 
     /// Start a tracked operation with auto-opening of Operations panel.
     /// This wraps start_operation_now and adds tracking + panel opening.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the operation's parameters are passed as the caller has them"
-    )]
     pub fn start_tracked_operation(
         &mut self,
         request: termide_file_ops::OperationRequest,
         vfs_manager: std::sync::Arc<termide_vfs::VfsManager>,
-        op_type: crate::state::OperationType,
-        source: String,
-        dest: String,
-        total_files: usize,
-        total_bytes: u64,
+        tracked: crate::state::TrackedOperation,
     ) -> anyhow::Result<termide_file_ops::OperationId> {
         // Start the operation
         let operation_id = self.state.start_operation_now(request, vfs_manager)?;
 
         // Track the operation
-        self.state.track_operation(
-            operation_id,
-            op_type,
-            source,
-            dest,
-            total_files,
-            total_bytes,
-        );
+        self.state.track_operation(operation_id, tracked);
 
         // Open the operations panel with focus on the new operation
         let _ = self.open_operations_panel_with_focus(operation_id);
