@@ -90,17 +90,21 @@ pub(crate) fn keyword_line_segments(
             }
         }
 
-        let c = rest.chars().next().unwrap();
+        let c = rest.chars().next().expect("i is inside the line");
 
         // String literal (double or single quote), with `\` escapes.
         if c == '"' || c == '\'' {
             let quote = c;
             let mut j = i + c.len_utf8();
             while j < line.len() {
-                let ch = line[j..].chars().next().unwrap();
+                let ch = line[j..].chars().next().expect("j is inside the line");
                 j += ch.len_utf8();
                 if ch == '\\' && j < line.len() {
-                    j += line[j..].chars().next().unwrap().len_utf8();
+                    j += line[j..]
+                        .chars()
+                        .next()
+                        .expect("j is inside the line")
+                        .len_utf8();
                 } else if ch == quote {
                     break;
                 }
@@ -114,7 +118,7 @@ pub(crate) fn keyword_line_segments(
         if c.is_ascii_digit() {
             let mut j = i;
             while j < line.len() {
-                let ch = line[j..].chars().next().unwrap();
+                let ch = line[j..].chars().next().expect("j is inside the line");
                 if ch.is_alphanumeric() || ch == '.' || ch == '_' {
                     j += ch.len_utf8();
                 } else {
@@ -130,7 +134,7 @@ pub(crate) fn keyword_line_segments(
         if is_ident_start(c) {
             let mut j = i;
             while j < line.len() {
-                let ch = line[j..].chars().next().unwrap();
+                let ch = line[j..].chars().next().expect("j is inside the line");
                 if is_ident_continue(ch) {
                     j += ch.len_utf8();
                 } else {
@@ -166,7 +170,7 @@ pub(crate) fn keyword_line_segments(
             };
             let mut j = i;
             while j < line.len() {
-                let ch = line[j..].chars().next().unwrap();
+                let ch = line[j..].chars().next().expect("j is inside the line");
                 // Stop so the next iteration can re-detect comments/strings:
                 // a comment lead-in that begins mid-run is not an operator.
                 if ch.is_ascii_punctuation()
@@ -188,7 +192,7 @@ pub(crate) fn keyword_line_segments(
         // Whitespace / other: emit a default run up to the next interesting char.
         let mut j = i;
         while j < line.len() {
-            let ch = line[j..].chars().next().unwrap();
+            let ch = line[j..].chars().next().expect("j is inside the line");
             if ch.is_ascii_punctuation() || is_ident_start(ch) || ch.is_ascii_digit() {
                 break;
             }

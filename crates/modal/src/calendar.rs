@@ -52,7 +52,8 @@ impl CalendarModal {
     /// Create a new calendar modal showing the current month.
     pub fn new() -> Self {
         let today = Local::now().date_naive();
-        let first = NaiveDate::from_ymd_opt(today.year(), today.month(), 1).unwrap();
+        let first = NaiveDate::from_ymd_opt(today.year(), today.month(), 1)
+            .expect("today's month has a first day");
         let offset = first.weekday().num_days_from_monday() as usize;
         Self {
             year: today.year(),
@@ -72,7 +73,8 @@ impl CalendarModal {
 
     /// First day of the displayed month.
     fn first_of_month(&self) -> NaiveDate {
-        NaiveDate::from_ymd_opt(self.year, self.month, 1).unwrap()
+        NaiveDate::from_ymd_opt(self.year, self.month, 1)
+            .expect("paging a month per key stays far inside chrono's years")
     }
 
     /// Number of days in the displayed month.
@@ -83,7 +85,7 @@ impl CalendarModal {
         } else {
             NaiveDate::from_ymd_opt(self.year, self.month + 1, 1)
         }
-        .unwrap()
+        .expect("paging a month per key stays far inside chrono's years")
         .signed_duration_since(first)
         .num_days() as u32
     }

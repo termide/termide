@@ -396,7 +396,7 @@ fn is_valid_hotkey(s: &str) -> bool {
         return false;
     }
     let modifiers = &parts[..parts.len() - 1];
-    let key = parts.last().unwrap();
+    let key = parts.last().expect("split yields at least one part");
 
     const VALID_MODS: &[&str] = &["Ctrl", "Alt", "Shift"];
     const VALID_KEYS: &[&str] = &[

@@ -107,7 +107,7 @@ impl GraphLayout {
                     cells[i] = ' ';
                 }
             }
-            let hi = *incoming.iter().max().unwrap();
+            let hi = *incoming.iter().max().expect("more than one incoming lane");
             // horizontal run: cross unrelated active lanes with `┼`, fill gaps `─`
             for cell in &mut cells[commit_col..=hi] {
                 *cell = if *cell == '│' { '┼' } else { '─' };
@@ -178,8 +178,16 @@ impl GraphLayout {
                     cells[i] = ' ';
                 }
             }
-            let lo = *branched.iter().min().unwrap().min(&commit_col);
-            let hi = *branched.iter().max().unwrap().max(&commit_col);
+            let lo = *branched
+                .iter()
+                .min()
+                .expect("a merge branches out")
+                .min(&commit_col);
+            let hi = *branched
+                .iter()
+                .max()
+                .expect("a merge branches out")
+                .max(&commit_col);
             for cell in &mut cells[lo..=hi] {
                 *cell = if *cell == '│' { '┼' } else { '─' };
             }

@@ -479,7 +479,10 @@ impl SystemMonitor {
                 );
                 (device, fs_type)
             } else {
-                let entry = guard.0.as_ref().unwrap();
+                let entry = guard
+                    .0
+                    .as_ref()
+                    .expect("a cache that needs no refresh has an entry");
                 (entry.device.clone(), entry.fs_type.clone())
             }
         };

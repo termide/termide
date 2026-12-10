@@ -192,7 +192,7 @@ fn parse_signature(key: &str, signature: &str) -> Vec<Param> {
 
 fn doc_attrs(out: &mut String, docs: &[String]) {
     for line in docs {
-        writeln!(out, "        #[doc = {line:?}]").unwrap();
+        writeln!(out, "        #[doc = {line:?}]").expect("writing to a String cannot fail");
     }
 }
 
@@ -219,7 +219,7 @@ fn trait_macro(methods: &[Method]) -> String {
                 arguments(params)
             ),
         }
-        .unwrap();
+        .expect("writing to a String cannot fail");
     }
     out.push_str("    };\n}\n");
     out
@@ -257,7 +257,7 @@ fn impl_macro(methods: &[Method]) -> String {
                 )
             }
         }
-        .unwrap();
+        .expect("writing to a String cannot fail");
     }
     out.push_str("    };\n}\n");
     out

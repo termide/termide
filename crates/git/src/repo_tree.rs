@@ -337,7 +337,7 @@ impl Node {
                     Some(at) => &mut self.dirs[at].1,
                     None => {
                         self.dirs.push((dir.clone(), Node::default()));
-                        &mut self.dirs.last_mut().unwrap().1
+                        &mut self.dirs.last_mut().expect("just pushed").1
                     }
                 };
                 slot.insert(&dirs[1..], repo);
@@ -351,11 +351,10 @@ impl Node {
     /// the common shape of a host's checkout. Its heading would name twice over
     /// what the row below it says.
     fn single_namesake(&self, name: &str) -> Option<usize> {
-        (self.dirs.is_empty()
-            && self.repos.len() == 1
-            && self.repos[0].label == name
-            && self.repos[0].repo.is_some())
-        .then(|| self.repos[0].repo.unwrap())
+        match self.repos.as_slice() {
+            [only] if self.dirs.is_empty() && only.label == name => only.repo,
+            _ => None,
+        }
     }
 
     /// Write the subtree, directories before the repositories beside them: the
