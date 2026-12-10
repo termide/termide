@@ -164,7 +164,12 @@ impl App {
     /// Returns `true` if the action was handled, `false` to pass to panel.
     pub(super) fn handle_global_hotkey(&mut self, key: &KeyEvent) -> Result<bool> {
         self.ensure_hotkey_table();
-        let table = self.state.cache.hotkey_table.as_ref().unwrap();
+        let table = self
+            .state
+            .cache
+            .hotkey_table
+            .as_ref()
+            .expect("ensure_hotkey_table fills it");
 
         // Menu
         if table.matches("menu", key) {
@@ -369,8 +374,10 @@ impl App {
 
         // Command hotkeys (already in cached table as run_command:* entries)
         let matched = table.find_match("run_command:", key);
-        if let Some(action) = matched {
-            let key = action.strip_prefix("run_command:").unwrap();
+        if let Some(key) = matched
+            .as_deref()
+            .and_then(|action| action.strip_prefix("run_command:"))
+        {
             self.run_command_by_menu_key(key)?;
             return Ok(true);
         }

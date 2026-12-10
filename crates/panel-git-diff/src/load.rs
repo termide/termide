@@ -11,7 +11,7 @@ use termide_git::{self as git};
 use crate::{DiffHunk, DiffLine, FileDiff, FileStatus, GitDiffPanel, LineKind};
 
 static HUNK_HEADER_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@").unwrap());
+    LazyLock::new(|| Regex::new(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@").expect("valid regex"));
 
 /// Snapshot produced by the background refresh worker.
 ///

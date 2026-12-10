@@ -24,7 +24,7 @@ fn json_value(v: Option<&DbValue>) -> String {
         Some(DbValue::Int(i)) => i.to_string(),
         Some(DbValue::Float(f)) => f.to_string(),
         Some(DbValue::Text(s)) => json_string(s),
-        Some(DbValue::Bytes(_)) => json_string(&v.unwrap().display()),
+        Some(bytes @ DbValue::Bytes(_)) => json_string(&bytes.display()),
     }
 }
 
@@ -73,7 +73,7 @@ fn sql_literal(v: Option<&DbValue>) -> String {
         Some(DbValue::Int(i)) => i.to_string(),
         Some(DbValue::Float(f)) => f.to_string(),
         Some(DbValue::Text(s)) => format!("'{}'", s.replace('\'', "''")),
-        Some(DbValue::Bytes(_)) => format!("'{}'", v.unwrap().display().replace('\'', "''")),
+        Some(bytes @ DbValue::Bytes(_)) => format!("'{}'", bytes.display().replace('\'', "''")),
     }
 }
 

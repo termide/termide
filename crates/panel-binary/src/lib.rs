@@ -540,7 +540,11 @@ impl Panel for BinaryPanel {
                 self.close_find();
                 return vec![PanelEvent::NeedsRedraw];
             }
-            let action = self.find_bar.as_mut().unwrap().handle_key(key);
+            let action = self
+                .find_bar
+                .as_mut()
+                .expect("checked open above")
+                .handle_key(key);
             return match action {
                 Some(a) => self.handle_find_action(a),
                 None => vec![PanelEvent::NeedsRedraw],
