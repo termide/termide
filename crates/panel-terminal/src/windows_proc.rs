@@ -108,14 +108,19 @@ impl Drop for ProcessHandle {
 unsafe fn read_remote<T>(process: HANDLE, address: *const c_void) -> Option<T> {
     let mut value = std::mem::MaybeUninit::<T>::uninit();
     let mut read = 0usize;
-    let ok = ReadProcessMemory(
-        process,
-        address,
-        value.as_mut_ptr().cast(),
-        std::mem::size_of::<T>(),
-        &mut read,
-    );
-    (ok != 0 && read == std::mem::size_of::<T>()).then(|| value.assume_init())
+    // SAFETY: `value` has room for one `T`, which is what is asked for.
+    let ok = unsafe {
+        ReadProcessMemory(
+            process,
+            address,
+            value.as_mut_ptr().cast(),
+            std::mem::size_of::<T>(),
+            &mut read,
+        )
+    };
+    // SAFETY: all of `T` was written, and the caller vouches that any bit
+    // pattern is a valid `T`.
+    (ok != 0 && read == std::mem::size_of::<T>()).then(|| unsafe { value.assume_init() })
 }
 
 /// Working directory of the shell started as `pid`.

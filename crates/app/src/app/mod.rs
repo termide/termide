@@ -146,6 +146,10 @@ pub struct App {
     restore_projects: Option<bool>,
     /// Terminal capabilities this process was started with. Kept so that a
     /// reattach can re-enter exactly the modes startup entered.
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "only a Unix detached instance is reattached")
+    )]
     keyboard_caps: termide_keyboard::KeyboardCaps,
     /// Focus signature (group index, active panel name) from the previous
     /// input, used to detect when focus moves to a git panel so it can be

@@ -15,13 +15,13 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 dirs.workspace = true
-log.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 crossterm.workspace = true
 termide-core.workspace = true
 portable-pty.workspace = true
 libc.workspace = true
+log.workspace = true
 nix = { workspace = true, features = ["signal", "process"] }
 
 [dev-dependencies]

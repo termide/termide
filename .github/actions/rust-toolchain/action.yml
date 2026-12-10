@@ -1,0 +1,44 @@
+name: Rust toolchain from rust-toolchain.toml
+description: >-
+  Installs the toolchain rust-toolchain.toml pins, with its components, so
+  the workflows name no version of their own: a bump touches that file only.
+  Needs the repository checked out.
+
+inputs:
+  targets:
+    description: Comma-separated targets to add beside the host's
+    required: false
+    default: ''
+  components:
+    description: Comma-separated components to add beside the file's
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Read rust-toolchain.toml
+      id: pin
+      shell: bash
+      env:
+        EXTRA_COMPONENTS: ${{ inputs.components }}
+      run: |
+        file="$GITHUB_WORKSPACE/rust-toolchain.toml"
+        channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$file")
+        if [ -z "$channel" ]; then
+          echo "::error file=rust-toolchain.toml::no channel = \"...\" line"
+          exit 1
+        fi
+        components=$(sed -n 's/^components = \[\(.*\)\]$/\1/p' "$file" | tr -d '" ')
+        components="${components}${components:+${EXTRA_COMPONENTS:+,}}${EXTRA_COMPONENTS}"
+        echo "channel=$channel" >> "$GITHUB_OUTPUT"
+        echo "components=$components" >> "$GITHUB_OUTPUT"
+
+    # dtolnay/rust-toolchain's version branches (@1.100.0) are its master
+    # with the version filled in; master takes the version as an input.
+    - name: Install Rust ${{ steps.pin.outputs.channel }}
+      uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: ${{ steps.pin.outputs.channel }}
+        targets: ${{ inputs.targets }}
+        components: ${{ steps.pin.outputs.components }}

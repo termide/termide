@@ -104,6 +104,7 @@ pub fn install_handlers() -> std::io::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn record(signal: i32) {
     let value = usize::try_from(signal).unwrap_or(usize::MAX);
     slot().store(value, Ordering::SeqCst);

@@ -127,6 +127,10 @@ struct Entry {
     root: PathBuf,
     /// The path from the root, `/`-separated as git names it.
     name: String,
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "read for the executable bit, which only Unix has")
+    )]
     file: PathBuf,
 }
 

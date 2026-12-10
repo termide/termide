@@ -121,11 +121,12 @@ fn find_shells() -> Vec<ShellInfo> {
                     Ok(s) => s,
                     Err(e) => {
                         let bytes = e.into_bytes();
-                        // Try UTF-16LE decoding; truncate trailing odd byte if present
-                        let len = bytes.len() & !1;
-                        let u16s: Vec<u16> = bytes[..len]
-                            .chunks_exact(2)
-                            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                        // Try UTF-16LE decoding; a trailing odd byte is dropped
+                        let u16s: Vec<u16> = bytes
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|&pair| u16::from_le_bytes(pair))
                             .collect();
                         String::from_utf16(&u16s).unwrap_or_default()
                     }

@@ -19,6 +19,7 @@ pub(in crate::app) enum Lookup {
     /// directory or is not installed.
     Ready(Option<DirenvEnv>),
     /// direnv is running for the directory; ask again later.
+    #[cfg_attr(not(unix), expect(dead_code, reason = "direnv is only run on Unix"))]
     Pending,
 }
 

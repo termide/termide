@@ -33,7 +33,6 @@ termide-app-core.workspace = true
 # Core workspace crates
 termide-core.workspace = true
 termide-debug.workspace = true
-termide-detach.workspace = true
 termide-clipboard.workspace = true
 termide-keyboard.workspace = true
 termide-state.workspace = true
@@ -89,6 +88,10 @@ termide-panel-operations.workspace = true
 termide-panel-outline.workspace = true
 termide-panel-db.workspace = true
 termide-walk.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+termide-detach.workspace = true
+
 [dev-dependencies]
 termide-agent-core = { workspace = true, features = ["test-support"] }
 termide-test-support.workspace = true

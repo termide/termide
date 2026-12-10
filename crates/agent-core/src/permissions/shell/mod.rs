@@ -26,7 +26,9 @@ pub(super) use parse::{parse_in, split_shell};
 pub(super) use places::{home, names_a_place_outside, reaches_beyond, reads_outside};
 pub(super) use words::globbing_words;
 #[cfg(test)]
-pub(super) use words::{shell_words, MAX_GLOB_MATCHES};
+pub(super) use words::shell_words;
+#[cfg(all(test, unix))]
+pub(super) use words::MAX_GLOB_MATCHES;
 
 /// One part of a command line as the rules see it.
 #[derive(Debug, Clone, PartialEq, Eq)]

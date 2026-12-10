@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # The Rust toolchain the project builds with, pinned in rust-toolchain.toml
-# and repeated in the workflows and the tools' Docker images.
+# (which the workflows read through .github/actions/rust-toolchain) and
+# repeated in the tools' Docker images.
 #
 #     tools/release/rust-toolchain.sh            # the pin against the latest
 #                                                # stable; exits 1 when behind
@@ -54,8 +55,6 @@ bump() {
     [ "$new" != "$old" ] || { printf 'rust-toolchain: already %s\n' "$new" >&2; exit 1; }
     escaped="$(printf '%s' "$old" | sed 's/\./\\./g')"
     perl -pi -e "s/^channel = \"$escaped\"/channel = \"$new\"/" rust-toolchain.toml
-    git grep -l "dtolnay/rust-toolchain@$old" -- .github/workflows \
-        | xargs perl -pi -e "s/dtolnay\/rust-toolchain\@$escaped\b/dtolnay\/rust-toolchain\@$new/g"
     perl -pi -e "s/rust:$escaped-/rust:$new-/" tools/screenshots/Dockerfile
     perl -pi -e "s/\b$escaped\b/$new/g" tools/bench/build.sh
     printf 'rust-toolchain: %s -> %s\n' "$old" "$new"

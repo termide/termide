@@ -267,7 +267,6 @@ termide-agent-core.workspace = true
 termide-app.workspace = true
 termide-config.workspace = true
 termide-core.workspace = true
-termide-detach.workspace = true
 termide-git.workspace = true
 termide-highlight.workspace = true
 termide-i18n.workspace = true
@@ -289,6 +288,7 @@ tempfile.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 nix = { workspace = true, features = ["signal", "process"] }
+termide-detach.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_System_SystemInformation"] }

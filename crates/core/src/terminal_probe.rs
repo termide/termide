@@ -9,7 +9,8 @@
 //! and answers last: its reply ends the wait, and a shared deadline bounds it
 //! for one that stays silent.
 
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
+#[cfg(unix)]
 use std::time::Duration;
 
 use crate::terminal_modes::variation_selector_width_override;
@@ -17,6 +18,7 @@ use crate::terminal_modes::variation_selector_width_override;
 /// How long to wait for a silent terminal. A terminal that answers ends the
 /// wait with its reply to `CSI c`, in milliseconds even over SSH, so this
 /// only bounds the one that never does; it leaves room for a slow link.
+#[cfg(unix)]
 const PROBE_DEADLINE: Duration = Duration::from_millis(1000);
 
 /// What the host terminal answered.
@@ -50,6 +52,7 @@ pub fn probe_terminal(ask_keyboard: bool) -> TerminalProbe {
 
 #[cfg(unix)]
 fn ask(ask_keyboard: bool, ask_width: bool) -> TerminalProbe {
+    use std::io::Write;
     use std::os::fd::AsRawFd;
 
     // The replies come as input, which only raw mode hands over unechoed and
@@ -131,7 +134,9 @@ fn ask(ask_keyboard: bool, ask_width: bool) -> TerminalProbe {
     }
 }
 
-/// The replies found in what the terminal sent back.
+/// The replies found in what the terminal sent back. Only the Unix probe
+/// reads them; the tests run everywhere.
+#[cfg(any(unix, test))]
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Replies {
     /// The column of each cursor position report (`CSI row ; col R`), in
@@ -145,6 +150,7 @@ struct Replies {
 
 /// Read the control sequences out of `bytes`, skipping anything else — a key
 /// typed during startup, a reply cut off by the deadline.
+#[cfg(any(unix, test))]
 fn parse_replies(bytes: &[u8]) -> Replies {
     let mut replies = Replies::default();
     let mut rest = bytes;

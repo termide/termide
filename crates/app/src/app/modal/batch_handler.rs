@@ -754,13 +754,12 @@ impl App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
     /// A name that is not UTF-8 is refused for a server rather than sent
     /// lossily, where two such names would become one "?"-like name.
-    #[cfg(unix)]
     #[test]
     fn a_name_that_is_not_utf8_is_spotted() {
         use std::os::unix::ffi::OsStrExt;

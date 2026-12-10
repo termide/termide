@@ -32,6 +32,7 @@ const SETTLE_QUIET: Duration = Duration::from_millis(50);
 /// The longest wait for a prompt before input is sent.
 const SETTLE_MAX: Duration = Duration::from_secs(1);
 /// How long the shell has to exit after `SIGHUP` before it is killed.
+#[cfg(unix)]
 const HANGUP_GRACE: Duration = Duration::from_secs(2);
 
 /// The shells a session runs in, each told to mark where a command starts
@@ -326,6 +327,10 @@ pub struct AgentShell {
     kind: SessionShell,
     input: InputSender,
     tap: Arc<OutputTap>,
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "only the Unix terminate() waits for the shell")
+    )]
     child: SharedChild,
     pid: Option<u32>,
     /// One command or input at a time: a caller waits here for the one
@@ -894,6 +899,7 @@ impl AgentShell {
     }
 
     /// Whether the shell has exited, reaping it if so.
+    #[cfg(unix)]
     fn has_exited(&self) -> bool {
         lock(&self.child)
             .try_wait()
@@ -910,6 +916,13 @@ fn ended_after(tap: &OutputTap, sent: u64) -> Option<Option<i32>> {
         _ => None,
     })
 }
+
+#[cfg(test)]
+const _: fn() = || {
+    fn send<T: Send>() {}
+    send::<Terminal>();
+    send::<AgentShell>();
+};
 
 #[cfg(test)]
 mod tests {
@@ -1338,10 +1351,3 @@ mod shell_tests {
         assert!(shell.has_exited());
     }
 }
-
-#[cfg(test)]
-const _: fn() = || {
-    fn send<T: Send>() {}
-    send::<Terminal>();
-    send::<AgentShell>();
-};
