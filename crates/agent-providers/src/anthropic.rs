@@ -17,7 +17,8 @@ use termide_agent_core::{
 };
 
 use crate::http::{
-    error_text, read_sse, transport_builders, Auth, Line, StreamAccumulator, Transport,
+    error_text, parse_model_list, read_sse, transport_builders, Auth, Line, StreamAccumulator,
+    Transport,
 };
 use crate::openai::{learn_refusals, refusals_of, Refusals};
 use crate::retry::{with_retries, Failure, RetryPolicy};
@@ -178,8 +179,9 @@ impl Provider for AnthropicProvider {
         self.transport.endpoint()
     }
 
-    /// `GET /v1/models`. Anthropic does not report a context window there, so
-    /// the picker keeps whatever is configured.
+    /// `GET /v1/models`, each model with its `display_name`. Its context
+    /// window (`max_input_tokens`) is not read: the picker keeps whatever is
+    /// configured.
     fn list_models(&self) -> Result<Vec<ModelInfo>, String> {
         let body = self.transport.get_json("/v1/models?limit=1000")?;
         parse_model_list(&body)
@@ -780,29 +782,6 @@ fn parse_arguments(raw: &str) -> Value {
     }
 }
 
-fn parse_model_list(body: &str) -> Result<Vec<ModelInfo>, String> {
-    let value: Value =
-        serde_json::from_str(body).map_err(|error| format!("model list is not JSON: {error}"))?;
-    let items = value
-        .get("data")
-        .and_then(Value::as_array)
-        .ok_or_else(|| "model list has no `data` array".to_string())?;
-    let mut models: Vec<ModelInfo> = items
-        .iter()
-        .filter_map(|item| {
-            let id = item.get("id").and_then(Value::as_str)?;
-            Some(ModelInfo {
-                id: id.to_string(),
-                name: None,
-                context_window: None,
-            })
-        })
-        .collect();
-    models.sort_by(|a, b| a.id.cmp(&b.id));
-    models.dedup_by(|a, b| a.id == b.id);
-    Ok(models)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -836,13 +815,20 @@ mod tests {
     fn a_request_carries_the_key_and_the_api_version() {
         let (url, seen) = crate::test_server::serve_raw(vec![crate::test_server::status(
             200,
-            r#"{"data":[{"id":"claude-opus-5"}]}"#,
+            r#"{"data":[{"type":"model","id":"claude-opus-5","display_name":"Claude Opus 5"}],"has_more":false}"#,
         )]);
         let models = AnthropicProvider::with_base_url("anthropic", url)
             .with_api_key(Some("secret".into()))
             .list_models()
             .unwrap();
-        assert_eq!(models[0].id, "claude-opus-5");
+        assert_eq!(
+            models,
+            vec![ModelInfo {
+                id: "claude-opus-5".into(),
+                name: Some("Claude Opus 5".into()),
+                context_window: None,
+            }]
+        );
         let raw = seen.lock().unwrap()[0].to_ascii_lowercase();
         assert!(raw.starts_with("get /v1/models?limit=1000 "), "{raw}");
         assert!(raw.contains("x-api-key: secret"), "{raw}");

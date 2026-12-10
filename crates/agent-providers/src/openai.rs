@@ -11,7 +11,8 @@ use termide_agent_core::{
 };
 
 use crate::http::{
-    error_text, read_sse, transport_builders, Auth, Line, StreamAccumulator, Transport,
+    error_text, parse_model_list, read_sse, transport_builders, Auth, Line, StreamAccumulator,
+    Transport,
 };
 use crate::retry::{with_retries, Failure, RetryPolicy};
 use crate::sse::Accumulator;
@@ -599,47 +600,6 @@ fn effort_levels(model: &str) -> Vec<ThinkingLevel> {
         };
     }
     vec![Low, Medium, High]
-}
-
-/// Models from a `GET /models` body: OpenAI's `{"data": [{"id": …}]}`, or a
-/// bare array of objects or strings as some servers return. Sorted by id,
-/// duplicates dropped. `max_model_len` (vLLM, omlx) or `context_length`
-/// (OpenRouter and other gateways) becomes the context window when present,
-/// and a `name` other than the id (OpenRouter's "Anthropic: Claude …") the
-/// name shown for the model.
-fn parse_model_list(body: &str) -> Result<Vec<ModelInfo>, String> {
-    let value: Value =
-        serde_json::from_str(body).map_err(|error| format!("model list is not JSON: {error}"))?;
-    let items = value
-        .get("data")
-        .and_then(Value::as_array)
-        .or_else(|| value.as_array())
-        .ok_or_else(|| "model list has no `data` array".to_string())?;
-    let mut models: Vec<ModelInfo> = items
-        .iter()
-        .filter_map(|item| {
-            let id = item
-                .get("id")
-                .and_then(Value::as_str)
-                .or_else(|| item.as_str())?;
-            Some(ModelInfo {
-                id: id.to_string(),
-                name: item
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|name| !name.is_empty() && *name != id)
-                    .map(str::to_string),
-                context_window: ["max_model_len", "context_length"]
-                    .iter()
-                    .find_map(|field| item.get(*field).and_then(Value::as_u64))
-                    .filter(|len| *len > 0),
-            })
-        })
-        .collect();
-    models.sort_by(|a, b| a.id.cmp(&b.id));
-    models.dedup_by(|a, b| a.id == b.id);
-    Ok(models)
 }
 
 #[cfg(test)]
@@ -1580,46 +1540,6 @@ data: [DONE]\n";
         assert_eq!(error, "HTTP 404: no such route");
     }
 
-    #[test]
-    fn model_list_accepts_bare_arrays_and_rejects_other_shapes() {
-        let ids: Vec<String> = parse_model_list(r#"[{"id":"b"},"a"]"#)
-            .unwrap()
-            .into_iter()
-            .map(|m| m.id)
-            .collect();
-        assert_eq!(ids, vec!["a".to_string(), "b".to_string()]);
-        assert!(parse_model_list(r#"{"models": []}"#)
-            .unwrap_err()
-            .contains("no `data` array"));
-        assert!(parse_model_list("<html>").unwrap_err().contains("not JSON"));
-    }
-
-    #[test]
-    fn model_list_takes_a_gateways_names_and_windows() {
-        // OpenRouter's shape: `name` and `context_length` beside the id.
-        let models = parse_model_list(
-            r#"{"data":[
-                {"id":"anthropic/claude-sonnet-5","name":"Anthropic: Claude Sonnet 5","context_length":1000000},
-                {"id":"qwen","name":"qwen","context_length":0}
-            ]}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            models,
-            vec![
-                ModelInfo {
-                    id: "anthropic/claude-sonnet-5".into(),
-                    name: Some("Anthropic: Claude Sonnet 5".into()),
-                    context_window: Some(1_000_000)
-                },
-                ModelInfo {
-                    id: "qwen".into(),
-                    name: None,
-                    context_window: None
-                },
-            ]
-        );
-    }
     #[test]
     fn the_endpoint_is_the_host_of_the_base_url() {
         assert_eq!(
