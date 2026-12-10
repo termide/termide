@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use termide_agent_core::test_support::ScriptedProvider;
-use termide_agent_core::FitStep;
+use termide_agent_core::{Capabilities, FitStep};
 use termide_core::SelectAction;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
@@ -1171,14 +1171,13 @@ impl Backend for External {
     fn drain(&self) -> Vec<AgentEvent> {
         std::mem::take(&mut *self.events.lock().unwrap())
     }
-    fn follows_mode(&self) -> bool {
-        self.follows_mode
-    }
-    fn runs_host_tools(&self) -> bool {
-        self.served.is_some() && !self.takes_mcp
-    }
-    fn takes_mcp_tools(&self) -> bool {
-        self.takes_mcp
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            follows_mode: self.follows_mode,
+            runs_host_tools: self.served.is_some() && !self.takes_mcp,
+            takes_mcp_tools: self.takes_mcp,
+            ..Capabilities::default()
+        }
     }
     fn host_tools_settled(&self) {
         let served = self.served.as_ref().map(|s| s.lock().unwrap().clone());
@@ -1319,8 +1318,11 @@ impl Backend for ModeBackend {
     fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
         Ok(())
     }
-    fn follows_mode(&self) -> bool {
-        true
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            follows_mode: true,
+            ..Capabilities::default()
+        }
     }
     fn set_mode(&self, mode: Mode) {
         self.modes.lock().unwrap().push(mode);

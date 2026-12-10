@@ -132,7 +132,7 @@ pub use recap::{handoff, recap, RECAP_LIMIT};
 pub use refusals::{Refusals, SEED_PERMISSIONS};
 pub use runtime::{
     choice_wanted, AgentCommand, AgentRuntime, Backend, BackendModel, BackendOption, BackendSetup,
-    BackgroundCall, ChoiceOutcome, ForkSource, HostTools, PromptError,
+    BackgroundCall, Capabilities, ChoiceOutcome, ForkSource, HostTools, PromptError,
 };
 pub use session::{
     Autorun, Entry, EntryKind, ExternalSessionRef, GoalRecord, HistoryStep, LastRun, LoggedMessage,

@@ -80,14 +80,14 @@ impl AgentPanel {
     /// agent in place of its own, or it is served the tools of termide's MCP
     /// servers beside its own and some have come.
     pub(crate) fn has_toolset(&self) -> bool {
-        self.runtime.runs_host_tools()
-            || (self.runtime.takes_mcp_tools() && !self.mcp_arrived.is_empty())
+        self.runtime.capabilities().runs_host_tools
+            || (self.runtime.capabilities().takes_mcp_tools && !self.mcp_arrived.is_empty())
     }
 
     /// Whether the toolset lists termide's built-in tools and skills, and not
     /// only its MCP servers' tools.
     fn toolset_lists_own(&self) -> bool {
-        self.runtime.runs_host_tools()
+        self.runtime.capabilities().runs_host_tools
     }
 
     /// Whether switching something off still takes it out of the context:
@@ -665,7 +665,7 @@ impl AgentPanel {
         if pending && !self.is_busy() {
             let batch = std::mem::take(&mut self.waiting_tools);
             let leaving = std::mem::take(&mut self.leaving_tools);
-            let handed = if self.external && self.runtime.runs_host_tools() {
+            let handed = if self.external && self.runtime.capabilities().runs_host_tools {
                 // One on termide's tools is served the whole set anew.
                 let mut served = self.tools.clone();
                 for name in &leaving {
@@ -675,7 +675,7 @@ impl AgentPanel {
                     served.insert(Arc::clone(tool));
                 }
                 self.runtime.update_host_tools(served)
-            } else if self.external && self.runtime.takes_mcp_tools() {
+            } else if self.external && self.runtime.capabilities().takes_mcp_tools {
                 self.runtime.update_host_tools(self.companions_served())
             } else if self.external {
                 // One on its own tools alone takes none of ours.
@@ -723,7 +723,7 @@ impl AgentPanel {
             || !self.external
             || !self.waiting_tools.is_empty()
             || !self.leaving_tools.is_empty()
-            || !self.runtime.takes_mcp_tools()
+            || !self.runtime.capabilities().takes_mcp_tools
         {
             return;
         }

@@ -203,7 +203,7 @@ impl AgentPanel {
         if !self.external {
             return Vec::new();
         }
-        let mapped = self.runtime.follows_mode();
+        let mapped = self.runtime.capabilities().follows_mode;
         self.acp_options
             .iter()
             .filter(|option| !option.is("thought_level"))

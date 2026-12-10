@@ -348,7 +348,7 @@ impl AgentPanel {
             return;
         }
         let restored = match mark {
-            Some(_) if self.runtime.can_pause() => Restored::Resume,
+            Some(_) if self.runtime.capabilities().can_pause => Restored::Resume,
             Some(_) if self.external => Restored::Prompt,
             _ if !autorun.is_empty() => Restored::Autorun,
             // Nothing of the panel's own is left unfinished. Its delegated
@@ -570,7 +570,7 @@ impl AgentPanel {
             );
             // An external agent keeps its own context, which its resume
             // brings back.
-            if !self.runtime.can_pause() {
+            if !self.runtime.capabilities().can_pause {
                 continue;
             }
             let delivered = self.runtime.update(Box::new(move |agent: &mut Agent| {

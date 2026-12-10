@@ -177,7 +177,7 @@ impl AgentPanel {
             }
             Some((PAUSE_COMMAND, _)) => {
                 self.clear_input();
-                if !self.runtime.can_pause() {
+                if !self.runtime.capabilities().can_pause {
                     self.notice(
                         Self::prompt_error_text(PromptError::Unsupported),
                         NoticeKind::Info,
@@ -1146,7 +1146,7 @@ impl AgentPanel {
     /// Ask the running agent to pause at its next step boundary. Returns
     /// whether a run was there to pause.
     pub(crate) fn request_pause(&mut self) -> bool {
-        if !self.is_busy() || !self.runtime.can_pause() {
+        if !self.is_busy() || !self.runtime.capabilities().can_pause {
             return false;
         }
         // The state strip shows the pending pause until the run reaches a

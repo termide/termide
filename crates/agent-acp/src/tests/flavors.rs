@@ -37,8 +37,8 @@ fn claude_code_gets_termides_prompt_and_tools_and_none_of_its_own() {
         .as_str()
         .unwrap()
         .starts_with("Bearer "));
-    assert!(runtime.follows_mode());
-    assert!(runtime.runs_host_tools());
+    assert!(runtime.capabilities().follows_mode);
+    assert!(runtime.capabilities().runs_host_tools);
     // A change of the set reaches the running server.
     let url = server["url"].as_str().unwrap();
     let auth = server["headers"][0]["value"].as_str().unwrap();
@@ -320,8 +320,8 @@ fn codex_and_gemini_keep_their_tools_and_are_served_the_mcp_servers() {
         assert!(params.get("_meta").is_none(), "it keeps its own prompt");
         let server = &params["mcpServers"][0];
         assert_eq!(server["name"], "termide");
-        assert!(!runtime.runs_host_tools());
-        assert!(runtime.takes_mcp_tools());
+        assert!(!runtime.capabilities().runs_host_tools);
+        assert!(runtime.capabilities().takes_mcp_tools);
         // Of termide's own tools, only those it has no counterpart of:
         // `echo` would stand beside its own.
         let url = server["url"].as_str().unwrap();
@@ -366,7 +366,7 @@ fn an_agent_without_http_servers_is_served_nothing() {
     let new = seen_where(&seen, |m| m["method"] == "session/new").remove(0);
     assert_eq!(new["params"]["mcpServers"], json!([]));
     let deadline = Instant::now() + Duration::from_secs(5);
-    while runtime.takes_mcp_tools() {
+    while runtime.capabilities().takes_mcp_tools {
         assert!(Instant::now() < deadline, "it still claims the tools");
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -408,5 +408,5 @@ fn another_agent_is_left_to_its_own_configuration() {
         new["params"],
         json!({ "cwd": dir.path(), "mcpServers": [] })
     );
-    assert!(!runtime.follows_mode());
+    assert!(!runtime.capabilities().follows_mode);
 }

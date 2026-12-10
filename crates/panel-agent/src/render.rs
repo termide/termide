@@ -795,7 +795,7 @@ impl AgentPanel {
             vec![RunButton::Stop]
         } else if paused || (self.is_busy() && self.pause_requested) {
             vec![RunButton::Continue, RunButton::Stop]
-        } else if self.is_busy() && self.runtime.can_pause() {
+        } else if self.is_busy() && self.runtime.capabilities().can_pause {
             vec![RunButton::Pause, RunButton::Stop]
         } else if self.is_busy() {
             // An external agent runs its own loop: it can be stopped, not paused.
@@ -1323,7 +1323,7 @@ impl AgentPanel {
             // An external agent has its own model and permission model, unless
             // termide judges its calls or maps its modes; the connection chip
             // names the program, the chips it lacks say the rest.
-            if self.runtime.follows_mode() {
+            if self.runtime.capabilities().follows_mode {
                 segments.extend([
                     sep(),
                     StatusSegment::clickable(t.agent_chip_mode(), SegmentKind::Label, MODE_ACTION),

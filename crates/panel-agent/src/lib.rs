@@ -2182,7 +2182,7 @@ impl Panel for AgentPanel {
             AGENT_ACTION => vec![self.agent_picker()],
             CWD_ACTION => self.ask_change_cwd(),
             MODEL_ACTION if self.external => self.acp_model_picker(),
-            MODE_ACTION if self.external && !self.runtime.follows_mode() => {
+            MODE_ACTION if self.external && !self.runtime.capabilities().follows_mode => {
                 self.notice(
                     Self::prompt_error_text(PromptError::Unsupported),
                     NoticeKind::Warn,

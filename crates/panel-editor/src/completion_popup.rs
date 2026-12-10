@@ -12,6 +12,7 @@ use ratatui::{
 };
 use termide_theme::Theme;
 use termide_ui::path_utils::truncate_right;
+use termide_ui::ListCursor;
 use unicode_width::UnicodeWidthStr;
 
 /// Maximum number of visible items in the popup.
@@ -38,10 +39,8 @@ pub struct CompletionResolution {
 pub struct CompletionPopup {
     /// All completion items.
     items: Vec<CompletionItem>,
-    /// Currently selected index.
-    selected: usize,
-    /// Scroll offset for long lists.
-    scroll_offset: usize,
+    /// Selected position among `filtered_indices`, and the first shown.
+    cursor: ListCursor,
     /// Filter text (what user typed after trigger).
     filter: String,
     /// Filtered item indices.
@@ -63,8 +62,7 @@ impl CompletionPopup {
 
         Self {
             items,
-            selected: 0,
-            scroll_offset: 0,
+            cursor: ListCursor::default(),
             filter: String::new(),
             filtered_indices,
             is_incomplete,
@@ -114,48 +112,37 @@ impl CompletionPopup {
             termide_ui::fuzzy::rank(self.items.iter().map(|item| query.score(&item.label)));
 
         // Reset selection if it's out of bounds
-        if self.selected >= self.filtered_indices.len() {
-            self.selected = 0;
+        if self.cursor.selected >= self.filtered_indices.len() {
+            self.cursor.selected = 0;
         }
-        self.scroll_offset = 0;
+        self.cursor.offset = 0;
     }
 
-    /// Select next item.
+    /// Select next item, from the last back to the first.
     pub fn select_next(&mut self) {
-        if !self.filtered_indices.is_empty() {
-            self.selected = (self.selected + 1) % self.filtered_indices.len();
-            self.ensure_visible();
-        }
+        self.cursor.next_wrapping(self.filtered_indices.len());
+        self.ensure_visible();
     }
 
-    /// Select previous item.
+    /// Select previous item, from the first round to the last.
     pub fn select_prev(&mut self) {
-        if !self.filtered_indices.is_empty() {
-            if self.selected == 0 {
-                self.selected = self.filtered_indices.len() - 1;
-            } else {
-                self.selected -= 1;
-            }
-            self.ensure_visible();
-        }
+        self.cursor.prev_wrapping(self.filtered_indices.len());
+        self.ensure_visible();
     }
 
-    /// Ensure selected item is visible.
+    /// Ensure selected item is visible; an empty list has no rows, which
+    /// leaves the window alone.
     fn ensure_visible(&mut self) {
-        let max_visible = MAX_VISIBLE_ITEMS.min(self.filtered_indices.len());
-        if self.selected < self.scroll_offset {
-            self.scroll_offset = self.selected;
-        } else if self.selected >= self.scroll_offset + max_visible {
-            self.scroll_offset = self.selected - max_visible + 1;
-        }
+        self.cursor
+            .ensure_visible(MAX_VISIBLE_ITEMS.min(self.filtered_indices.len()));
     }
 
     /// Select item at visual row offset from popup top.
     /// Returns true if a valid item was selected.
     pub fn select_at_row(&mut self, row: usize) -> bool {
-        let idx = self.scroll_offset + row;
+        let idx = self.cursor.offset + row;
         if idx < self.filtered_indices.len() {
-            self.selected = idx;
+            self.cursor.selected = idx;
             true
         } else {
             false
@@ -164,12 +151,12 @@ impl CompletionPopup {
 
     /// Scroll popup up by given amount.
     pub fn scroll_up(&mut self, amount: usize) {
-        if self.scroll_offset > 0 {
-            self.scroll_offset = self.scroll_offset.saturating_sub(amount);
+        if self.cursor.offset > 0 {
+            self.cursor.offset = self.cursor.offset.saturating_sub(amount);
             // Adjust selection to stay visible
             let max_visible = MAX_VISIBLE_ITEMS.min(self.filtered_indices.len());
-            if self.selected >= self.scroll_offset + max_visible {
-                self.selected = self.scroll_offset + max_visible - 1;
+            if self.cursor.selected >= self.cursor.offset + max_visible {
+                self.cursor.selected = self.cursor.offset + max_visible - 1;
             }
         }
     }
@@ -178,11 +165,11 @@ impl CompletionPopup {
     pub fn scroll_down(&mut self, amount: usize) {
         let max_visible = MAX_VISIBLE_ITEMS.min(self.filtered_indices.len());
         let max_scroll = self.filtered_indices.len().saturating_sub(max_visible);
-        if self.scroll_offset < max_scroll {
-            self.scroll_offset = (self.scroll_offset + amount).min(max_scroll);
+        if self.cursor.offset < max_scroll {
+            self.cursor.offset = (self.cursor.offset + amount).min(max_scroll);
             // Adjust selection to stay visible
-            if self.selected < self.scroll_offset {
-                self.selected = self.scroll_offset;
+            if self.cursor.selected < self.cursor.offset {
+                self.cursor.selected = self.cursor.offset;
             }
         }
     }
@@ -190,7 +177,7 @@ impl CompletionPopup {
     /// Get currently selected completion item.
     pub fn selected_item(&self) -> Option<&CompletionItem> {
         self.filtered_indices
-            .get(self.selected)
+            .get(self.cursor.selected)
             .and_then(|&idx| self.items.get(idx))
     }
 
@@ -283,14 +270,14 @@ impl CompletionPopup {
         for (display_idx, &item_idx) in self
             .filtered_indices
             .iter()
-            .skip(self.scroll_offset)
+            .skip(self.cursor.offset)
             .take(visible_count)
             .enumerate()
         {
             let item = &self.items[item_idx];
             let y = popup_rect.top() + display_idx as u16;
 
-            let is_selected = self.scroll_offset + display_idx == self.selected;
+            let is_selected = self.cursor.offset + display_idx == self.cursor.selected;
             let style = if is_selected {
                 selected_style
             } else {
@@ -327,14 +314,14 @@ impl CompletionPopup {
         }
 
         // Render scroll indicators if needed
-        if self.scroll_offset > 0 {
+        if self.cursor.offset > 0 {
             let x = popup_rect.right().saturating_sub(1);
             let y = popup_rect.top();
             if x < buf.area.width && y < buf.area.height {
                 buf[(x, y)].set_char('▲');
             }
         }
-        if self.scroll_offset + visible_count < self.filtered_indices.len() {
+        if self.cursor.offset + visible_count < self.filtered_indices.len() {
             let x = popup_rect.right().saturating_sub(1);
             let y = popup_rect.bottom().saturating_sub(1);
             if x < buf.area.width && y < buf.area.height {
@@ -417,6 +404,41 @@ mod tests {
         assert!(CompletionPopup::from_response(list(true)).is_incomplete());
         assert!(!CompletionPopup::from_response(list(false)).is_incomplete());
         assert!(!CompletionPopup::from_response(CompletionResponse::Array(vec![])).is_incomplete());
+    }
+
+    /// Up from the first item wraps to the last, bringing the window to the
+    /// end of the list; down from the last wraps back to the top.
+    #[test]
+    fn the_selection_wraps_and_the_window_follows() {
+        let items = (0..15)
+            .map(|i| CompletionItem {
+                label: format!("item{i}"),
+                ..Default::default()
+            })
+            .collect();
+        let mut popup = CompletionPopup::from_response(CompletionResponse::Array(items));
+        popup.select_prev();
+        assert_eq!(
+            popup.cursor,
+            ListCursor {
+                selected: 14,
+                offset: 5
+            }
+        );
+        popup.select_next();
+        assert_eq!(
+            popup.cursor,
+            ListCursor {
+                selected: 0,
+                offset: 0
+            }
+        );
+        // Nothing to select: nothing moves.
+        popup.set_filter("zzz");
+        popup.select_next();
+        popup.select_prev();
+        assert!(popup.selected_item().is_none());
+        assert_eq!(popup.cursor, ListCursor::default());
     }
 
     #[test]
