@@ -32,11 +32,11 @@ use termide_agent_core::{
 use termide_agent_core::{
     expand_env, now_millis, AcpConfig, AcpFlavor, Agent, AgentCommand, AgentEvent,
     AssistantContent, AssistantMessage, Backend, BackendModel, BackendOption, BackendSetup,
-    BackgroundCall, CancelToken, ChoiceOutcome, DecidedBy, Decision, ExternalSessionRef, Failure,
-    FailureKind, ForkSource, Hooks, HostTools, Message, Mode, ModeHandle, PermissionHooks,
-    PermissionNote, PlanPrompt, PromptError, StopReason, StreamEvent, ToolCall, ToolContext,
-    ToolDecision, ToolRegistry, ToolResultMessage, Usage, UserMessage, ACP_PROVIDER, MODEL_OPTION,
-    RECAP_LIMIT,
+    BackgroundCall, CancelToken, Capabilities, ChoiceOutcome, DecidedBy, Decision,
+    ExternalSessionRef, Failure, FailureKind, ForkSource, Hooks, HostTools, Message, Mode,
+    ModeHandle, PermissionHooks, PermissionNote, PlanPrompt, PromptError, StopReason, StreamEvent,
+    ToolCall, ToolContext, ToolDecision, ToolRegistry, ToolResultMessage, Usage, UserMessage,
+    ACP_PROVIDER, MODEL_OPTION, RECAP_LIMIT,
 };
 use termide_agent_core::{CommandDir, CompactionCall, CompactionReason, SHELL_TOOL};
 use termide_agent_mcp::{McpServer, SERVER_NAME};
@@ -820,31 +820,34 @@ impl Backend for AcpRuntime {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Claude Code's calls of termide's tools, and its permission requests,
-    /// are judged here; Codex's and Gemini CLI's modes are mapped from the
-    /// panel's. Another agent answers to its own configuration.
-    fn follows_mode(&self) -> bool {
-        self.shared.flavor != AcpFlavor::Generic
-    }
-
-    /// Claude Code, while termide's tools are still to be served or the
-    /// server of them runs: a server that failed to start leaves it on its
-    /// own tools.
-    fn runs_host_tools(&self) -> bool {
-        self.shared.flavor == AcpFlavor::ClaudeCode && self.shared.serving()
-    }
-
-    /// Claude Code, which is handed termide's prompt for its own when its
-    /// session starts.
-    fn takes_system_prompt(&self) -> bool {
-        self.shared.flavor == AcpFlavor::ClaudeCode && !self.shared.system_prompt.is_empty()
-    }
-
-    /// Codex and Gemini CLI, on the same terms as [`Self::runs_host_tools`],
-    /// and only when they take an MCP server over HTTP.
-    fn takes_mcp_tools(&self) -> bool {
-        matches!(self.shared.flavor, AcpFlavor::Codex | AcpFlavor::GeminiCli)
-            && self.shared.serving()
+    /// - `follows_mode`: Claude Code's calls of termide's tools, and its
+    ///   permission requests, are judged here; Codex's and Gemini CLI's modes
+    ///   are mapped from the panel's. Another agent answers to its own
+    ///   configuration.
+    /// - `runs_host_tools`: Claude Code, while termide's tools are still to
+    ///   be served or the server of them runs: a server that failed to start
+    ///   leaves it on its own tools.
+    /// - `takes_system_prompt`: Claude Code, which is handed termide's prompt
+    ///   for its own when its session starts.
+    /// - `takes_mcp_tools`: Codex and Gemini CLI, on the same terms as
+    ///   `runs_host_tools`, and only when they take an MCP server over HTTP.
+    /// - `can_pause`: never, as the agent runs its own loop.
+    ///
+    /// Whether the server is up changes as it starts or fails, so it is
+    /// looked up on every call.
+    fn capabilities(&self) -> Capabilities {
+        let shared = &self.shared;
+        let flavor = shared.flavor;
+        let claude = flavor == AcpFlavor::ClaudeCode;
+        let mcp = matches!(flavor, AcpFlavor::Codex | AcpFlavor::GeminiCli);
+        let serving = (claude || mcp) && shared.serving();
+        Capabilities {
+            follows_mode: flavor != AcpFlavor::Generic,
+            runs_host_tools: claude && serving,
+            takes_system_prompt: claude && !shared.system_prompt.is_empty(),
+            takes_mcp_tools: mcp && serving,
+            can_pause: false,
+        }
     }
 
     fn host_tools_settled(&self) {

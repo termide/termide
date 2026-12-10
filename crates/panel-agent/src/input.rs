@@ -946,7 +946,7 @@ impl AgentPanel {
             Offer::Always => true,
             Offer::Native => !self.external,
             Offer::WithSessions => self.session_dir.is_some(),
-            Offer::Pausable => self.is_busy() && self.runtime.can_pause(),
+            Offer::Pausable => self.is_busy() && self.runtime.capabilities().can_pause,
             Offer::Continuable => {
                 self.paused
                     || self.pause_requested
@@ -1585,7 +1585,7 @@ impl AgentPanel {
             }
             KeyCode::Enter => return self.submit(),
             KeyCode::Char('o') if ctrl => self.toggle_all_folded(),
-            KeyCode::BackTab if !self.external || self.runtime.follows_mode() => {
+            KeyCode::BackTab if !self.external || self.runtime.capabilities().follows_mode => {
                 let next = self.mode.get().next();
                 return vec![self.set_mode(next), PanelEvent::NeedsRedraw];
             }

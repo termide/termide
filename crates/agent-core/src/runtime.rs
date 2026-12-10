@@ -244,6 +244,30 @@ pub struct BackgroundCall {
     pub elapsed: std::time::Duration,
 }
 
+/// What a [`Backend`] can do of what the panel offers. The default — an
+/// external agent on its own loop, tools, prompt and configuration — can
+/// do none of it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Capabilities {
+    /// Whether the session's permission mode means something to it: the
+    /// built-in loop, or an external agent whose calls termide judges or
+    /// whose own modes the panel's are mapped onto.
+    pub follows_mode: bool,
+    /// Whether the model calls termide's tools: the built-in loop's, or
+    /// those served to an external agent in place of its own. Without it the
+    /// session has no toolset of termide's to show or switch.
+    pub runs_host_tools: bool,
+    /// Whether the model works under termide's system prompt: the built-in
+    /// loop's, or an external agent's that takes it in place of its own.
+    pub takes_system_prompt: bool,
+    /// Whether an external agent on its own tools is served the tools of
+    /// termide's MCP servers beside them, through termide's checks.
+    pub takes_mcp_tools: bool,
+    /// Whether a run can pause at a step boundary: the built-in loop can; an
+    /// external agent, which runs its own loop, cannot.
+    pub can_pause: bool,
+}
+
 /// What the panel drives: the built-in agent on its worker thread, or an
 /// external agent speaking ACP. Events come out through [`Backend::drain`]
 /// from the panel's `tick()` either way.
@@ -269,10 +293,12 @@ pub trait Backend: Send {
     }
     /// Ask the active run to stop.
     fn abort(&self);
-    /// Whether a run can pause at a step boundary: the built-in loop can; an
-    /// external agent, which runs its own loop, cannot.
-    fn can_pause(&self) -> bool {
-        false
+    /// What it can do of what the panel offers, as of now: an external
+    /// agent's can change while it runs (its tool server starting or
+    /// failing), so callers ask again rather than keep the answer. The
+    /// default can do none of it.
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
     }
     /// Ask the active run to pause gracefully at the next step boundary; the
     /// default is a no-op (an external agent has no such control).
@@ -353,37 +379,13 @@ pub trait Backend: Send {
     fn context_usage(&self) -> Option<(u64, u64)> {
         None
     }
-    /// Whether the session's permission mode means something to this backend:
-    /// the built-in loop, or an external agent whose calls termide judges or
-    /// whose own modes the panel's are mapped onto. The default — an external
-    /// agent answering only to its own configuration — does not follow it.
-    fn follows_mode(&self) -> bool {
-        false
-    }
     /// The session's permission mode is now `mode`. The built-in loop reads
     /// the shared handle; an external agent maps it onto its own modes.
     fn set_mode(&self, _mode: Mode) {}
-    /// Whether the model calls termide's tools: the built-in loop's, or those
-    /// served to an external agent in place of its own. The default — an
-    /// external agent on its own tools — does not, so the session has no
-    /// toolset of termide's to show or switch.
-    fn runs_host_tools(&self) -> bool {
-        false
-    }
-    /// Whether the model works under termide's system prompt: the built-in
-    /// loop's, or an external agent's that takes it in place of its own. The
-    /// default — an external agent on its own prompt — does not.
-    fn takes_system_prompt(&self) -> bool {
-        false
-    }
-    /// Whether an external agent on its own tools is served the tools of
-    /// termide's MCP servers beside them, through termide's checks. The
-    /// default takes none.
-    fn takes_mcp_tools(&self) -> bool {
-        false
-    }
     /// Serve `tools` in place of the termide tools the external agent has
-    /// (all of them, or its MCP servers' alone, as the two above say), so
+    /// (all of them, or its MCP servers' alone, as
+    /// [`Capabilities::runs_host_tools`] and
+    /// [`Capabilities::takes_mcp_tools`] say), so
     /// that a change of the set, such as an MCP server of termide's
     /// connecting or going, reaches it. The built-in loop changes its tools through
     /// [`Backend::update`] instead; the default here says it is unsupported.
@@ -488,21 +490,16 @@ impl Backend for AgentRuntime {
         AgentRuntime::prompt(self, message)
     }
 
-    /// The loop's hooks read the shared mode handle.
-    fn follows_mode(&self) -> bool {
-        true
-    }
-
-    fn runs_host_tools(&self) -> bool {
-        true
-    }
-
-    fn takes_system_prompt(&self) -> bool {
-        true
-    }
-
-    fn can_pause(&self) -> bool {
-        true
+    /// The loop's hooks read the shared mode handle; its tools and prompt are
+    /// termide's own.
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            follows_mode: true,
+            runs_host_tools: true,
+            takes_system_prompt: true,
+            takes_mcp_tools: false,
+            can_pause: true,
+        }
     }
     fn steer(&self, message: UserMessage) {
         AgentRuntime::steer(self, message);

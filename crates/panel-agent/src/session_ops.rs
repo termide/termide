@@ -362,7 +362,7 @@ impl AgentPanel {
     fn carry_pause(&mut self, pause: CarriedPause) {
         let restored = match pause.restored {
             Some(Restored::Autorun) => Restored::Autorun,
-            _ if self.runtime.can_pause() => Restored::Resume,
+            _ if self.runtime.capabilities().can_pause => Restored::Resume,
             _ => Restored::Prompt,
         };
         if pause.since.is_some() {
@@ -1042,14 +1042,14 @@ impl AgentPanel {
     /// model does not have from termide: an external agent's own prompt.
     fn context_head(&self) -> (Option<u64>, Option<u64>) {
         let estimate = |chars: usize| Some((chars / 4) as u64);
-        let system = if self.runtime.takes_system_prompt() {
+        let system = if self.runtime.capabilities().takes_system_prompt {
             estimate(self.effective_system_prompt().chars().count())
         } else {
             None
         };
-        let served = if !self.external || self.runtime.runs_host_tools() {
+        let served = if !self.external || self.runtime.capabilities().runs_host_tools {
             Some(self.tools.specs())
-        } else if self.runtime.takes_mcp_tools() {
+        } else if self.runtime.capabilities().takes_mcp_tools {
             Some(self.companions_served().specs())
         } else {
             None

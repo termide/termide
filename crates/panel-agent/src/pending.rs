@@ -925,7 +925,7 @@ impl AgentPanel {
     /// external agent that follows the panel's modes is offered the same;
     /// its clean context is a new session of its own.
     pub(crate) fn offer_plan(&mut self) {
-        if (self.external && !self.runtime.follows_mode())
+        if (self.external && !self.runtime.capabilities().follows_mode)
             || self.mode.get() != Mode::Plan
             || self.pending.is_some()
         {
