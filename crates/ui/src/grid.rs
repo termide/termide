@@ -561,7 +561,7 @@ fn pad(s: &str, w: usize) -> String {
 /// no cursor is drawn.
 #[expect(
     clippy::too_many_arguments,
-    reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
+    reason = "draws one cell at a moving x up to max_x, the position every cell writer of the grid takes, with the row's style; the editor state is already one struct"
 )]
 fn render_cell_editor(
     buf: &mut Buffer,

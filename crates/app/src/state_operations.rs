@@ -5,7 +5,7 @@ use std::sync::Arc;
 use termide_file_ops::{
     BackgroundOperationSummary, OperationEvent, OperationManager, OperationRequest,
 };
-use termide_state::{ActiveOperation, OperationType};
+use termide_state::{ActiveOperation, OperationType, TrackedOperation};
 use termide_vfs::VfsManager;
 
 use crate::state::AppState;
@@ -114,12 +114,15 @@ impl AppState {
     pub fn track_operation(
         &mut self,
         id: termide_file_ops::OperationId,
-        op_type: OperationType,
-        source: String,
-        dest: String,
-        total_files: usize,
-        total_bytes: u64,
+        tracked: TrackedOperation,
     ) {
+        let TrackedOperation {
+            op_type,
+            source,
+            dest,
+            total_files,
+            total_bytes,
+        } = tracked;
         let op = ActiveOperation::new(
             id,
             op_type,
@@ -167,7 +170,16 @@ impl AppState {
         let batch_id = termide_file_ops::OperationId::new(self.batch.id_counter);
 
         // Create tracked operation
-        self.track_operation(batch_id, op_type, source, dest, total_files, total_bytes);
+        self.track_operation(
+            batch_id,
+            TrackedOperation {
+                op_type,
+                source,
+                dest,
+                total_files,
+                total_bytes,
+            },
+        );
         self.batch.tracking_id = Some(batch_id);
 
         batch_id

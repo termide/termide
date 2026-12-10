@@ -38,6 +38,16 @@ impl LspMarkerInfo {
     }
 }
 
+/// What puts virtual lines between the buffer's lines: the diagnostics
+/// shown under their lines, and the git diff's deletion markers when it is
+/// shown.
+#[derive(Clone, Copy)]
+pub struct VirtualLineSources<'a> {
+    pub diagnostics: &'a [lsp_types::Diagnostic],
+    pub git_diff_cache: &'a Option<GitDiffCache>,
+    pub show_git_diff: bool,
+}
+
 /// Virtual line representation for rendering.
 ///
 /// Allows inserting visual-only lines (like deletion markers, diagnostics) between real buffer lines.
@@ -460,20 +470,19 @@ pub(crate) fn diagnostic_span(
 ///
 /// Returns the virtual line at the specified visual row offset from viewport.top_line.
 /// Returns None if the row is out of bounds.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the buffer and the layout inputs are passed as they are"
-)]
 pub fn get_virtual_line_at_row(
     buffer: &TextBuffer,
-    git_diff_cache: &Option<GitDiffCache>,
-    show_git_diff: bool,
-    diagnostics: &[lsp_types::Diagnostic],
+    sources: VirtualLineSources<'_>,
     viewport_top_line: usize,
     visual_row: usize,
     content_width: usize,
     tab_size: usize,
 ) -> Option<VirtualLine> {
+    let VirtualLineSources {
+        diagnostics,
+        git_diff_cache,
+        show_git_diff,
+    } = sources;
     // Rare path (mouse click), so building the HashMap here is fine.
     let diagnostics_by_line = group_diagnostics_by_line(diagnostics, buffer, tab_size);
     let virtual_lines = build_virtual_lines_for_viewport(

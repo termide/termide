@@ -25,7 +25,7 @@ use termide_app_core::{ModalManager, StateManager};
 pub use termide_state::{
     ActiveOperation, BatchOperation, BatchOperationType, ConflictMode, DirSizeResult, LayoutInfo,
     LayoutMode, OperationProgress, OperationType, PendingAction, ProjectsOrigin, RenamePattern,
-    SourceLocation, SpeedTracker, SubmenuState, TerminalState, UiState,
+    SourceLocation, SpeedTracker, SubmenuState, TerminalState, TrackedOperation, UiState,
 };
 
 // Re-export ActiveModal from modal crate

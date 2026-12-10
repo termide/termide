@@ -715,7 +715,7 @@ impl Replay<'_> {
 /// (`HighlightIterLayer::new`). Also returns the node around each match.
 #[expect(
     clippy::too_many_arguments,
-    reason = "the query state and the injection inputs are passed as they are"
+    reason = "the host passes the whole document at depth 0 with no parent, a layer its `Injection`'s parts; taking an `Injection` would make the host allocate one per edit"
 )]
 fn combined_injections(
     cursor: &mut QueryCursor,

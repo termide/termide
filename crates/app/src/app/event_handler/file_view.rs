@@ -525,11 +525,13 @@ impl App {
                 // Track the operation in the operations panel
                 self.state.track_operation(
                     operation_id,
-                    crate::state::OperationType::CopyDownload,
-                    vfs_path.to_url_string(),
-                    temp_path.display().to_string(),
-                    1,
-                    0,
+                    crate::state::TrackedOperation {
+                        op_type: crate::state::OperationType::CopyDownload,
+                        source: vfs_path.to_url_string(),
+                        dest: temp_path.display().to_string(),
+                        total_files: 1,
+                        total_bytes: 0,
+                    },
                 );
 
                 // Store pending editor download metadata for post-processing

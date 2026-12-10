@@ -8,7 +8,6 @@ use std::collections::HashMap;
 
 use lsp_types::Diagnostic;
 use termide_buffer::{calculate_wrap_point, TextBuffer};
-use termide_git::GitDiffCache;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// How buffer lines are laid out into visual rows: everything a wrap point,
@@ -749,27 +748,23 @@ pub(crate) fn get_visual_row_bounds(
 /// - `buffer`: The text buffer
 /// - `visual_row`: Visual row index (includes top_visual_row_offset if scrolled within a line)
 /// - `viewport_top`: First visible buffer line
-/// - `content_width`: Width for wrapping
-/// - `use_smart_wrap`: Whether to use smart wrapping
-/// - `diagnostics`: Diagnostic list for virtual lines
-/// - `git_diff_cache`: Git diff cache for deletion markers
-/// - `show_git_diff`: Whether git diff display is enabled
+/// - `layout`: Width, wrapping mode and tab stops
+/// - `sources`: The diagnostics and deletion markers that add virtual lines
 ///
 /// Returns (buffer_line, column_offset, chunk_end, is_virtual_line).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the cache and the layout inputs are passed as they are"
-)]
 pub(crate) fn visual_row_to_buffer_position_cached(
     cache: &mut RenderingCache,
     buffer: &TextBuffer,
     visual_row: usize,
     viewport_top: usize,
     layout: WrapLayout,
-    diagnostics: &[Diagnostic],
-    git_diff_cache: &Option<GitDiffCache>,
-    show_git_diff: bool,
+    sources: crate::git::VirtualLineSources<'_>,
 ) -> (usize, usize, usize, bool) {
+    let crate::git::VirtualLineSources {
+        diagnostics,
+        git_diff_cache,
+        show_git_diff,
+    } = sources;
     let WrapLayout {
         width: content_width,
         tab_size,

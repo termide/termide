@@ -129,17 +129,6 @@ impl std::fmt::Debug for VfsManager {
     }
 }
 
-/// Authentication request for user interaction.
-#[derive(Debug, Clone)]
-pub struct AuthRequest {
-    /// The path that requires authentication.
-    pub path: VfsPath,
-    /// Message to display to user.
-    pub message: String,
-    /// Whether password is required.
-    pub needs_password: bool,
-}
-
 impl Default for VfsManager {
     fn default() -> Self {
         Self::new()

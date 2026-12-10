@@ -671,16 +671,7 @@ impl InputBar {
             let reserve = widths.iter().sum::<u16>() + u16::from(!widths.is_empty());
             let fits = reserve + 2 < area.width;
             let reserve = if fits { reserve } else { 0 };
-            render_border(
-                area,
-                y,
-                buf,
-                colors,
-                active,
-                &border.left,
-                &border.right,
-                reserve,
-            );
+            render_border(area, y, buf, colors, active, border, reserve);
             if fits {
                 let mut x = area.x + area.width - reserve;
                 for ((label, style), w) in self.border_buttons.iter().zip(widths) {
@@ -758,9 +749,11 @@ impl InputBar {
                     render_multiline(
                         buf,
                         field_area,
-                        &label,
-                        placeholder.as_deref(),
-                        prompt_style,
+                        &BoxPrompt {
+                            label: &label,
+                            placeholder: placeholder.as_deref(),
+                            style: prompt_style,
+                        },
                         ta,
                         focused,
                         colors,
@@ -879,23 +872,19 @@ fn edit_field_input(field: &mut FieldInput, key: KeyEvent) -> FieldEdit {
     }
 }
 
-/// Draw a top border `───` with the left text just after the corner and the
-/// right text just before it, or before the `reserve` columns the border
-/// buttons take at the right end.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
-)]
+/// Draw a top border `───` with the left slot's text just after the corner
+/// and the right slot's just before it, or before the `reserve` columns the
+/// border buttons take at the right end.
 fn render_border(
     area: Rect,
     y: u16,
     buf: &mut Buffer,
     colors: &ThemeColors,
     active: bool,
-    left: &str,
-    right: &str,
+    slots: &BorderSlots,
     reserve: u16,
 ) {
+    let BorderSlots { left, right } = slots;
     let border_color = if active {
         colors.border_focused
     } else {
@@ -993,23 +982,31 @@ fn render_labeled_input(buf: &mut Buffer, area: Rect, field: &LabeledInput, colo
     }
 }
 
+/// What a prompt box draws besides its text: its label (the bar's prompt
+/// marker when empty) in `style`, or the theme's text color when unset, and
+/// the placeholder shown while it is idle.
+struct BoxPrompt<'a> {
+    label: &'a str,
+    placeholder: Option<&'a str>,
+    style: Option<Style>,
+}
+
 /// Render a multi-line field (a prompt box): the prompt marker (or label) on
 /// the first row, an equal-width indent on continuations, the text scrolled to
 /// keep the cursor visible, an idle placeholder, and the cursor when focused.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
-)]
 fn render_multiline(
     buf: &mut Buffer,
     area: Rect,
-    label: &str,
-    placeholder: Option<&str>,
-    prompt_style: Option<Style>,
+    prompt: &BoxPrompt,
     ta: &mut TextArea,
     focused: bool,
     colors: &ThemeColors,
 ) {
+    let BoxPrompt {
+        label,
+        placeholder,
+        style: prompt_style,
+    } = *prompt;
     if area.width == 0 || area.height == 0 {
         return;
     }

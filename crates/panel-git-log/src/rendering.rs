@@ -322,10 +322,7 @@ impl GitLogPanel {
                 selected_idx,
                 self.dropdown_cursor,
                 self.dropdown_scroll,
-                dropdown_x,
-                dropdown_y,
-                dropdown_w,
-                max_h,
+                Rect::new(dropdown_x, dropdown_y, dropdown_w, max_h),
                 buf,
                 &theme,
             );
@@ -357,10 +354,7 @@ impl GitLogPanel {
                 current_branch_idx,
                 self.dropdown_cursor,
                 self.dropdown_scroll,
-                dropdown_x,
-                dropdown_y,
-                dropdown_w,
-                max_h,
+                Rect::new(dropdown_x, dropdown_y, dropdown_w, max_h),
                 buf,
                 &theme,
             );
@@ -396,7 +390,7 @@ impl GitLogPanel {
     /// Returns the x position after rendering
     #[expect(
         clippy::too_many_arguments,
-        reason = "a render helper fed by its caller's state; a struct for the arguments would only repackage them"
+        reason = "one segment of a commit row, drawn from a moving x up to max_x like the row's other segments; refs and the selection belong to that row alone"
     )]
     fn render_refs(
         &self,

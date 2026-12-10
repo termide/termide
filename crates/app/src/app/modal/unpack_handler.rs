@@ -254,11 +254,13 @@ impl App {
         if let Err(e) = self.start_tracked_operation(
             request,
             Arc::new(termide_vfs::VfsManager::new()),
-            OperationType::Unpack,
-            source_display,
-            destination,
-            0,
-            0,
+            crate::state::TrackedOperation {
+                op_type: OperationType::Unpack,
+                source: source_display,
+                dest: destination,
+                total_files: 0,
+                total_bytes: 0,
+            },
         ) {
             log::error!("Failed to start unpack operation: {e}");
             self.show_error_modal(e.to_string());

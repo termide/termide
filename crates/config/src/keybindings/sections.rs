@@ -5,6 +5,24 @@ use serde::{Deserialize, Serialize};
 
 use super::KeyBinding;
 
+/// Sets `$this.$field` to a single key binding unless it is set already.
+macro_rules! set_default {
+    ($this:ident . $field:ident, $default:expr) => {
+        if $this.$field.is_none() {
+            $this.$field = Some(KeyBinding::Single($default.into()));
+        }
+    };
+}
+
+/// Sets `$this.$field` to several key bindings unless it is set already.
+macro_rules! set_default_multiple {
+    ($this:ident . $field:ident, $($default:expr),+) => {
+        if $this.$field.is_none() {
+            $this.$field = Some(KeyBinding::Multiple(vec![$($default.into()),+]));
+        }
+    };
+}
+
 /// Global keybindings (general.keybindings section).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GlobalKeybindings {
@@ -225,18 +243,10 @@ pub struct GitStatusKeybindings {
 impl GitStatusKeybindings {
     /// Fill None values with default keybindings
     pub fn with_defaults(&mut self) {
-        macro_rules! set_default {
-            ($field:ident, $default:expr) => {
-                if self.$field.is_none() {
-                    self.$field = Some(KeyBinding::Single($default.into()));
-                }
-            };
-        }
-
-        set_default!(stage, "S");
-        set_default!(unstage, "U");
-        set_default!(view, "F3");
-        set_default!(edit, "F4");
+        set_default!(self.stage, "S");
+        set_default!(self.unstage, "U");
+        set_default!(self.view, "F3");
+        set_default!(self.edit, "F4");
         if self.info.is_none() {
             self.info = Some(KeyBinding::Multiple(vec!["Space".into(), "F12".into()]));
         }
@@ -246,8 +256,8 @@ impl GitStatusKeybindings {
                 "Delete".into(),
             ]));
         }
-        set_default!(refresh, "Ctrl+R");
-        set_default!(toggle_folds, "Ctrl+O");
+        set_default!(self.refresh, "Ctrl+R");
+        set_default!(self.toggle_folds, "Ctrl+O");
     }
 }
 
@@ -288,32 +298,24 @@ pub struct GitDiffKeybindings {
 impl GitDiffKeybindings {
     /// Fill None values with default keybindings
     pub fn with_defaults(&mut self) {
-        macro_rules! set_default {
-            ($field:ident, $default:expr) => {
-                if self.$field.is_none() {
-                    self.$field = Some(KeyBinding::Single($default.into()));
-                }
-            };
-        }
-
-        set_default!(toggle_collapse, "Enter");
-        set_default!(toggle_folds, "Ctrl+O");
+        set_default!(self.toggle_collapse, "Enter");
+        set_default!(self.toggle_folds, "Ctrl+O");
         if self.edit.is_none() {
             self.edit = Some(KeyBinding::Multiple(vec!["F4".into(), "E".into()]));
         }
         if self.refresh.is_none() {
             self.refresh = Some(KeyBinding::Multiple(vec!["F5".into(), "Ctrl+R".into()]));
         }
-        set_default!(scroll_half_up, "Ctrl+U");
-        set_default!(scroll_half_down, "Ctrl+D");
-        set_default!(toggle_stage, "Space");
-        set_default!(discard, "D");
-        set_default!(undo_discard, "U");
-        set_default!(select_lines, "V");
-        set_default!(prev_hunk, "[");
-        set_default!(next_hunk, "]");
-        set_default!(keep_all, "A");
-        set_default!(reject_all, "X");
+        set_default!(self.scroll_half_up, "Ctrl+U");
+        set_default!(self.scroll_half_down, "Ctrl+D");
+        set_default!(self.toggle_stage, "Space");
+        set_default!(self.discard, "D");
+        set_default!(self.undo_discard, "U");
+        set_default!(self.select_lines, "V");
+        set_default!(self.prev_hunk, "[");
+        set_default!(self.next_hunk, "]");
+        set_default!(self.keep_all, "A");
+        set_default!(self.reject_all, "X");
     }
 }
 
@@ -333,18 +335,10 @@ pub struct GitLogKeybindings {
 impl GitLogKeybindings {
     /// Fill None values with default keybindings
     pub fn with_defaults(&mut self) {
-        macro_rules! set_default {
-            ($field:ident, $default:expr) => {
-                if self.$field.is_none() {
-                    self.$field = Some(KeyBinding::Single($default.into()));
-                }
-            };
-        }
-
-        set_default!(info, "Space");
-        set_default!(view_diff, "D");
-        set_default!(refresh, "Ctrl+R");
-        set_default!(search, "Ctrl+F");
+        set_default!(self.info, "Space");
+        set_default!(self.view_diff, "D");
+        set_default!(self.refresh, "Ctrl+R");
+        set_default!(self.search, "Ctrl+F");
     }
 }
 
@@ -368,26 +362,18 @@ pub struct DatabaseKeybindings {
 impl DatabaseKeybindings {
     /// Fill None values with default keybindings
     pub fn with_defaults(&mut self) {
-        macro_rules! set_default {
-            ($field:ident, $default:expr) => {
-                if self.$field.is_none() {
-                    self.$field = Some(KeyBinding::Single($default.into()));
-                }
-            };
-        }
-
-        set_default!(sort, "S");
+        set_default!(self.sort, "S");
         // Filter is the table's "search" — mirror the editor/FM find binding.
         if self.filter.is_none() {
             self.filter = Some(KeyBinding::Multiple(vec!["Ctrl+F".into(), "F3".into()]));
         }
         // Beside the `F3` filter; `Alt+F` is the global new file manager.
-        set_default!(clear_filter, "Shift+F3");
+        set_default!(self.clear_filter, "Shift+F3");
         if self.detail.is_none() {
             self.detail = Some(KeyBinding::Multiple(vec!["Space".into(), "F12".into()]));
         }
-        set_default!(copy_row, "Ctrl+Y");
-        set_default!(refresh, "Ctrl+R");
+        set_default!(self.copy_row, "Ctrl+Y");
+        set_default!(self.refresh, "Ctrl+R");
     }
 }
 
@@ -407,16 +393,8 @@ pub struct ViewerKeybindings {
 impl ViewerKeybindings {
     /// Fill None values with default keybindings.
     pub fn with_defaults(&mut self) {
-        macro_rules! set_default {
-            ($field:ident, $default:expr) => {
-                if self.$field.is_none() {
-                    self.$field = Some(KeyBinding::Single($default.into()));
-                }
-            };
-        }
-
-        set_default!(toggle_hex, "Ctrl+L");
-        set_default!(toggle_view, "Ctrl+E");
+        set_default!(self.toggle_hex, "Ctrl+L");
+        set_default!(self.toggle_view, "Ctrl+E");
         if self.open_external.is_none() {
             self.open_external = Some(KeyBinding::Multiple(vec!["O".into(), "Alt+Enter".into()]));
         }
@@ -550,48 +528,32 @@ impl GlobalKeybindings {
     pub fn with_defaults(&mut self) {
         self.drop_superseded_defaults();
 
-        macro_rules! set_default {
-            ($field:ident, $default:expr) => {
-                if self.$field.is_none() {
-                    self.$field = Some(KeyBinding::Single($default.into()));
-                }
-            };
-        }
-
-        macro_rules! set_default_multiple {
-            ($field:ident, $($default:expr),+) => {
-                if self.$field.is_none() {
-                    self.$field = Some(KeyBinding::Multiple(vec![$($default.into()),+]));
-                }
-            };
-        }
-
-        // Menu & UI (toggle_menu uses set_default_multiple, defined below)
+        // Menu & UI (toggle_menu uses set_default_multiple, set below)
 
         // Panel creation
-        set_default!(new_file_manager, "Alt+F");
-        set_default!(new_terminal, "Alt+T");
-        set_default!(new_editor, "Alt+E");
-        set_default!(new_journal, "Alt+L");
+        set_default!(self.new_file_manager, "Alt+F");
+        set_default!(self.new_terminal, "Alt+T");
+        set_default!(self.new_editor, "Alt+E");
+        set_default!(self.new_journal, "Alt+L");
         // open_help gets F1 alternative below (needs set_default_multiple)
-        set_default!(open_preferences, "Alt+P");
-        set_default!(open_projects, "Alt+\\");
-        set_default!(new_project, "Alt+N");
-        set_default!(open_git_status, "Alt+G");
-        set_default!(open_bookmark_add, "Alt+B");
-        set_default!(open_outline, "Alt+O");
-        set_default!(open_agent, "Alt+A");
-        set_default!(open_diagnostics, "Alt+I");
-        set_default!(open_git_log, "Alt+C");
+        set_default!(self.open_preferences, "Alt+P");
+        set_default!(self.open_projects, "Alt+\\");
+        set_default!(self.new_project, "Alt+N");
+        set_default!(self.open_git_status, "Alt+G");
+        set_default!(self.open_bookmark_add, "Alt+B");
+        set_default!(self.open_outline, "Alt+O");
+        set_default!(self.open_agent, "Alt+A");
+        set_default!(self.open_diagnostics, "Alt+I");
+        set_default!(self.open_git_log, "Alt+C");
 
         // Panel management (close_panel and toggle_stack get F-key alternatives below)
-        set_default!(swap_left, "Alt+PageUp");
-        set_default!(swap_right, "Alt+PageDown");
-        set_default!(move_first, "Alt+Home");
-        set_default!(move_last, "Alt+End");
-        set_default!(resize_smaller, "Alt+-");
-        set_default!(resize_larger, "Alt+=");
-        set_default!(toggle_fullscreen_panel, "Alt+F11");
+        set_default!(self.swap_left, "Alt+PageUp");
+        set_default!(self.swap_right, "Alt+PageDown");
+        set_default!(self.move_first, "Alt+Home");
+        set_default!(self.move_last, "Alt+End");
+        set_default!(self.resize_smaller, "Alt+-");
+        set_default!(self.resize_larger, "Alt+=");
+        set_default!(self.toggle_fullscreen_panel, "Alt+F11");
         // Vertical resize: `Alt+Shift+=` / `Alt+Shift+-`. Parallel to
         // horizontal `Alt+=` / `Alt+-` with Shift as the dimension
         // discriminator.
@@ -611,15 +573,15 @@ impl GlobalKeybindings {
         // where the substitute is the Option-composed glyph — `±` on a Latin
         // layout, `«` on a Russian one — so no table can map it back and these
         // two chords do not fire there. `Alt+F11` and the mouse remain.
-        set_default!(panel_grow_vertical, "Alt+Shift+=");
-        set_default!(panel_shrink_vertical, "Alt+Shift+-");
+        set_default!(self.panel_grow_vertical, "Alt+Shift+=");
+        set_default!(self.panel_shrink_vertical, "Alt+Shift+-");
 
         // Navigation
-        set_default_multiple!(toggle_menu, "Alt+M", "F9");
-        set_default_multiple!(open_help, "Alt+H", "F1");
-        set_default_multiple!(close_panel, "Alt+W", "Alt+X", "F10");
-        set_default_multiple!(toggle_stack, "Alt+Backspace", "F11");
-        set_default_multiple!(panel_action_menu, "Alt+K", "Shift+F10");
+        set_default_multiple!(self.toggle_menu, "Alt+M", "F9");
+        set_default_multiple!(self.open_help, "Alt+H", "F1");
+        set_default_multiple!(self.close_panel, "Alt+W", "Alt+X", "F10");
+        set_default_multiple!(self.toggle_stack, "Alt+Backspace", "F11");
+        set_default_multiple!(self.panel_action_menu, "Alt+K", "Shift+F10");
 
         // Arrows only. The WASD alternatives used to double as a workaround
         // for terminals that swallow `Alt+<arrow>` — Ghostty rebinds
@@ -627,91 +589,75 @@ impl GlobalKeybindings {
         // the two letters users reach for first: `D` for detach, as in tmux
         // and screen, and `W` for closing, as everywhere else. Affected
         // terminals are configured directly instead; see doc/*/keybindings.md.
-        set_default!(prev_group, "Alt+Left");
-        set_default!(next_group, "Alt+Right");
-        set_default!(prev_panel, "Alt+Up");
-        set_default!(next_panel, "Alt+Down");
+        set_default!(self.prev_group, "Alt+Left");
+        set_default!(self.next_group, "Alt+Right");
+        set_default!(self.prev_panel, "Alt+Up");
+        set_default!(self.next_panel, "Alt+Down");
         // `Alt+<digit>` switches projects, like tabs elsewhere; jumping to a
         // panel by number (`goto_panel_N`) ships unbound.
-        set_default!(goto_project_1, "Alt+1");
-        set_default!(goto_project_2, "Alt+2");
-        set_default!(goto_project_3, "Alt+3");
-        set_default!(goto_project_4, "Alt+4");
-        set_default!(goto_project_5, "Alt+5");
-        set_default!(goto_project_6, "Alt+6");
-        set_default!(goto_project_7, "Alt+7");
-        set_default!(goto_project_8, "Alt+8");
-        set_default!(goto_project_9, "Alt+9");
+        set_default!(self.goto_project_1, "Alt+1");
+        set_default!(self.goto_project_2, "Alt+2");
+        set_default!(self.goto_project_3, "Alt+3");
+        set_default!(self.goto_project_4, "Alt+4");
+        set_default!(self.goto_project_5, "Alt+5");
+        set_default!(self.goto_project_6, "Alt+6");
+        set_default!(self.goto_project_7, "Alt+7");
+        set_default!(self.goto_project_8, "Alt+8");
+        set_default!(self.goto_project_9, "Alt+9");
 
         // Application
-        set_default!(quit, "Alt+Q");
+        set_default!(self.quit, "Alt+Q");
         // Universal tier on purpose: detaching matters most over SSH, where
         // the terminal is least likely to speak the Kitty protocol that an
         // `Alt+Shift+<letter>` default would require. `Alt+Z` would be the
         // obvious mnemonic and is unusable on macOS: `Option+Z` is the one
         // combination on the US layout that composes an *uppercase* glyph
         // (`Ω`), reported as `Shift+Ω` with no ALT bit at all.
-        set_default!(detach_instance, "Alt+D");
-        set_default!(open_command_palette, "Ctrl+P");
-        set_default!(open_path, "Ctrl+G");
+        set_default!(self.detach_instance, "Alt+D");
+        set_default!(self.open_command_palette, "Ctrl+P");
+        set_default!(self.open_path, "Ctrl+G");
 
         // Clipboard (routed to the focused panel)
-        set_default!(copy, "Ctrl+C");
-        set_default!(cut, "Ctrl+X");
-        set_default!(paste, "Ctrl+V");
+        set_default!(self.copy, "Ctrl+C");
+        set_default!(self.cut, "Ctrl+X");
+        set_default!(self.paste, "Ctrl+V");
     }
 }
 
 impl EditorKeybindings {
     /// Fill None values with default keybindings
     pub fn with_defaults(&mut self) {
-        macro_rules! set_default {
-            ($field:ident, $default:expr) => {
-                if self.$field.is_none() {
-                    self.$field = Some(KeyBinding::Single($default.into()));
-                }
-            };
-        }
-
-        macro_rules! set_default_multiple {
-            ($field:ident, $($default:expr),+) => {
-                if self.$field.is_none() {
-                    self.$field = Some(KeyBinding::Multiple(vec![$($default.into()),+]));
-                }
-            };
-        }
-
         // File operations
-        set_default_multiple!(save, "F2", "Ctrl+S");
-        set_default!(save_as, "Ctrl+Shift+S");
-        set_default!(reload, "Ctrl+Shift+R");
+        set_default_multiple!(self.save, "F2", "Ctrl+S");
+        set_default!(self.save_as, "Ctrl+Shift+S");
+        set_default!(self.reload, "Ctrl+Shift+R");
 
         // Editing
-        set_default!(undo, "Ctrl+Z");
-        set_default_multiple!(redo, "Ctrl+Y", "Ctrl+Shift+Z");
-        set_default!(duplicate_line, "Ctrl+D");
+        set_default!(self.undo, "Ctrl+Z");
+        set_default_multiple!(self.redo, "Ctrl+Y", "Ctrl+Shift+Z");
+        set_default!(self.duplicate_line, "Ctrl+D");
         // F8 mirrors the FileManager "delete" binding — both are
         // "delete the thing under the cursor", and the editor and
         // FM hotkey tables are isolated at runtime, so the clash is
         // semantic, not functional.
-        set_default!(delete_line, "F8");
+        set_default!(self.delete_line, "F8");
         // De-facto editor standards: `Ctrl+/` and `Ctrl+.`. On VTE
         // legacy terminals `Ctrl+/` reaches us via the `Ctrl+7→Ctrl+/`
         // quirk in `KeyNormalizer`. `Ctrl+.` requires Kitty proto.
-        set_default_multiple!(toggle_comment, "Ctrl+/", "Ctrl+.");
+        set_default_multiple!(self.toggle_comment, "Ctrl+/", "Ctrl+.");
 
         // Search & Replace
-        set_default!(search, "Ctrl+F");
-        set_default!(search_next, "F3");
-        set_default!(search_prev, "Shift+F3");
-        set_default!(replace, "Ctrl+H");
-        set_default!(replace_current, "Ctrl+R");
+        set_default!(self.search, "Ctrl+F");
+        set_default!(self.search_next, "F3");
+        set_default!(self.search_prev, "Shift+F3");
+        set_default!(self.replace, "Ctrl+H");
+        set_default!(self.replace_current, "Ctrl+R");
         // `Ctrl+Alt+R` is the de-facto IDE standard; `Alt+R` is the
         // universal-tier fallback for terminals that drop Ctrl+Alt.
-        set_default_multiple!(replace_all, "Ctrl+Alt+R", "Alt+R");
+        set_default_multiple!(self.replace_all, "Ctrl+Alt+R", "Alt+R");
 
         // Selection
-        set_default!(select_all, "Ctrl+A");
+        set_default!(self.select_all, "Ctrl+A");
 
         // LSP
         // - `Ctrl+J` (`\x0A`, control char): universal — always reaches
@@ -721,44 +667,36 @@ impl EditorKeybindings {
         //
         // `Ctrl+.` is intentionally NOT a fallback here: it is bound to
         // `toggle_comment` in the same section.
-        set_default_multiple!(trigger_completion, "Ctrl+J", "Ctrl+Space");
-        set_default!(show_hover, "Ctrl+K");
-        set_default!(goto_definition, "F12");
-        set_default!(rename_symbol, "F4");
-        set_default_multiple!(find_references, "Shift+F12", "F24");
+        set_default_multiple!(self.trigger_completion, "Ctrl+J", "Ctrl+Space");
+        set_default!(self.show_hover, "Ctrl+K");
+        set_default!(self.goto_definition, "F12");
+        set_default!(self.rename_symbol, "F4");
+        set_default_multiple!(self.find_references, "Shift+F12", "F24");
         // `Ctrl+.` (VS Code's quick-fix) is taken by `toggle_comment` here, so
         // default to `Alt+Enter` — the classic "show intentions" key, which
         // terminals deliver reliably.
-        set_default!(code_action, "Alt+Enter");
+        set_default!(self.code_action, "Alt+Enter");
 
         // Debugging. `F9` (VS Code's breakpoint key) is the menu here, so
         // take JetBrains' `Ctrl+F8`; `F5` starts debugging as in VS Code.
-        set_default!(toggle_breakpoint, "Ctrl+F8");
-        set_default!(start_debug, "F5");
+        set_default!(self.toggle_breakpoint, "Ctrl+F8");
+        set_default!(self.start_debug, "F5");
 
         // JetBrains' diff viewer steps through differences with F7.
-        set_default!(next_change, "F7");
-        set_default!(prev_change, "Shift+F7");
+        set_default!(self.next_change, "F7");
+        set_default!(self.prev_change, "Shift+F7");
 
         // VS Code's `Ctrl+Shift+[`/`]` reach an application only through
         // the kitty keyboard protocol, and `Alt+[` arrives as `ESC [`, the
         // start of an escape sequence: take the keys beside them.
-        set_default!(fold, "Alt+,");
-        set_default!(unfold, "Alt+.");
+        set_default!(self.fold, "Alt+,");
+        set_default!(self.unfold, "Alt+.");
     }
 }
 
 impl FileManagerKeybindings {
     /// Fill None values with default keybindings
     pub fn with_defaults(&mut self) {
-        macro_rules! set_default {
-            ($field:ident, $default:expr) => {
-                if self.$field.is_none() {
-                    self.$field = Some(KeyBinding::Single($default.into()));
-                }
-            };
-        }
-
         // File operations
         if self.rename.is_none() {
             self.rename = Some(KeyBinding::Multiple(vec!["F2".into(), "R".into()]));
@@ -805,19 +743,19 @@ impl FileManagerKeybindings {
             self.pack = Some(KeyBinding::Multiple(vec!["P".into(), "Alt+F5".into()]));
         }
         // Total Commander's partner of `Alt+F5`.
-        set_default!(unpack, "Alt+F9");
+        set_default!(self.unpack, "Alt+F9");
 
         // Search
         if self.search.is_none() {
             self.search = Some(KeyBinding::Multiple(vec!["Ctrl+F".into(), "Alt+F7".into()]));
         }
-        set_default!(search_content, "Ctrl+Shift+F");
-        set_default!(search_replace, "Ctrl+Shift+H");
+        set_default!(self.search_content, "Ctrl+Shift+F");
+        set_default!(self.search_replace, "Ctrl+Shift+H");
 
         // Navigation
-        set_default!(refresh, "Ctrl+R");
-        set_default!(go_parent, "Backspace");
-        set_default!(go_home, "~");
+        set_default!(self.refresh, "Ctrl+R");
+        set_default!(self.go_parent, "Backspace");
+        set_default!(self.go_home, "~");
         // Parallel to global `open_projects = "Alt+\\"`: `Ctrl+\\` for
         // the analogous "switch directory" action. Reaches VTE via
         // the `Ctrl+4→Ctrl+\\` quirk in `KeyNormalizer`. `Alt+F1` is the
@@ -828,43 +766,35 @@ impl FileManagerKeybindings {
                 "Alt+F1".into(),
             ]));
         }
-        set_default!(go_to_path, "Ctrl+G");
+        set_default!(self.go_to_path, "Ctrl+G");
 
         // Selection
-        set_default!(toggle_selection, "Insert");
-        set_default!(select_all, "Ctrl+A");
+        set_default!(self.toggle_selection, "Insert");
+        set_default!(self.select_all, "Ctrl+A");
         // The Far / Total Commander / mc group keys, without the numeric
         // keypad most laptops lack: `+` and `-` ask for a mask, `*` inverts.
-        set_default!(select_group, "+");
-        set_default!(unselect_group, "-");
-        set_default!(invert_selection, "*");
+        set_default!(self.select_group, "+");
+        set_default!(self.unselect_group, "-");
+        set_default!(self.invert_selection, "*");
 
         // Other
         if self.open_external.is_none() {
             self.open_external = Some(KeyBinding::Multiple(vec!["O".into(), "Alt+Enter".into()]));
         }
-        set_default!(toggle_hidden, ".");
+        set_default!(self.toggle_hidden, ".");
     }
 }
 
 impl TerminalKeybindings {
     /// Fill None values with default keybindings
     pub fn with_defaults(&mut self) {
-        macro_rules! set_default {
-            ($field:ident, $default:expr) => {
-                if self.$field.is_none() {
-                    self.$field = Some(KeyBinding::Single($default.into()));
-                }
-            };
-        }
-
-        set_default!(scroll_up, "Shift+PageUp");
-        set_default!(scroll_down, "Shift+PageDown");
-        set_default!(scroll_top, "Shift+Home");
-        set_default!(scroll_bottom, "Shift+End");
-        set_default!(search, "Ctrl+F");
-        set_default!(switch_directory, "Ctrl+\\");
-        set_default!(prev_prompt, "Ctrl+Shift+Up");
-        set_default!(next_prompt, "Ctrl+Shift+Down");
+        set_default!(self.scroll_up, "Shift+PageUp");
+        set_default!(self.scroll_down, "Shift+PageDown");
+        set_default!(self.scroll_top, "Shift+Home");
+        set_default!(self.scroll_bottom, "Shift+End");
+        set_default!(self.search, "Ctrl+F");
+        set_default!(self.switch_directory, "Ctrl+\\");
+        set_default!(self.prev_prompt, "Ctrl+Shift+Up");
+        set_default!(self.next_prompt, "Ctrl+Shift+Down");
     }
 }

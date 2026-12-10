@@ -133,11 +133,13 @@ impl App {
                 log::info!("Started editor upload operation {}", operation_id);
                 self.state.track_operation(
                     operation_id,
-                    crate::state::OperationType::CopyUpload,
-                    source_display,
-                    remote_path.to_url_string(),
-                    1,
-                    total_bytes,
+                    crate::state::TrackedOperation {
+                        op_type: crate::state::OperationType::CopyUpload,
+                        source: source_display,
+                        dest: remote_path.to_url_string(),
+                        total_files: 1,
+                        total_bytes,
+                    },
                 );
                 self.state.editor_uploads.push(crate::state::EditorUpload {
                     operation_id,

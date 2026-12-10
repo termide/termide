@@ -85,6 +85,18 @@ impl OperationProgress {
     }
 }
 
+/// What the Operations panel is told of an operation as it starts: its
+/// kind, its source and destination as shown, and its totals as far as
+/// they are known then (0 when they are not).
+#[derive(Debug, Clone)]
+pub struct TrackedOperation {
+    pub op_type: OperationType,
+    pub source: String,
+    pub dest: String,
+    pub total_files: usize,
+    pub total_bytes: u64,
+}
+
 /// An active file operation being tracked in the Operations panel
 #[derive(Debug)]
 pub struct ActiveOperation {

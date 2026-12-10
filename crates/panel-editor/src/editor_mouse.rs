@@ -225,18 +225,22 @@ impl Editor {
                     smart: use_smart_wrap,
                     tab_size: self.config.tab_size,
                 },
-                &self.lsp.diagnostics,
-                &self.git.diff_cache,
-                show_git_diff,
+                git::VirtualLineSources {
+                    diagnostics: &self.lsp.diagnostics,
+                    git_diff_cache: &self.git.diff_cache,
+                    show_git_diff,
+                },
             )
         } else {
             // Use virtual lines to correctly map visual row to buffer line
             // This accounts for diagnostic and deletion marker virtual lines
             if let Some(vline) = git::get_virtual_line_at_row(
                 &self.buffer,
-                &self.git.diff_cache,
-                self.render_cache.config.editor.show_git_diff,
-                &self.lsp.diagnostics,
+                git::VirtualLineSources {
+                    diagnostics: &self.lsp.diagnostics,
+                    git_diff_cache: &self.git.diff_cache,
+                    show_git_diff: self.render_cache.config.editor.show_git_diff,
+                },
                 self.viewport.top_line,
                 rel_y,
                 content_width as usize,
