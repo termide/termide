@@ -28,6 +28,18 @@ fn every_example_carries_the_library_as_it_is() {
     }
 }
 
+/// Every example's manifest parses as termide reads it on discovery.
+#[test]
+fn every_example_manifest_parses() {
+    for example in ["trim-on-save", "todo-lint", "word-count"] {
+        let path = examples().join(example).join("plugin.toml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        if let Err(error) = toml::from_str::<termide_plugins::Manifest>(&text) {
+            panic!("{}: {}", path.display(), error.message());
+        }
+    }
+}
+
 #[test]
 fn trim_on_save_reads_the_buffer_back_and_answers_with_edits() {
     let Ok(python) = which_python() else {

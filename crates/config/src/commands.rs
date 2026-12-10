@@ -353,22 +353,19 @@ impl CommandsMetadata {
     }
 
     fn parse(content: &str) -> Self {
-        let root: toml::Value = match content.parse() {
-            Ok(v) => v,
+        // A document parses as a `Table`: since toml 0.9, `str::parse` into
+        // a `Value` reads a lone value and fails on any document.
+        let table: toml::Table = match content.parse() {
+            Ok(t) => t,
             Err(e) => {
                 log::warn!("Failed to parse commands.toml: {}", e);
                 return Self::default();
             }
         };
 
-        let table = match root.as_table() {
-            Some(t) => t,
-            None => return Self::default(),
-        };
-
         let mut entries = HashMap::new();
 
-        for (section_name, value) in table {
+        for (section_name, value) in &table {
             let section = match value.as_table() {
                 Some(t) => t,
                 None => continue,
