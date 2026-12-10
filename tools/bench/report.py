@@ -753,10 +753,6 @@ def status(job: Path) -> None:
     total = json.loads((job / "result.json").read_text()).get("n_total_trials") if (job / "result.json").exists() else None
     total = total or (len(task_names(job)) if task_names(job) else len(done))
     print()
-    # The marks below count the outcomes; only the share passed goes here.
-    summary = " · ".join(score(done).replace("**", "").split(" · ")[:-1]) if done else "no results yet"
-    print(f"  {summary} · done {len(done)} of {total}")
-    print()
 
     by_task = {r["task"]: r for r in rows}
     trials = sorted((t for t in job.iterdir() if t.is_dir() and (t / "config.json").exists()), key=trial_started)
@@ -791,6 +787,11 @@ def status(job: Path) -> None:
         else:
             for task in pending:
                 print(f"  ◷ {task}")
+
+    print()
+    # The marks above count the outcomes; only the share passed goes here.
+    summary = " · ".join(score(done).replace("**", "").split(" · ")[:-1]) if done else "no results yet"
+    print(f"  {summary} · done {len(done)} of {total}")
 
 
 def status_all(names: list[str]) -> None:

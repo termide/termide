@@ -56,8 +56,10 @@ os.execvp(sys.argv[1], sys.argv[1:])' \
 fi
 
 say() { echo "$(date '+%F %T') queue $name: $*"; }
-# An amd64 image already here (build.sh's), so the check pulls nothing.
-image=$(sed -n 's/^image=//p' "$bench/build.sh")
+# An amd64 image already here (one build.sh made), so the check pulls nothing;
+# not build.sh's current tag, which a toolchain bump makes a tag never built.
+image=$(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep '^termide-bench-builder:' | head -1)
+[ -n "$image" ] || image=$(sed -n 's/^image=//p' "$bench/build.sh")
 say "started"
 status=0
 grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$file" | while read -r job set rest; do
