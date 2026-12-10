@@ -11,6 +11,7 @@ use ratatui::{
 };
 use termide_theme::Theme;
 use termide_ui::path_utils::truncate_right;
+use termide_ui::ListCursor;
 use unicode_width::UnicodeWidthStr;
 
 const MAX_VISIBLE_ITEMS: usize = 10;
@@ -21,8 +22,8 @@ const MIN_POPUP_WIDTH: u16 = 20;
 pub struct CodeActionPopup {
     /// Actions offered by the server (only applicable ones are kept).
     actions: Vec<CodeActionOrCommand>,
-    selected: usize,
-    scroll_offset: usize,
+    /// Selected action and the first shown.
+    cursor: ListCursor,
 }
 
 impl CodeActionPopup {
@@ -41,8 +42,7 @@ impl CodeActionPopup {
         } else {
             Some(Self {
                 actions,
-                selected: 0,
-                scroll_offset: 0,
+                cursor: ListCursor::default(),
             })
         }
     }
@@ -58,7 +58,7 @@ impl CodeActionPopup {
     /// The selected `CodeAction` (its edit is applied directly when present, or
     /// resolved via `codeAction/resolve` on accept when deferred).
     pub fn selected_code_action(&self) -> Option<CodeAction> {
-        match self.actions.get(self.selected)? {
+        match self.actions.get(self.cursor.selected)? {
             CodeActionOrCommand::CodeAction(action) => Some(action.clone()),
             CodeActionOrCommand::Command(_) => None,
         }
@@ -66,32 +66,14 @@ impl CodeActionPopup {
 
     /// Select the next action (wraps).
     pub fn select_next(&mut self) {
-        if self.actions.is_empty() {
-            return;
-        }
-        self.selected = (self.selected + 1) % self.actions.len();
-        self.sync_scroll();
+        self.cursor.next_wrapping(self.actions.len());
+        self.cursor.ensure_visible(MAX_VISIBLE_ITEMS);
     }
 
     /// Select the previous action (wraps).
     pub fn select_prev(&mut self) {
-        if self.actions.is_empty() {
-            return;
-        }
-        self.selected = if self.selected == 0 {
-            self.actions.len() - 1
-        } else {
-            self.selected - 1
-        };
-        self.sync_scroll();
-    }
-
-    fn sync_scroll(&mut self) {
-        if self.selected < self.scroll_offset {
-            self.scroll_offset = self.selected;
-        } else if self.selected >= self.scroll_offset + MAX_VISIBLE_ITEMS {
-            self.scroll_offset = self.selected + 1 - MAX_VISIBLE_ITEMS;
-        }
+        self.cursor.prev_wrapping(self.actions.len());
+        self.cursor.ensure_visible(MAX_VISIBLE_ITEMS);
     }
 
     /// Render the popup near the cursor. Returns the rect used (for mouse hit
@@ -150,12 +132,12 @@ impl CodeActionPopup {
         for (display_idx, action) in self
             .actions
             .iter()
-            .skip(self.scroll_offset)
+            .skip(self.cursor.offset)
             .take(visible_count)
             .enumerate()
         {
             let y = popup_rect.top() + display_idx as u16;
-            let is_selected = self.scroll_offset + display_idx == self.selected;
+            let is_selected = self.cursor.offset + display_idx == self.cursor.selected;
             let style = if is_selected {
                 selected_style
             } else {

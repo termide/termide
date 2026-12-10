@@ -19,6 +19,7 @@ use termide_core::{
 use termide_file_ops::OperationId;
 use termide_state::{ActiveOperation, OperationProgress, OperationType};
 use termide_theme::Theme;
+use termide_ui::ListCursor;
 
 /// Lightweight snapshot of an operation for rendering.
 /// Copied from ActiveOperation to avoid borrowing issues.
@@ -81,10 +82,9 @@ impl OperationSnapshot {
 
 /// Operations Panel - shows active file operations
 pub struct OperationsPanel {
-    /// Currently selected operation index
-    selected_index: usize,
-    /// Scroll offset for long operation lists
-    scroll_offset: usize,
+    /// Selected operation and the first card shown; the window is kept by
+    /// card heights here, not by [`ListCursor::ensure_visible`].
+    cursor: ListCursor,
     /// Cached theme colors for rendering
     cached_theme: ThemeColors,
     /// Cached vim_mode setting
@@ -103,8 +103,7 @@ impl OperationsPanel {
     /// Create a new Operations panel
     pub fn new() -> Self {
         Self {
-            selected_index: 0,
-            scroll_offset: 0,
+            cursor: ListCursor::default(),
             cached_theme: ThemeColors::default(),
             vim_mode: false,
             last_area: Rect::default(),
@@ -119,7 +118,7 @@ impl OperationsPanel {
     /// Should be called before rendering.
     pub fn update_operations(&mut self, operations: &[&ActiveOperation], current_project: &Path) {
         let selected = self.selected_operation_id();
-        let previous_index = self.selected_index;
+        let previous_index = self.cursor.selected;
         self.operations = operations
             .iter()
             .map(|op| OperationSnapshot::from_active(op, current_project))
@@ -131,12 +130,12 @@ impl OperationsPanel {
         if let Some(index) =
             selected.and_then(|id| self.operations.iter().position(|op| op.id == id))
         {
-            self.selected_index = index;
+            self.cursor.selected = index;
         }
-        if !self.operations.is_empty() && self.selected_index >= self.operations.len() {
-            self.selected_index = self.operations.len() - 1;
+        if !self.operations.is_empty() && self.cursor.selected >= self.operations.len() {
+            self.cursor.selected = self.operations.len() - 1;
         }
-        if self.selected_index != previous_index {
+        if self.cursor.selected != previous_index {
             let total = self.operations.len();
             self.ensure_cursor_visible_up();
             self.ensure_cursor_visible(total);
@@ -145,7 +144,7 @@ impl OperationsPanel {
 
     /// Get the currently selected operation ID.
     pub fn selected_operation_id(&self) -> Option<OperationId> {
-        self.operations.get(self.selected_index).map(|op| op.id)
+        self.operations.get(self.cursor.selected).map(|op| op.id)
     }
 
     /// Build the "confirm cancel" event for the selected operation, if any.
@@ -168,40 +167,37 @@ impl OperationsPanel {
 
     /// Get currently selected operation index
     pub fn selected_index(&self) -> usize {
-        self.selected_index
+        self.cursor.selected
     }
 
     /// Set selected operation index
     pub fn set_selected(&mut self, index: usize) {
-        self.selected_index = index;
+        self.cursor.selected = index;
     }
 
     /// Select next operation
     pub fn select_next(&mut self, total: usize) {
-        if total > 0 && self.selected_index < total - 1 {
-            self.selected_index += 1;
+        if self.cursor.next(total) {
             self.ensure_cursor_visible(total);
         }
     }
 
     /// Select previous operation
     pub fn select_prev(&mut self) {
-        if self.selected_index > 0 {
-            self.selected_index -= 1;
+        if self.cursor.prev() {
             self.ensure_cursor_visible_up();
         }
     }
 
     /// Select first operation
     pub fn select_first(&mut self) {
-        self.selected_index = 0;
-        self.scroll_offset = 0;
+        self.cursor.reset();
     }
 
     /// Select last operation
     pub fn select_last(&mut self, total: usize) {
         if total > 0 {
-            self.selected_index = total - 1;
+            self.cursor.selected = total - 1;
             self.ensure_cursor_visible(total);
         }
     }
@@ -209,7 +205,7 @@ impl OperationsPanel {
     /// Ensure cursor is visible after moving down
     fn ensure_cursor_visible(&mut self, total: usize) {
         let viewport_height = self.last_area.height;
-        // Count how many cards fit starting from scroll_offset
+        // Count how many cards fit starting from the first card shown
         let visible_cards = self.count_visible_cards(viewport_height);
 
         if visible_cards == 0 {
@@ -217,20 +213,20 @@ impl OperationsPanel {
         }
 
         // Adjust scroll if cursor is below visible area
-        if self.selected_index >= self.scroll_offset + visible_cards {
-            self.scroll_offset = self.selected_index.saturating_sub(visible_cards) + 1;
+        if self.cursor.selected >= self.cursor.offset + visible_cards {
+            self.cursor.offset = self.cursor.selected.saturating_sub(visible_cards) + 1;
         }
 
         // Clamp scroll offset to valid range
         let max_scroll = total.saturating_sub(visible_cards);
-        self.scroll_offset = self.scroll_offset.min(max_scroll);
+        self.cursor.offset = self.cursor.offset.min(max_scroll);
     }
 
-    /// Count how many operations fit in the given viewport height starting from scroll_offset.
+    /// Count how many operations fit in the given viewport height starting from the first card shown.
     fn count_visible_cards(&self, viewport_height: u16) -> usize {
         let mut y = 0u16;
         let mut count = 0;
-        for op in self.operations.iter().skip(self.scroll_offset) {
+        for op in self.operations.iter().skip(self.cursor.offset) {
             let h = op.card_height();
             if y + h > viewport_height {
                 break;
@@ -243,8 +239,8 @@ impl OperationsPanel {
 
     /// Ensure cursor is visible after moving up
     fn ensure_cursor_visible_up(&mut self) {
-        if self.selected_index < self.scroll_offset {
-            self.scroll_offset = self.selected_index;
+        if self.cursor.selected < self.cursor.offset {
+            self.cursor.offset = self.cursor.selected;
         }
     }
 
@@ -272,14 +268,14 @@ impl OperationsPanel {
             return;
         }
         let step = delta.unsigned_abs() as usize;
-        self.scroll_offset = if delta < 0 {
-            self.scroll_offset.saturating_sub(step)
+        self.cursor.offset = if delta < 0 {
+            self.cursor.offset.saturating_sub(step)
         } else {
-            (self.scroll_offset + step).min(self.max_scroll())
+            (self.cursor.offset + step).min(self.max_scroll())
         };
         let visible = self.count_visible_cards(self.last_area.height).max(1);
-        let last_shown = (self.scroll_offset + visible - 1).min(total - 1);
-        self.selected_index = self.selected_index.clamp(self.scroll_offset, last_shown);
+        let last_shown = (self.cursor.offset + visible - 1).min(total - 1);
+        self.cursor.selected = self.cursor.selected.clamp(self.cursor.offset, last_shown);
     }
 }
 
@@ -335,8 +331,8 @@ impl Panel for OperationsPanel {
         // Render operations using the custom rendering function
         let card_areas = rendering::render_operations_panel_snapshots(
             &self.operations,
-            self.selected_index,
-            self.scroll_offset,
+            self.cursor.selected,
+            self.cursor.offset,
             area,
             buf,
             ctx.is_focused,
@@ -433,7 +429,7 @@ impl Panel for OperationsPanel {
                         && row >= card_area.y
                         && row < card_area.y + card_area.height
                     {
-                        self.selected_index = *idx;
+                        self.cursor.selected = *idx;
                         // The card's top border row carries " [X] Label …"
                         // where [X] is the type icon button. Clicking it
                         // opens the per-operation action menu, mirroring
@@ -520,7 +516,7 @@ mod tests {
             speed: 0.0,
             project: None,
         });
-        panel.selected_index = 0;
+        panel.cursor.selected = 0;
         panel
     }
 
@@ -615,13 +611,13 @@ mod tests {
         // Two cards fit.
         panel.last_area = Rect::new(0, 0, 40, 2 * card);
         panel.handle_scroll(1, panel.last_area);
-        assert_eq!((panel.scroll_offset, panel.selected_index), (1, 1));
+        assert_eq!((panel.cursor.offset, panel.cursor.selected), (1, 1));
         panel.handle_scroll(10, panel.last_area);
-        assert_eq!((panel.scroll_offset, panel.selected_index), (3, 3));
+        assert_eq!((panel.cursor.offset, panel.cursor.selected), (3, 3));
         panel.handle_scroll(-1, panel.last_area);
-        assert_eq!((panel.scroll_offset, panel.selected_index), (2, 3));
+        assert_eq!((panel.cursor.offset, panel.cursor.selected), (2, 3));
         panel.handle_scroll(-10, panel.last_area);
-        assert_eq!((panel.scroll_offset, panel.selected_index), (0, 1));
+        assert_eq!((panel.cursor.offset, panel.cursor.selected), (0, 1));
     }
 
     /// The selection stays on its operation when one above it finishes or a

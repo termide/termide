@@ -95,6 +95,32 @@ impl ListCursor {
         }
     }
 
+    /// Select the next of `len` items, from the last back to the first;
+    /// whether it moved. An empty list leaves it alone.
+    pub fn next_wrapping(&mut self, len: usize) -> bool {
+        if len == 0 {
+            return false;
+        }
+        let old = self.selected;
+        self.selected = (self.selected + 1) % len;
+        self.selected != old
+    }
+
+    /// Select the previous of `len` items, from the first round to the
+    /// last; whether it moved. An empty list leaves it alone.
+    pub fn prev_wrapping(&mut self, len: usize) -> bool {
+        if len == 0 {
+            return false;
+        }
+        let old = self.selected;
+        self.selected = if self.selected == 0 {
+            len - 1
+        } else {
+            self.selected - 1
+        };
+        self.selected != old
+    }
+
     /// Move the selection by `delta` items, clamped to the last of `len`.
     /// An empty list leaves it alone.
     pub fn move_by(&mut self, delta: isize, len: usize) {
@@ -336,6 +362,28 @@ mod tests {
         let mut empty = at(0, 0);
         assert!(!empty.next(0));
         assert_eq!(empty.selected, 0);
+    }
+
+    #[test]
+    fn list_cursor_wrapping_steps_go_round() {
+        let mut c = at(0, 0);
+        assert!(c.prev_wrapping(3));
+        assert_eq!(c.selected, 2);
+        assert!(c.next_wrapping(3));
+        assert_eq!(c.selected, 0);
+        assert!(c.next_wrapping(3));
+        assert_eq!(c.selected, 1);
+        assert!(c.prev_wrapping(3));
+        assert_eq!(c.selected, 0);
+        // One item: nowhere to go.
+        assert!(!c.next_wrapping(1));
+        assert!(!c.prev_wrapping(1));
+        assert_eq!(c.selected, 0);
+        // An empty list leaves the selection alone.
+        let mut empty = at(2, 0);
+        assert!(!empty.next_wrapping(0));
+        assert!(!empty.prev_wrapping(0));
+        assert_eq!(empty.selected, 2);
     }
 
     #[test]

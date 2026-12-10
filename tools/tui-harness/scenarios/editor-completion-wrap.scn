@@ -1,0 +1,37 @@
+# The completion popup's selection wraps (doc/en/editor.md): Up on the first
+# of rust-analyzer's many methods goes to the last, scrolling the list to its
+# end (the ▲ marker shows), and Down there goes back to the top (it goes).
+# `lsp` needs rust-analyzer on PATH.
+project empty
+lsp
+start
+run "mkdir src && printf '[package]\nname = \"wrap\"\nversion = \"0.1.0\"\nedition = \"2021\"\n' > Cargo.toml && printf 'fn main() {\n    let v: Vec<u8> = Vec::new();\n    v\n}\n' > src/main.rs"
+wait "Cargo.toml"
+run "true"
+key Down Enter
+wait "main.rs"
+key End F4
+wait "Start the language server?" 30
+key y
+wait "let v: Vec<u8>"
+# The server is warm once it reports `v` as the wrong return value and
+# has indexed.
+wait "[E0308]" 120
+wait-gone "(indexing)" 60
+# The popup is wider than the editor column: give the editor the wide one.
+key Alt+Home Alt+F11
+
+# Typing `.` after `v` asks for completions; the list is longer than the popup.
+key Ctrl+Home Down Down End .
+wait "▼" 30
+expect-not "▲"
+snapshot open
+key Up
+wait "▲" 10
+snapshot last
+key Down
+wait-gone "▲" 10
+expect "▼"
+key Esc
+wait-gone "▼" 10
+quit --force
