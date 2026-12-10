@@ -64,7 +64,7 @@ else
   if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
     PROMPT_COMMAND=(__termide_precmd "${PROMPT_COMMAND[@]}" __termide_prompt)
   else
-    PROMPT_COMMAND="__termide_precmd${PROMPT_COMMAND:+;$PROMPT_COMMAND};__termide_prompt"
+    PROMPT_COMMAND="__termide_precmd${PROMPT_COMMAND:+$'\n'$PROMPT_COMMAND}"$'\n'"__termide_prompt"
   fi
 fi
 fi
@@ -319,6 +319,27 @@ mod tests {
             if program == "zsh" {
                 assert!(text.contains("\nran ran ran\n"), "{program}: {text}");
             }
+        }
+    }
+
+    /// A user's `PROMPT_COMMAND` that ends in `;`, as pyenv-virtualenv
+    /// leaves it, still runs, and the marks around it too (issue #68).
+    #[test]
+    fn bash_takes_a_prompt_command_ending_in_a_semicolon() {
+        let rc = "hook() { HOOKED=yes; }\nPROMPT_COMMAND=\"hook;$PROMPT_COMMAND\"\nPS1='[$?] $ '\n";
+        for program in ["/bin/bash", "bash"] {
+            let home = tempfile::tempdir().unwrap();
+            let Some(mut term) = shell_in(program, home.path(), &[(".bashrc", rc)]) else {
+                continue;
+            };
+            wait_for(&term, program, |c| c.len() == 1 && c[0].is_pending());
+            term.send_command("echo \"hook=$HOOKED\"; false").unwrap();
+            wait_for(&term, program, |c| c.len() == 2 && c[0].end.is_some());
+            assert_eq!(commands(&term)[0].exit, Some(1), "{program}");
+            let text = screen_text(&term);
+            assert!(text.contains("\nhook=yes\n"), "{program}: {text}");
+            assert!(!text.contains("syntax error"), "{program}: {text}");
+            assert!(text.ends_with("[1] $"), "{program}: {text}");
         }
     }
 }

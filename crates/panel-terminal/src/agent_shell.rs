@@ -90,7 +90,7 @@ trap '__termide_preexec' DEBUG
 if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
   PROMPT_COMMAND=(__termide_precmd "${PROMPT_COMMAND[@]}" __termide_ready=1)
 else
-  PROMPT_COMMAND="__termide_precmd${PROMPT_COMMAND:+;$PROMPT_COMMAND};__termide_ready=1"
+  PROMPT_COMMAND="__termide_precmd${PROMPT_COMMAND:+$'\n'$PROMPT_COMMAND}"$'\n'"__termide_ready=1"
 fi
 "#;
 
