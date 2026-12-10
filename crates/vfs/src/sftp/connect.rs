@@ -11,7 +11,6 @@
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -262,18 +261,7 @@ async fn try_authenticate(
     host_cfg: &SshHostConfig,
     username: &str,
     auth: &AuthMethod,
-    cancelled: &Arc<AtomicBool>,
 ) -> VfsResult<()> {
-    let cancelled_check = || -> VfsResult<()> {
-        if cancelled.load(Ordering::SeqCst) {
-            Err(VfsError::ConnectionFailed("Connection cancelled".into()))
-        } else {
-            Ok(())
-        }
-    };
-
-    cancelled_check()?;
-
     let agent = host_cfg.agent_socket();
     match auth {
         AuthMethod::None => {
@@ -304,7 +292,6 @@ async fn try_authenticate(
             {
                 return Ok(());
             }
-            cancelled_check()?;
 
             let configured = host_cfg.identity_files.iter().map(|raw_key| {
                 raw_key
@@ -332,7 +319,6 @@ async fn try_authenticate(
                     }
                     Err(_) => {}
                 }
-                cancelled_check()?;
             }
 
             auto_failure(host_cfg, encrypted)
@@ -506,10 +492,9 @@ pub(super) async fn do_connect(
     port: Option<u16>,
     username: Option<String>,
     options: ConnectOptions,
-    cancelled: Arc<AtomicBool>,
 ) -> VfsResult<(SftpSession, Option<String>, RawSessionOpener)> {
     let route = route(&host, port, username.as_deref(), &SshHostConfig::for_host)?;
-    let session = open_route(&route, &options, &cancelled).await?;
+    let session = open_route(&route, &options).await?;
     let target = route.last().expect("a route ends with its target");
     open_sftp(session, &target.username).await
 }
@@ -520,7 +505,6 @@ pub(super) async fn do_connect(
 async fn open_route(
     route: &[Target],
     options: &ConnectOptions,
-    cancelled: &Arc<AtomicBool>,
 ) -> VfsResult<client::Handle<VerifyingHandler>> {
     let mut previous: Option<(client::Handle<VerifyingHandler>, &Target)> = None;
     for (i, hop) in route.iter().enumerate() {
@@ -534,7 +518,7 @@ async fn open_route(
         } else {
             &AuthMethod::Auto
         };
-        let session = open_verified_session(hop, tunnel, auth, options, cancelled).await;
+        let session = open_verified_session(hop, tunnel, auth, options).await;
         let session = if is_target {
             session?
         } else {
@@ -591,12 +575,8 @@ async fn open_verified_session(
     tunnel: Option<ChannelStream<client::Msg>>,
     auth: &AuthMethod,
     options: &ConnectOptions,
-    cancelled: &Arc<AtomicBool>,
 ) -> VfsResult<client::Handle<VerifyingHandler>> {
     let (address, port) = (target.address.as_str(), target.port);
-    if cancelled.load(Ordering::SeqCst) {
-        return Err(VfsError::ConnectionFailed("Connection cancelled".into()));
-    }
     let timeout_secs = options.timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS);
     // Ask for a key type already recorded for the host first, as OpenSSH
     // does, so a host known by one key type is not reported unknown
@@ -645,22 +625,7 @@ async fn open_verified_session(
                 .unwrap_or_else(|| VfsError::ConnectionFailed(format!("SSH connect failed: {e}")))
         })?;
 
-    if cancelled.load(Ordering::SeqCst) {
-        return Err(VfsError::ConnectionFailed("Connection cancelled".into()));
-    }
-
-    try_authenticate(
-        &mut session,
-        &target.config,
-        &target.username,
-        auth,
-        cancelled,
-    )
-    .await?;
-
-    if cancelled.load(Ordering::SeqCst) {
-        return Err(VfsError::ConnectionFailed("Connection cancelled".into()));
-    }
+    try_authenticate(&mut session, &target.config, &target.username, auth).await?;
     Ok(session)
 }
 
@@ -706,7 +671,7 @@ mod tests {
     //! The handshake against an in-process russh server: the server key is
     //! checked before any authentication request reaches the server.
 
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use russh::keys::{decode_secret_key, PrivateKey};
     use russh::server::{self, Auth};
@@ -804,8 +769,7 @@ e1wHbrDT7niNbemBwH0LAAAAAAECAwQF
 
     async fn connect_to(target: &Target) -> VfsResult<()> {
         let options = ConnectOptions::with_password("secret").with_timeout(10);
-        let cancelled = Arc::new(AtomicBool::new(false));
-        open_route(std::slice::from_ref(target), &options, &cancelled)
+        open_route(std::slice::from_ref(target), &options)
             .await
             .map(|_| ())
     }
@@ -1151,8 +1115,7 @@ K5M9Mc5iG/5ni8RBmJQYAAAAAAECAwQF
         async fn connect(&self, host: &str) -> VfsResult<()> {
             let route = route(host, None, None, &self.lookup())?;
             let options = ConnectOptions::with_password("secret").with_timeout(10);
-            let cancelled = Arc::new(AtomicBool::new(false));
-            open_route(&route, &options, &cancelled).await.map(|_| ())
+            open_route(&route, &options).await.map(|_| ())
         }
     }
 

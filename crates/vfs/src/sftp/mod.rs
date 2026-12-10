@@ -115,7 +115,6 @@ struct SftpInner {
     state: ConnectionState,
     handle: Option<SftpHandle>,
     home_dir: Option<String>,
-    cancelled: Arc<AtomicBool>,
     /// Last `ConnectOptions` used to bring the session up. Cached so
     /// the actor can transparently reconnect — for example after a
     /// cancel that left the SFTP session in an unknown state — without
@@ -134,7 +133,6 @@ impl SftpInner {
             state: ConnectionState::Disconnected,
             handle: None,
             home_dir: None,
-            cancelled: Arc::new(AtomicBool::new(false)),
             cached_options: None,
             cached_username: None,
         }
@@ -261,7 +259,7 @@ impl VfsProvider for SftpProvider {
     }
 
     fn connect(&mut self, options: ConnectOptions) -> VfsOperation<()> {
-        let cancelled = {
+        {
             let mut inner = match self.inner.lock() {
                 Ok(g) => g,
                 Err(_) => {
@@ -276,11 +274,9 @@ impl VfsProvider for SftpProvider {
                 }));
             }
             inner.state = ConnectionState::Connecting;
-            inner.cancelled = Arc::new(AtomicBool::new(false));
             inner.home_dir = None;
             inner.handle = None;
-            Arc::clone(&inner.cancelled)
-        };
+        }
 
         let host = self.host.clone();
         let port = self.port;
@@ -306,13 +302,7 @@ impl VfsProvider for SftpProvider {
                 }
             };
 
-            let result = rt.block_on(do_connect(
-                host.clone(),
-                port,
-                given_username,
-                options,
-                cancelled,
-            ));
+            let result = rt.block_on(do_connect(host.clone(), port, given_username, options));
 
             match result {
                 Ok((sftp, home_dir, raw_opener)) => {
