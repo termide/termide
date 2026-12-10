@@ -34,9 +34,7 @@ jobs:
           fi
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.100.0
-        with:
-          components: rustfmt, clippy
+        uses: ./.github/actions/rust-toolchain
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -122,7 +120,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.100.0
+        uses: ./.github/actions/rust-toolchain
         with:
           targets: ${{ matrix.targets || matrix.target }}
 
@@ -226,7 +224,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.100.0
+        uses: ./.github/actions/rust-toolchain
         with:
           targets: ${{ matrix.target }}
 
@@ -260,7 +258,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.100.0
+        uses: ./.github/actions/rust-toolchain
         with:
           targets: ${{ matrix.target }}
 

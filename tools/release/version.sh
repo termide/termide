@@ -4,7 +4,7 @@
 # install instructions, the Nix flake and the AUR packages repeat.
 #
 #     tools/release/version.sh --check     # every copy matches Cargo.toml,
-#                                          # every CI Rust pin rust-toolchain.toml
+#                                          # no workflow pins Rust beside rust-toolchain.toml
 #     tools/release/version.sh 0.50.0      # bump every copy to 0.50.0
 #
 # The bump rewrites each file that names the current version (CHANGELOG.md,
@@ -70,18 +70,16 @@ check() {
 }
 
 # The compiler is pinned in rust-toolchain.toml, which rustup and the Nix
-# flake read; the workflows repeat it in each dtolnay/rust-toolchain step.
+# flake read; the workflows read it through .github/actions/rust-toolchain
+# and must not name a version of their own.
 check_toolchain() {
     local channel failed=0
     channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
-    while IFS=: read -r file line pin; do
-        if [ "$pin" != "$channel" ]; then
-            printf 'version: %s:%s pins Rust %s, rust-toolchain.toml %s\n' \
-                "$file" "$line" "$pin" "$channel" >&2
-            failed=1
-        fi
-    done < <(git grep -n -o 'dtolnay/rust-toolchain@[^ ]*' -- .github/workflows \
-        | sed 's/dtolnay\/rust-toolchain@//')
+    while IFS=: read -r file line use; do
+        printf 'version: %s:%s pins Rust itself (%s); use ./.github/actions/rust-toolchain\n' \
+            "$file" "$line" "$use" >&2
+        failed=1
+    done < <(git grep -n -o -E 'dtolnay/rust-toolchain@[0-9][^ ]*|toolchain: *["'"'"']?[0-9]+\.[0-9]+[^ ]*' -- .github || true)
     # The tools' Docker images build with the same compiler.
     while IFS=: read -r file line pin; do
         if [ "$pin" != "$channel" ]; then
