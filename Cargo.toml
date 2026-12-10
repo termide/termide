@@ -6,7 +6,7 @@ resolver = "2"
 unicode-width = { path = "crates/unicode-width-fix" }
 
 [workspace.package]
-version = "0.52.0"
+version = "0.52.1"
 edition = "2021"
 # The oldest toolchain the code builds with: the one rust-toolchain.toml pins.
 rust-version = "1.91"
