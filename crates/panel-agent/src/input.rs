@@ -1863,15 +1863,14 @@ impl AgentPanel {
                 if self.pending.is_some() {
                     // A click on a row selects it, and only a second click (a
                     // double click) on the same row confirms — so a misplaced
-                    // click cannot answer. A click on the detail folds it.
-                    let hit = self
-                        .pending
-                        .as_ref()
-                        .expect("pending checked above")
-                        .form()
-                        .hit(event.column, event.row);
+                    // click cannot answer. A checkbox of a multi-select form
+                    // toggles at once, as that answers nothing. A click on the
+                    // detail folds it.
+                    let form = self.pending.as_ref().expect("pending checked above").form();
+                    let hit = form.hit(event.column, event.row);
                     if let Some(index) = hit {
-                        if self.form_clicks.click(index) >= 2 {
+                        let checkbox = form.is_checkbox(index);
+                        if checkbox || self.form_clicks.click(index) >= 2 {
                             self.form_clicks.reset();
                             let action = self
                                 .pending

@@ -473,6 +473,13 @@ impl ChoiceForm {
         }
     }
 
+    /// Whether the row at `index` is an option of a multi-select form: a
+    /// checkbox, which a single click toggles since toggling answers nothing.
+    #[must_use]
+    pub fn is_checkbox(&self, index: usize) -> bool {
+        self.is_multi() && matches!(self.rows().get(index), Some(Row::Option(_)))
+    }
+
     /// Confirm the row at `index`, the same as `Enter` on it (a double click).
     pub fn activate_at(&mut self, index: usize) -> ChoiceAction {
         self.activate(index)

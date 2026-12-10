@@ -1416,7 +1416,8 @@ The title says the agent asks, with the question's topic and, when there are
 several, its number (`Agent asks: Approach (1/2)`); the question itself sits
 dim under it, then the choices, each with a dim note on what it means. A
 question offers one choice to pick, or several: then each choice has a
-checkbox that `Space`, `Enter` or its digit toggles, and **Submit** sends them.
+checkbox that `Space`, `Enter`, its digit or a single click toggles, and
+**Submit** sends them.
 **Type your own answer** always follows the choices — a line you type instead,
 or, where several can be picked, alongside them. `↑`/`↓`, digits and clicks
 work as on a permission card; **Decline and stop the run**, or `Esc`, tells the
