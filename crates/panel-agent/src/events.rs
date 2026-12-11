@@ -7,8 +7,8 @@ use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
 use termide_agent_core::{
-    AgentEvent, Message, Spender, StopReason, StreamEvent, Timing, ToolResultMessage, ToolUpdate,
-    Usage,
+    AgentEvent, Message, Spender, StopReason, StreamEvent, Timing, ToolCall, ToolResultMessage,
+    ToolUpdate, Usage,
 };
 use termide_core::PanelEvent;
 use termide_ui::ChoiceForm;
@@ -100,6 +100,7 @@ impl AgentPanel {
                 if !std::mem::take(&mut self.resuming) || self.run_start.is_none() {
                     self.run_start = Some(Instant::now());
                     self.run_failed = false;
+                    self.run_handed_on = false;
                 }
                 self.last_failure = None;
                 self.run_heard = false;
@@ -262,7 +263,12 @@ impl AgentPanel {
                         .loop_task
                         .as_ref()
                         .is_some_and(|t| t.next_at.is_some() || t.judge_at.is_some());
-                if !goes_on {
+                // Nor does a run another agent's message started that passed
+                // the turn on to an agent: the exchange goes on between them,
+                // and the user is not the one it waits for. A run of theirs
+                // that hands nothing on (the series is over, say) still does.
+                let between_agents = self.agent_hops > 0 && self.run_handed_on;
+                if !goes_on && !between_agents {
                     self.raise_attention(ring);
                 }
             }
@@ -440,6 +446,9 @@ impl AgentPanel {
             AgentEvent::ToolExecutionStart { call } => {
                 if let Some(task) = self.goal_task.as_mut() {
                     task.used_tools = true;
+                }
+                if hands_on(&call) {
+                    self.run_handed_on = true;
                 }
                 self.set_phase(Phase::Tool);
                 self.tool_starts.insert(call.id.clone(), Instant::now());
@@ -999,6 +1008,23 @@ impl AgentPanel {
             events.push(PanelEvent::NeedsRedraw);
         }
         events
+    }
+}
+
+/// Whether `call` passes the turn to another agent: a `send_message`, or a
+/// `start_session` whose answer comes later or not at all (`reply` other
+/// than `wait`; a session shown in a panel answers later by default). An
+/// external agent reports termide's tools as `mcp__<server>__<tool>`.
+fn hands_on(call: &ToolCall) -> bool {
+    let name = call.name.rsplit("__").next().unwrap_or(&call.name);
+    let arg = |key: &str| call.arguments.get(key).and_then(serde_json::Value::as_str);
+    match name {
+        "send_message" => true,
+        "start_session" => match arg("reply") {
+            Some(reply) => reply != "wait",
+            None => arg("show") == Some("panel"),
+        },
+        _ => false,
     }
 }
 

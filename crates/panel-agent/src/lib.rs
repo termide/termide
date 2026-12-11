@@ -1326,6 +1326,10 @@ pub struct AgentPanel {
     /// How many messages agents passed one another, without the user, to
     /// get the panel's current run going; see [`MessageOrigin::hops`].
     agent_hops: u32,
+    /// The run passed the turn to another agent (`send_message`, or a
+    /// `start_session` whose answer does not come back within the call):
+    /// the conversation goes on elsewhere, not with the user.
+    run_handed_on: bool,
     /// The focus `/fork <focus>` asked for, until its confirmation comes.
     fork_focus: Option<String>,
     /// A fork's first request, held back while the copy is compacted on its
@@ -1713,6 +1717,7 @@ impl AgentPanel {
             cards_out: Vec::new(),
             panel_id,
             agent_hops: 0,
+            run_handed_on: false,
             fork_focus: None,
             fork_first: None,
             fork_compacting: false,

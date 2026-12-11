@@ -19,6 +19,65 @@ fn a_finished_run_asks_for_attention_until_the_panel_is_shown_focused() {
 }
 
 #[test]
+fn a_run_between_agents_that_hands_the_turn_on_waits_for_no_one() {
+    let call = |name: &str, arguments: serde_json::Value| AgentEvent::ToolExecutionStart {
+        call: termide_agent_core::ToolCall {
+            id: "t1".into(),
+            name: name.into(),
+            arguments,
+            extra_content: None,
+        },
+    };
+    let run = |hops: u32, calls: Vec<AgentEvent>| {
+        let mut panel = AgentPanel::new(setup(vec![]));
+        panel.agent_hops = hops;
+        panel.apply(AgentEvent::AgentStart);
+        for event in calls {
+            panel.apply(event);
+        }
+        panel.apply(AgentEvent::AgentEnd);
+        panel.needs_attention()
+    };
+    let message = || {
+        call(
+            "send_message",
+            serde_json::json!({ "to": "ab4c6d83", "kind": "info" }),
+        )
+    };
+    // Another agent's message started it and it answered on: no bell, as
+    // an external agent's call (the MCP name) as a built-in one.
+    assert!(!run(1, vec![message()]));
+    assert!(!run(
+        1,
+        vec![call(
+            "mcp__termide__send_message",
+            serde_json::json!({ "kind": "reply" })
+        )]
+    ));
+    assert!(!run(
+        1,
+        vec![call(
+            "start_session",
+            serde_json::json!({ "show": "panel" })
+        )]
+    ));
+    // An answer that came back within the call leaves the turn here.
+    assert!(run(
+        1,
+        vec![call(
+            "start_session",
+            serde_json::json!({ "reply": "wait" })
+        )]
+    ));
+    // The user's request, or an agent's run that hands nothing on, waits.
+    assert!(run(0, vec![message()]));
+    assert!(run(
+        1,
+        vec![call("read", serde_json::json!({ "path": "board.png" }))]
+    ));
+}
+
+#[test]
 fn only_a_long_run_rings_when_it_ends() {
     let mut panel = AgentPanel::new(setup(vec![]));
     end_run_of(&mut panel, 1);
