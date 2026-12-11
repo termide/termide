@@ -864,6 +864,21 @@ fn a_fork_told_the_conversation_anew_stays_whole() {
         .any(|item| matches!(item, Item::Notice { .. })));
 }
 
+/// On a connection that drives a CLI agent (Claude Code, Codex, Gemini CLI)
+/// another agent picked in the panel runs on that CLI agent too, as one the
+/// panel opens with does: the connection's backend wins over the
+/// definition's, and a definition with none leaves it in place.
+#[test]
+fn an_agent_picked_on_a_cli_connection_stays_on_its_cli_agent() {
+    let served = Arc::new(Mutex::new(Vec::new()));
+    let mut panel = external_with_server(External::on_termides_tools, &served, None);
+    assert!(panel.external);
+    assert!(panel.switch_agent("review"));
+    panel.tick();
+    assert!(panel.external, "the connection's CLI agent runs it");
+    assert_eq!(chip(&panel, AGENT_ACTION), "review");
+}
+
 /// An external agent is restarted on any agent switch, which a run in
 /// flight cannot take over: the list opens, and a pick asks when.
 #[test]
