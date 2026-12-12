@@ -385,10 +385,14 @@ jobs:
           fi
           # Write to file to preserve newlines
           echo "$BODY" > release_notes.md
-          # SignPath Foundation asks for the policy on every download page;
-          # a release whose signing was skipped makes no such claim.
+          # SignPath Foundation asks for the policy on every download and
+          # release page, so every release links it; only a release whose
+          # signing ran claims signed binaries.
+          POLICY='[Code signing policy](https://github.com/termide/termide/blob/main/doc/en/code-signing.md)'
           if [ "${{ needs.sign-windows.result }}" = success ]; then
-            printf '\n---\n\n[Code signing policy](https://github.com/termide/termide/blob/main/doc/en/code-signing.md): Windows binaries are signed through SignPath Foundation.\n' >> release_notes.md
+            printf '\n---\n\n%s: Windows binaries are signed through SignPath Foundation.\n' "$POLICY" >> release_notes.md
+          else
+            printf '\n---\n\n%s: the Windows binaries of this release are not signed.\n' "$POLICY" >> release_notes.md
           fi
 
       # The packages only: the unsigned exe and SignPath's input are not
