@@ -301,7 +301,15 @@ jobs:
           sparse-checkout: |
             README.md
             LICENSE
+            Cargo.toml
           sparse-checkout-cone-mode: false
+
+      # The artifact configuration restricts the exe's product version to
+      # this parameter, as SignPath Foundation requires; build.rs writes the
+      # same workspace version into the exe.
+      - name: Read version
+        id: version
+        run: echo "version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)" >> "$GITHUB_OUTPUT"
 
       - name: Download unsigned exe
         uses: actions/download-artifact@v4
@@ -325,6 +333,8 @@ jobs:
           project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
           signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
           github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
           wait-for-completion: true
           output-artifact-directory: signed
           wait-for-completion-timeout-in-seconds: 1200
