@@ -1048,6 +1048,9 @@ it shows: without the `›` mark, the indent and the bars of code blocks and
 quotes, and with a line the panel wrapped joined back into one, so a command
 copied from a code block runs as written. A click without a drag (acting on
 release) selects the block under it instead and clears the text selection.
+The panel keeps one mouse selection: a click anywhere in it — the prompt, an
+answer to a question, a button — or typing in the prompt clears the
+transcript's, while switching to another panel and back keeps it.
 
 What the agent runs is captured cleanly for the model: colour and cursor
 escapes, progress-bar redraws, spinner frames and long runs of near-identical

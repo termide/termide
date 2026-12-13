@@ -87,6 +87,56 @@ fn a_drag_selects_transcript_text_for_copy() {
 }
 
 #[test]
+fn a_click_in_the_prompt_or_typing_lets_the_transcript_selection_go() {
+    let mut panel = panel(vec![reply("Hello from the model")]);
+    type_text(&mut panel, "hi there");
+    panel.handle_key(chord(KeyCode::Enter, KeyModifiers::NONE));
+    settle(&mut panel);
+    let rows = render_text(&mut panel, 40, 12);
+    let area = panel.transcript_area;
+    let y = rows
+        .iter()
+        .position(|r| r.contains("Hello from"))
+        .expect("the answer is on screen") as u16;
+    let row = &rows[y as usize];
+    let x = row[..row.find("Hello").unwrap()].chars().count() as u16;
+    let mouse = |kind, column, row| MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+    let select = |panel: &mut AgentPanel| {
+        panel.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), x, y), area);
+        panel.handle_mouse(
+            mouse(MouseEventKind::Drag(MouseButton::Left), x + 9, y),
+            area,
+        );
+        panel.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), x + 9, y), area);
+        assert!(panel.text_selection.is_some());
+    };
+    // A click in the prompt box, below the transcript.
+    select(&mut panel);
+    let prompt_y = area.y + area.height + 1;
+    let events = panel.handle_mouse(
+        mouse(MouseEventKind::Down(MouseButton::Left), 2, prompt_y),
+        area,
+    );
+    panel.handle_mouse(
+        mouse(MouseEventKind::Up(MouseButton::Left), 2, prompt_y),
+        area,
+    );
+    assert!(panel.text_selection.is_none());
+    assert!(events
+        .iter()
+        .any(|event| matches!(event, PanelEvent::NeedsRedraw)));
+    // Typing into the prompt.
+    select(&mut panel);
+    type_text(&mut panel, "x");
+    assert!(panel.text_selection.is_none());
+}
+
+#[test]
 fn a_copied_command_comes_out_whole_without_the_chat_decoration() {
     let command = "git push origin main --tags --force-with-lease";
     let mut panel = panel(vec![reply(&format!(

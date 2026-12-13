@@ -1132,6 +1132,9 @@ impl AgentPanel {
 
     /// The input changed by typing: history browsing ends, the popup follows.
     pub(crate) fn after_edit(&mut self) {
+        // Typing into the prompt lets the transcript's selection go, as
+        // typing does in the terminal panel.
+        self.text_selection = None;
         self.history_pos = None;
         self.refresh_completion();
     }
@@ -1673,6 +1676,12 @@ impl AgentPanel {
         if matches!(event.kind, MouseEventKind::Moved) && self.hover_link(event) {
             return vec![PanelEvent::NeedsRedraw];
         }
+        // The panel keeps one mouse selection: a press anywhere — the prompt,
+        // an answer, a button, the transcript — lets the transcript's go, as
+        // a click does in any text view. A press in the transcript may start
+        // a new one below.
+        let dropped = matches!(event.kind, MouseEventKind::Down(MouseButton::Left))
+            && self.text_selection.take().is_some();
         // The prompt box claims its own presses and drags: a press places the
         // cursor, a drag selects the text under it. It is asked first because
         // the bar sits below the transcript, whose rows would otherwise take
@@ -1968,7 +1977,7 @@ impl AgentPanel {
                 if !inside {
                     // A click below the transcript lands on the input: hand focus
                     // back to it so typing resumes.
-                    if self.chat_focus {
+                    if self.chat_focus || dropped {
                         self.chat_focus = false;
                         return vec![PanelEvent::NeedsRedraw];
                     }
