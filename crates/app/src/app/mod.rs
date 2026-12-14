@@ -1048,6 +1048,7 @@ impl App {
             let _ = terminal.draw(|frame| {
                 render_fn(frame, &mut self.state, &mut self.layout_manager);
                 termide_core::mark_variation_selector_tails(frame.buffer_mut());
+                termide_core::pin_graphics_anchor_width(frame.buffer_mut());
             });
         }
         self.shut_down(quit);
@@ -1185,6 +1186,8 @@ impl App {
                     // Keep the frame diff from emitting the spacer after a
                     // VS16-widened emoji, which shifts the row on Ghostty.
                     termide_core::mark_variation_selector_tails(frame.buffer_mut());
+                    // Graphics anchors are one column wide, whatever their symbol.
+                    termide_core::pin_graphics_anchor_width(frame.buffer_mut());
                 })?;
                 self.state.needs_redraw = false;
             }

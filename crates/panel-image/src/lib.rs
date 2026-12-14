@@ -510,6 +510,58 @@ mod tests {
         assert!(p.error.is_some());
     }
 
+    /// Kitty: the first frame carries the image data in its top anchor, and
+    /// every row of the picture reaches the terminal in that frame, not the
+    /// top one alone; zoomed, every row of the new size does too.
+    #[test]
+    fn every_row_of_a_kitty_picture_is_sent() {
+        let mut p = panel(Path::new("x.png"));
+        p.graphics = Some(inline::Graphics::kitty());
+        p.source = Some(DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            400,
+            200,
+            image::Rgb([9, 9, 9]),
+        )));
+        let area = Rect::new(0, 0, 60, 20);
+        let colors = termide_core::ThemeColors::default();
+        let config = termide_core::PanelConfig {
+            tab_size: 4,
+            word_wrap: false,
+            show_line_numbers: false,
+            show_hidden_files: false,
+        };
+        let ctx = RenderContext {
+            theme: &colors,
+            config: &config,
+            is_focused: true,
+            panel_index: 0,
+            terminal_width: area.width,
+            terminal_height: area.height,
+            border_right_x: None,
+            border_left_x: None,
+            border_bottom_y: None,
+        };
+        let mut previous = Buffer::empty(area);
+        for zoom in [0, -1, 2] {
+            p.zoom(zoom);
+            let mut buf = Buffer::empty(area);
+            p.render(area, &mut buf, &ctx);
+            termide_core::pin_graphics_anchor_width(&mut buf);
+            let anchors: Vec<u16> = (0..area.height)
+                .filter(|&y| (0..area.width).any(|x| buf[(x, y)].symbol().starts_with('\x1b')))
+                .collect();
+            assert!(anchors.len() > 1, "zoom {zoom}: {anchors:?}");
+            let sent: Vec<u16> = previous
+                .diff(&buf)
+                .into_iter()
+                .filter(|(_, _, cell)| cell.symbol().starts_with('\x1b'))
+                .map(|(_, y, _)| y)
+                .collect();
+            assert_eq!(sent, anchors, "zoom {zoom}");
+            previous = buf;
+        }
+    }
+
     /// Every extension the file manager routes to this panel must decode.
     #[test]
     fn the_routed_raster_formats_decode() {

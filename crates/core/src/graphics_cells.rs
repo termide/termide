@@ -53,6 +53,26 @@ fn is_kitty_transmit(symbol: &str) -> bool {
             .is_some_and(|rest| rest.starts_with("_G"))
 }
 
+/// Make every graphics anchor in `buf` one column wide to the frame diff.
+///
+/// An anchor holds a whole image row of Kitty placeholders, or a whole
+/// Sixel or iTerm2 image, and in its first frame the Kitty image data too.
+/// The diff takes a cell's width from its symbol, which makes the anchor
+/// dozens or thousands of columns wide, and it jumps over that many cells
+/// after it: the anchors of the rows below are never sent, though the diff
+/// counts them as sent. The terminal keeps whatever the image drew there
+/// before, rows of an earlier zoom left on screen. One column is what the
+/// anchor takes, the rest of its image being `skip` cells. Call after a
+/// frame is rendered and before it is flushed; an anchor already marked
+/// `skip` keeps its mark.
+pub fn pin_graphics_anchor_width(buf: &mut Buffer) {
+    for cell in &mut buf.content {
+        if is_anchor(cell) && matches!(cell.diff_option, CellDiffOption::None) {
+            cell.set_diff_option(CellDiffOption::ForcedWidth(std::num::NonZeroU16::MIN));
+        }
+    }
+}
+
 impl GraphicsCells {
     /// Record where graphics sit in `buf`. Empty when the frame has none.
     pub fn capture(buf: &Buffer) -> Self {
@@ -156,6 +176,27 @@ mod tests {
         GraphicsCells::capture(&after).hold_overdrawn_anchors(&mut after);
         let resent = updated(&with_overlay, &after);
         assert!(resent.contains(&(2, 1)) && resent.contains(&(2, 2)));
+    }
+
+    /// Two image rows, each anchor longer than its row: without the pin,
+    /// the diff jumps from the first anchor over the second.
+    #[test]
+    fn every_anchor_of_a_moved_image_is_sent() {
+        let area = Rect::new(0, 0, 8, 3);
+        let previous = Buffer::filled(area, Cell::new("."));
+        let mut next = Buffer::filled(area, Cell::new("."));
+        let row = format!("\x1b[s\x1b[38;2;0;0;7m{}\x1b[u", "\u{10EEEE}".repeat(20));
+        for y in 0..2 {
+            next[(1, y)].set_symbol(&row);
+            for x in 2..6 {
+                mark_covered(&mut next[(x, y)]);
+            }
+        }
+        let sent = |next: &Buffer| updated(&previous, next);
+        assert!(!sent(&next).contains(&(1, 1)), "the bug this pins down");
+        pin_graphics_anchor_width(&mut next);
+        let sent = sent(&next);
+        assert_eq!(sent, vec![(1, 0), (1, 1)]);
     }
 
     #[test]

@@ -45,7 +45,7 @@ pub use event::{
     EventHandler, GitOperationType, InputAction, PanelEvent, ReferenceLocation, SelectAction,
     SnippetSource, SnippetWanted, TerminalPart, VimPanelDirection,
 };
-pub use graphics_cells::GraphicsCells;
+pub use graphics_cells::{pin_graphics_anchor_width, GraphicsCells};
 pub use hotkey_table::HotkeyTable;
 pub use key_chord::KeyChord;
 pub use links::LinkTarget;
