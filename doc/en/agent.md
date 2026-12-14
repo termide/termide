@@ -696,12 +696,12 @@ while the call is folded, and one you pasted, inside your message. A picture
 is drawn with the terminal's graphics (Kitty, Sixel, iTerm2, or half blocks
 where there are none), no larger than itself, as wide as the panel and at
 most as tall as half its height or half its width, whichever is more, centred
-across the panel. It is drawn only while all of it is on screen; a picture
-cut by the panel's edge shows its placeholder, `PNG 1280×800`, where terminal
-graphics would leave debris. With Sixel or iTerm2, which send a picture
-again wherever it moves, a picture that is moving — scrolled, or pushed up by
-what the agent writes — is an empty frame of its size until it has stood
-still for 150 ms; with Kitty it moves as text does. Folding its block by hand
+across the panel. A picture cut by the panel's edge shows the part of it in
+sight. With Sixel or iTerm2, which send a picture again wherever it moves, a
+picture that is moving — scrolled, or pushed up by what the agent writes —
+is an empty frame of its size until it has stood still for 150 ms, and then
+the part in sight is sent as a picture of its own; with Kitty it moves as
+text does. Folding its block by hand
 folds it to `▸ PNG 1280×800`; unfold the block to see it again.
 
 A click on a picture picks its block, as a click anywhere on the block does;

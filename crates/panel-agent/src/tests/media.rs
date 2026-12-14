@@ -280,20 +280,63 @@ fn a_wide_panel_lets_a_picture_take_half_its_width() {
     assert_eq!(panel.transcript.pictures()[0].cols, 16);
 }
 
-#[test]
-fn a_picture_cut_by_the_edge_shows_its_placeholder() {
+/// A panel with a 400×400 picture whose first `cut` rows are scrolled
+/// above the view, drawn with `graphics`; and the picture's spot.
+fn cut_picture(
+    graphics: Graphics,
+    cut: usize,
+) -> (AgentPanel, Buffer, crate::transcript::PictureSpot) {
     let mut panel = picture_panel();
+    panel.graphics = Some(graphics);
     panel.transcript.push(picture_read(400, 400));
     panel.transcript.push(tall_answer());
     let _ = render_buf(&mut panel, 60, 200);
     let spot = panel.transcript.pictures()[0];
-    // Its first row just above the view: the picture's block is still on
-    // screen, so nothing folds, but the picture is not wholly in sight.
     panel.follow = false;
-    panel.top = spot.line + 1;
+    panel.top = spot.line + cut;
     let buf = render_buf(&mut panel, 60, 30);
+    // The picture's block is still on screen, so nothing folds.
     assert_eq!(panel.transcript.pictures().len(), 1, "not folded");
-    assert!(!painted(&buf, 0..spot.rows - 1), "not drawn cut");
+    // Laid out again for the shorter panel, where it starts on the same line.
+    let spot = panel.transcript.pictures()[0];
+    assert_eq!(panel.top, spot.line + cut);
+    (panel, buf, spot)
+}
+
+#[test]
+fn a_picture_cut_by_the_edge_shows_the_rows_in_sight() {
+    let (_, buf, spot) = cut_picture(Graphics::halfblocks(), 3);
+    let shown = spot.rows - 3;
+    assert!(painted(&buf, 0..shown), "the rows in sight are drawn");
+    assert!(!painted(&buf, shown..30), "and nothing below them");
+}
+
+#[test]
+fn kitty_draws_a_cut_picture_from_its_first_row_in_sight() {
+    let (_, buf, spot) = cut_picture(Graphics::kitty(), 3);
+    // Row 3 of the picture in the first row of the view: a placeholder
+    // whose row diacritic is the fourth, U+0305 U+030D U+030E U+0310.
+    let symbol = buf[(spot.col, 0)].symbol();
+    assert!(symbol.contains("\u{10EEEE}\u{0310}"), "{symbol:?}");
+    // One placeholder row per row in sight, none below.
+    let rows = (0..30)
+        .filter(|&y| buf[(spot.col, y)].symbol().contains('\u{10EEEE}'))
+        .count();
+    assert_eq!(rows, usize::from(spot.rows - 3));
+}
+
+#[test]
+fn sixel_draws_a_cut_picture_once_it_stands_still() {
+    let (mut panel, buf, spot) = cut_picture(Graphics::sixel(), 3);
+    assert!(!has_graphics(&buf), "a frame while it has just moved");
+    std::thread::sleep(crate::render::PICTURE_SETTLE);
+    let buf = render_buf(&mut panel, 60, 30);
+    assert!(
+        has_graphics(&buf),
+        "standing still, its rows in sight are drawn"
+    );
+    let at = (0..30).find(|&y| buf[(spot.col, y)].symbol().starts_with('\x1b'));
+    assert_eq!(at, Some(0), "from the top of the view");
 }
 
 #[test]

@@ -18,7 +18,7 @@ crossterm.workspace = true
 ratatui.workspace = true
 
 # Graphics support
-ratatui-image = { version = "10", default-features = false, features = ["crossterm"] }
+ratatui-image = { version = "10", default-features = false, features = ["crossterm", "kitty-offset"] }
 image = { workspace = true, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff"] }
 
 # Workspace crates

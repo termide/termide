@@ -81,10 +81,12 @@ pub(crate) fn context_bar(percent: u64) -> String {
 /// costs sending it again.
 pub(crate) const PICTURE_SETTLE: Duration = Duration::from_millis(150);
 
-/// Where a picture was last framed or drawn on screen, since when it has
-/// stood there, and whether it was a frame.
+/// Where a picture was last framed or drawn on screen — the rows of it in
+/// sight, and how many above them the edge cut — since when it has stood
+/// there, and whether it was a frame.
 pub(crate) struct PictureMotion {
     rect: Rect,
+    skip: u16,
     since: Instant,
     framed: bool,
 }
@@ -92,7 +94,8 @@ pub(crate) struct PictureMotion {
 /// The most rows a picture takes in a panel of `area`: as tall as half the
 /// panel's height or half its width, whichever is more, so a picture in a
 /// wide panel is not shrunk to half of a few rows. It leaves the input bar
-/// and a couple of rows in sight, though: a picture is drawn only whole.
+/// and a couple of rows in sight, though, so the whole picture fits on
+/// screen with what it belongs to.
 fn picture_max_rows(area: Rect, cell_px: (u16, u16)) -> u16 {
     let (cw, ch) = (u32::from(cell_px.0.max(1)), u32::from(cell_px.1.max(1)));
     let half_height = u32::from(area.height / 2);
@@ -147,13 +150,13 @@ impl AgentPanel {
             .any(|motion| motion.framed && motion.since.elapsed() >= PICTURE_SETTLE)
     }
 
-    /// Draw the transcript's pictures over the rows held for them, each one
-    /// only while all of its rows are on screen: a picture cut by the edge
-    /// is where terminal graphics leave debris, so it shows its placeholder.
-    /// Where moving a picture means sending it again (Sixel, iTerm2), one
-    /// that has moved since the last frame — scrolled, or pushed up by what
-    /// the agent writes — is a frame until it stands still for
-    /// [`PICTURE_SETTLE`], so a scroll sends rows of text, not pictures.
+    /// Draw the transcript's pictures over the rows held for them, a picture
+    /// cut by the edge only the rows of it in sight: Kitty and half blocks
+    /// leave the rest out, Sixel and iTerm2 send those rows as a picture of
+    /// their own. Where moving a picture means sending it again (Sixel,
+    /// iTerm2), one that has moved since the last frame — scrolled, or
+    /// pushed up by what the agent writes — is a frame until it stands still
+    /// for [`PICTURE_SETTLE`], so a scroll sends rows of text, not pictures.
     fn draw_pictures(&mut self, area: Rect, height: u16, buf: &mut Buffer) {
         let Some(graphics) = self.graphics.as_ref() else {
             return;
@@ -163,32 +166,47 @@ impl AgentPanel {
         let before = std::mem::take(&mut self.picture_spots);
         let frame_style = Style::default().fg(self.colors.disabled);
         for spot in self.transcript.pictures() {
-            if spot.line < top || spot.line + spot.rows as usize > bottom {
+            // The rows of it in sight: a picture cut by an edge shows them.
+            let (first, end) = (
+                spot.line.max(top),
+                (spot.line + spot.rows as usize).min(bottom),
+            );
+            if first >= end {
                 continue;
             }
             let Some(data) = self.transcript.picture_data(spot.item, spot.ordinal) else {
                 continue;
             };
+            let skip = (first - spot.line) as u16;
             let rect = Rect {
                 x: area.x + spot.col,
-                y: area.y + (spot.line - top) as u16,
+                y: area.y + (first - top) as u16,
                 width: spot.cols,
-                height: spot.rows,
+                height: (end - first) as u16,
             };
             let since = match before.get(&spot.key) {
-                Some(motion) if motion.rect == rect => motion.since,
+                Some(motion) if motion.rect == rect && motion.skip == skip => motion.since,
                 _ => Instant::now(),
             };
             let framed = !graphics.moves_cheaply() && since.elapsed() < PICTURE_SETTLE;
             if framed {
                 draw_picture_frame(rect, frame_style, buf);
             } else {
-                self.pictures.draw(graphics, spot.key, data, rect, buf);
+                self.pictures.draw_part(
+                    graphics,
+                    spot.key,
+                    data,
+                    (spot.cols, spot.rows),
+                    skip,
+                    rect,
+                    buf,
+                );
             }
             self.picture_spots.insert(
                 spot.key,
                 PictureMotion {
                     rect,
+                    skip,
                     since,
                     framed,
                 },

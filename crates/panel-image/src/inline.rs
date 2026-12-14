@@ -12,10 +12,10 @@ use image::imageops::FilterType;
 use image::{DynamicImage, ImageReader};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::widgets::StatefulWidget;
+use ratatui::widgets::Widget;
 use ratatui_image::picker::{Picker, ProtocolType};
-use ratatui_image::protocol::StatefulProtocol;
-use ratatui_image::{Resize, StatefulImage};
+use ratatui_image::protocol::Protocol;
+use ratatui_image::{Image, Resize};
 
 /// Encoded pictures kept at once; the one drawn longest ago goes first.
 const KEPT: usize = 8;
@@ -116,8 +116,18 @@ impl Graphics {
     /// Sixel graphics, without asking the terminal, for tests.
     #[must_use]
     pub fn sixel() -> Self {
+        Self::made_up(ProtocolType::Sixel)
+    }
+
+    /// Kitty graphics, without asking the terminal, for tests.
+    #[must_use]
+    pub fn kitty() -> Self {
+        Self::made_up(ProtocolType::Kitty)
+    }
+
+    fn made_up(protocol: ProtocolType) -> Self {
         let mut picker = Picker::halfblocks();
-        picker.set_protocol_type(ProtocolType::Sixel);
+        picker.set_protocol_type(protocol);
         Self {
             picker,
             live: false,
@@ -211,9 +221,117 @@ pub fn fit_cells(px: (u32, u32), cell: (u16, u16), max: (u16, u16)) -> (u16, u16
 
 struct Entry {
     /// `None` when the data does not decode: nothing is drawn for it.
-    protocol: Option<StatefulProtocol>,
+    fitted: Option<Fitted>,
+    /// The `(columns, rows)` it is fitted to, decoded or not.
+    size: (u16, u16),
     /// The frame it was last drawn in.
     drawn: u64,
+}
+
+/// A picture fitted to the cells it takes, and encoded for the terminal.
+struct Fitted {
+    /// The `(columns, rows)` it was fitted to.
+    size: (u16, u16),
+    /// Its pixels at that size, which a part is cut from.
+    image: DynamicImage,
+    /// The whole picture encoded.
+    whole: Protocol,
+    /// The part last drawn on its own, where a part is a picture of its
+    /// own (Sixel, iTerm2): its first row and rows, and its encoding.
+    part: Option<((u16, u16), Option<Protocol>)>,
+}
+
+impl Fitted {
+    fn new(graphics: &Graphics, image: DynamicImage, size: (u16, u16)) -> Option<Self> {
+        let (cw, ch) = graphics.cell_px();
+        let (width, height) = (
+            u32::from(size.0) * u32::from(cw.max(1)),
+            u32::from(size.1) * u32::from(ch.max(1)),
+        );
+        // No larger than itself, as `Resize::Fit` draws it.
+        let image = if image.width() > width || image.height() > height {
+            image.resize(width, height, FilterType::Triangle)
+        } else {
+            image
+        };
+        let whole = graphics
+            .picker
+            .new_protocol(
+                image.clone(),
+                Rect::new(0, 0, size.0, size.1),
+                Resize::Fit(Some(FilterType::Triangle)),
+            )
+            .ok()?;
+        Some(Self {
+            size,
+            image,
+            whole,
+            part: None,
+        })
+    }
+
+    /// Draw rows `skip..skip + area.height` of the picture over `area`.
+    fn draw(&mut self, graphics: &Graphics, skip: u16, area: Rect, buf: &mut Buffer) {
+        let shown = self.whole.area().height;
+        let rows = area.height.min(shown.saturating_sub(skip));
+        if rows == 0 {
+            return;
+        }
+        let area = Rect {
+            height: rows,
+            ..area
+        };
+        if skip == 0 && rows == shown {
+            Image::new(&self.whole).render(area, buf);
+            return;
+        }
+        match &self.whole {
+            // Kitty places the picture with characters, a row of them per
+            // row of cells: the rows in sight are drawn, the rest left out.
+            Protocol::Kitty(kitty) => {
+                kitty.skip_lines(skip);
+                Image::new(&self.whole).render(area, buf);
+                kitty.skip_lines(0);
+            }
+            // Half blocks are characters too: the whole picture is drawn
+            // aside and the rows in sight copied.
+            Protocol::Halfblocks(_) => {
+                let whole = self.whole.area();
+                let mut aside = Buffer::empty(Rect::new(0, 0, whole.width, whole.height));
+                Image::new(&self.whole).render(aside.area, &mut aside);
+                for y in 0..rows {
+                    for x in 0..whole.width.min(area.width) {
+                        buf[(area.x + x, area.y + y)] = aside[(x, skip + y)].clone();
+                    }
+                }
+            }
+            // Sixel and iTerm2 draw pixels from the cursor down, so a part is
+            // a picture of its own: the rows in sight cut from the pixels.
+            Protocol::Sixel(_) | Protocol::ITerm2(_) => {
+                if self.part.as_ref().map(|(at, _)| *at) != Some((skip, rows)) {
+                    self.part = Some(((skip, rows), self.cut(graphics, skip, rows)));
+                }
+                if let Some((_, Some(part))) = &self.part {
+                    Image::new(part).render(area, buf);
+                }
+            }
+        }
+    }
+
+    /// Rows `skip..skip + rows` of the picture, encoded on their own.
+    fn cut(&self, graphics: &Graphics, skip: u16, rows: u16) -> Option<Protocol> {
+        let ch = u32::from(graphics.cell_px().1.max(1));
+        let top = u32::from(skip) * ch;
+        let height = (u32::from(rows) * ch).min(self.image.height().saturating_sub(top));
+        if height == 0 {
+            return None;
+        }
+        let part = self.image.crop_imm(0, top, self.image.width(), height);
+        graphics
+            .picker
+            .new_protocol(part, Rect::new(0, 0, self.size.0, rows), Resize::Fit(None))
+            .ok()
+    }
 }
 
 /// Pictures encoded for the terminal, by [`picture_key`], so a picture that
@@ -244,6 +362,26 @@ impl InlinePictures {
         area: Rect,
         buf: &mut Buffer,
     ) {
+        self.draw_part(graphics, key, data, (area.width, area.height), 0, area, buf);
+    }
+
+    /// Draw part of the picture in base64 `data`, keyed `key`, fitted into
+    /// `size` cells: its rows from `skip` on, as many as `area` holds, over
+    /// `area`. A picture cut by an edge shows what of it is in sight.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the picture, its fit and its part"
+    )]
+    pub fn draw_part(
+        &mut self,
+        graphics: &Graphics,
+        key: u64,
+        data: &str,
+        size: (u16, u16),
+        skip: u16,
+        area: Rect,
+        buf: &mut Buffer,
+    ) {
         if !self.entries.contains_key(&key) && self.entries.len() >= KEPT {
             let oldest = self
                 .entries
@@ -254,14 +392,20 @@ impl InlinePictures {
                 self.entries.remove(&oldest);
             }
         }
+        let fit = |size| decode(data).and_then(|image| Fitted::new(graphics, image, size));
         let entry = self.entries.entry(key).or_insert_with(|| Entry {
-            protocol: decode(data).map(|image| graphics.picker.new_resize_protocol(image)),
+            fitted: fit(size),
+            size,
             drawn: 0,
         });
+        // A panel resized fits the picture to other cells.
+        if entry.size != size {
+            entry.fitted = fit(size);
+            entry.size = size;
+        }
         entry.drawn = self.frame;
-        if let Some(protocol) = entry.protocol.as_mut() {
-            let widget = StatefulImage::default().resize(Resize::Fit(Some(FilterType::Triangle)));
-            widget.render(area, buf, protocol);
+        if let Some(fitted) = entry.fitted.as_mut() {
+            fitted.draw(graphics, skip, area, buf);
         }
     }
 }
