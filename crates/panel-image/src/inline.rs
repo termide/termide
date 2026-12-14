@@ -248,18 +248,25 @@ impl Fitted {
             u32::from(size.0) * u32::from(cw.max(1)),
             u32::from(size.1) * u32::from(ch.max(1)),
         );
-        // No larger than itself, as `Resize::Fit` draws it.
-        let image = if image.width() > width || image.height() > height {
-            image.resize(width, height, FilterType::Triangle)
+        // No larger than itself, as `Resize::Fit` draws it. Shrunk smoothly
+        // (Triangle) when larger than its cells; magnified crisply (Nearest)
+        // when smaller or an exact fit, so pixel art — the poker cards, say —
+        // keeps its hard edges instead of the blur a smooth filter leaves on
+        // an upscale. The image panel chooses a filter the same way.
+        let (image, filter) = if image.width() > width || image.height() > height {
+            (
+                image.resize(width, height, FilterType::Triangle),
+                FilterType::Triangle,
+            )
         } else {
-            image
+            (image, FilterType::Nearest)
         };
         let whole = graphics
             .picker
             .new_protocol(
                 image.clone(),
                 Rect::new(0, 0, size.0, size.1),
-                Resize::Fit(Some(FilterType::Triangle)),
+                Resize::Fit(Some(filter)),
             )
             .ok()?;
         Some(Self {
