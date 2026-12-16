@@ -204,8 +204,12 @@ impl Shared {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
+        // A handshake under way says why itself: its request fails on the
+        // closed connection, with the agent's last stderr line, once the
+        // stream has ended. A generic reason set here meanwhile would be read
+        // first by whoever waits for the start.
         let mut conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
-        if !matches!(*conn, Conn::Failed(_)) {
+        if matches!(*conn, Conn::Ready { .. }) {
             *conn = Conn::Failed("the agent exited".into());
         }
     }

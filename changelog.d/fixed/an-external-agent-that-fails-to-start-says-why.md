@@ -1,0 +1,1 @@
+- **An external agent that fails to start always says why.** When an ACP agent exited during its start, the error could read just "the agent exited" instead of the reason it printed (`Permission denied`, a missing login), depending on which of termide's threads got there first on a busy machine. The reason the agent gave is now the one shown.
