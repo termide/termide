@@ -200,12 +200,24 @@ enum Pending {
     },
     Variables {
         generation: u64,
+        tree: Tree,
         path: Vec<usize>,
     },
-    Evaluate,
+    /// `expression`, evaluated at `generation`.
+    Evaluate {
+        generation: u64,
+        expression: String,
+    },
     /// continue, next, stepIn, stepOut — with the stop they left — or pause.
     Control(Option<Resume>),
     Disconnect,
+}
+
+/// Which tree of variables a node is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tree {
+    Scopes,
+    Results,
 }
 
 enum Incoming {
@@ -227,6 +239,11 @@ pub struct Session {
     pub selected_frame: usize,
     /// The scopes of the selected frame, each a tree of variables.
     pub scopes: Vec<Variable>,
+    /// The evaluated expressions with members at this stop, oldest first,
+    /// each named by its expression: they open as variables do. DAP keeps
+    /// their references only while the program stays stopped, so a resume
+    /// drops them; another frame keeps them.
+    pub results: Vec<Variable>,
     pub output: VecDeque<OutputLine>,
     /// Bumped by every change the panel should show.
     pub version: u64,
@@ -331,6 +348,7 @@ impl Session {
             frames: Vec::new(),
             selected_frame: 0,
             scopes: Vec::new(),
+            results: Vec::new(),
             output: VecDeque::new(),
             version: 0,
             evaluations: 0,
@@ -491,6 +509,10 @@ impl Session {
                 }
                 _ => out.push_str(" (not fetched)\n"),
             }
+        }
+        if !self.results.is_empty() {
+            out.push_str("\nEvaluated:\n");
+            describe_variables(&self.results, 1, &mut out);
         }
         let tail: Vec<&OutputLine> = self.output.iter().rev().take(output_lines).collect();
         if !tail.is_empty() {
@@ -917,8 +939,22 @@ impl Session {
                     self.changed();
                     return;
                 }
-                // Other reverse requests (startDebugging) are not supported;
-                // say so rather than leave the adapter waiting.
+                if command == "startDebugging" {
+                    // A child session would need a second session on the
+                    // adapter (vscode-js-debug runs every target in one),
+                    // which a session here does not hold. Refused, so the
+                    // user is told why nothing stops.
+                    let message = "termide does not run child debug sessions (startDebugging)";
+                    self.push_line(
+                        OutputKind::Error,
+                        format!("the debug adapter asked for a child session: {message}"),
+                    );
+                    self.changed();
+                    self.reply(seq, &command, Err(message.into()));
+                    return;
+                }
+                // Other reverse requests are not supported; say so rather
+                // than leave the adapter waiting.
                 self.reply(seq, &command, Err("not supported by termide".into()));
             }
             _ => {}
@@ -974,7 +1010,7 @@ impl Session {
                 .to_string();
             match pending {
                 Pending::Initialize | Pending::Launch => self.fail(text),
-                Pending::Evaluate => {
+                Pending::Evaluate { .. } => {
                     self.push_line(OutputKind::Error, text.clone());
                     self.evaluations += 1;
                     self.last_evaluation = Some(Err(text));
@@ -1120,7 +1156,11 @@ impl Session {
                 }
                 self.changed();
             }
-            Pending::Variables { generation, path } => {
+            Pending::Variables {
+                generation,
+                tree,
+                path,
+            } => {
                 if generation != self.generation {
                     return;
                 }
@@ -1128,15 +1168,31 @@ impl Session {
                     .as_array()
                     .map(|vars| vars.iter().map(parse_variable).collect())
                     .unwrap_or_default();
-                if let Some(node) = node_mut(&mut self.scopes, &path) {
+                let nodes = match tree {
+                    Tree::Scopes => &mut self.scopes,
+                    Tree::Results => &mut self.results,
+                };
+                if let Some(node) = node_mut(nodes, &path) {
                     node.children = Some(children);
                     node.expanded = true;
                 }
                 self.changed();
             }
-            Pending::Evaluate => {
+            Pending::Evaluate {
+                generation,
+                expression,
+            } => {
                 let result = body["result"].as_str().unwrap_or_default().to_string();
                 self.push_line(OutputKind::Result, result.clone());
+                // A compound value opens as a variable does, while the stop
+                // it was evaluated at lasts.
+                let reference = body["variablesReference"].as_i64().unwrap_or_default();
+                if reference > 0 && generation == self.generation && self.is_stopped() {
+                    let mut node = parse_variable(body);
+                    node.name = expression;
+                    node.value = result.clone();
+                    self.results.push(node);
+                }
                 self.evaluations += 1;
                 self.last_evaluation = Some(Ok(result));
                 self.changed();
@@ -1227,6 +1283,7 @@ impl Session {
                 }
                 self.frames.clear();
                 self.scopes.clear();
+                self.results.clear();
                 self.request(
                     "disconnect",
                     json!({ "terminateDebuggee": true }),
@@ -1262,6 +1319,7 @@ impl Session {
         self.status = Status::Running;
         self.frames.clear();
         self.scopes.clear();
+        self.results.clear();
         self.changed();
     }
 
@@ -1271,6 +1329,7 @@ impl Session {
         self.generation += 1;
         self.frames.clear();
         self.scopes.clear();
+        self.results.clear();
         match thread {
             Some(thread) => {
                 self.thread_id = Some(thread);
@@ -1446,6 +1505,7 @@ impl Session {
         self.status = Status::Ended;
         self.frames.clear();
         self.scopes.clear();
+        self.results.clear();
         self.changed();
     }
 
@@ -1460,11 +1520,27 @@ impl Session {
         self.changed();
     }
 
-    /// Open or close the variable at `path` (indices from the scopes down),
-    /// fetching its children the first time.
+    /// Open or close the variable at `path`, fetching its children the
+    /// first time. Its first index counts the scopes, then the
+    /// [`results`](Self::results): the order the panel shows them in.
     pub fn toggle_variable(&mut self, path: &[usize]) {
         let generation = self.generation;
-        let Some(node) = node_mut(&mut self.scopes, path) else {
+        let Some(&first) = path.first() else {
+            return;
+        };
+        let scopes = self.scopes.len();
+        let (tree, path) = if first < scopes {
+            (Tree::Scopes, path.to_vec())
+        } else {
+            let mut path = path.to_vec();
+            path[0] = first - scopes;
+            (Tree::Results, path)
+        };
+        let nodes = match tree {
+            Tree::Scopes => &mut self.scopes,
+            Tree::Results => &mut self.results,
+        };
+        let Some(node) = node_mut(nodes, &path) else {
             return;
         };
         if !node.has_children() {
@@ -1481,7 +1557,8 @@ impl Session {
                 json!({ "variablesReference": reference }),
                 Pending::Variables {
                     generation,
-                    path: path.to_vec(),
+                    tree,
+                    path,
                 },
             );
         }
@@ -1499,7 +1576,15 @@ impl Session {
         if let Some(frame) = self.frames.get(self.selected_frame) {
             arguments["frameId"] = json!(frame.id);
         }
-        self.request("evaluate", arguments, Pending::Evaluate);
+        let generation = self.generation;
+        self.request(
+            "evaluate",
+            arguments,
+            Pending::Evaluate {
+                generation,
+                expression: expression.to_string(),
+            },
+        );
         self.changed();
     }
 

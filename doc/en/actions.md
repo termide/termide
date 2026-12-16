@@ -219,6 +219,8 @@ A command with `debugger` debugs a program with the breakpoints placed in the ed
 - a **debug adapter**, driven by Termide over the Debug Adapter Protocol and shown in the [debug panel](#the-debug-panel): `lldb-dap`, `gdb-dap`, `debugpy`, `dlv-dap`;
 - a **command-line debugger** started in a new terminal panel, where you step, print and continue with its own commands: `lldb`, `gdb`, `dlv`, `pdb`.
 
+A debug session runs one debuggee on one adapter connection. Adapters that start a child session for each target they debug, through the DAP `startDebugging` request — vscode-js-debug, for JavaScript and TypeScript, is one — are not supported: the request is refused, and the debug panel's output says the adapter asked for a child session.
+
 | `debugger` | `command` is | Runs as |
 |------------|--------------|---------|
 | `lldb-dap` | the program and its arguments | LLVM's `lldb-dap` (on macOS also found through `xcrun`; `lldb-vscode` in older LLVM): Rust, C, C++ |
@@ -305,7 +307,7 @@ The **Debug** tab of the settings window edits the same: the order and the conso
 A launch through a debug adapter opens the debug panel (or reuses the open one). Its top line shows the session and where it stands — building, starting, running, stopped and why, exited with its code, or failed with the reason — and the keys. Below it are three sections:
 
 - **Call stack** — the frames of the thread that stopped, innermost first, each with its file and line. `Enter` or a click on a frame shows its variables and its line in an editor.
-- **Variables** — the scopes of the selected frame; the first one that is cheap to fetch opens by itself. `Enter`, `Space` or `→` opens a variable with members (fetched the first time), `←` closes it or goes to its parent; a second click on a row toggles it.
+- **Variables** — the scopes of the selected frame; the first one that is cheap to fetch opens by itself. `Enter`, `Space` or `→` opens a variable with members (fetched the first time), `←` closes it or goes to its parent; a second click on a row toggles it. An expression evaluated with `e` whose value has members (a struct, a list, an object) is listed under the scopes, named by the expression, and opens the same way; such values stay while the program stays stopped, through a change of frame, and go when it resumes.
 - **Output** — the program's standard output and error, the adapter's messages, the build's output and evaluated expressions with their values. It follows new output; `↑`/`PgUp` scroll back and `Enter` returns to the end.
 
 | Key | Action |

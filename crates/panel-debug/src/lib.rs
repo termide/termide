@@ -38,6 +38,8 @@ struct VarRow {
     type_name: Option<String>,
     has_children: bool,
     expanded: bool,
+    /// An evaluated expression, shown under the scopes with its value.
+    result: bool,
 }
 
 /// Rows of each section on screen, from the last render, for the mouse.
@@ -82,8 +84,7 @@ impl DebugPanel {
     }
 
     fn var_rows(&self) -> Vec<VarRow> {
-        self.with_session(|s| flatten(&s.scopes))
-            .unwrap_or_default()
+        self.with_session(|s| flatten(s)).unwrap_or_default()
     }
 
     fn frame_count(&self) -> usize {
@@ -333,13 +334,13 @@ impl DebugPanel {
             let indent = " ".repeat(1 + row.depth * 2);
             let mut x = put(buf, area.x, y, area.right(), &indent, style);
             x = put(buf, x, y, area.right(), arrow, style);
-            let name_style = if row.depth == 0 {
+            let name_style = if row.depth == 0 && !row.result {
                 style.add_modifier(Modifier::BOLD)
             } else {
                 style
             };
             x = put(buf, x, y, area.right(), &row.name, name_style);
-            if row.depth > 0 {
+            if row.depth > 0 || row.result {
                 x = put(buf, x, y, area.right(), " = ", style);
                 x = put(buf, x, y, area.right(), &one_line(&row.value), style);
                 if let Some(type_name) = &row.type_name {
@@ -446,7 +447,7 @@ impl Panel for DebugPanel {
         let slot = std::sync::Arc::clone(&self.session);
         let guard = slot.lock().unwrap_or_else(|e| e.into_inner());
         let session = guard.as_ref();
-        let rows = session.map(|s| flatten(&s.scopes)).unwrap_or_default();
+        let rows = session.map(flatten).unwrap_or_default();
 
         let status_rows = area.height.min(2);
         self.draw_status(buf, area, session);
@@ -589,11 +590,20 @@ impl Panel for DebugPanel {
     }
 }
 
-/// The variables tree as rows, the open nodes' children under them.
-fn flatten(scopes: &[Variable]) -> Vec<VarRow> {
-    fn walk(nodes: &[Variable], path: &mut Vec<usize>, depth: usize, out: &mut Vec<VarRow>) {
+/// The variables tree as rows, the open nodes' children under them: the
+/// scopes, then the evaluated results, numbered on from the scopes as
+/// [`Session::toggle_variable`] takes them.
+fn flatten(session: &Session) -> Vec<VarRow> {
+    fn walk(
+        nodes: &[Variable],
+        path: &mut Vec<usize>,
+        first: usize,
+        result: bool,
+        out: &mut Vec<VarRow>,
+    ) {
+        let depth = path.len();
         for (i, node) in nodes.iter().enumerate() {
-            path.push(i);
+            path.push(first + i);
             out.push(VarRow {
                 path: path.clone(),
                 depth,
@@ -602,17 +612,20 @@ fn flatten(scopes: &[Variable]) -> Vec<VarRow> {
                 type_name: node.type_name.clone(),
                 has_children: node.has_children(),
                 expanded: node.expanded,
+                result: result && depth == 0,
             });
             if node.expanded {
                 if let Some(children) = &node.children {
-                    walk(children, path, depth + 1, out);
+                    walk(children, path, 0, result, out);
                 }
             }
             path.pop();
         }
     }
     let mut out = Vec::new();
-    walk(scopes, &mut Vec::new(), 0, &mut out);
+    walk(&session.scopes, &mut Vec::new(), 0, false, &mut out);
+    let first = session.scopes.len();
+    walk(&session.results, &mut Vec::new(), first, true, &mut out);
     out
 }
 

@@ -638,6 +638,30 @@ fn a_reverse_request_is_declined() {
 }
 
 #[test]
+fn a_child_session_is_refused_with_the_reason_shown() {
+    let mut h = Harness::stopped_at_breakpoint();
+    h.tx.send(Incoming::Message(json!({
+        "seq": 8, "type": "request", "command": "startDebugging",
+        "arguments": { "request": "launch", "configuration": { "__pendingTargetId": "t1" } }
+    })))
+    .unwrap();
+    h.session.poll();
+    let sent = h.sent();
+    assert_eq!(sent[0]["type"], "response");
+    assert_eq!(sent[0]["command"], "startDebugging");
+    assert_eq!(sent[0]["request_seq"], 8);
+    assert_eq!(sent[0]["success"], false);
+    assert!(sent[0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("child debug sessions"));
+    let last = h.session.output.back().unwrap();
+    assert_eq!(last.kind, OutputKind::Error);
+    assert!(last.text.contains("child session"), "{}", last.text);
+    assert!(h.session.is_stopped(), "the session itself goes on");
+}
+
+#[test]
 fn delve_says_where_it_listens() {
     assert_eq!(
         listen_address("DAP server listening at: 127.0.0.1:38697"),
@@ -727,6 +751,74 @@ fn an_evaluation_is_counted_with_its_result() {
     h.respond("evaluate", json!({ "result": "41" }));
     assert_eq!(h.session.evaluations, 1);
     assert_eq!(h.session.last_evaluation, Some(Ok("41".into())));
+    assert!(h.session.results.is_empty(), "a plain value has no members");
+}
+
+#[test]
+fn an_evaluated_value_with_members_opens_like_a_variable() {
+    let mut h = Harness::stopped_at_breakpoint();
+    h.session.evaluate("v");
+    h.sent();
+    h.respond(
+        "evaluate",
+        json!({ "result": "size=2", "type": "Vec<i32>", "variablesReference": 30 }),
+    );
+    assert_eq!(h.session.results.len(), 1);
+    let result = &h.session.results[0];
+    assert_eq!(
+        (result.name.as_str(), result.value.as_str()),
+        ("v", "size=2")
+    );
+    assert_eq!(result.type_name.as_deref(), Some("Vec<i32>"));
+
+    // The results come after the two scopes.
+    h.session.toggle_variable(&[2]);
+    let sent = h.sent();
+    assert_eq!(sent[0]["command"], "variables");
+    assert_eq!(sent[0]["arguments"]["variablesReference"], 30);
+    // Another frame's scopes arrive meanwhile; the members still land on the
+    // result.
+    h.session.select_frame(1);
+    h.respond(
+        "scopes",
+        json!({ "scopes": [{ "name": "Locals", "variablesReference": 8, "expensive": true }] }),
+    );
+    let request_seq = sent[0]["seq"].as_i64().unwrap();
+    h.tx.send(Incoming::Message(json!({
+        "seq": 5000, "type": "response", "request_seq": request_seq,
+        "command": "variables", "success": true,
+        "body": { "variables": [{ "name": "[0]", "value": "1", "variablesReference": 0 }] }
+    })))
+    .unwrap();
+    h.session.poll();
+    let result = &h.session.results[0];
+    assert!(result.expanded);
+    assert_eq!(result.children.as_ref().unwrap()[0].name, "[0]");
+    assert!(
+        h.session
+            .describe(0)
+            .contains("Evaluated:\n  v: Vec<i32> = size=2\n    [0] = 1"),
+        "{}",
+        h.session.describe(0)
+    );
+
+    // Its reference lasts only as long as the stop.
+    h.session.step_over();
+    assert!(h.session.results.is_empty());
+}
+
+#[test]
+fn a_value_evaluated_before_a_resume_does_not_open() {
+    let mut h = Harness::stopped_at_breakpoint();
+    h.session.evaluate("v");
+    h.session.continue_();
+    h.event("stopped", json!({ "reason": "breakpoint", "threadId": 1 }));
+    h.respond(
+        "evaluate",
+        json!({ "result": "size=2", "variablesReference": 30 }),
+    );
+    assert!(h.session.results.is_empty());
+    assert_eq!(h.session.last_evaluation, Some(Ok("size=2".into())));
 }
 
 #[test]

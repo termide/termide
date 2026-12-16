@@ -1742,7 +1742,9 @@ with **debug** as the user does in the debug panel (see
 
 Each answer is the session as text: where it stands, the file and line it
 stopped at, the call stack with the selected frame marked `*`, the variables
-of the frame's scopes that are open, and the last 30 lines of output. A wait
+of the frame's scopes that are open, the evaluated values with members at
+this stop (with the members opened in the panel), and the last 30 lines of
+output. A wait
 that runs out says the program still runs; `state` or `pause` follow it up.
 A session the agent starts opens the debug panel beside the others without
 taking the focus, and is the same session the user sees there: either can
