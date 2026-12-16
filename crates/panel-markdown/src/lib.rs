@@ -81,7 +81,7 @@ impl MarkdownPanel {
             view.title = title;
         }
         view.source = source;
-        view.matches.clear();
+        view.clear_matches();
         view.anchor = None;
         // Laid out again on the next render, which clamps the position.
         view.layout_width = 0;

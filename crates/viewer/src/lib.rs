@@ -70,8 +70,10 @@ pub struct Viewer {
     pub find_bar: Option<FindBar>,
     /// Search matches (start of each occurrence).
     pub matches: Vec<Match>,
-    /// Character length of the current search needle.
-    pub match_len: usize,
+    /// What the matches cover, row by row: `(line, start column, end
+    /// column)`, sorted by line. A match cut by the wrap has a span on each
+    /// row it covers.
+    pub match_spans: Vec<(usize, usize, usize)>,
     /// Index of the current match within `matches`.
     pub match_idx: usize,
 
@@ -121,7 +123,7 @@ impl Viewer {
             drag_from: None,
             find_bar: None,
             matches: Vec::new(),
-            match_len: 0,
+            match_spans: Vec::new(),
             match_idx: 0,
             colors: ThemeColors::default(),
             theme_full: None,
@@ -183,7 +185,7 @@ impl Viewer {
         self.top = 0;
         self.cursor = (0, 0);
         self.anchor = None;
-        self.matches.clear();
+        self.clear_matches();
         self.layout_width = 0;
     }
 
@@ -204,7 +206,7 @@ impl Viewer {
     /// Take `read` as the content: the text, or the error reading it.
     fn set_content(&mut self, read: std::io::Result<String>) {
         self.anchor = None;
-        self.matches.clear();
+        self.clear_matches();
         match read {
             Ok(s) => {
                 self.source = s;
@@ -439,13 +441,15 @@ impl Viewer {
             // Search matches: sorted by line, so this line's are found by a
             // binary search rather than a walk over all of them.
             let match_style = Style::default().fg(self.colors.bg).bg(self.colors.warning);
-            let first = self.matches.partition_point(|&(ml, _)| ml < line_idx);
-            for &(_, mc) in self.matches[first..]
+            let first = self
+                .match_spans
+                .partition_point(|&(ml, _, _)| ml < line_idx);
+            for &(_, c0, c1) in self.match_spans[first..]
                 .iter()
-                .take_while(|&&(ml, _)| ml == line_idx)
+                .take_while(|&&(ml, _, _)| ml == line_idx)
             {
-                let x0 = char_col_to_display(&text, mc) as u16;
-                let x1 = char_col_to_display(&text, mc + self.match_len) as u16;
+                let x0 = char_col_to_display(&text, c0) as u16;
+                let x1 = char_col_to_display(&text, c1) as u16;
                 for dx in x0..x1.max(x0) {
                     if dx < text_width {
                         buf[(content.x + dx, y)].set_style(match_style);

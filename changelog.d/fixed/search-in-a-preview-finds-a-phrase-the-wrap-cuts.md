@@ -1,0 +1,1 @@
+- **Search in a Markdown or HTML preview finds a phrase the wrap cuts.** `Ctrl+F` looked in each screen row on its own, so a phrase wrapped onto the next row was not found and the match count changed with the panel's width. A paragraph is now searched as one text, and a match that spans two rows is highlighted on both.

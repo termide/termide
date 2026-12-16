@@ -3,8 +3,9 @@
 use termide_core::PanelEvent;
 use termide_modal::{FindBar, FindBarAction, FindBarBtn, FindBarConfig, FindField};
 
-use super::Viewer;
-use termide_ui::text_utils::{find_in_line, slice_chars};
+use super::{Pos, Viewer};
+use termide_richtext::Join;
+use termide_ui::text_utils::{display_to_char_col, find_in_line, slice_chars};
 
 impl Viewer {
     pub fn open_find(&mut self) {
@@ -23,14 +24,14 @@ impl Viewer {
         }
         bar.focus_first();
         self.find_bar = Some(bar);
-        self.matches.clear();
+        self.clear_matches();
         self.match_idx = 0;
         self.run_search();
     }
 
     pub fn close_find(&mut self) {
         self.find_bar = None;
-        self.matches.clear();
+        self.clear_matches();
     }
 
     /// Re-run the search and jump to the first match at/after the cursor.
@@ -40,7 +41,7 @@ impl Viewer {
         };
         let query = bar.find_text().to_string();
         let ci = !bar.case_sensitive();
-        self.matches.clear();
+        self.clear_matches();
         self.match_idx = 0;
         if query.is_empty() {
             if let Some(bar) = self.find_bar.as_mut() {
@@ -48,12 +49,45 @@ impl Viewer {
             }
             return;
         }
-        self.match_len = query.chars().count();
+        let len = query.chars().count();
+        // Search each paragraph as one text, rows wrapped from one line
+        // joined back as a copy joins them, so a phrase cut by the wrap is
+        // found whatever the panel's width.
+        let mut text = String::new();
+        let mut at: Vec<Pos> = Vec::new();
         for line in 0..self.line_count() {
-            for col in find_in_line(&self.line_text(line), &query, ci) {
-                self.matches.push((line, col));
+            let row = self.line_text(line);
+            let copy = self.doc.copy.get(line).copied().unwrap_or_default();
+            let skip = match copy.join {
+                Join::Break => {
+                    self.search_paragraph(&text, &at, &query, len, ci);
+                    text.clear();
+                    at.clear();
+                    0
+                }
+                Join::Space => {
+                    while text.ends_with(char::is_whitespace) {
+                        text.pop();
+                        at.pop();
+                    }
+                    // The space the row was wrapped at is drawn nowhere: it
+                    // stands just past the end of the row above.
+                    let end = at.last().map_or((line, 0), |&(l, c)| (l, c + 1));
+                    text.push(' ');
+                    at.push(end);
+                    display_to_char_col(&row, copy.lead)
+                }
+                Join::Glued => display_to_char_col(&row, copy.lead),
+            };
+            for (col, ch) in row.chars().enumerate().skip(skip) {
+                text.push(ch);
+                at.push((line, col));
             }
         }
+        self.search_paragraph(&text, &at, &query, len, ci);
+        // Overlapping matches across a wrap can leave a span before the one
+        // above it; drawing finds each row's spans by binary search.
+        self.match_spans.sort_unstable();
         // Prefer the first match at/after the current cursor.
         if let Some(idx) = self.matches.iter().position(|&m| m >= self.cursor) {
             self.match_idx = idx;
@@ -66,6 +100,27 @@ impl Viewer {
             }
         }
         self.jump_to_current_match();
+    }
+
+    /// Record the matches of `query` (`len` characters) in one paragraph's
+    /// `text`, whose characters are drawn at `at`: each match's start, and
+    /// the part of it on each row it covers.
+    fn search_paragraph(&mut self, text: &str, at: &[Pos], query: &str, len: usize, ci: bool) {
+        for start in find_in_line(text, query, ci) {
+            self.matches.push(at[start]);
+            for &(line, col) in &at[start..start + len] {
+                match self.match_spans.last_mut() {
+                    Some(span) if span.0 == line && span.2 == col => span.2 = col + 1,
+                    _ => self.match_spans.push((line, col, col + 1)),
+                }
+            }
+        }
+    }
+
+    /// Forget the matches, as when the content changes.
+    pub fn clear_matches(&mut self) {
+        self.matches.clear();
+        self.match_spans.clear();
     }
 
     pub fn step_match(&mut self, forward: bool) {
