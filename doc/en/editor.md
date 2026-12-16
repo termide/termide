@@ -501,7 +501,7 @@ Termide includes built-in LSP support for intelligent code assistance. When a la
 | Shortcut           | Action                                     |
 |-------------------|--------------------------------------------|
 | `Ctrl+J` / `Ctrl+Space` | Manually trigger completion popup    |
-| `Enter`           | Accept selected completion                 |
+| `Enter` / `Tab`   | Accept selected completion                 |
 | `Escape`          | Close completion popup                     |
 | `↑` / `↓`         | Navigate through suggestions               |
 | Type characters   | Filter suggestions, fuzzily (`fo` finds `function_one`) |
