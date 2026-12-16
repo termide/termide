@@ -1,0 +1,2 @@
+description = "Logs the files termide saves, for the harness"
+command = "./run.py"

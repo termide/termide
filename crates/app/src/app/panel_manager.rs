@@ -10,6 +10,17 @@ use crate::PanelExt;
 impl App {
     /// Close active panel and switch focus to next visible panel
     pub(super) fn close_panel_at_index(&mut self) {
+        // A save made on the way out (the close prompt's Save) is announced
+        // now, not on the next tick, which no longer finds the editor: the
+        // plugins hear of it and the server gets `didSave` before `didClose`.
+        if self
+            .layout_manager
+            .active_panel_mut()
+            .is_some_and(|panel| panel.as_editor_mut().is_some())
+        {
+            self.announce_saves();
+        }
+
         // Before closing, cleanup temporary files if this is an unsaved editor
         if let Some(panel) = self.layout_manager.active_panel_mut() {
             if let Some(editor) = panel.as_editor_mut() {

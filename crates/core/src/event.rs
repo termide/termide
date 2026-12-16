@@ -66,6 +66,26 @@ fn until_tick(last_tick: Instant, now: Instant, tick_rate: Duration) -> Option<D
         .filter(|left| !left.is_zero())
 }
 
+/// Where terminal input comes from: crossterm's reader, or a script in tests.
+trait InputSource {
+    /// Whether an event can be read within `timeout`.
+    fn poll(&self, timeout: Duration) -> Result<bool>;
+    fn read(&self) -> Result<CrosstermEvent>;
+}
+
+/// The terminal's input, read by crossterm.
+struct CrosstermInput;
+
+impl InputSource for CrosstermInput {
+    fn poll(&self, timeout: Duration) -> Result<bool> {
+        Ok(event::poll(timeout)?)
+    }
+
+    fn read(&self) -> Result<CrosstermEvent> {
+        Ok(event::read()?)
+    }
+}
+
 /// Event handler for polling terminal events
 ///
 /// A tick is due `tick_rate` after the previous one whether input arrived
@@ -79,15 +99,21 @@ pub struct EventHandler {
     last_tick: Cell<Instant>,
     /// Events read during coalescing but not yet consumed
     pending_events: RefCell<VecDeque<Event>>,
+    source: Box<dyn InputSource>,
 }
 
 impl EventHandler {
     /// Create new event handler with specified tick rate
     pub fn new(tick_rate: Duration) -> Self {
+        Self::with_source(tick_rate, Box::new(CrosstermInput))
+    }
+
+    fn with_source(tick_rate: Duration, source: Box<dyn InputSource>) -> Self {
         Self {
             tick_rate,
             last_tick: Cell::new(Instant::now()),
             pending_events: RefCell::new(VecDeque::new()),
+            source,
         }
     }
 
@@ -106,54 +132,64 @@ impl EventHandler {
     }
 
     fn next_event(&self) -> Result<Event> {
-        let Some(wait) = until_tick(self.last_tick.get(), Instant::now(), self.tick_rate) else {
-            return Ok(Event::Tick);
-        };
+        // Input that comes to nothing goes round again, waiting out the rest
+        // of the tick: a tick handed out early would run the whole background
+        // pipeline and move the next one later.
+        loop {
+            let Some(wait) = until_tick(self.last_tick.get(), Instant::now(), self.tick_rate)
+            else {
+                return Ok(Event::Tick);
+            };
 
-        // Check pending events first (from previous coalescing)
-        if let Some(event) = self.pending_events.borrow_mut().pop_front() {
-            return Ok(event);
-        }
-
-        if event::poll(wait)? {
-            match event::read()? {
-                // Handle Press and Repeat (held-key auto-repeat) so navigation/resize
-                // keeps firing while key is down.
-                CrosstermEvent::Key(key) if is_dispatchable_key(&key) => {
-                    self.try_coalesce_paste(key)
-                }
-                CrosstermEvent::Key(_) => {
-                    // Release from REPORT_EVENT_TYPES, or a bare modifier press
-                    // from REPORT_ALL_KEYS_AS_ESCAPE_CODES — drain buffered
-                    // events with zero timeout instead of generating a spurious
-                    // Tick that triggers the full background-processing pipeline.
-                    self.drain_non_press_keys()
-                }
-                CrosstermEvent::Mouse(mouse)
-                    if matches!(
-                        mouse.kind,
-                        MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
-                    ) =>
-                {
-                    self.coalesce_scroll_events(mouse)
-                }
-                CrosstermEvent::Mouse(mouse) if matches!(mouse.kind, MouseEventKind::Drag(_)) => {
-                    self.coalesce_drag_events(mouse)
-                }
-                CrosstermEvent::Mouse(mouse) => Ok(Event::Mouse(mouse)),
-                CrosstermEvent::Resize(width, height) => Ok(Event::Resize(width, height)),
-                CrosstermEvent::FocusLost => Ok(Event::FocusLost),
-                CrosstermEvent::FocusGained => Ok(Event::FocusGained),
-                CrosstermEvent::Paste(text) => Ok(Event::Paste(text)),
+            // Check pending events first (from previous coalescing)
+            if let Some(event) = self.pending_events.borrow_mut().pop_front() {
+                return Ok(event);
             }
-        } else {
-            Ok(Event::Tick)
+
+            if !self.source.poll(wait)? {
+                return Ok(Event::Tick);
+            }
+            if let Some(event) = self.read_input()? {
+                return Ok(event);
+            }
         }
     }
 
-    /// Coalesce multiple scroll events into a single MouseScrollCoalesced event.
+    /// Read the input waiting: the event it makes, or `None` when it makes
+    /// none.
+    fn read_input(&self) -> Result<Option<Event>> {
+        Ok(match self.source.read()? {
+            // Handle Press and Repeat (held-key auto-repeat) so navigation/resize
+            // keeps firing while key is down.
+            CrosstermEvent::Key(key) if is_dispatchable_key(&key) => {
+                Some(self.try_coalesce_paste(key)?)
+            }
+            // Release from REPORT_EVENT_TYPES, or a bare modifier press from
+            // REPORT_ALL_KEYS_AS_ESCAPE_CODES.
+            CrosstermEvent::Key(_) => None,
+            CrosstermEvent::Mouse(mouse)
+                if matches!(
+                    mouse.kind,
+                    MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+                ) =>
+            {
+                self.coalesce_scroll_events(mouse)?
+            }
+            CrosstermEvent::Mouse(mouse) if matches!(mouse.kind, MouseEventKind::Drag(_)) => {
+                Some(self.coalesce_drag_events(mouse)?)
+            }
+            CrosstermEvent::Mouse(mouse) => Some(Event::Mouse(mouse)),
+            CrosstermEvent::Resize(width, height) => Some(Event::Resize(width, height)),
+            CrosstermEvent::FocusLost => Some(Event::FocusLost),
+            CrosstermEvent::FocusGained => Some(Event::FocusGained),
+            CrosstermEvent::Paste(text) => Some(Event::Paste(text)),
+        })
+    }
+
+    /// Coalesce multiple scroll events into a single MouseScrollCoalesced
+    /// event, or none when they cancel out.
     /// This significantly reduces render cycles during fast scrolling.
-    fn coalesce_scroll_events(&self, first: MouseEvent) -> Result<Event> {
+    fn coalesce_scroll_events(&self, first: MouseEvent) -> Result<Option<Event>> {
         let mut delta: i32 = match first.kind {
             MouseEventKind::ScrollDown => 1,
             MouseEventKind::ScrollUp => -1,
@@ -163,8 +199,8 @@ impl EventHandler {
         let (col, row) = (first.column, first.row);
 
         // Drain queue with zero timeout to collect pending scroll events
-        while event::poll(Duration::ZERO)? {
-            let raw = event::read()?;
+        while self.source.poll(Duration::ZERO)? {
+            let raw = self.source.read()?;
             match &raw {
                 CrosstermEvent::Mouse(m)
                     if m.column == col
@@ -190,15 +226,11 @@ impl EventHandler {
             }
         }
 
-        // If scrolls cancelled out, return Tick instead
-        if delta == 0 {
-            return Ok(Event::Tick);
-        }
-
-        Ok(Event::MouseScrollCoalesced {
+        // Scrolls that cancelled out make no event.
+        Ok((delta != 0).then_some(Event::MouseScrollCoalesced {
             event: first,
             delta,
-        })
+        }))
     }
 
     /// Coalesce multiple drag events into a single event with the latest position.
@@ -208,8 +240,8 @@ impl EventHandler {
         let mut latest = first;
 
         // Drain queue with zero timeout to collect pending drag events
-        while event::poll(Duration::ZERO)? {
-            let raw = event::read()?;
+        while self.source.poll(Duration::ZERO)? {
+            let raw = self.source.read()?;
             match &raw {
                 CrosstermEvent::Mouse(m) if matches!(m.kind, MouseEventKind::Drag(_)) => {
                     latest = *m;
@@ -225,27 +257,6 @@ impl EventHandler {
         }
 
         Ok(Event::Mouse(latest))
-    }
-
-    /// Drain buffered Release key events left by REPORT_EVENT_TYPES and bare
-    /// modifier presses left by REPORT_ALL_KEYS_AS_ESCAPE_CODES.
-    /// Returns the first real event found (Press/Repeat key, mouse, resize…) or
-    /// Tick when the queue is empty.
-    fn drain_non_press_keys(&self) -> Result<Event> {
-        while event::poll(Duration::ZERO)? {
-            match event::read()? {
-                CrosstermEvent::Key(key) if is_dispatchable_key(&key) => {
-                    return self.try_coalesce_paste(key);
-                }
-                CrosstermEvent::Key(_) => continue,
-                other => {
-                    if let Some(ev) = self.convert_crossterm_event(other) {
-                        return Ok(ev);
-                    }
-                }
-            }
-        }
-        Ok(Event::Tick)
     }
 
     /// On Windows, pasted text arrives as individual Key events because the console
@@ -275,7 +286,7 @@ impl EventHandler {
         // Wait briefly to see if more chars arrive (paste detection).
         // Normal typing: no events within 5ms → return Key immediately.
         // Paste: Windows fills console buffer → events arrive within 5ms.
-        if !event::poll(Duration::from_millis(5))? {
+        if !self.source.poll(Duration::from_millis(5))? {
             return Ok(Event::Key(first_key));
         }
 
@@ -288,7 +299,7 @@ impl EventHandler {
             let before = text.len();
             self.collect_paste_chars(&mut text)?;
             // Wait for next batch; stop when no more arrive
-            if text.len() == before || !event::poll(Duration::from_millis(5))? {
+            if text.len() == before || !self.source.poll(Duration::from_millis(5))? {
                 break;
             }
         }
@@ -298,8 +309,8 @@ impl EventHandler {
 
     /// Drain character-like events from the input buffer with zero timeout.
     fn collect_paste_chars(&self, text: &mut String) -> Result<()> {
-        while event::poll(Duration::ZERO)? {
-            let raw = event::read()?;
+        while self.source.poll(Duration::ZERO)? {
+            let raw = self.source.read()?;
             match &raw {
                 CrosstermEvent::Key(key)
                     if key.kind == KeyEventKind::Press
@@ -356,6 +367,104 @@ mod tests {
             KeyModifiers::NONE,
             kind,
         ))
+    }
+
+    /// Input read from a script: `poll` finds the next event at once, or
+    /// sleeps out its timeout when none is left, as the terminal would.
+    struct Script(RefCell<VecDeque<CrosstermEvent>>);
+
+    impl InputSource for Script {
+        fn poll(&self, timeout: Duration) -> Result<bool> {
+            if self.0.borrow().is_empty() {
+                std::thread::sleep(timeout);
+                Ok(false)
+            } else {
+                Ok(true)
+            }
+        }
+
+        fn read(&self) -> Result<CrosstermEvent> {
+            Ok(self.0.borrow_mut().pop_front().expect("polled first"))
+        }
+    }
+
+    fn scripted(rate: Duration, events: Vec<CrosstermEvent>) -> EventHandler {
+        EventHandler::with_source(rate, Box::new(Script(RefCell::new(events.into()))))
+    }
+
+    fn scroll(kind: MouseEventKind) -> CrosstermEvent {
+        CrosstermEvent::Mouse(MouseEvent {
+            kind,
+            column: 3,
+            row: 4,
+            modifiers: KeyModifiers::NONE,
+        })
+    }
+
+    /// Regression: a key's Release (`REPORT_EVENT_TYPES` sends one after
+    /// every press) with nothing behind it was handed out as a tick at once,
+    /// running the background work early and moving the next tick later.
+    #[test]
+    fn a_key_release_alone_waits_for_the_tick_when_it_is_due() {
+        let rate = Duration::from_millis(40);
+        let handler = scripted(rate, vec![key_event(KeyEventKind::Release)]);
+        let start = Instant::now();
+        assert!(matches!(handler.next().unwrap(), Event::Tick));
+        assert!(
+            start.elapsed() >= rate,
+            "ticked after {:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn scrolls_that_cancel_out_wait_for_the_tick_when_it_is_due() {
+        let rate = Duration::from_millis(40);
+        let handler = scripted(
+            rate,
+            vec![
+                scroll(MouseEventKind::ScrollDown),
+                scroll(MouseEventKind::ScrollUp),
+            ],
+        );
+        let start = Instant::now();
+        assert!(matches!(handler.next().unwrap(), Event::Tick));
+        assert!(
+            start.elapsed() >= rate,
+            "ticked after {:?}",
+            start.elapsed()
+        );
+    }
+
+    /// What follows input that comes to nothing is handed out in order,
+    /// with no tick between.
+    #[test]
+    fn input_after_a_release_or_cancelled_scrolls_comes_next() {
+        let handler = scripted(
+            Duration::from_secs(10),
+            vec![
+                key_event(KeyEventKind::Press),
+                key_event(KeyEventKind::Release),
+                CrosstermEvent::Key(KeyEvent::new_with_kind(
+                    KeyCode::Modifier(crossterm::event::ModifierKeyCode::LeftShift),
+                    KeyModifiers::SHIFT,
+                    KeyEventKind::Press,
+                )),
+                CrosstermEvent::FocusLost,
+                scroll(MouseEventKind::ScrollDown),
+                scroll(MouseEventKind::ScrollUp),
+                key_event(KeyEventKind::Repeat),
+                scroll(MouseEventKind::ScrollDown),
+                scroll(MouseEventKind::ScrollDown),
+            ],
+        );
+        assert!(matches!(handler.next().unwrap(), Event::Key(_)));
+        assert!(matches!(handler.next().unwrap(), Event::FocusLost));
+        assert!(matches!(handler.next().unwrap(), Event::Key(_)));
+        assert!(matches!(
+            handler.next().unwrap(),
+            Event::MouseScrollCoalesced { delta: 2, .. }
+        ));
     }
 
     #[test]

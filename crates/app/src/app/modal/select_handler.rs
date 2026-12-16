@@ -160,9 +160,6 @@ impl App {
         &mut self,
         value: termide_modal::ModalOutput,
     ) -> Result<()> {
-        // Store info needed for LSP notification (before mutable borrow)
-        let mut lsp_info: Option<(String, PathBuf)> = None;
-
         if let Some(&selected) = value.get::<usize>() {
             // The binary hex editor reuses this Save / Don't save / Cancel
             // dialog; handle it up-front (its save path differs from the editor).
@@ -223,14 +220,8 @@ impl App {
                                         return Ok(());
                                     }
                                     Ok(None) => {
-                                        // Local file - saved synchronously
-                                    }
-                                }
-
-                                // Collect LSP info for didSave notification
-                                if let Some(lang) = editor.lsp_language() {
-                                    if let Some(path) = editor.file_path() {
-                                        lsp_info = Some((lang.to_string(), path.to_path_buf()));
+                                        // Local file - saved synchronously;
+                                        // closing announces the save.
                                     }
                                 }
                             } else {
@@ -271,13 +262,6 @@ impl App {
                 _ => {
                     // Cancel - do nothing
                 }
-            }
-        }
-
-        // Send LSP didSave notification (triggers full analysis for semantic errors)
-        if let Some((lang, file_path)) = lsp_info {
-            if let Some(ref lsp_manager) = self.state.lsp_manager {
-                lsp_manager.did_save(&lang, &file_path, None);
             }
         }
 

@@ -534,7 +534,10 @@ pub fn render_diagnostic_virtual_line(
         let x = content_x + i as u16;
         if x < area.x + area.width {
             if let Some(cell) = buf.cell_mut((x, y)) {
-                cell.set_char(ch);
+                // The message is the server's: rust-analyzer's hold line
+                // breaks, which ratatui panics on when it flushes the cell.
+                // A blank keeps the row's char count the wrap measured.
+                cell.set_char(if ch.is_control() { ' ' } else { ch });
                 cell.set_style(style);
             }
         }
@@ -883,6 +886,30 @@ mod tests {
         assert_eq!(ctx.breakpoint_at(5), BreakpointMark::Unverified);
         // No breakpoint in the editor: whatever the debugger said is moot.
         assert_eq!(ctx.breakpoint_at(7), BreakpointMark::None);
+    }
+
+    #[test]
+    fn a_diagnostic_message_with_line_breaks_draws_them_as_blanks() {
+        let area = Rect::new(0, 0, 60, 2);
+        let mut buf = Buffer::empty(area);
+        let theme = test_theme();
+        let message = "unused import: `std::fmt`\n`#[warn]`\ton\r\nby default";
+        super::super::frame::with_test_frame(area, 4, 56, &theme, |frame| {
+            for row in 0..2 {
+                let diagnostic = DiagnosticRow {
+                    start_col: 4,
+                    underline_len: 3,
+                    severity: lsp_types::DiagnosticSeverity::WARNING,
+                    code: Some("unused_imports"),
+                    message,
+                    row_index: row,
+                };
+                render_diagnostic_virtual_line(&mut buf, frame, row, diagnostic);
+            }
+        });
+        let text: String = buf.content().iter().map(|c| c.symbol()).collect();
+        assert!(!text.contains(char::is_control), "{text:?}");
+        assert!(text.contains("`std::fmt` `#[w"), "{text:?}");
     }
 
     #[test]
