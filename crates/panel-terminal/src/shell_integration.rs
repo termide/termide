@@ -272,6 +272,19 @@ mod tests {
         crate::clipboard::tail_text(&term.screen, 100).0
     }
 
+    /// Wait until the screen's text passes `test`, or fail with it. A
+    /// prompt's mark comes before the prompt it draws, so the screen can be
+    /// behind the marks [`wait_for`] waited on.
+    fn wait_for_screen(term: &Terminal, what: &str, test: impl Fn(&str) -> bool) -> String {
+        let mut text = String::new();
+        let held = poll_until(Duration::from_secs(20), || {
+            text = screen_text(term);
+            test(&text)
+        });
+        assert!(held, "{what}: {text}");
+        text
+    }
+
     /// Each shell reads the user's startup files, keeps the user's `$?`
     /// for the prompt, and marks a prompt, a command with its output and
     /// exit code, and the next prompt; an empty line runs no command.
@@ -300,9 +313,13 @@ mod tests {
             let Some(mut term) = shell_in(program, home.path(), files) else {
                 continue;
             };
+            // Typed before the shell draws its prompt, a line is echoed by
+            // the terminal ahead of it, a row the marks then count in.
             wait_for(&term, program, |c| c.len() == 1 && c[0].is_pending());
+            wait_for_screen(&term, program, |t| t.ends_with("[0] $"));
             term.send_command("").unwrap();
             wait_for(&term, program, |c| c.len() == 1 && c[0].prompt > 0);
+            wait_for_screen(&term, program, |t| t.ends_with("[0] $\n[0] $"));
             term.send_command("echo \"$RC $ENV $PROFILE\"; false")
                 .unwrap();
             wait_for(&term, program, |c| c.len() == 2 && c[0].end.is_some());
@@ -311,7 +328,7 @@ mod tests {
             assert_eq!(c[0].output, Some(c[0].prompt + 1), "{program}");
             assert_eq!(c[0].end, Some(c[0].prompt + 2), "{program}");
             assert_eq!(c[1].prompt, c[0].prompt + 2, "{program}");
-            let text = screen_text(&term);
+            let text = wait_for_screen(&term, program, |t| t.ends_with("[1] $"));
             assert!(
                 text.lines().any(|l| l.starts_with("ran")),
                 "{program}: {text}"
@@ -337,7 +354,7 @@ mod tests {
             term.send_command("echo \"hook=$HOOKED\"; false").unwrap();
             wait_for(&term, program, |c| c.len() == 2 && c[0].end.is_some());
             assert_eq!(commands(&term)[0].exit, Some(1), "{program}");
-            let text = screen_text(&term);
+            let text = wait_for_screen(&term, program, |t| t.ends_with("[1] $"));
             assert!(text.contains("\nhook=yes\n"), "{program}: {text}");
             assert!(!text.contains("syntax error"), "{program}: {text}");
             assert!(text.ends_with("[1] $"), "{program}: {text}");
