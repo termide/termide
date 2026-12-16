@@ -1,0 +1,1 @@
+- **A move from SMB or NFS keeps the links it did not download.** Downloading a folder from an SMB or NFS server leaves out its symbolic links and special files, yet a move then deleted the whole folder on the server, links included. The rest still comes down, the operation now reports what it left out, and the folder stays on the server.

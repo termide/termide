@@ -114,7 +114,11 @@ copy stops with an error naming the entry. Sent to a server, a selected
 pipe, socket or device is refused the same way, and those inside a folder
 are left out, as links are. A file whose name is not valid
 UTF-8 is not sent to a server, since the name could not be kept there; it
-is reported instead. Creating a file under a name that is taken fails with
+is reported instead, and inside a folder it is left out as links are. A
+move to a server leaves what it did not send in place and says how many
+entries stayed. Fetched from an SMB or NFS server, a folder's links and
+special files are not downloaded either: the rest comes down, the
+operation reports them, and a move leaves the folder on the server. Creating a file under a name that is taken fails with
 "already exists" and leaves the existing entry alone.
 
 When a copy of several items is cancelled, **Delete copied** removes only

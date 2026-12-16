@@ -132,6 +132,9 @@ fn count_local(path: &Path, flags: &Flags) -> VfsResult<(usize, u64)> {
     let (mut files, mut bytes) = (0, 0);
     for entry in fs::read_dir(path)? {
         let entry = entry?;
+        if !crate::uploadable_name(&entry.file_name()) {
+            continue;
+        }
         let kind = entry.file_type()?;
         let (f, b) = if kind.is_dir() {
             count_local(&entry.path(), flags)?
@@ -226,6 +229,13 @@ fn upload_tree(
         flags.checkpoint()?;
         let kind = entry.file_type()?;
         let name = entry.file_name();
+        if !crate::uploadable_name(&name) {
+            log::warn!(
+                "not uploading {}: its name is not UTF-8",
+                entry.path().display()
+            );
+            continue;
+        }
         let child = dest.join(&name);
         if kind.is_dir() {
             upload_tree(remote, &entry.path(), &child, flags, progress, tally)?;
@@ -308,8 +318,9 @@ fn download_tree(
     progress: &Sender<DownloadProgress>,
     tally: &mut Tally,
     depth: usize,
-) -> VfsResult<()> {
+) -> VfsResult<usize> {
     fs::create_dir_all(local)?;
+    let mut skipped = 0;
     for entry in remote.list(source)? {
         flags.checkpoint()?;
         if !is_plain_entry_name(&entry.name) {
@@ -325,7 +336,7 @@ fn download_tree(
                 )));
             }
             VfsFileType::Directory => {
-                download_tree(
+                skipped += download_tree(
                     remote,
                     &entry.path,
                     &child,
@@ -339,10 +350,10 @@ fn download_tree(
                 let size = entry.metadata.size;
                 download_file(remote, &entry.path, size, &child, flags, progress, tally)?;
             }
-            _ => {}
+            _ => skipped += 1,
         }
     }
-    Ok(())
+    Ok(skipped)
 }
 
 fn run_download(
@@ -366,7 +377,15 @@ fn run_download(
         bytes_done: 0,
     };
     if is_dir {
-        download_tree(remote, source, local, flags, progress, &mut tally, 0)?;
+        // Links and special files are not downloaded. Said as an error,
+        // after the rest is down: a move deletes its source once this
+        // returns, and would take them with it.
+        let skipped = download_tree(remote, source, local, flags, progress, &mut tally, 0)?;
+        if skipped > 0 {
+            return Err(VfsError::NotSupported(format!(
+                "{skipped} entries were not downloaded (symbolic links or special files)"
+            )));
+        }
     } else {
         download_file(
             remote, source, meta.size, local, flags, progress, &mut tally,
@@ -548,6 +567,29 @@ mod tests {
         );
         assert_eq!(names(tmp.path()), ["d"]);
         assert!(names(&dest).is_empty());
+    }
+
+    #[test]
+    fn a_folder_with_a_link_is_downloaded_but_not_reported_whole() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut link = VfsMetadata::file(0);
+        link.file_type = VfsFileType::Symlink;
+        let fake = Fake {
+            entries: vec![
+                VfsEntry::new("f", at("/d/f"), VfsMetadata::file(3)),
+                VfsEntry::new("link", at("/d/link"), link),
+            ],
+            pieces: vec![Some(b"abc".to_vec())],
+        };
+        let (tx, _rx) = mpsc::channel();
+        let dest = tmp.path().join("d");
+        // A move deleted the folder on the server, the link with it.
+        let result = run_download(&fake, &at("/d"), &dest, &Flags::new(), &tx);
+        assert!(
+            matches!(&result, Err(VfsError::NotSupported(m)) if m.contains("1 entries")),
+            "{result:?}"
+        );
+        assert_eq!(names(&dest), ["f"]);
     }
 
     #[test]
