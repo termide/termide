@@ -268,7 +268,9 @@ mod tests {
         assert!(!err.starts_with("Commit failed"), "{err}");
     }
 
-    /// A changed `f1.txt` beside a changed file named `f*.txt`.
+    /// A changed `f1.txt` beside a changed file named `f*.txt`, a name
+    /// Windows does not allow.
+    #[cfg(unix)]
     fn pattern_named() -> tempfile::TempDir {
         let dir = repo();
         std::fs::write(dir.path().join("f*.txt"), "one\n").unwrap();
