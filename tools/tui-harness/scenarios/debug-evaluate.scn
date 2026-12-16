@@ -1,0 +1,28 @@
+# An evaluated expression with members (doc/en/actions.md, The debug panel):
+# `e` in the debug panel evaluates a struct, which shows under the scopes
+# and opens like a variable. The program stops itself with a debug trap, so
+# no breakpoint is needed. Needs a C compiler and lldb-dap.
+project empty
+setup "printf '%s\n' 'struct point { int x; int y; };' 'int main(void) { struct point p = { 3, 4 }; __builtin_debugtrap(); return p.x + p.y; }' > point.c"
+setup "mkdir -p \"$TERMIDE_CONFIG\" && printf '[debug-point]\nname = \"Debug point\"\ncommand = \"./point\"\nbuild = \"cc -g -O0 -o point point.c\"\ndebugger = \"lldb-dap\"\nconsole = \"panel\"\n' > \"$TERMIDE_CONFIG/commands.toml\""
+start
+key Ctrl+P
+wait "Command palette"
+type "Start debugging"
+key Enter
+wait "‖" 60
+wait "main" 20
+key e
+wait "Evaluate"
+type "p"
+key Enter
+wait-re "▸ p = " 20
+click "▸ p = "
+click "▸ p = "
+wait-re "▾ p = " 20
+wait "x = 3" 20
+wait "y = 4"
+snapshot opened
+key c
+wait-gone "▾ p = " 20
+quit --force

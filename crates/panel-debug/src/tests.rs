@@ -103,7 +103,7 @@ fn key(code: KeyCode) -> KeyChord {
 fn the_tree_flattens_with_open_nodes_only() {
     let slot = stopped_session();
     let guard = slot.lock().unwrap();
-    let rows = flatten(&guard.as_ref().unwrap().scopes);
+    let rows = flatten(guard.as_ref().unwrap());
     let names: Vec<(&str, usize)> = rows.iter().map(|r| (r.name.as_str(), r.depth)).collect();
     assert_eq!(names, [("Locals", 0), ("a", 1), ("v", 1), ("[0]", 2)]);
     assert_eq!(rows[3].path, [0, 1, 0]);
@@ -162,6 +162,32 @@ fn left_closes_a_variable_and_then_goes_to_its_parent() {
     let guard = slot.lock().unwrap();
     let v = &guard.as_ref().unwrap().scopes[0].children.as_ref().unwrap()[1];
     assert!(!v.expanded);
+}
+
+#[test]
+fn an_evaluated_value_shows_under_the_scopes_and_opens() {
+    let slot = stopped_session();
+    {
+        let mut guard = slot.lock().unwrap();
+        let s = guard.as_mut().unwrap();
+        s.scopes[0].expanded = false;
+        let mut result = variable("p", "Point", 9, Some(vec![variable("x", "3", 0, None)]));
+        result.expanded = false;
+        s.results = vec![result];
+    }
+    let mut panel = DebugPanel::new(Arc::clone(&slot));
+    let screen = render(&mut panel).join("\n");
+    assert!(screen.contains("▸ p = Point"), "{screen}");
+
+    let rows = flatten(slot.lock().unwrap().as_ref().unwrap());
+    assert_eq!(rows[1].path, [1], "numbered on from the scopes");
+    panel.handle_key(key(KeyCode::Down));
+    panel.handle_key(key(KeyCode::Right));
+    let screen = render(&mut panel).join("\n");
+    assert!(screen.contains("▾ p = Point"), "{screen}");
+    assert!(screen.contains("x = 3"), "{screen}");
+    let rows = flatten(slot.lock().unwrap().as_ref().unwrap());
+    assert_eq!((rows[2].path.as_slice(), rows[2].depth), (&[1, 0][..], 1));
 }
 
 #[test]
