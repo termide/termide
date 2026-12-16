@@ -18,6 +18,7 @@ unicode-width.workspace = true
 
 # Workspace crates
 lsp-types.workspace = true
+termide-buffer.workspace = true
 termide-clipboard.workspace = true
 termide-config.workspace = true
 termide-core.workspace = true

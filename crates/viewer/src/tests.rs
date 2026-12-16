@@ -390,7 +390,21 @@ fn the_matches_of_the_visible_lines_are_highlighted() {
     v.top = 30;
     v.find_bar = None;
 
-    let area = Rect::new(0, 0, 80, 10);
+    let buf = draw(&mut v, Rect::new(0, 0, 80, 10));
+    let colors = v.colors;
+
+    for row in 0..10u16 {
+        let line = v.top + row as usize;
+        let text = v.line_text(line);
+        for (x, ch) in text.chars().enumerate() {
+            let lit = buf[(x as u16, row)].bg == colors.warning;
+            assert_eq!(lit, ch == 'x', "row {row} ({text:?}), column {x}");
+        }
+    }
+}
+
+/// Draw `v`, unfocused, into a buffer of `area`.
+fn draw(v: &mut Viewer, area: Rect) -> Buffer {
     let mut buf = Buffer::empty(area);
     let colors = v.colors;
     let ctx = RenderContext {
@@ -403,22 +417,59 @@ fn the_matches_of_the_visible_lines_are_highlighted() {
         },
         is_focused: false,
         panel_index: 0,
-        terminal_width: 80,
-        terminal_height: 10,
+        terminal_width: area.width,
+        terminal_height: area.height,
         border_right_x: None,
         border_left_x: None,
         border_bottom_y: None,
     };
     v.render(area, &mut buf, &ctx, None);
+    buf
+}
 
-    for row in 0..10u16 {
-        let line = v.top + row as usize;
-        let text = v.line_text(line);
-        for (x, ch) in text.chars().enumerate() {
-            let lit = buf[(x as u16, row)].bg == colors.warning;
-            assert_eq!(lit, ch == 'x', "row {row} ({text:?}), column {x}");
-        }
-    }
+/// A phrase the panel's width wraps is still one match, found at any
+/// width, and lit on both rows it is drawn on.
+#[test]
+fn search_finds_a_phrase_cut_by_the_wrap() {
+    let src = "say hello world now\n\nhello\n\nworld";
+    let search = |width: u16| {
+        let mut v = view_from(src);
+        v.last_area = Rect::new(0, 0, width, 10);
+        v.relayout_if_needed(width);
+        v.open_find();
+        v.find_bar
+            .as_mut()
+            .unwrap()
+            .set_text(FindField::Find, "HELLO World".to_string());
+        v.run_search();
+        v
+    };
+    assert_eq!(search(80).matches, [(0, 4)]);
+
+    let mut v = search(11);
+    assert_eq!(v.line_text(0), "say hello");
+    assert_eq!(v.line_text(1), "world now");
+    assert_eq!(v.matches, [(0, 4)]);
+    assert_eq!(v.cursor, (0, 4));
+    assert_eq!(v.match_spans, [(0, 4, 10), (1, 0, 5)]);
+
+    v.find_bar = None;
+    // One column more for the scrollbar gutter: the text keeps width 11.
+    let buf = draw(&mut v, Rect::new(0, 0, 12, 10));
+    let lit = |row: u16| -> String {
+        (0..11u16)
+            .map(|x| {
+                let cell = &buf[(x, row)];
+                if cell.bg == v.colors.warning {
+                    '#'
+                } else {
+                    '.'
+                }
+            })
+            .collect()
+    };
+    assert_eq!(lit(0), "....#####..");
+    assert_eq!(lit(1), "#####......");
 }
 
 #[test]

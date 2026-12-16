@@ -326,7 +326,9 @@ impl App {
 
             // Initialize with existing diagnostics from all files
             for (path, diags) in &self.state.all_diagnostics {
-                diagnostics_panel.update_diagnostics(path.clone(), diags);
+                let lines = self.diagnostic_lines(path, diags);
+                diagnostics_panel
+                    .update_diagnostics(path.clone(), diags, |line| lines.get(&line).cloned());
             }
 
             self.add_panel(Box::new(diagnostics_panel));

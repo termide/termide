@@ -5758,6 +5758,7 @@ dependencies = [
  "crossterm",
  "lsp-types",
  "ratatui",
+ "termide-buffer",
  "termide-clipboard",
  "termide-config",
  "termide-core",

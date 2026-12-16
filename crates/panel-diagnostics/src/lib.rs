@@ -16,6 +16,7 @@ use ratatui::{
 use termide_config::{is_go_end, is_go_home, is_move_down, is_move_up};
 use unicode_width::UnicodeWidthStr;
 
+use termide_buffer::columns;
 use termide_core::{
     CommandResult, Panel, PanelCommand, PanelEvent, RenderContext, ThemeColors, WidthPreference,
 };
@@ -30,8 +31,12 @@ pub struct DiagnosticEntry {
     pub file_path: PathBuf,
     /// Line number (0-indexed)
     pub line: u32,
-    /// Column number (0-indexed)
+    /// Column number (0-indexed) in UTF-16 code units, as the language
+    /// server counts it; what a jump to the diagnostic sends.
     pub column: u32,
+    /// Column number (0-indexed) as the editor counts it, in grapheme
+    /// clusters; the UTF-16 column when the line's text was not at hand.
+    pub display_column: u32,
     /// Diagnostic severity
     pub severity: DiagnosticSeverity,
     /// Diagnostic message
@@ -43,8 +48,9 @@ pub struct DiagnosticEntry {
 }
 
 impl DiagnosticEntry {
-    /// Create from LSP Diagnostic.
-    pub fn from_diagnostic(file_path: PathBuf, diag: &Diagnostic) -> Self {
+    /// Create from LSP Diagnostic; `line_text` is the text of the line it
+    /// starts on, if known, to show its column as the editor does.
+    pub fn from_diagnostic(file_path: PathBuf, diag: &Diagnostic, line_text: Option<&str>) -> Self {
         let code = diag.code.as_ref().map(|c| match c {
             lsp_types::NumberOrString::Number(n) => n.to_string(),
             lsp_types::NumberOrString::String(s) => s.clone(),
@@ -54,6 +60,9 @@ impl DiagnosticEntry {
             file_path,
             line: diag.range.start.line,
             column: diag.range.start.character,
+            display_column: line_text.map_or(diag.range.start.character, |text| {
+                grapheme_column(text, diag.range.start.character)
+            }),
             severity: diag.severity.unwrap_or(DiagnosticSeverity::ERROR),
             message: diag.message.lines().next().unwrap_or("").to_string(),
             source: diag.source.clone(),
@@ -71,6 +80,14 @@ impl DiagnosticEntry {
             _ => '○',
         }
     }
+}
+
+/// The grapheme column of UTF-16 offset `utf16` in `text`, the editor's
+/// column of a language server's position.
+fn grapheme_column(text: &str, utf16: u32) -> u32 {
+    let text = columns::trim_line_ending(text);
+    let char_idx = columns::utf16_to_char(text, utf16 as usize);
+    u32::try_from(columns::char_to_grapheme(text, char_idx)).unwrap_or(utf16)
 }
 
 /// Severity filter options.
@@ -166,11 +183,20 @@ impl DiagnosticsPanel {
         }
     }
 
-    /// Update diagnostics for a specific file.
-    pub fn update_diagnostics(&mut self, file_path: PathBuf, diagnostics: &[Diagnostic]) {
+    /// Update diagnostics for a specific file. `line_text` gives the text of
+    /// a line of it, where known, for showing columns as the editor does.
+    pub fn update_diagnostics(
+        &mut self,
+        file_path: PathBuf,
+        diagnostics: &[Diagnostic],
+        line_text: impl Fn(u32) -> Option<String>,
+    ) {
         let entries: Vec<DiagnosticEntry> = diagnostics
             .iter()
-            .map(|d| DiagnosticEntry::from_diagnostic(file_path.clone(), d))
+            .map(|d| {
+                let text = line_text(d.range.start.line);
+                DiagnosticEntry::from_diagnostic(file_path.clone(), d, text.as_deref())
+            })
             .collect();
 
         if entries.is_empty() {
@@ -328,7 +354,7 @@ impl Panel for DiagnosticsPanel {
                         "{}:{}:{}: {}",
                         entry.file_path.display(),
                         entry.line + 1,
-                        entry.column + 1,
+                        entry.display_column + 1,
                         entry.message
                     );
                     let _ = termide_clipboard::copy(&text);
@@ -485,7 +511,12 @@ impl Panel for DiagnosticsPanel {
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or("?");
-                let location = format!(" {}:{}:{}", file_name, entry.line + 1, entry.column + 1);
+                let location = format!(
+                    " {}:{}:{}",
+                    file_name,
+                    entry.line + 1,
+                    entry.display_column + 1
+                );
 
                 let loc_style = line_style.add_modifier(Modifier::BOLD);
                 for (i, ch) in location.chars().enumerate() {
@@ -685,6 +716,7 @@ mod tests {
                 diagnostic(3, DiagnosticSeverity::WARNING, "second warning"),
                 diagnostic(4, DiagnosticSeverity::ERROR, "second error"),
             ],
+            |_| None,
         );
         // All → Errors.
         panel.handle_key(KeyChord::identity(crossterm::event::KeyEvent::new(
@@ -709,8 +741,51 @@ mod tests {
                 diagnostic(2, DiagnosticSeverity::ERROR, "first error"),
                 diagnostic(3, DiagnosticSeverity::WARNING, "second warning"),
             ],
+            |_| None,
         );
         assert_eq!(panel.selected_entry().unwrap().message, "first error");
         assert!(highlighted(&mut panel)[0].contains("first error"));
+    }
+
+    /// After an emoji and a combining accent the column shown is the
+    /// editor's, while Enter still sends the server's UTF-16 column; with no
+    /// text for the line the server's column shows as it is.
+    #[test]
+    fn the_column_shown_is_the_editors_after_an_emoji() {
+        // `😀` takes 2 UTF-16 units, `e` + U+0301 two more: one column each.
+        let text = "let 😀 = \"e\u{301}\"; x\n";
+        let at = |character| Diagnostic {
+            range: Range::new(Position::new(2, character), Position::new(2, character + 1)),
+            severity: Some(DiagnosticSeverity::ERROR),
+            message: "boom".into(),
+            ..Default::default()
+        };
+        // `x`: 15 UTF-16 units in, the editor's column 13 (0-indexed).
+        let mut panel = DiagnosticsPanel::new(&Theme::default());
+        panel.update_diagnostics(PathBuf::from("/p/a.rs"), &[at(15)], |line| {
+            (line == 2).then(|| text.to_string())
+        });
+        let entry = panel.selected_entry().unwrap();
+        assert_eq!((entry.column, entry.display_column), (15, 13));
+        let rows = highlighted(&mut panel);
+        assert!(rows[0].contains(" a.rs:3:14 "), "{rows:?}");
+        let events = panel.handle_key(KeyChord::identity(crossterm::event::KeyEvent::new(
+            KeyCode::Enter,
+            KeyModifiers::NONE,
+        )));
+        assert!(
+            matches!(
+                events.as_slice(),
+                [PanelEvent::OpenFileAtLsp {
+                    line: 2,
+                    character: 15,
+                    ..
+                }]
+            ),
+            "{events:?}"
+        );
+
+        panel.update_diagnostics(PathBuf::from("/p/a.rs"), &[at(15)], |_| None);
+        assert!(highlighted(&mut panel)[0].contains(" a.rs:3:16 "));
     }
 }

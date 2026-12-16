@@ -379,6 +379,8 @@ impl App {
             diagnostics.extend(by_plugin.values().flatten().cloned());
         }
 
+        let lines = self.diagnostic_lines(&path, &diagnostics);
+
         // Single pass over panels: the matching editor takes an owned copy
         // via clone(); the diagnostics panel borrows.
         let mut editor_updated = false;
@@ -394,7 +396,9 @@ impl App {
                 }
             }
             if let Some(diag_panel) = panel.as_diagnostics_panel_mut() {
-                diag_panel.update_diagnostics(path.clone(), &diagnostics);
+                diag_panel.update_diagnostics(path.clone(), &diagnostics, |line| {
+                    lines.get(&line).cloned()
+                });
                 self.state.needs_redraw = true;
             }
         }
@@ -404,6 +408,54 @@ impl App {
         } else {
             self.state.all_diagnostics.insert(path, diagnostics);
         }
+    }
+
+    /// The text of the lines of `path` that `diagnostics` start on past
+    /// column 0, for the diagnostics panel to show their columns as the
+    /// editor counts them: from the file's editor when one is open (its text
+    /// is what the server saw), else read from the file on disk up to the
+    /// last line needed. A line that cannot be had is left out.
+    pub(super) fn diagnostic_lines(
+        &self,
+        path: &std::path::Path,
+        diagnostics: &[lsp_types::Diagnostic],
+    ) -> std::collections::HashMap<u32, String> {
+        let wanted: std::collections::HashSet<u32> = diagnostics
+            .iter()
+            .filter(|d| d.range.start.character > 0)
+            .map(|d| d.range.start.line)
+            .collect();
+        let mut lines = std::collections::HashMap::new();
+        let Some(&last) = wanted.iter().max() else {
+            return lines;
+        };
+        let editor = self
+            .layout_manager
+            .iter_all_panels()
+            .find_map(|panel| panel.as_editor().filter(|e| e.file_path() == Some(path)));
+        if let Some(editor) = editor {
+            for &line in &wanted {
+                if let Some(text) = editor.buffer().line(line as usize) {
+                    lines.insert(line, text);
+                }
+            }
+            return lines;
+        }
+        let Ok(file) = std::fs::File::open(path) else {
+            return lines;
+        };
+        let reader = std::io::BufReader::new(file);
+        for (index, text) in std::io::BufRead::lines(reader)
+            .take(last as usize + 1)
+            .enumerate()
+        {
+            let Ok(text) = text else { break };
+            let index = index as u32;
+            if wanted.contains(&index) {
+                lines.insert(index, text);
+            }
+        }
+        lines
     }
 
     /// Carry out a change of `lsp.enabled` or of the server list in the
