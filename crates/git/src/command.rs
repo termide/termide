@@ -167,6 +167,13 @@ pub(crate) fn head_file_content(file_path: &Path) -> Option<String> {
     }
 }
 
+/// `path` as a pathspec that matches that file alone: git reads `*`, `?`
+/// and `[` in a plain pathspec as a pattern, so `f*.txt` would also name
+/// `f1.txt`. Relative to the command's directory, or absolute.
+pub(crate) fn literal_pathspec(path: &Path) -> String {
+    format!(":(literal){}", path.to_string_lossy())
+}
+
 /// Run a simple git operation, returning Ok(()) on success or error message on failure.
 pub(crate) fn run_git_simple(repo: &Path, args: &[&str], error_msg: &str) -> Result<(), String> {
     match git_command(repo, args) {

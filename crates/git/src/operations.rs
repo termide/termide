@@ -4,16 +4,15 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::command::{hardened_git, run_git_simple, run_git_with_stderr};
+use crate::command::{hardened_git, literal_pathspec, run_git_simple, run_git_with_stderr};
 
 /// Stage a file (add to index)
 #[must_use = "staging result must be checked"]
 pub fn stage_file(repo: &Path, file: &Path) -> Result<(), String> {
-    let file_str = file.to_string_lossy();
     run_git_simple(
         repo,
-        &["add", &file_str],
-        &format!("Failed to stage file: {}", file_str),
+        &["add", "--", &literal_pathspec(file)],
+        &format!("Failed to stage file: {}", file.to_string_lossy()),
     )
 }
 
@@ -25,10 +24,7 @@ pub fn stage_files(repo: &Path, files: &[PathBuf]) -> Result<(), String> {
     }
 
     let mut args = vec!["add", "--"];
-    let file_strs: Vec<String> = files
-        .iter()
-        .map(|f| f.to_string_lossy().into_owned())
-        .collect();
+    let file_strs: Vec<String> = files.iter().map(|f| literal_pathspec(f)).collect();
     args.extend(file_strs.iter().map(|s| s.as_str()));
 
     run_git_simple(repo, &args, "Failed to stage files")
@@ -79,10 +75,7 @@ pub fn unstage_files(repo: &Path, files: &[PathBuf]) -> Result<(), String> {
     }
 
     let mut args = vec!["reset", "HEAD", "--"];
-    let mut file_strs: Vec<String> = files
-        .iter()
-        .map(|f| f.to_string_lossy().into_owned())
-        .collect();
+    let mut file_strs: Vec<String> = files.iter().map(|f| literal_pathspec(f)).collect();
     file_strs.extend(staged_rename_sources(repo, files));
     args.extend(file_strs.iter().map(|s| s.as_str()));
 
@@ -133,11 +126,10 @@ pub fn commit(repo: &Path, message: &str) -> Result<String, String> {
 /// Revert changes in a file (restore from HEAD)
 #[must_use = "revert result must be checked"]
 pub fn revert_file(repo: &Path, file: &Path) -> Result<(), String> {
-    let file_str = file.to_string_lossy();
     run_git_simple(
         repo,
-        &["checkout", "--", &file_str],
-        &format!("Failed to revert file: {}", file_str),
+        &["checkout", "--", &literal_pathspec(file)],
+        &format!("Failed to revert file: {}", file.to_string_lossy()),
     )
 }
 
@@ -274,5 +266,36 @@ mod tests {
         // git says "nothing to commit" on stdout, in the user's language.
         assert!(!err.is_empty());
         assert!(!err.starts_with("Commit failed"), "{err}");
+    }
+
+    /// A changed `f1.txt` beside a changed file named `f*.txt`.
+    fn pattern_named() -> tempfile::TempDir {
+        let dir = repo();
+        std::fs::write(dir.path().join("f*.txt"), "one\n").unwrap();
+        std::fs::write(dir.path().join("f1.txt"), "one\n").unwrap();
+        git(dir.path(), &["add", "."]);
+        git(dir.path(), &["commit", "-q", "-m", "init"]);
+        std::fs::write(dir.path().join("f*.txt"), "two\n").unwrap();
+        std::fs::write(dir.path().join("f1.txt"), "two\n").unwrap();
+        dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_named_like_a_pattern_names_that_file_alone() {
+        // Reverting `f*.txt` once threw away the changes to `f1.txt` too.
+        let dir = pattern_named();
+        revert_file(dir.path(), &dir.path().join("f*.txt")).unwrap();
+        assert_eq!(porcelain(dir.path()), " M f1.txt\n");
+
+        let dir = pattern_named();
+        stage_file(dir.path(), Path::new("f*.txt")).unwrap();
+        assert_eq!(porcelain(dir.path()), "M  f*.txt\n M f1.txt\n");
+        unstage_files(dir.path(), &[PathBuf::from("f*.txt")]).unwrap();
+        stage_files(dir.path(), &[PathBuf::from("f*.txt")]).unwrap();
+        assert_eq!(porcelain(dir.path()), "M  f*.txt\n M f1.txt\n");
+        git(dir.path(), &["add", "f1.txt"]);
+        unstage_file(dir.path(), Path::new("f*.txt")).unwrap();
+        assert_eq!(porcelain(dir.path()), " M f*.txt\nM  f1.txt\n");
     }
 }

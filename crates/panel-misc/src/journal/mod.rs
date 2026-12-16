@@ -140,6 +140,9 @@ impl JournalPanel {
 
             // Get buffer access through editor
             let buffer = self.editor.buffer_mut();
+            // The highlight cache counts lines: entries filtered out have
+            // none, so the first new line is the buffer's, not the entry's.
+            let first_new_line = buffer.line_count().saturating_sub(1);
 
             // Append new entries that pass the active level filter.
             // `last_synced_count` still advances over filtered-out
@@ -162,7 +165,7 @@ impl JournalPanel {
             }
 
             // Invalidate highlight cache for new lines
-            self.highlight_cache.invalidate_from(self.last_synced_count);
+            self.highlight_cache.invalidate_from(first_new_line);
 
             self.last_synced_count = new_count;
             return true;

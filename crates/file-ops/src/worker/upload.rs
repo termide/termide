@@ -76,6 +76,9 @@ impl UploadWorker {
         for entry in fs::read_dir(path)? {
             control.check_cancelled()?;
             let entry = entry?;
+            if !termide_vfs::uploadable_name(&entry.file_name()) {
+                continue;
+            }
             let metadata = fs::symlink_metadata(entry.path())?;
 
             if metadata.is_dir() && !metadata.is_symlink() {
@@ -310,8 +313,8 @@ fn refuse_special_file(source: &Path) -> Result<(), OperationError> {
 
 /// Remove the source of a move once it has been uploaded: the file, or of a
 /// directory the regular files and the directories they leave empty. An
-/// upload skips symbolic links and special files inside a directory, so
-/// those stay, with the directories that hold them, and the move reports
+/// upload skips symbolic links, special files and names that are not UTF-8
+/// inside a directory, so those stay, with the directories that hold them, and the move reports
 /// them instead of losing them.
 fn remove_uploaded(source: &Path) -> std::io::Result<()> {
     let kept = if fs::symlink_metadata(source)?.is_dir() {
@@ -322,7 +325,7 @@ fn remove_uploaded(source: &Path) -> std::io::Result<()> {
     };
     if kept > 0 {
         return Err(std::io::Error::other(format!(
-            "{kept} entries were not uploaded (symbolic links or special files) and stay"
+            "{kept} entries were not uploaded (symbolic links, special files or names that are not UTF-8) and stay"
         )));
     }
     Ok(())
@@ -334,6 +337,10 @@ fn remove_uploaded_dir(dir: &Path) -> std::io::Result<usize> {
     let mut kept = 0;
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
+        if !termide_vfs::uploadable_name(&entry.file_name()) {
+            kept += 1;
+            continue;
+        }
         let file_type = entry.file_type()?;
         if file_type.is_dir() {
             kept += remove_uploaded_dir(&entry.path())?;
@@ -496,6 +503,26 @@ mod tests {
         assert!(!source.join("plain").exists());
         assert!(!source.join("links/c.txt").exists());
         assert!(fs::symlink_metadata(source.join("links/to-a")).is_ok());
+    }
+
+    /// macOS refuses such names, so Linux shows it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_move_keeps_the_names_that_are_not_utf8() {
+        use std::os::unix::ffi::OsStrExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("src");
+        let bad = std::ffi::OsStr::from_bytes(b"a\xff");
+        fs::create_dir_all(source.join("sub")).unwrap();
+        fs::write(source.join(bad), "kept").unwrap();
+        fs::write(source.join("sub").join(bad), "kept").unwrap();
+        fs::write(source.join("sub/ok.txt"), "sent").unwrap();
+
+        let error = remove_uploaded(&source).unwrap_err();
+        assert!(error.to_string().contains("2 entries"), "{error}");
+        assert!(source.join(bad).exists());
+        assert!(source.join("sub").join(bad).exists());
+        assert!(!source.join("sub/ok.txt").exists());
     }
 
     #[test]

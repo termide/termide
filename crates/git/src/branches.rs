@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::command::{git_command_stdout, run_git_with_stderr};
+use crate::command::{git_command, git_command_stdout, run_git_with_stderr};
 
 /// A branch as the selectors list it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,11 +127,21 @@ pub fn get_all_branches(repo: &Path) -> Vec<String> {
     get_branch_list(repo).into_iter().map(|b| b.name).collect()
 }
 
-/// Switch to a different branch.
-/// If branch looks like a remote branch (contains '/'), use --track to create a local tracking branch.
+/// Switch to a different branch. A remote-tracking branch (`origin/x`) is
+/// checked out as a new local branch tracking it; a local branch, even one
+/// named with a slash (`feature/x`), is switched to as it is.
 pub fn checkout_branch(repo: &Path, branch: &str) -> Result<(), String> {
-    // If branch looks like a remote branch (contains '/'), use --track
-    let args: Vec<&str> = if branch.contains('/') {
+    let local = git_command(
+        repo,
+        &[
+            "show-ref",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ],
+    )
+    .is_some();
+    let args: Vec<&str> = if !local && branch.contains('/') {
         vec!["checkout", "--track", branch]
     } else {
         vec!["checkout", branch]
@@ -239,5 +249,22 @@ mod tests {
         // git refuses the branch another worktree holds, and says why.
         let refused = checkout_branch(&repo, "wt").unwrap_err();
         assert!(refused.contains("wt"), "{refused}");
+    }
+
+    #[test]
+    fn a_local_branch_named_with_a_slash_is_switched_to_as_it_is() {
+        let (_root, repo, _worktree) = repo_with_worktree();
+        git(&repo, &["branch", "feature/foo"]);
+        // It was taken for a remote one: `--track` made a new `foo`.
+        checkout_branch(&repo, "feature/foo").unwrap();
+        assert_eq!(
+            git(&repo, &["symbolic-ref", "--short", "HEAD"]).trim(),
+            "feature/foo"
+        );
+        assert!(git_command(
+            &repo,
+            &["show-ref", "--verify", "--quiet", "refs/heads/foo"]
+        )
+        .is_none());
     }
 }

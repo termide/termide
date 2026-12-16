@@ -100,6 +100,9 @@ pub(super) fn count_local_files_sync(
     let mut bytes = 0u64;
     for entry in std::fs::read_dir(path).map_err(VfsError::Io)? {
         let entry = entry.map_err(VfsError::Io)?;
+        if !crate::uploadable_name(&entry.file_name()) {
+            continue;
+        }
         // Mirror `worker_upload_dir`: descend only real directories and
         // count only regular files. Following symlinks here overcounts
         // and loops forever on a cycle such as `link -> ..`.
@@ -548,6 +551,13 @@ pub(super) fn worker_upload_dir(
             return Err(VfsError::Cancelled);
         }
         let name = entry.file_name();
+        if !crate::uploadable_name(&name) {
+            log::warn!(
+                "not uploading {}: its name is not UTF-8",
+                entry.path().display()
+            );
+            continue;
+        }
         let local_child = entry.path();
         let remote_child = remote.join(&name);
         let ft = entry.file_type().map_err(VfsError::Io)?;

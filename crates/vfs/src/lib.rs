@@ -81,6 +81,27 @@ pub use types::{
 };
 pub use url::{encode_url_path, is_vfs_url, parse_vfs_url, UrlComponents};
 
+/// Whether an entry inside a folder sent to a server is sent: a name that
+/// is not valid UTF-8 could not be kept there — `a\xff` and `a\xfe` would
+/// both land as `a\u{fffd}`, one overwriting the other — so the walks
+/// leave it out, as they leave out links, and a move leaves it in place.
+pub fn uploadable_name(name: &std::ffi::OsStr) -> bool {
+    name.to_str().is_some()
+}
+
+#[cfg(all(test, unix))]
+mod uploadable_name_tests {
+    use std::os::unix::ffi::OsStrExt;
+
+    #[test]
+    fn a_name_that_is_not_utf8_is_not_uploaded() {
+        assert!(super::uploadable_name("café.txt".as_ref()));
+        assert!(!super::uploadable_name(std::ffi::OsStr::from_bytes(
+            b"a\xff"
+        )));
+    }
+}
+
 /// Maximum directory nesting depth for recursive operations (safety guard).
 pub const MAX_RECURSION_DEPTH: usize = 100;
 

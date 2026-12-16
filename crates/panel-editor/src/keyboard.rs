@@ -264,8 +264,9 @@ impl EditorCommand {
             return Self::ToggleComment;
         }
 
-        // LSP
-        if hotkeys.matches("trigger_completion", &key) {
+        // LSP. Completion, code actions and rename change the text, so a
+        // read-only editor has only the ones that look.
+        if !read_only && hotkeys.matches("trigger_completion", &key) {
             return Self::TriggerCompletion;
         }
         if hotkeys.matches("show_hover", &key) {
@@ -277,10 +278,10 @@ impl EditorCommand {
         if hotkeys.matches("find_references", &key) {
             return Self::FindReferences;
         }
-        if hotkeys.matches("code_action", &key) {
+        if !read_only && hotkeys.matches("code_action", &key) {
             return Self::TriggerCodeAction;
         }
-        if hotkeys.matches("rename_symbol", &key) {
+        if !read_only && hotkeys.matches("rename_symbol", &key) {
             return Self::RenameSymbol;
         }
 
@@ -740,5 +741,61 @@ impl EditorCommand {
             // No operation
             Self::None => Ok(()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::KeyEventKind;
+
+    fn command(key: KeyEvent, read_only: bool, hotkeys: &HotkeyTable) -> EditorCommand {
+        EditorCommand::from_key_event(key, read_only, false, false, false, false, hotkeys)
+    }
+
+    #[test]
+    fn a_read_only_editor_has_only_the_lsp_actions_that_look() {
+        let mut hotkeys = HotkeyTable::new();
+        hotkeys.insert_raw("trigger_completion", "Ctrl+J");
+        hotkeys.insert_raw("code_action", "Ctrl+.");
+        hotkeys.insert_raw("rename_symbol", "F2");
+        hotkeys.insert_raw("show_hover", "Ctrl+K");
+        let key = |code, modifiers| KeyEvent {
+            kind: KeyEventKind::Press,
+            ..KeyEvent::new(code, modifiers)
+        };
+        let completion = key(KeyCode::Char('j'), KeyModifiers::CONTROL);
+        let action = key(KeyCode::Char('.'), KeyModifiers::CONTROL);
+        let rename = key(KeyCode::F(2), KeyModifiers::NONE);
+        let hover = key(KeyCode::Char('k'), KeyModifiers::CONTROL);
+        // A completion accepted in a view once changed the file shown.
+        assert!(matches!(
+            command(completion, false, &hotkeys),
+            EditorCommand::TriggerCompletion
+        ));
+        assert!(!matches!(
+            command(completion, true, &hotkeys),
+            EditorCommand::TriggerCompletion
+        ));
+        assert!(matches!(
+            command(action, false, &hotkeys),
+            EditorCommand::TriggerCodeAction
+        ));
+        assert!(!matches!(
+            command(action, true, &hotkeys),
+            EditorCommand::TriggerCodeAction
+        ));
+        assert!(matches!(
+            command(rename, false, &hotkeys),
+            EditorCommand::RenameSymbol
+        ));
+        assert!(!matches!(
+            command(rename, true, &hotkeys),
+            EditorCommand::RenameSymbol
+        ));
+        assert!(matches!(
+            command(hover, true, &hotkeys),
+            EditorCommand::ShowHover
+        ));
     }
 }
