@@ -234,7 +234,8 @@ impl App {
 
             let terminal_width = self.state.terminal.width;
             let available_width = terminal_width;
-            let min_width = self.state.config.general.min_panel_width as i16;
+            let (min_width, max_width) =
+                resize_bounds(self.state.config.general.min_panel_width, available_width);
 
             // Freeze all auto-width groups before resize
             let actual_widths = self.layout_manager.calculate_actual_widths(available_width);
@@ -247,7 +248,9 @@ impl App {
             let current_width = self.layout_manager.panel_groups[group_idx]
                 .width
                 .unwrap_or(min_width as u16);
-            let desired_new_width = ((current_width as i16 + delta).clamp(min_width, 300)) as u16;
+            let desired_new_width = ((current_width as i16)
+                .saturating_add(delta)
+                .clamp(min_width, max_width)) as u16;
             let actual_delta = desired_new_width as i16 - current_width as i16;
 
             if actual_delta == 0 {
@@ -284,7 +287,9 @@ impl App {
                     ((-actual_delta as f64) * proportion).round() as i16
                 };
 
-                let new_width = ((width as i16 + delta_for_this).clamp(min_width, 300)) as u16;
+                let new_width = ((width as i16)
+                    .saturating_add(delta_for_this)
+                    .clamp(min_width, max_width)) as u16;
                 new_widths.push((idx, new_width));
 
                 let actual_change = new_width as i16 - width as i16;
@@ -318,7 +323,7 @@ impl App {
 
                 let corrected_width = available_width.saturating_sub(other_widths_sum);
                 self.layout_manager.panel_groups[group_idx].width =
-                    Some(corrected_width.clamp(min_width as u16, 300));
+                    Some(corrected_width.clamp(min_width as u16, max_width as u16));
             }
             self.auto_save_layout();
         }
@@ -704,5 +709,32 @@ impl App {
                 anyhow::bail!(error_msg)
             }
         }
+    }
+}
+
+/// The narrowest and widest a group may be resized to on a screen
+/// `available` columns wide, `min_panel_width` the narrowest asked: never
+/// wider than the screen, the narrowest never past the widest. A
+/// `min_panel_width` above a fixed 300-column cap once panicked here.
+fn resize_bounds(min_panel_width: u16, available: u16) -> (i16, i16) {
+    let max = i16::try_from(available).unwrap_or(i16::MAX).max(1);
+    let min = i16::try_from(min_panel_width)
+        .unwrap_or(i16::MAX)
+        .clamp(1, max);
+    (min, max)
+}
+
+#[cfg(test)]
+mod resize_bounds_tests {
+    use super::resize_bounds;
+
+    #[test]
+    fn the_narrowest_width_never_passes_the_widest() {
+        assert_eq!(resize_bounds(20, 200), (20, 200));
+        assert_eq!(resize_bounds(400, 200), (200, 200));
+        assert_eq!(resize_bounds(u16::MAX, u16::MAX), (i16::MAX, i16::MAX));
+        assert_eq!(resize_bounds(0, 0), (1, 1));
+        // A wide screen is no longer held to 300 columns.
+        assert_eq!(resize_bounds(20, 500), (20, 500));
     }
 }
