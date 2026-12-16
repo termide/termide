@@ -139,10 +139,16 @@ impl Accumulator {
 
     fn feed_tool_call(&mut self, call: &Value, on_event: &mut dyn FnMut(StreamEvent)) {
         self.received_content = true;
-        let index = call
-            .get("index")
-            .and_then(Value::as_u64)
-            .map_or(0, |index| usize::try_from(index).unwrap_or(usize::MAX));
+        let function = call.get("function");
+        let id = call.get("id").and_then(Value::as_str).unwrap_or_default();
+        let name = function
+            .and_then(|f| f.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let index = match call.get("index").and_then(Value::as_u64) {
+            Some(index) => usize::try_from(index).unwrap_or(usize::MAX),
+            None => self.unindexed_slot(id, name),
+        };
         if index >= MAX_TOOL_CALLS {
             log::warn!("dropping a tool call with index {index}, past {MAX_TOOL_CALLS}");
             return;
@@ -151,20 +157,15 @@ impl Accumulator {
             self.calls.push(PartialCall::default());
         }
         let partial = &mut self.calls[index];
-        if let Some(id) = call.get("id").and_then(Value::as_str) {
-            if !id.is_empty() {
-                partial.id = id.to_string();
-            }
+        if !id.is_empty() {
+            partial.id = id.to_string();
         }
         // Gemini's thought signature, sent with the call once and wanted back.
         if let Some(extra) = call.get("extra_content").filter(|v| !v.is_null()) {
             partial.extra_content = Some(extra.clone());
         }
-        let function = call.get("function");
-        if let Some(name) = function.and_then(|f| f.get("name")).and_then(Value::as_str) {
-            if !name.is_empty() {
-                partial.name = name.to_string();
-            }
+        if !name.is_empty() {
+            partial.name = name.to_string();
         }
         if partial.event_id.is_none() && !partial.name.is_empty() {
             let id = if partial.id.is_empty() {
@@ -191,6 +192,24 @@ impl Accumulator {
                     });
                 }
             }
+        }
+    }
+
+    /// The slot of a call fragment that carries no `index`, as Gemini's
+    /// OpenAI-compatible API sends them: a fragment that starts another call
+    /// (a different id, or a name when the last call already has one) opens
+    /// a new slot; any other continues the last call.
+    fn unindexed_slot(&self, id: &str, name: &str) -> usize {
+        let Some(last) = self.calls.last() else {
+            return 0;
+        };
+        let new_id = !id.is_empty() && !last.id.is_empty() && id != last.id;
+        let same_id = !id.is_empty() && id == last.id;
+        let new_name = !name.is_empty() && !last.name.is_empty() && !same_id;
+        if new_id || new_name {
+            self.calls.len()
+        } else {
+            self.calls.len() - 1
         }
     }
 
@@ -591,6 +610,32 @@ data: [DONE]
         assert_eq!(calls[0].arguments["path"], "a.rs");
         assert_eq!(calls[1].id, "call_b");
         assert_eq!(calls[1].arguments["path"], "b.rs");
+    }
+
+    #[test]
+    fn parallel_calls_without_an_index_stay_apart() {
+        // Gemini's OpenAI-compatible API sends each call whole and without
+        // `index`, two of them in one delta or in two chunks.
+        let transcript = r#"data: {"choices":[{"index":0,"delta":{"tool_calls":[{"id":"function-call-1","type":"function","function":{"name":"read","arguments":"{\"path\":\"a.rs\"}"}},{"id":"function-call-2","type":"function","function":{"name":"read","arguments":"{\"path\":\"b.rs\"}"}}]}}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"type":"function","function":{"name":"shell","arguments":"{\"command\":"}}]}}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"function":{"arguments":"\"ls\"}"}}]},"finish_reason":"tool_calls"}]}
+data: [DONE]
+"#;
+        let (message, events) = replay(transcript);
+        let calls: Vec<_> = message.tool_calls().collect();
+        assert_eq!(calls.len(), 3);
+        assert_eq!(calls[0].id, "function-call-1");
+        assert_eq!(calls[0].arguments["path"], "a.rs");
+        assert_eq!(calls[1].id, "function-call-2");
+        assert_eq!(calls[1].arguments["path"], "b.rs");
+        assert_eq!(calls[2].id, "call_2");
+        assert_eq!(calls[2].name, "shell");
+        assert_eq!(calls[2].arguments["command"], "ls");
+        let starts = events
+            .iter()
+            .filter(|e| matches!(e, StreamEvent::ToolCallStart { .. }))
+            .count();
+        assert_eq!(starts, 3);
     }
 
     #[test]
