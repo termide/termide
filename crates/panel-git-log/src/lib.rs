@@ -134,6 +134,9 @@ pub struct GitLogPanel {
     search: Option<LogSearch>,
     /// Commits of the history the search has looked at so far
     scanned: usize,
+    /// Commits the search sent ahead of the `Rows` that ends the request,
+    /// whose count already holds them
+    found_ahead: usize,
     /// A commit to select once the log has read that far: the one selected
     /// when a search ended
     seek: Option<String>,
@@ -210,6 +213,7 @@ impl GitLogPanel {
             find_input: false,
             search: None,
             scanned: 0,
+            found_ahead: 0,
             seek: None,
             theme: None,
             fetch: None,
