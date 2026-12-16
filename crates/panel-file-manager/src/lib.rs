@@ -632,6 +632,8 @@ impl Panel for FileManager {
         self.vim_mode = config.general.vim_mode;
         // `0` in config.toml would give up on every connection at once.
         self.cached_vfs_timeout_secs = config.vfs.connection_timeout_secs.max(1);
+        self.vfs
+            .set_connect_timeout_secs(self.cached_vfs_timeout_secs);
         if self.last_config.changed(config) {
             // `FileManagerSettings` embeds ~32 keybinding Strings; only re-clone
             // when the config Arc actually changes, not every frame.
