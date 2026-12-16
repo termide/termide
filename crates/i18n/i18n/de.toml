@@ -1276,7 +1276,6 @@ panel_close_unsaved_question = "Datei hat ungespeicherte Änderungen. Trotzdem s
 editor_nothing_to_copy = "Nichts zum Kopieren ausgewählt"
 editor_not_utf8 = "Kein gültiges UTF-8: schreibgeschützt geöffnet, ungültige Bytes als �"
 editor_encoding_not_utf8 = "kein UTF-8"
-mermaid_flowchart_not_laid_out = "Flussdiagramm-Layout ist noch nicht implementiert — Quelltext wird angezeigt:"
 mermaid_kind_not_rendered = "Diese Diagrammart wird noch nicht gerendert — Quelltext wird angezeigt:"
 mermaid_not_recognized = "Kein erkanntes Mermaid-Diagramm — Quelltext wird angezeigt:"
 references_none = "Keine Referenzen gefunden"

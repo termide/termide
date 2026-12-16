@@ -1275,7 +1275,6 @@ panel_close_unsaved_question = "ไฟล์มีการเปลี่ยน
 editor_nothing_to_copy = "ไม่มีสิ่งที่เลือกไว้ให้คัดลอก"
 editor_not_utf8 = "ไม่ใช่ UTF-8 ที่ถูกต้อง: เปิดแบบอ่านอย่างเดียว ไบต์ที่ไม่ถูกต้องแสดงเป็น �"
 editor_encoding_not_utf8 = "ไม่ใช่ UTF-8"
-mermaid_flowchart_not_laid_out = "ยังไม่รองรับการจัดวางผังงาน — แสดงซอร์สแทน:"
 mermaid_kind_not_rendered = "ยังไม่รองรับการแสดงไดอะแกรมชนิดนี้ — แสดงซอร์สแทน:"
 mermaid_not_recognized = "ไม่ใช่ไดอะแกรม Mermaid ที่รู้จัก — แสดงซอร์สแทน:"
 references_none = "ไม่พบการอ้างอิง"

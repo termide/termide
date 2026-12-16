@@ -1,9 +1,10 @@
 //! Mermaid diagram viewer panel (read-only, experimental).
 //!
 //! Opened for `.mmd` files via `F3` (view); `Enter`/`F4` open the source in the
-//! editor. Sequence and flowchart diagrams render as text pseudographics (via
-//! the `termide-mermaid` crate); other kinds show an informative placeholder
-//! over the source until their layout lands. `Ctrl+E` (or the `Edit` status
+//! editor. Sequence, flowchart, state, pie, class, ER, Gantt, journey,
+//! mindmap, timeline, git graph and quadrant diagrams render as text
+//! pseudographics (via the `termide-mermaid` crate); any other kind shows its
+//! source under a one-line note. `Ctrl+E` (or the `Edit` status
 //! chip) swaps the panel in place for the editable source. `y`/`Ctrl+C` (or the
 //! `Copy diagram` entry in the panel `[≡]` menu) copies the rendered diagram to
 //! the system clipboard. `Ctrl+S` (or the `Save diagram as…` menu entry) exports
@@ -159,11 +160,10 @@ impl MermaidPanel {
             .unwrap_or(0);
     }
 
-    /// Source view with a one-line note for kinds without a layout yet.
+    /// Source view with a one-line note for kinds without a layout.
     fn placeholder(&self) -> Vec<String> {
         let t = termide_i18n::t();
         let note = match self.kind {
-            DiagramKind::Flowchart => t.mermaid_flowchart_not_laid_out(),
             DiagramKind::Other => t.mermaid_kind_not_rendered(),
             _ => t.mermaid_not_recognized(),
         };

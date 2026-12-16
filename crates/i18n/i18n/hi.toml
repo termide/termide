@@ -1275,7 +1275,6 @@ panel_close_unsaved_question = "फ़ाइल में असहेजे प
 editor_nothing_to_copy = "कॉपी करने के लिए कुछ चयनित नहीं"
 editor_not_utf8 = "मान्य UTF-8 नहीं: केवल पढ़ने के लिए खुला, अमान्य बाइट � के रूप में"
 editor_encoding_not_utf8 = "UTF-8 नहीं"
-mermaid_flowchart_not_laid_out = "फ़्लोचार्ट लेआउट अभी लागू नहीं हुआ है — स्रोत दिखाया जा रहा है:"
 mermaid_kind_not_rendered = "इस प्रकार का आरेख अभी रेंडर नहीं होता — स्रोत दिखाया जा रहा है:"
 mermaid_not_recognized = "पहचाना गया Mermaid आरेख नहीं — स्रोत दिखाया जा रहा है:"
 references_none = "कोई संदर्भ नहीं मिला"

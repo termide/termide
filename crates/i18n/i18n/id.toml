@@ -1275,7 +1275,6 @@ panel_close_unsaved_question = "File memiliki perubahan yang belum disimpan. Tet
 editor_nothing_to_copy = "Tidak ada yang dipilih untuk disalin"
 editor_not_utf8 = "Bukan UTF-8 yang valid: dibuka hanya-baca, byte tidak valid sebagai �"
 editor_encoding_not_utf8 = "bukan UTF-8"
-mermaid_flowchart_not_laid_out = "Tata letak flowchart belum diimplementasikan — menampilkan sumber:"
 mermaid_kind_not_rendered = "Jenis diagram ini belum dirender — menampilkan sumber:"
 mermaid_not_recognized = "Bukan diagram Mermaid yang dikenali — menampilkan sumber:"
 references_none = "Tidak ada referensi ditemukan"
