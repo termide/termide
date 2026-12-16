@@ -918,8 +918,10 @@ impl SettingsModal {
             SettingsTab::General => match index {
                 4 => self.config.general.auto_stack_threshold = u16_of(val),
                 5 => self.config.general.min_panel_width = u16_of(val),
-                // Sampling on every pass of the loop costs CPU for nothing.
-                7 => self.config.general.resource_monitor_interval = val.max(100),
+                7 => {
+                    self.config.general.resource_monitor_interval =
+                        val.max(termide_config::defaults::MIN_RESOURCE_MONITOR_INTERVAL)
+                }
                 _ => {}
             },
             SettingsTab::Editor => match index {

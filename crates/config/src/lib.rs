@@ -76,6 +76,9 @@ pub mod defaults {
     pub const FM_DIR_SIZE_BUDGET_MS: u64 = 100;
     pub const MIN_LOG_LEVEL: &str = "info";
     pub const RESOURCE_MONITOR_INTERVAL: u64 = 2000;
+    /// The shortest `resource_monitor_interval` taken: sampling on every pass
+    /// of the event loop costs CPU for nothing.
+    pub const MIN_RESOURCE_MONITOR_INTERVAL: u64 = 100;
     pub const BELL_ON_OPERATION_COMPLETE: bool = true;
     /// Minimum panel width (columns) to enable tree/wide view in list panels
     pub const TREE_VIEW_MIN_WIDTH: u16 = 35;

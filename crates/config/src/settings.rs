@@ -1516,8 +1516,15 @@ impl Config {
     ///
     /// This ensures that when serializing to TOML, all keybindings
     /// are written with their values (either user-configured or defaults).
-    /// Also migrates deprecated settings (e.g., editor.vim_mode -> general.vim_mode).
+    /// Also migrates deprecated settings (e.g., editor.vim_mode -> general.vim_mode)
+    /// and brings values the settings window would refuse back within its
+    /// bounds, as a file can hold anything.
     pub fn normalize(&mut self) {
+        self.general.resource_monitor_interval = self
+            .general
+            .resource_monitor_interval
+            .max(defaults::MIN_RESOURCE_MONITOR_INTERVAL);
+
         // Migrate deprecated editor.vim_mode to general.vim_mode
         // If editor.vim_mode is true and general.vim_mode is false (default),
         // it means user has old config with [editor] vim_mode = true
@@ -1542,6 +1549,21 @@ impl Config {
 #[cfg(test)]
 mod terminal_settings_tests {
     use super::*;
+
+    #[test]
+    fn a_resource_monitor_interval_too_short_is_raised_on_load() {
+        let loaded = |text: &str| {
+            let mut config = toml::from_str::<Config>(text).unwrap();
+            config.normalize();
+            config.general.resource_monitor_interval
+        };
+        assert_eq!(loaded("[general]\nresource_monitor_interval = 0\n"), 100);
+        assert_eq!(loaded("[general]\nresource_monitor_interval = 99\n"), 100);
+        assert_eq!(
+            loaded("[general]\nresource_monitor_interval = 60000\n"),
+            60_000
+        );
+    }
 
     #[test]
     fn scrollback_lines_default_to_ten_thousand_and_are_read() {

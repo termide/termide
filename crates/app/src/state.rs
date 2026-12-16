@@ -315,9 +315,11 @@ pub struct AppState {
     pub system_monitor: SystemMonitor,
     /// Last time system resources were updated
     pub last_resource_update: std::time::Instant,
-    /// The menu bar clock's time at the last resource update: a new minute
-    /// is redrawn on the next update, as nothing else redraws the clock.
+    /// The menu bar clock's time when last checked: a new minute is redrawn
+    /// on the next check, as nothing else redraws the clock.
     pub clock_shown: String,
+    /// When the clock was last checked; see [`AppState::clock_changed`].
+    pub clock_checked: std::time::Instant,
     /// Currently open resource modal (for auto-refresh in tick)
     pub resource_modal_kind: Option<ResourceModalKind>,
     /// Last time resource modal was refreshed
@@ -497,6 +499,7 @@ impl AppState {
             system_monitor: SystemMonitor::new(),
             last_resource_update: std::time::Instant::now(),
             clock_shown: termide_ui_render::menu::clock_text(),
+            clock_checked: std::time::Instant::now(),
             resource_modal_kind: None,
             last_resource_modal_refresh: None,
             resource_modal_collections: 0,
@@ -895,6 +898,27 @@ impl AppState {
         self.resource_modal_kind = None;
     }
 
+    /// Whether the menu bar clock, read with `read` at `now`, has moved on
+    /// from what it shows; it is read at most once a second, apart from the
+    /// resource interval, which may be a minute long.
+    pub fn clock_changed(
+        &mut self,
+        now: std::time::Instant,
+        read: impl FnOnce() -> String,
+    ) -> bool {
+        const CLOCK_CHECK: std::time::Duration = std::time::Duration::from_secs(1);
+        if now.saturating_duration_since(self.clock_checked) < CLOCK_CHECK {
+            return false;
+        }
+        self.clock_checked = now;
+        let clock = read();
+        if clock == self.clock_shown {
+            return false;
+        }
+        self.clock_shown = clock;
+        true
+    }
+
     /// Check if modal window is open
     pub fn has_modal(&self) -> bool {
         self.active_modal.is_some()
@@ -1189,6 +1213,20 @@ mod message_queue_tests {
         config.normalize();
         let theme = termide_theme::Theme::get_by_name(&config.general.theme);
         AppState::with_config_and_theme(config.clone(), config, theme)
+    }
+
+    #[test]
+    fn the_clock_is_checked_every_second_whatever_the_resource_interval() {
+        let mut state = state();
+        let start = state.clock_checked;
+        state.clock_shown = "12:00".into();
+        let second = std::time::Duration::from_secs(1);
+        // Not yet a second: not read at all.
+        assert!(!state.clock_changed(start + second / 2, || unreachable!()));
+        assert!(!state.clock_changed(start + second, || "12:00".into()));
+        assert!(state.clock_changed(start + second * 2, || "12:01".into()));
+        assert_eq!(state.clock_shown, "12:01");
+        assert!(!state.clock_changed(start + second * 3, || "12:01".into()));
     }
 
     fn report(title: &str) -> ActiveModal {

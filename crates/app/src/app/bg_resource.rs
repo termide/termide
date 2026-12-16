@@ -8,7 +8,7 @@ use super::App;
 
 impl App {
     /// Update system resource monitoring (CPU, RAM, network)
-    /// Respects the configured update interval.
+    /// Respects the configured update interval; the clock is checked apart.
     /// Redraws only when the menu bar would show something else: a sample
     /// that moves RAM by megabytes the bar rounds to gigabytes draws nothing,
     /// a new minute on the clock does.
@@ -24,12 +24,13 @@ impl App {
             if self.state.system_monitor.readout() != shown {
                 self.state.needs_redraw = true;
             }
-            let clock = termide_ui_render::menu::clock_text();
-            if clock != self.state.clock_shown {
-                self.state.clock_shown = clock;
-                self.state.needs_redraw = true;
-            }
             self.update_disk_space();
+        }
+        if self.state.clock_changed(
+            std::time::Instant::now(),
+            termide_ui_render::menu::clock_text,
+        ) {
+            self.state.needs_redraw = true;
         }
     }
 
