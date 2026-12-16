@@ -84,6 +84,8 @@ pub struct CsvPanel {
     hotkeys: HotkeyTable,
     /// The config the hotkeys were last built from.
     last_config: termide_core::SeenArc<Config>,
+    /// Events of a command, which cannot return them: delivered on `tick`.
+    pending: Vec<PanelEvent>,
 }
 
 struct Sorted {
@@ -141,6 +143,7 @@ impl CsvPanel {
             colors: ThemeColors::default(),
             hotkeys: HotkeyTable::default(),
             last_config: termide_core::SeenArc::default(),
+            pending: Vec::new(),
         };
         panel.start_indexing();
         panel
@@ -537,11 +540,11 @@ impl Panel for CsvPanel {
     }
 
     fn tick(&mut self) -> Vec<PanelEvent> {
+        let mut events = std::mem::take(&mut self.pending);
         if self.poll() {
-            Self::redraw()
-        } else {
-            vec![]
+            events.extend(Self::redraw());
         }
+        events
     }
 
     fn handle_key(&mut self, chord: KeyChord) -> Vec<PanelEvent> {
@@ -633,13 +636,11 @@ impl Panel for CsvPanel {
 
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
         match cmd {
+            // The same copy as `y`, its message included, delivered on
+            // `tick` since a command returns no events.
             PanelCommand::Copy => {
-                let col = self.grid.cursor_col;
-                if let Some(record) = self.record(self.cursor) {
-                    if let Some(text) = record.get(col) {
-                        let _ = termide_ui::clipboard::copy(text);
-                    }
-                }
+                let events = self.copy_cell();
+                self.pending.extend(events);
                 CommandResult::Handled(true)
             }
             PanelCommand::GetScrollBars => CommandResult::ScrollBars(self.grid.scrollbars()),
@@ -894,6 +895,17 @@ mod tests {
         press(&mut panel, KeyCode::Right);
         match press(&mut panel, KeyCode::Char('y')).as_slice() {
             [PanelEvent::CopyToClipboard(text), PanelEvent::SetStatusMessage { .. }] => {
+                assert_eq!(text, "x\ty")
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        // Ctrl+C through the app's copy command: the same cell and message.
+        assert!(matches!(
+            panel.handle_command(PanelCommand::Copy),
+            CommandResult::Handled(true)
+        ));
+        match panel.tick().as_slice() {
+            [PanelEvent::CopyToClipboard(text), PanelEvent::SetStatusMessage { .. }, ..] => {
                 assert_eq!(text, "x\ty")
             }
             other => panic!("unexpected {other:?}"),
