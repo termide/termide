@@ -33,6 +33,31 @@ pub(super) const PLUGIN_RESTART_PREFIX: &str = "plugin_restart:";
 const COMMAND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 use crate::PanelExt;
 
+/// A file an editor wrote, to announce on the tick.
+pub(super) struct SavedFile {
+    /// The root of the project the editor belongs to.
+    pub(super) project: PathBuf,
+    /// The editor's language server language, if it has one.
+    pub(super) lang: Option<String>,
+    pub(super) path: PathBuf,
+}
+
+impl SavedFile {
+    /// The files `editor` wrote since the last call, in `project`.
+    pub(super) fn take(project: &Path, editor: &mut termide_panel_editor::Editor) -> Vec<Self> {
+        let lang = editor.lsp_language().map(str::to_string);
+        editor
+            .take_saved_paths()
+            .into_iter()
+            .map(|path| Self {
+                project: project.to_path_buf(),
+                lang: lang.clone(),
+                path,
+            })
+            .collect()
+    }
+}
+
 /// The app's side of the plugins.
 pub(crate) struct PluginRuntime {
     pub(super) host: Host,
@@ -737,22 +762,27 @@ impl App {
         );
     }
 
-    /// Hand the paths the editors saved to their project's plugins, the
-    /// parked projects' as well as the current one's.
-    pub(super) fn emit_plugin_saves(&mut self) {
+    /// Announce the files the editors saved, the parked projects' as well as
+    /// the current one's: `didSave` to the language server of each, and the
+    /// save event to their project's plugins.
+    pub(super) fn announce_saves(&mut self) {
         let current = self.open_projects.current().to_path_buf();
-        let mut saved: Vec<(PathBuf, PathBuf)> = self
+        let mut saved: Vec<SavedFile> = self
             .layout_manager
             .iter_all_panels_mut()
             .filter_map(|panel| panel.as_editor_mut())
-            .flat_map(termide_panel_editor::Editor::take_saved_paths)
-            .map(|path| (current.clone(), path))
+            .flat_map(|editor| SavedFile::take(&current, editor))
             .collect();
         saved.extend(self.take_parked_saved_paths());
-        for (project, path) in saved {
-            self.plugins
-                .host
-                .emit(&project, events::FILE_SAVED, &json!({ "path": path }));
+        for file in saved {
+            if let (Some(lang), Some(lsp_manager)) = (&file.lang, &self.state.lsp_manager) {
+                lsp_manager.did_save(lang, &file.path, None);
+            }
+            self.plugins.host.emit(
+                &file.project,
+                events::FILE_SAVED,
+                &json!({ "path": file.path }),
+            );
         }
     }
 

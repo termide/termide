@@ -1,0 +1,28 @@
+# Ctrl+S tells the language server the file was saved (didSave):
+# rust-analyzer runs `cargo check` on it, whose dead-code warning it does
+# not find by itself. `lsp` needs rust-analyzer on PATH.
+project empty
+lsp
+start
+run "mkdir src && printf '[package]\nname = \"saved\"\nversion = \"0.1.0\"\nedition = \"2021\"\n' > Cargo.toml && printf 'fn main() {\n    println!(\"hi\");\n}\n' > src/main.rs"
+wait "Cargo.toml"
+run "true"
+key Down Enter
+wait "main.rs"
+key End F4
+wait "Start the language server?" 30
+key y
+wait "println!"
+wait "(indexing)" 30
+wait-gone "(indexing)" 120
+sleep 1
+wait-gone "(indexing)" 60
+
+# A function nothing calls, saved: only the check on save reports it.
+key Ctrl+End Enter
+paste "fn unused() {}"
+expect-not "[dead_code]"
+key Ctrl+S
+wait "[dead_code]" 120
+snapshot saved
+quit --force

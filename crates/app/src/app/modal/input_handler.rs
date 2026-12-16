@@ -264,11 +264,9 @@ impl App {
             .set_pending_action(action, ActiveModal::Confirm(Box::new(modal)));
     }
 
-    /// Save the active editor as `file_path`, set its executable bit when
-    /// asked, and tell its language server.
+    /// Save the active editor as `file_path` and set its executable bit
+    /// when asked; the tick tells its language server and the plugins.
     fn save_editor_as(&mut self, file_path: PathBuf, executable: bool) {
-        // Store info needed for LSP notification (before mutable borrow)
-        let mut lsp_info: Option<(String, PathBuf)> = None;
         #[cfg(unix)]
         let mut saved_path: Option<PathBuf> = None;
         #[cfg(unix)]
@@ -289,12 +287,7 @@ impl App {
                             self.state.set_info(t.status_file_saved(&display_path));
                             #[cfg(unix)]
                             {
-                                saved_path = Some(file_path.clone());
-                            }
-
-                            // Collect LSP info for didSave notification
-                            if let Some(lang) = editor.lsp_language() {
-                                lsp_info = Some((lang.to_string(), file_path));
+                                saved_path = Some(file_path);
                             }
                         }
                         Err(e) => {
@@ -321,13 +314,6 @@ impl App {
                         log::warn!("Failed to set executable permission: {}", e);
                     }
                 }
-            }
-        }
-
-        // Send LSP didSave notification (triggers full analysis for semantic errors)
-        if let Some((lang, file_path)) = lsp_info {
-            if let Some(ref lsp_manager) = self.state.lsp_manager {
-                lsp_manager.did_save(&lang, &file_path, None);
             }
         }
     }
