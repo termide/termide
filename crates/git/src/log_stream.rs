@@ -129,8 +129,10 @@ impl LogStream {
     #[must_use]
     pub fn start(repo: &Path, branch: Option<&str>, unicode_graph: bool) -> Self {
         let format = if unicode_graph {
-            // Trailing %p adds the space-separated parent hashes for the layout engine.
-            "--format=%h\t%an\t%ar\t%d\t%s\t%p"
+            // Trailing %p adds the space-separated parent hashes for the
+            // layout engine. Fields are parted by FIELD, which a subject's tab
+            // cannot fake.
+            "--format=%h%x1f%an%x1f%ar%x1f%d%x1f%s%x1f%p"
         } else {
             "--format=%h\t%an\t%ar\t%d\t%s"
         };
@@ -379,14 +381,19 @@ impl Parser {
 
     /// Lay out one `%h %an %ar %d %s %p` line; how many commits it added.
     fn push_unicode(&mut self, line: &str, rows: &mut Vec<CommitInfo>) -> usize {
-        let parts: Vec<&str> = line.splitn(6, '\t').collect();
-        if parts.len() != 6 {
+        // The parents (hex and spaces) come off the end, so whatever the
+        // subject holds stays in it.
+        let Some((fields, parents)) = line.rsplit_once(FIELD) else {
+            return 0;
+        };
+        let parts: Vec<&str> = fields.splitn(5, FIELD).collect();
+        if parts.len() != 5 {
             return 0;
         }
         let commit = commit_info(&parts, None);
         let graph_commit = GraphCommit {
             hash: parts[0].to_string(),
-            parents: parts[5].split_whitespace().map(str::to_string).collect(),
+            parents: parents.split_whitespace().map(str::to_string).collect(),
         };
         let mut laid = Vec::new();
         self.layout.push(&graph_commit, 0, &mut laid);
@@ -604,6 +611,30 @@ mod tests {
             }
         };
         assert_eq!(total, 6);
+    }
+
+    #[test]
+    fn a_tab_in_a_subject_keeps_the_commit_and_its_graph() {
+        let dir = tempfile::tempdir().unwrap();
+        git(dir.path(), &["init", "-q", "-b", "main"]);
+        for message in ["first", "fix:\tthe parser"] {
+            git(
+                dir.path(),
+                &["commit", "-q", "--allow-empty", "-m", message],
+            );
+        }
+        for unicode in [true, false] {
+            let stream = LogStream::start(dir.path(), None, unicode);
+            stream.request(100);
+            let (rows, commits, _) = next_rows(&stream);
+            assert_eq!(commits, 2, "unicode: {unicode}");
+            assert_eq!(rows.len(), 2, "unicode: {unicode}");
+            assert_eq!(rows[0].message, "fix:\tthe parser", "unicode: {unicode}");
+            if unicode {
+                // Its parent is known: one lane, not a root beside another.
+                assert_eq!(graphs(&rows), ["● fix:\tthe parser", "● first"]);
+            }
+        }
     }
 
     #[test]
