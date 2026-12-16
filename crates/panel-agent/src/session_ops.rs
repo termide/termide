@@ -310,9 +310,6 @@ impl AgentPanel {
     /// pastes and its cursor: the switch changes who answers, not the request.
     pub(crate) fn rebuild_keeping_prompt(&mut self) -> bool {
         self.end_session_search();
-        let prompt = self.input.multiline(0).cloned();
-        let pastes = std::mem::take(&mut self.pastes);
-        let paste_seq = self.paste_seq;
         // What the failed request holds is kept over this rebuild: the switch
         // changes who answers, not what was asked. See [`Self::switch_session`].
         let held = self.pending.take();
@@ -330,13 +327,7 @@ impl AgentPanel {
         } else {
             (None, None)
         };
-        let session = self.session.take();
-        let rebuilt = self.switch_session(session);
-        if let (Some(prompt), Some(area)) = (prompt, self.input.multiline_mut(0)) {
-            *area = prompt;
-        }
-        self.pastes = pastes;
-        self.paste_seq = paste_seq;
+        let rebuilt = self.switch_keeping_prompt();
         if rebuilt && waiting {
             self.pending = held;
         }
@@ -353,6 +344,44 @@ impl AgentPanel {
             self.retry_ready = ready;
         }
         rebuilt
+    }
+
+    /// Start the external agent anew on the session it runs, after it died
+    /// or was stopped before its first reply: the prompt box stays (see
+    /// [`Self::switch_keeping_prompt`]), and so do the notices that ended
+    /// the transcript, which the log it is rebuilt from does not hold — why
+    /// the agent restarts, and where the messages it left waiting went.
+    pub(crate) fn restart_on_session(&mut self) -> bool {
+        let items = self.transcript.items();
+        let notices = items
+            .iter()
+            .rev()
+            .take_while(|item| matches!(item, Item::Notice { .. }))
+            .count();
+        let notices = items[items.len() - notices..].to_vec();
+        let restarted = self.switch_keeping_prompt();
+        for notice in notices {
+            self.transcript.push(notice);
+        }
+        restarted
+    }
+
+    /// Start the agent anew on the session it runs, keeping what is typed
+    /// in the prompt box, its large pastes and its cursor: the new agent
+    /// changes who answers, not the request, and the messages a dead agent
+    /// left waiting were put back there ([`Self::return_queued`]).
+    fn switch_keeping_prompt(&mut self) -> bool {
+        let prompt = self.input.multiline(0).cloned();
+        let pastes = std::mem::take(&mut self.pastes);
+        let paste_seq = self.paste_seq;
+        let session = self.session.take();
+        let restarted = self.switch_session(session);
+        if let (Some(prompt), Some(area)) = (prompt, self.input.multiline_mut(0)) {
+            *area = prompt;
+        }
+        self.pastes = pastes;
+        self.paste_seq = paste_seq;
+        restarted
     }
 
     /// Take up on the rebuilt agent the pause the dropped one stood at: its

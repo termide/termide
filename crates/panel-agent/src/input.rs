@@ -610,6 +610,26 @@ impl AgentPanel {
         if self.history_pos.is_some() || self.queued_texts.is_empty() {
             return false;
         }
+        self.take_back_queued()
+    }
+
+    /// The agent stopped for good: nothing will take the messages waiting
+    /// for it, and its restart drops them. They go back into the input, as
+    /// [`Self::unqueue`] puts them, and a notice says so; nothing is sent
+    /// again unasked.
+    pub(crate) fn return_queued(&mut self) {
+        // What the input shows counts as typed, as at a stop.
+        self.history_pos = None;
+        if self.take_back_queued() {
+            self.notice(
+                termide_i18n::t().agent_notice_queue_returned(),
+                NoticeKind::Warn,
+            );
+        }
+    }
+
+    /// [`Self::unqueue`]'s work: take the runtime's queue into the input.
+    fn take_back_queued(&mut self) -> bool {
         // Another agent's message is not the user's to edit: in the input it
         // would go out as their words, so it goes back to wait its turn.
         let (taken, agents): (Vec<_>, Vec<_>) = self

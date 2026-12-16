@@ -984,7 +984,12 @@ nothing queued is sent or lost by a stop. An external agent that takes
 messages in the middle of its turn — Claude Code, Codex — is offered each one
 at once: its row then reads `› Sent  …`, without a `✕`, until the message
 shows in the conversation, and neither `↑` nor a stop takes it back, since the
-agent already has it.
+agent already has it. An external agent whose process dies takes nothing
+more: what is still queued for it, a message it was offered and never
+answered included, goes back into the input the same way, with a notice
+saying so, and stays there when the agent is started anew — nothing is sent
+again by itself. The built-in agent keeps its queue over a failed request,
+and the queue goes with the request when it is tried again.
 
 The system prompt in effect is shown as a folded `# ` block at the start of a
 session and again whenever it changes before your next message (switching agent

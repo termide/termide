@@ -619,14 +619,17 @@ impl Backend for AcpRuntime {
     }
 
     fn take_queued(&self) -> Vec<UserMessage> {
+        let failed = self.shared.failed();
         let mut queue = self
             .shared
             .queue
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         // While the session is starting, the first message is the run's own
-        // prompt, not one waiting; it stays.
-        let keep = usize::from(!self.shared.busy.load(Ordering::Acquire) && !queue.is_empty());
+        // prompt, not one waiting; it stays. Once the agent is gone nothing
+        // will take it: it goes back with the rest.
+        let keep =
+            usize::from(!self.shared.busy.load(Ordering::Acquire) && !queue.is_empty() && !failed);
         let keep = keep.min(queue.len());
         let taken = queue.split_off(keep);
         drop(queue);
@@ -638,20 +641,14 @@ impl Backend for AcpRuntime {
         taken
     }
 
+    /// While a turn runs, its own message is not in the queue; while the
+    /// session is starting, the first message is (see [`Shared::waiting`]).
     fn queue_lens(&self) -> (usize, usize) {
-        let queued = self
-            .shared
-            .queue
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len();
-        let running = self.shared.busy.load(Ordering::Acquire);
-        // While a turn runs, its own message is not in the queue; while the
-        // session is starting, the first message is.
-        (
-            queued.saturating_sub(usize::from(!running && queued > 0)) + self.shared.in_flight(),
-            0,
-        )
+        (self.shared.waiting(), 0)
+    }
+
+    fn has_stopped(&self) -> bool {
+        self.shared.failed()
     }
 
     fn handed_over(&self) -> usize {

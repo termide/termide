@@ -894,6 +894,7 @@ agent_parked_give_up = "Give up the task"
 ## Leaving a parked delegate's card: it waits out its limit as asked.
 agent_parked_keep_waiting = "Keep waiting"
 agent_notice_agent_restarting = "the agent stopped; restarting it to try again"
+agent_notice_queue_returned = "the agent stopped before taking your queued messages; they are back in the prompt box to send again"
 agent_notice_retrying = "trying the request again…"
 ## A failure card left unanswered until its time (`on_limit = "ask_else_wait"`).
 agent_notice_unanswered_retry = "no answer came in time: the card is closed"

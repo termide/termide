@@ -708,6 +708,7 @@ agent_parked_title = "सौंपा गया कार्य सीमा प
 agent_parked_give_up = "कार्य छोड़ें"
 agent_parked_keep_waiting = "इंतज़ार जारी रखें"
 agent_notice_agent_restarting = "एजेंट रुक गया; दोबारा कोशिश के लिए फिर शुरू हो रहा है"
+agent_notice_queue_returned = "एजेंट कतार में रखे संदेश लेने से पहले रुक गया; वे फिर से भेजने के लिए इनपुट बॉक्स में वापस रख दिए गए हैं"
 agent_notice_retrying = "अनुरोध फिर से भेजा जा रहा है…"
 agent_notice_unanswered_retry = "समय पर जवाब नहीं आया: कार्ड बंद किया गया"
 agent_notice_retry_cancelled = "दोबारा कोशिश का इंतज़ार रद्द"

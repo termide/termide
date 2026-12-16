@@ -1315,9 +1315,12 @@ mod tests {
             let first = manager.server_generation("test", &file);
             assert!(first.is_some());
 
+            // The new generation is there once its process is spawned; the
+            // script marks its start only when `sh` gets to run it.
             poll_until(&mut manager, |m| {
                 m.server_generation("test", &file)
                     .is_some_and(|g| Some(g) != first)
+                    && starts(dir.path()) >= 2
             });
             assert_eq!(starts(dir.path()), 2);
             assert_ne!(

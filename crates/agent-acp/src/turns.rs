@@ -14,10 +14,9 @@ impl Shared {
             Conn::Starting => return,
             Conn::Ready { session_id } => session_id.clone(),
             Conn::Failed(error) => {
-                self.queue
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .clear();
+                // The queue stays: the agent cannot take it, and a restart
+                // drops this runtime, so the panel takes it back into the
+                // prompt box with [`Backend::take_queued`].
                 self.retry_pending.store(false, Ordering::Release);
                 let _ = self.events.send(AgentEvent::MessageEnd(Message::Assistant(
                     AssistantMessage::failed(
@@ -483,19 +482,32 @@ impl Shared {
 
     /// Tell the panel how many messages wait.
     pub(crate) fn report_queue(&self) {
+        let _ = self.events.send(AgentEvent::QueueUpdate {
+            steering: self.waiting(),
+            follow_up: 0,
+        });
+    }
+
+    /// How many messages wait, as the panel counts them.
+    pub(crate) fn waiting(&self) -> usize {
         let queued = self
             .queue
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .len();
         let running = self.busy.load(Ordering::Acquire);
-        // While the session is starting, the first message is the run's own.
-        let steering =
-            queued.saturating_sub(usize::from(!running && queued > 0)) + self.in_flight();
-        let _ = self.events.send(AgentEvent::QueueUpdate {
-            steering,
-            follow_up: 0,
-        });
+        // While the session is starting, the first message is the run's own;
+        // once the agent is gone, every message only waits to be taken back.
+        let own = !running && queued > 0 && !self.failed();
+        queued.saturating_sub(usize::from(own)) + self.in_flight()
+    }
+
+    /// Whether the connection failed: the agent takes nothing more.
+    pub(crate) fn failed(&self) -> bool {
+        matches!(
+            *self.conn.lock().unwrap_or_else(PoisonError::into_inner),
+            Conn::Failed(_)
+        )
     }
 
     /// The messages handed to the running turn and not yet logged: they

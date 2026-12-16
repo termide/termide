@@ -172,6 +172,11 @@ impl AgentPanel {
                 }
                 self.stop_requested = None;
                 self.set_queued(self.runtime.queue_lens());
+                // An external agent that died takes nothing more, and its
+                // restart drops what waited for it.
+                if self.runtime.has_stopped() {
+                    self.return_queued();
+                }
                 if let Some(store) = &self.checkpoints {
                     store
                         .lock()
@@ -780,8 +785,8 @@ impl AgentPanel {
             return false;
         }
         self.restart_due = false;
-        let session = self.session.take();
-        self.switch_session(session);
+        // What the stop took back from the queue stays in the prompt box.
+        self.restart_on_session();
         self.notice(
             termide_i18n::t().agent_notice_restarted_after_stop(),
             NoticeKind::Info,

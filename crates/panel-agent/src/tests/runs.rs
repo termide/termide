@@ -441,9 +441,12 @@ fn an_external_agent_stopped_before_its_first_reply_is_restarted() {
     let mut panel = panel(vec![]);
     panel.external = true;
     panel.apply(AgentEvent::AgentStart);
+    panel.set_input("typed meanwhile");
     stopped(&mut panel);
     assert!(restarted(&panel));
     assert!(!panel.restart_due);
+    // The restart keeps what the prompt box holds.
+    assert_eq!(panel.input_text(), "typed meanwhile");
 
     let mut panel = self::panel(vec![]);
     panel.external = true;
@@ -456,6 +459,78 @@ fn an_external_agent_stopped_before_its_first_reply_is_restarted() {
     )));
     stopped(&mut panel);
     assert!(!restarted(&panel));
+}
+
+/// An external agent that queues what it is sent during its run, and can
+/// die with the queue untaken.
+#[derive(Default)]
+struct Dies {
+    queue: Mutex<Vec<UserMessage>>,
+    dead: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Backend for Dies {
+    termide_agent_core::null_backend!(except prompt, steer, queue_lens, is_busy);
+    fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
+        Err(PromptError::Busy)
+    }
+    fn steer(&self, message: UserMessage) {
+        self.queue.lock().unwrap().push(message);
+    }
+    fn queue_lens(&self) -> (usize, usize) {
+        (self.queue.lock().unwrap().len(), 0)
+    }
+    fn take_queued(&self) -> Vec<UserMessage> {
+        std::mem::take(&mut *self.queue.lock().unwrap())
+    }
+    fn is_busy(&self) -> bool {
+        !self.has_stopped()
+    }
+    fn has_stopped(&self) -> bool {
+        self.dead.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// The messages queued for an external agent that dies are not lost with
+/// it: they go back into the prompt box, ahead of what is typed there, and
+/// stay there over the agent's restart; nothing is sent again by itself.
+#[test]
+fn messages_queued_for_an_agent_that_dies_go_back_to_the_prompt() {
+    let mut panel = panel(vec![]);
+    panel.external = true;
+    let backend = Dies::default();
+    let dead = Arc::clone(&backend.dead);
+    panel.runtime = Box::new(backend);
+    panel.apply(AgentEvent::AgentStart);
+    panel.send("fix the test".to_string());
+    panel.send("and the docs".to_string());
+    panel.set_input("half typed");
+
+    dead.store(true, std::sync::atomic::Ordering::SeqCst);
+    panel.apply(AgentEvent::MessageEnd(Message::Assistant(
+        AssistantMessage::failed(
+            "acp",
+            "fake",
+            StopReason::Error,
+            "session/prompt: the agent closed the connection",
+        ),
+    )));
+    panel.apply(AgentEvent::AgentEnd);
+    let back = "fix the test\n\nand the docs\n\nhalf typed";
+    assert_eq!(panel.input_text(), back);
+    assert!(panel.queued_texts.is_empty());
+    let said = notices(&panel);
+    let wanted = termide_i18n::t().agent_notice_queue_returned();
+    assert!(said.iter().any(|n| n == wanted), "{said:?}");
+
+    // The dead agent is started anew on the next tick; the prompt stays,
+    // and so does the notice saying why it holds the messages.
+    panel.tick();
+    assert!(panel.restarted, "the agent was not restarted");
+    assert_eq!(panel.input_text(), back);
+    assert!(panel.queued_texts.is_empty());
+    let said = notices(&panel);
+    assert!(said.iter().any(|n| n == wanted), "{said:?}");
 }
 
 #[test]

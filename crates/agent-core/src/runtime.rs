@@ -316,6 +316,12 @@ pub trait Backend: Send {
         Err(PromptError::Unsupported)
     }
     fn is_busy(&self) -> bool;
+    /// Whether the backend takes no more requests: an external agent whose
+    /// process ended. What it still holds queued is only to be taken back
+    /// with [`Self::take_queued`]. The built-in loop never stops.
+    fn has_stopped(&self) -> bool {
+        false
+    }
     /// Everything that happened since the last call, without blocking.
     fn drain(&self) -> Vec<AgentEvent>;
     /// Run on `model` (an id or a reasoning level changed): between runs at
