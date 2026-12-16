@@ -9,7 +9,10 @@ use termide_agent_core::{
     apply_tool_texts, build_system_prompt, discover_context_files, now_secs, permission_channel,
     CancelToken, LimitPolicy, PromptOptions, ToolContext, ToolRegistry, ToolUpdate,
 };
-use termide_agent_tools::{ForkedTask, QuestionTool, SkillTool, SubagentOutcome, SubagentTask};
+use termide_agent_tools::{
+    ForkedTask, QuestionTool, SessionReply, SessionRequest, SkillTool, SubagentOutcome,
+    SubagentTask,
+};
 
 use super::catalog::{base_tools, restrict_tools};
 use super::cli_drive::DETACH_POLL;
@@ -319,6 +322,95 @@ impl Subagents {
             })
             .map_err(|error| log::warn!("cannot carry the task on: {error}"))
             .is_ok()
+    }
+
+    /// Carry on the task `id` the session of `ctx` handed over and that
+    /// stopped at its step limit: its own agent runs again out of its own
+    /// log, with all it did, told what remains (`request`'s prompt). It runs
+    /// under its first call's id, which its log is found by, so a second stop
+    /// is carried on by the same id.
+    pub(super) fn carry_on(
+        self: &Arc<Self>,
+        caller: &str,
+        id: &str,
+        request: &SessionRequest,
+        ctx: &ToolContext,
+        cancel: &CancelToken,
+        on_update: &mut dyn FnMut(ToolUpdate),
+    ) -> SubagentOutcome {
+        let parent = ctx
+            .session
+            .as_ref()
+            .and_then(|session| session.id.as_deref());
+        let (agent, session) = match self.stopped_task(id, parent) {
+            Ok(found) => found,
+            Err(error) => return Err(error).into(),
+        };
+        let background = request.reply != SessionReply::Wait;
+        if background && ctx.panel.is_none() {
+            return Err(
+                "a task that does not wait reports to an agent panel, and this agent runs in \
+                 none; use `reply` `wait`"
+                    .to_string(),
+            )
+            .into();
+        }
+        let prompt = format!(
+            "Carry this task on from where you stopped: you ran out of steps, not out of work. \
+             What you did is in your log; do not start it over.\n\n{}",
+            request.prompt
+        );
+        let ctx = ToolContext {
+            resume: Some(session),
+            ..ctx.clone()
+        };
+        let task = SubagentTask {
+            agent: &agent,
+            prompt: &prompt,
+            call: id,
+            background,
+            panel: false,
+            report: request.reply != SessionReply::None,
+            fork: None,
+        };
+        self.run_task(caller, &task, &ctx, cancel, on_update)
+    }
+
+    /// The agent and the log of the task `id` that the session `parent`
+    /// handed over, or why it cannot be carried on: the logs of the panel's
+    /// sessions are where a delegate's run is kept, so the task is found
+    /// there even after termide restarted.
+    pub(super) fn stopped_task(
+        &self,
+        id: &str,
+        parent: Option<&str>,
+    ) -> Result<(String, std::path::PathBuf), String> {
+        let no_log = || {
+            format!(
+                "no task {id} of this session left a log to carry on from: hand the remaining \
+                 work over afresh, or do it yourself"
+            )
+        };
+        let dir = self.session_dir.as_deref().ok_or_else(no_log)?;
+        let summaries = termide_agent_core::Session::list(dir).map_err(|_| no_log())?;
+        let (agent, path) = summaries
+            .into_iter()
+            .find_map(|summary| {
+                let lineage = summary.parent?;
+                let ours = lineage.call == id
+                    && parent.is_none_or(|parent| lineage.session.as_deref() == Some(parent));
+                // The delegate's own name, as its log has it: the lineage
+                // names the agent that delegated.
+                ours.then(|| (summary.agent.unwrap_or(lineage.agent), summary.path))
+            })
+            .ok_or_else(no_log)?;
+        if termide_agent_core::Session::is_open(&path) {
+            return Err(format!(
+                "task {id} is running, or open in a panel: it is in hand there, not carried on \
+                 twice"
+            ));
+        }
+        Ok((agent, path))
     }
 
     /// Run `task`, which the agent `caller` handed over.

@@ -2383,7 +2383,7 @@ YAML list of `- name` lines under `tools:`),
 `start_session` included; without it the agent has them all, and `tools: []` leaves
 none. Skills and MCP servers' tools are not governed by
 it: they come with what you configured. `max_turns` is how many model calls
-a task delegated to the agent may take before it is cut off (fifty when
+a task delegated to the agent may take before it is stopped (a hundred when
 absent; see [Subagents](#subagents)). `icon` is what the panel's header,
 the agent picker and the agents menu show in place of 🤖 (with emoji icons
 on). Only its first character is kept, an emoji sequence counting as one, and
@@ -2478,8 +2478,13 @@ way. A subagent gets no `start_session` of its own, so delegation does not nest;
 cannot delegate. Besides its own tools, a built-in-loop delegate gets those of the MCP
 servers connected when its task starts — like the panel's agent, whatever
 its `tools` list says; a server still connecting then is left out of that
-task. A run that will not stop is cut off after fifty
-model calls (the delegate's `max_turns` changes that), and one that fails reports why, the endpoint's error included.
+task. A delegate is stopped after a hundred model calls (its `max_turns`
+changes that): a check-in, not the end of its task. The agent that delegated
+it reads what it last said and the task's id, and `start_session` with
+`continue` set to that id carries the task on in the delegate's own session,
+with all it did so far, `prompt` saying what remains — rather than a new
+session starting it over. The same id carries it on after a later stop, and
+after termide restarted. A run that fails reports why, the endpoint's error included.
 A limit is not among those failures: a delegate stopped by one that passes on
 its own — a usage limit, a rate limit, an outage — answers nothing and is
 **parked**. Its own session stays where it stopped, marked `⏸`, and the panel
@@ -2635,7 +2640,7 @@ gets `jobs` only by naming it. Subagents have neither.
 
 | Work | Set going by | Its row above the input | Stopped by | What comes back | Bounded by |
 |---|---|---|---|---|---|
-| A subagent waited for | the agent's `start_session`, a fork run out of sight among them | `& Delegating to · agent` | `✕`, `Esc` | its answer, as the call's result | 50 model calls (`max_turns`) |
+| A subagent waited for | the agent's `start_session`, a fork run out of sight among them | `& Delegating to · agent` | `✕`, `Esc` | its answer, as the call's result | 100 model calls (`max_turns`), then carried on with `continue` |
 | A task in the background | `start_session` with `reply` `later` or `none`, or `show` `panel` (shown in a panel of its own), or a message typed while a task was waited for | the same; `· paused` while the panel pauses | `✕`, `jobs`, `Esc`, closing the panel | its answer, later, as a message; nothing with `reply` `none` | the messages agents pass without you (`max_agent_messages`) |
 | A parked task | a limit that passes on its own | `↻ Parked at a limit · agent 21:50` | `✕`, `jobs` (both give it up) | its answer once it goes again and ends | six tries |
 | A task left unfinished | termide closing while it ran | `& Delegating to · agent · left unfinished` | its session's carry-on card | its answer once carried on | — |

@@ -26,6 +26,8 @@ pub(super) struct CliDrive<'a> {
     pub(super) refusal: &'a str,
     /// The model calls it may take before it is cut off.
     pub(super) max_turns: usize,
+    /// The `start_session` call that handed the task over.
+    pub(super) call: &'a str,
     /// Where it works: its calls' paths are shown relative to it.
     pub(super) cwd: &'a Path,
     /// The connection its agent runs on, named when the task stops there.
@@ -85,7 +87,7 @@ impl CliDrive<'_> {
         backend
             .prompt(message)
             .map_err(|error| format!("the subagent did not start: {error:?}"))?;
-        let mut report = SubagentReport::new(self.max_turns, self.connection);
+        let mut report = SubagentReport::new(self.max_turns, self.connection, self.call);
         let mut aborted: Option<std::time::Instant> = None;
         let mut idle = 0;
         // The agent runs its own loop, which no pause reaches: held at its

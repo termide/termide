@@ -361,7 +361,7 @@ impl Subagents {
         let mut noted = noting(&live, on_update);
         let on_update: &mut dyn FnMut(ToolUpdate) = &mut noted;
         let mut hooks = hooks;
-        let mut report = SubagentReport::new(max_turns, &connection_name);
+        let mut report = SubagentReport::new(max_turns, &connection_name, task.call);
         let mut noted = false;
         let finished = std::sync::atomic::AtomicBool::new(false);
         std::thread::scope(|scope| {
@@ -535,6 +535,7 @@ impl Subagents {
             permission_rx: permission_rx.as_ref(),
             refusal: &self.refusals.unattended_subagent,
             max_turns: run.max_turns,
+            call: task.call,
             cwd: &cwd,
             budget,
             cancel,
