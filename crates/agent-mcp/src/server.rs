@@ -842,11 +842,19 @@ fn call_tool(shared: &Shared, id: &Value, params: &Value, cancel: CancelToken) -
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
     let judged = judge_tool_call(&tools, &call, hooks().as_mut(), &ctx, &cancel);
-    let result = match judged {
-        Judgment::Run(judged) => run_judged_call(&tools, judged, &ctx, &cancel, &mut |_| {}),
-        Judgment::Done(result) => result,
+    // The after-hook sees the call as it ran, with the arguments the hooks
+    // settled on.
+    let (ran, result) = match judged {
+        Judgment::Run(judged) => {
+            let ran = judged.call.clone();
+            (
+                ran,
+                run_judged_call(&tools, judged, &ctx, &cancel, &mut |_| {}),
+            )
+        }
+        Judgment::Done(result) => (call.clone(), result),
     };
-    let result = hooks().after_tool_call(&call, result);
+    let result = hooks().after_tool_call(&ran, result);
     drop(forget);
     let finished = Finished {
         details: result.details.clone(),

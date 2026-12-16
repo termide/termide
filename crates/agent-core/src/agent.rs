@@ -1610,9 +1610,8 @@ impl Agent {
             let results = if together > 1 {
                 self.run_together(&calls[start..end], hooks, cancel, emit)
             } else {
-                let call = &calls[start];
-                let result = self.execute_call(call, hooks, cancel, emit);
-                let result = hooks.after_tool_call(call, result);
+                let (judged, result) = self.execute_call(&calls[start], hooks, cancel, emit);
+                let result = hooks.after_tool_call(&judged, result);
                 emit(AgentEvent::ToolExecutionEnd {
                     result: result.clone(),
                 });
@@ -1651,6 +1650,9 @@ impl Agent {
             })
             .collect();
         let mut results: Vec<Option<ToolResultMessage>> = vec![None; calls.len()];
+        // What `after_tool_call` sees: the call as the hooks let it run, with
+        // the arguments they settled on, or as the model made it.
+        let mut judged_calls: Vec<ToolCall> = calls.to_vec();
         let tools = &self.tools;
         std::thread::scope(|scope| {
             let (tx, rx) = std::sync::mpsc::channel();
@@ -1660,6 +1662,7 @@ impl Agent {
                         let _ = tx.send(Report::Done(index, result));
                     }
                     Judgment::Run(judged) => {
+                        judged_calls[index] = judged.call.clone();
                         let (tx, ctx) = (tx.clone(), ctx.clone());
                         let id = calls[index].id.clone();
                         scope.spawn(move || {
@@ -1683,7 +1686,7 @@ impl Agent {
                         });
                     }
                     Report::Done(index, result) => {
-                        let result = hooks.after_tool_call(&calls[index], result);
+                        let result = hooks.after_tool_call(&judged_calls[index], result);
                         emit(AgentEvent::ToolExecutionEnd {
                             result: result.clone(),
                         });
@@ -1705,13 +1708,15 @@ impl Agent {
         unanswered_calls(&self.messages)
     }
 
+    /// Run `call`; returns it as the hooks let it run — with the arguments
+    /// they settled on — and its result.
     fn execute_call(
         &self,
         call: &ToolCall,
         hooks: &mut dyn Hooks,
         cancel: &CancelToken,
         emit: &mut dyn FnMut(AgentEvent),
-    ) -> ToolResultMessage {
+    ) -> (ToolCall, ToolResultMessage) {
         emit(AgentEvent::ToolExecutionStart { call: call.clone() });
         let tool_call_id = call.id.clone();
         let mut on_update = |update: ToolUpdate| {
@@ -1721,7 +1726,14 @@ impl Agent {
             });
         };
         let ctx = self.tool_context();
-        execute_tool(&self.tools, call, hooks, &ctx, cancel, &mut on_update)
+        match judge_tool_call(&self.tools, call, hooks, &ctx, cancel) {
+            Judgment::Run(judged) => {
+                let effective = judged.call.clone();
+                let result = run_judged_call(&self.tools, judged, &ctx, cancel, &mut on_update);
+                (effective, result)
+            }
+            Judgment::Done(result) => (call.clone(), result),
+        }
     }
 
     /// What the loop's tools run in.

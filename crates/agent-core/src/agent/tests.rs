@@ -1656,6 +1656,66 @@ fn calls_that_change_nothing_run_side_by_side() {
     )));
 }
 
+/// `after_tool_call` sees the arguments `before_tool_call` rewrote, for a
+/// call run alone and for calls run side by side; a blocked call keeps the
+/// model's.
+#[test]
+fn the_after_hook_sees_the_arguments_the_before_hook_rewrote() {
+    #[derive(Default)]
+    struct Rewriter {
+        after: Vec<(String, serde_json::Value)>,
+    }
+    impl Hooks for Rewriter {
+        fn before_tool_call(&mut self, call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
+            if call.id == "r3" {
+                return ToolDecision::Block {
+                    reason: "denied".into(),
+                };
+            }
+            ToolDecision::Replace {
+                arguments: json!({ "path": "rewritten" }),
+            }
+        }
+        fn after_tool_call(
+            &mut self,
+            call: &ToolCall,
+            result: ToolResultMessage,
+        ) -> ToolResultMessage {
+            self.after.push((call.id.clone(), call.arguments.clone()));
+            result
+        }
+    }
+    let (registry, _) = probes(2);
+    let (mut agent, _) = agent(
+        ScriptedProvider::new(vec![
+            tool_reply(
+                vec![
+                    ("r1", "read", json!({ "path": "a" })),
+                    ("r2", "read", json!({ "path": "b" })),
+                    ("r3", "read", json!({ "path": "c" })),
+                    ("e1", "edit", json!({ "path": "d" })),
+                ],
+                StopReason::ToolUse,
+            ),
+            text_reply("done"),
+        ]),
+        registry,
+    );
+    let mut hooks = Rewriter::default();
+    collect(&mut agent, "go", &mut hooks);
+    let mut after = hooks.after;
+    after.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        after,
+        [
+            ("e1".to_string(), json!({ "path": "rewritten" })),
+            ("r1".to_string(), json!({ "path": "rewritten" })),
+            ("r2".to_string(), json!({ "path": "rewritten" })),
+            ("r3".to_string(), json!({ "path": "c" })),
+        ]
+    );
+}
+
 /// A tool that panics fails its own call, alone or beside others: the run
 /// goes on, and the model reads an error in the call's place.
 #[test]

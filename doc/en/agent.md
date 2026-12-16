@@ -3335,6 +3335,7 @@ mode's permission prompt (your `deny` rules still refuse it, and an `ask`
 rule or an edit under `.git` still asks, as in Claude Code), or `{"arguments": {…}}` to run it with other arguments;
 no decision, or `"ask"`, leaves the permission rules to decide. Exiting with
 code 2 blocks too, with standard error as the reason. After a call the input
+holds the arguments the call ran with, as a hook before it rewrote them, and
 also carries `"result": {"text", "is_error"}`, and `{"text": "…"}` rewrites
 what the model sees; exit code 2 turns the result into an error with
 standard error as its text. Hooks run in name order before the permission
