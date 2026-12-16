@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use crate::command::{git_command, git_command_stdout_bytes, run_git_with_input};
+use crate::command::{git_command, git_command_stdout_bytes, literal_pathspec, run_git_with_input};
 use crate::commits::PLAIN_PATCH;
 
 /// What to do with the chosen part of a file's changes.
@@ -82,7 +82,10 @@ pub fn apply_part(
         args.push("--cached");
     }
     args.extend(PLAIN_PATCH);
-    args.extend(["--", &file]);
+    // One file's diff: `f*.txt` as a pattern would bring `f1.txt`'s
+    // hunks in too, and the part be cut from the wrong file.
+    let pathspec = literal_pathspec(path);
+    args.extend(["--", &pathspec]);
     let diff = git_command_stdout_bytes(repo, &args)
         .ok_or_else(|| PatchError::Git(format!("git diff failed for {file}")))?;
     let text = cut_part(&diff, part, action.reverse())?;
