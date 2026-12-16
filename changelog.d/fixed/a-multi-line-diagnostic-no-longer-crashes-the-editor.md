@@ -1,1 +1,0 @@
-- **A multi-line diagnostic no longer crashes the editor.** A language server's message that holds a line break or a tab, as rust-analyzer's warnings do, made termide panic as soon as it was drawn under its line; such characters now show as blanks.

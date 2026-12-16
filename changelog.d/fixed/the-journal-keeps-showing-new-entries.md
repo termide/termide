@@ -1,1 +1,0 @@
-- **The journal keeps showing new entries.** Once a session had logged a thousand entries, the journal panel stopped taking new ones until a level was toggled: it waited for the count of kept entries to grow, and a full journal's stood still. It now follows every new entry.

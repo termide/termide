@@ -87,7 +87,7 @@
         # What the default and the static package share.
         packageArgs = {
           pname = "termide";
-          version = "0.52.1";
+          version = "0.52.2";
 
           src = ./.;
           cargoLock.lockFile = ./Cargo.lock;

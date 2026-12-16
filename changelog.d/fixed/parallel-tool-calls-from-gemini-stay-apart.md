@@ -1,1 +1,0 @@
-- **Parallel tool calls from Gemini stay apart.** Gemini's OpenAI-compatible API sends tool calls without an `index`; when the model asked for several at once, they were glued into one call with a broken name and arguments, and none of them ran. Each call now keeps its own id, name and arguments.

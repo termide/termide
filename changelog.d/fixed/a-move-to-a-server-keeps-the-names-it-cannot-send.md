@@ -1,1 +1,0 @@
-- **A move to a server keeps the files it cannot send.** Inside a folder sent to a server, files whose names are not valid UTF-8 were sent under a mangled name, so two of them could land as one, and a move then deleted both originals. They are now left out, like links, and a move leaves them in place and says how many stayed.

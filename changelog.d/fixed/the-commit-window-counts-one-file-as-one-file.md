@@ -1,1 +1,0 @@
-- **The commit window counts one file as one file.** Its title read "Commit 1 files to …" (in Russian "Коммит 1 файлов"); it now takes the form the count asks for — "1 file", "2 files", and "1 файл", "2 файла", "5 файлов" — in every language that has plural forms.

@@ -1,1 +1,0 @@
-- **A tab in a commit subject no longer breaks the git graph.** With `git_log.unicode_graph` on, a commit whose subject held a tab showed only the part before it, took the rest for its parents' hashes, and the graph lost track of its real parents from there on. The subject now shows whole and the graph follows the commit's parents.

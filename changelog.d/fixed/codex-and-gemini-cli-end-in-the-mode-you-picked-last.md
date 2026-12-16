@@ -1,1 +1,0 @@
-- **Codex and Gemini CLI end in the mode you picked last.** Switching the agent panel's mode quickly with `Shift+Tab` could leave Codex with the approval preset of one mode and the collaboration mode of another, such as full access while the panel showed plan mode, since each switch was told on its own. Switches are now told one at a time, each the latest.

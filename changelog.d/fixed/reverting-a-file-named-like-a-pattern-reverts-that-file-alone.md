@@ -1,1 +1,0 @@
-- **Reverting a file named like a pattern reverts that file alone.** Git read `*`, `?` and `[` in a file's name as a pattern, so reverting `f*.txt` in the git panel also threw away the changes to `f1.txt`, and staging, unstaging or staging part of it reached the files the pattern matched. Each now names the one file.

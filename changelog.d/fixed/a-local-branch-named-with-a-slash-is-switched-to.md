@@ -1,1 +1,0 @@
-- **A local branch named with a slash is switched to.** Checking out `feature/x` in the git panel took it for a remote branch and made a new local branch `x` tracking it, or failed where `x` existed. A local branch is now switched to as it is; a remote one (`origin/x`) is still checked out as a new branch tracking it.

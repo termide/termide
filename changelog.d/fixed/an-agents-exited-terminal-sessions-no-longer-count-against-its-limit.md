@@ -1,1 +1,0 @@
-- **An agent's exited terminal sessions no longer count against its limit.** A terminal session whose shell had exited went on counting toward `max_terminal_sessions`, so an agent whose shells had ended was refused a new one until it closed them by hand. At the limit, sessions whose shell exited are now closed to make room.

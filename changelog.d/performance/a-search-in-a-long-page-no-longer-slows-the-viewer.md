@@ -1,1 +1,0 @@
-- **A search in a long page no longer slows the viewer.** The Markdown and web page viewer went through every match of the search for each line it drew, on every frame, so a common word searched in a long document made scrolling lag. It now finds each line's matches directly.

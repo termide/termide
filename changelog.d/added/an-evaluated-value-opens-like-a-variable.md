@@ -1,1 +1,0 @@
-- **An evaluated value opens like a variable.** An expression evaluated with `e` in the debug panel whose value has members — a struct, a list, an object — is listed under the scopes, named by the expression, and opens to its members as a variable does, until the program resumes. The agent's `debug` answers list such values too.

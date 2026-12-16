@@ -1,1 +1,0 @@
-- **Scrollback is kept to a million lines.** `scrollback_lines` under `[terminal]` took any number, so a few digits too many let a busy terminal grow until termide ran out of memory. It now stops at 1,000,000, in `config.toml` and in the settings window alike.

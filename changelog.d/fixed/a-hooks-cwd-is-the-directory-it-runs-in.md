@@ -1,1 +1,0 @@
-- **A hook's `cwd` is the directory it runs in.** A hook always runs in the panel's directory, but before a call its input named the directory of the call's context instead — another one for a subagent working elsewhere — while after a call it named the panel's. The input's `cwd` is now the panel's directory before and after a call alike, the one the hook's process starts in.

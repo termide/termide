@@ -1,1 +1,0 @@
-- **The language server checks a file saved with `Ctrl+S`.** A plain save never told the server the file was written, only Save As did, so what a server does on save — rust-analyzer's `cargo check`, with its warnings and the errors it alone finds — waited for another way to save. Now every save, a plugin's included, says so.

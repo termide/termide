@@ -1,1 +1,0 @@
-- **A paste while a menu is open stays out of the panel beneath.** With a menu bar menu or a submenu open, keys went to the menu but a paste went to the panel under it: into a terminal it was typed at the prompt unseen, into an editor it changed the file. The paste is now dropped while a menu is open, as a key that has nothing to do there is.

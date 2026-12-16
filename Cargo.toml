@@ -6,7 +6,7 @@ resolver = "2"
 unicode-width = { path = "crates/unicode-width-fix" }
 
 [workspace.package]
-version = "0.52.1"
+version = "0.52.2"
 edition = "2021"
 # The oldest toolchain the code builds with, for packagers' own rustc; CI's
 # MSRV job checks it. sqlx 0.9 sets the floor. rust-toolchain.toml pins the

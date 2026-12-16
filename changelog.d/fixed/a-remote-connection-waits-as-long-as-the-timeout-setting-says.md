@@ -1,1 +1,0 @@
-- **A remote connection waits as long as the timeout setting says.** `connection_timeout_secs` under `[vfs]` only bounded how long the panel showed a connection as opening: FTP, SMB and NFS gave up on their own after 30 seconds and SFTP after 60, so a longer setting never took effect against a slow server. Every remote connection now gets the configured timeout.

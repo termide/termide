@@ -1,1 +1,0 @@
-- **A click toggles a checkbox of the agent's question.** Where the agent's question lets you pick several choices, a single click on a choice now checks or unchecks it, as `Space` does; before, a click only selected the row and a double click was needed. **Submit**, typing your own answer and declining still take a double click, so a stray click cannot answer.

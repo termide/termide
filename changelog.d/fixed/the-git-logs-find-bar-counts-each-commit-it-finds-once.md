@@ -1,1 +1,0 @@
-- **The git log's find bar counts each commit it finds once.** A search that took a while to read the history sent its first matches ahead, and the bar counted them twice: `22 found` for 11 commits. Now the count is the number of commits shown.

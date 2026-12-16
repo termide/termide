@@ -1,1 +1,0 @@
-- **A hook that floods its output no longer fills memory.** Termide kept all a hook printed, so one that wrote without end — a loop, a dump — grew the app's memory until it timed out. Each of its outputs is now kept up to 1 MiB and the rest read and dropped; an answer cut so is no answer, and is logged and ignored like any other that is not JSON.

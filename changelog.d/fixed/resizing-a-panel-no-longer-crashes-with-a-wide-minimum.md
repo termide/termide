@@ -1,1 +1,0 @@
-- **Resizing a panel no longer crashes with a wide minimum.** With `min_panel_width` set above 300, `Alt+=` and `Alt+-` crashed termide. A group is now resized between that width, kept within the screen, and the screen's width, no longer held to 300 columns on a wide screen.
