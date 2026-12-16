@@ -74,6 +74,8 @@ pub trait Translation: Send + Sync {
     fn editor_deletion_marker(&self, count: usize) -> String;
     fn editor_folded_lines(&self, lines: usize) -> String;
     fn lsp_rename_result(&self, count: usize) -> String;
+    /// The commit modal's title: how many files go into which branch.
+    fn git_commit_title(&self, count: usize, repo: &str, branch: &str) -> String;
     /// "3 items": the source of an operation over several entries.
     fn status_item_count(&self, count: usize) -> String;
     /// The editor's note after a copy: the text's start and its length.
