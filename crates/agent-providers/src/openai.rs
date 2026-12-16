@@ -374,8 +374,6 @@ impl Provider for OpenAiCompatProvider {
         &self.name
     }
 
-    /// `GET /models`, which every OpenAI-compatible server answers with the
-    /// ids it serves. One attempt, no retries: a picker is interactive.
     /// The host (and port) of the base URL: `127.0.0.1:10000`,
     /// `openrouter.ai`.
     fn endpoint(&self) -> Option<String> {
@@ -390,6 +388,8 @@ impl Provider for OpenAiCompatProvider {
         }
     }
 
+    /// `GET /models`, which every OpenAI-compatible server answers with the
+    /// ids it serves. One attempt, no retries: a picker is interactive.
     fn list_models(&self) -> Result<Vec<ModelInfo>, String> {
         let body = self.transport.get_json("/models")?;
         parse_model_list(&body)

@@ -68,14 +68,16 @@ impl CommandHooks {
 }
 
 impl Hooks for CommandHooks {
-    fn before_tool_call(&mut self, call: &ToolCall, ctx: &ToolContext) -> ToolDecision {
+    /// The input's `cwd` is the directory the hook runs in, the panel's,
+    /// before a call as after it.
+    fn before_tool_call(&mut self, call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
         let mut arguments = call.arguments.clone();
         let mut replaced = false;
         for (name, config) in self.matching(HookEvent::BeforeToolCall, &call.name) {
             let input = json!({
                 "event": "before_tool_call",
                 "hook": name,
-                "cwd": ctx.cwd,
+                "cwd": self.cwd,
                 "tool": call.name,
                 "arguments": arguments,
                 "hook_event_name": "PreToolUse",
@@ -229,6 +231,8 @@ fn before_verdict(answer: &Value) -> Option<(Verdict, &str)> {
 struct HookRun {
     code: Option<i32>,
     stdout: String,
+    /// Whether stdout ran past [`OUTPUT_CAP`] and was cut there.
+    stdout_cut: bool,
     stderr: String,
 }
 
@@ -242,6 +246,11 @@ impl HookRun {
                 self.code,
                 self.stderr.trim()
             );
+            return None;
+        }
+        // Cut, it is no answer, and no JSON either.
+        if self.stdout_cut {
+            log::warn!("hook {name}: stdout is over {OUTPUT_CAP} bytes, not JSON, ignored");
             return None;
         }
         let stdout = self.stdout.trim();
@@ -335,10 +344,12 @@ fn run_hook(name: &str, config: &HookConfig, cwd: &Path, input: &Value) -> Optio
         }
     }
     let collect = |drain: Option<Drain>| drain.map(|d| d.text()).unwrap_or_default();
+    let (stdout, stdout_cut) = collect(stdout);
     Some(HookRun {
         code,
-        stdout: collect(stdout),
-        stderr: collect(stderr),
+        stdout,
+        stdout_cut,
+        stderr: collect(stderr).0,
     })
 }
 
@@ -358,16 +369,22 @@ fn kill_group(child: &std::process::Child) {
     let _ = child;
 }
 
+/// The most a hook's stdout or stderr is kept: what comes past it is read
+/// and dropped, so a hook that floods its output neither blocks on a full
+/// pipe nor fills memory.
+const OUTPUT_CAP: usize = 1 << 20;
+
 /// A pipe drained on a thread so a chatty hook cannot block on a full pipe;
-/// what it read so far can be taken without waiting for the end.
+/// what it read so far can be taken without waiting for the end. Keeps the
+/// first [`OUTPUT_CAP`] bytes, and whether more came.
 struct Drain {
-    text: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    text: std::sync::Arc<std::sync::Mutex<(Vec<u8>, bool)>>,
     closed: std::sync::mpsc::Receiver<()>,
 }
 
 impl Drain {
     fn start(mut pipe: impl Read + Send + 'static) -> Self {
-        let text = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let text = std::sync::Arc::new(std::sync::Mutex::new((Vec::new(), false)));
         let (done, closed) = std::sync::mpsc::channel::<()>();
         let sink = text.clone();
         std::thread::spawn(move || {
@@ -376,10 +393,14 @@ impl Drain {
             loop {
                 match pipe.read(&mut buf) {
                     Ok(0) | Err(_) => return,
-                    Ok(n) => sink
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .extend_from_slice(&buf[..n]),
+                    Ok(n) => {
+                        let mut kept = sink
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        let room = OUTPUT_CAP.saturating_sub(kept.0.len());
+                        kept.0.extend_from_slice(&buf[..n.min(room)]);
+                        kept.1 |= n > room;
+                    }
                 }
             }
         });
@@ -395,14 +416,13 @@ impl Drain {
         )
     }
 
-    fn text(&self) -> String {
-        String::from_utf8_lossy(
-            &self
-                .text
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        )
-        .into_owned()
+    /// What was kept, and whether more came than was kept.
+    fn text(&self) -> (String, bool) {
+        let kept = self
+            .text
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (String::from_utf8_lossy(&kept.0).into_owned(), kept.1)
     }
 }
 
@@ -651,6 +671,79 @@ mod tests {
         );
         std::thread::sleep(Duration::from_secs(3));
         assert!(!marker.exists(), "the background job outlived the hook");
+    }
+
+    /// The input's `cwd` is where the hook runs — the panel's directory —
+    /// before a call as after it, whatever directory the call's context
+    /// names.
+    #[test]
+    fn the_input_names_the_directory_the_hook_runs_in() {
+        let dir = tempfile::tempdir().unwrap();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a unix-only test: no `\\\\?\\` paths to avoid"
+        )]
+        let cwd = std::fs::canonicalize(dir.path()).unwrap();
+        // Answers `same` or `differs` under `key`, comparing the input's
+        // `cwd` with the directory the hook runs in.
+        let script = |key: &str| {
+            format!(
+                r#"input=$(cat); case "$input" in *'"cwd":"'"$(pwd -P)"'"'*) w=same;; *) w=differs;; esac; printf '{{{key}"%s"}}' "$w""#
+            )
+        };
+        let mut hooks = BTreeMap::new();
+        hooks.insert(
+            "where".to_string(),
+            hook(
+                HookEvent::BeforeToolCall,
+                &[],
+                &script(r#""decision":"block","reason":"#),
+                5,
+            ),
+        );
+        hooks.insert(
+            "where-after".to_string(),
+            hook(HookEvent::AfterToolCall, &[], &script(r#""text":"#), 5),
+        );
+        let mut chain = CommandHooks::new(hooks, cwd);
+        // The call's context names another directory.
+        assert_eq!(
+            chain.before_tool_call(&bash("ls"), &ctx()),
+            ToolDecision::Block {
+                reason: "hook where: same".into()
+            }
+        );
+        let call = bash("ls");
+        let result = chain.after_tool_call(&call, ToolResultMessage::text(&call, "x"));
+        assert_eq!(result.plain_text(), "same");
+    }
+
+    /// A hook that floods its output is read to its end, keeping only the
+    /// first part: stdout cut short is no answer, stderr cut short is still
+    /// the reason.
+    #[test]
+    fn a_flood_of_output_is_capped() {
+        let flood = |stream: &str| {
+            format!(
+                r#"cat >/dev/null; {{ printf '{{"decision":"block","reason":"'; head -c 3000000 /dev/zero | tr '\0' x; printf '"}}'; }}{stream}; exit {code}"#,
+                code = if stream.is_empty() { 0 } else { 2 }
+            )
+        };
+        let decide = |script: &str| {
+            let mut hooks = BTreeMap::new();
+            hooks.insert(
+                "flood".to_string(),
+                hook(HookEvent::BeforeToolCall, &[], script, 30),
+            );
+            CommandHooks::new(hooks, PathBuf::from("/tmp")).before_tool_call(&bash("ls"), &ctx())
+        };
+        // Whole, the answer would block; cut, it is ignored.
+        assert_eq!(decide(&flood("")), ToolDecision::Allow);
+        let ToolDecision::Block { reason } = decide(&flood(" >&2")) else {
+            panic!("exit code 2 blocks");
+        };
+        assert!(reason.len() <= OUTPUT_CAP + 64, "{}", reason.len());
+        assert!(reason.starts_with("hook flood: {\"decision\""));
     }
 
     /// At the timeout what the hook started goes with it.

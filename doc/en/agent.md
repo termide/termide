@@ -2935,7 +2935,7 @@ default:
 ```toml
 [ai.compaction]
 enabled = true              # compact automatically near the window
-reserve_tokens = 16384      # start when the context passes the window minus this
+reserve_tokens = 16384      # start when the context passes the window minus this (at most a quarter of the window)
 keep_recent_tokens = 4096   # recent messages kept verbatim (at most a quarter of the window)
 ```
 
@@ -3335,11 +3335,13 @@ mode's permission prompt (your `deny` rules still refuse it, and an `ask`
 rule or an edit under `.git` still asks, as in Claude Code), or `{"arguments": {…}}` to run it with other arguments;
 no decision, or `"ask"`, leaves the permission rules to decide. Exiting with
 code 2 blocks too, with standard error as the reason. After a call the input
+holds the arguments the call ran with, as a hook before it rewrote them, and
 also carries `"result": {"text", "is_error"}`, and `{"text": "…"}` rewrites
 what the model sees; exit code 2 turns the result into an error with
 standard error as its text. Hooks run in name order before the permission
 rules; a hook that fails in any other way, or exceeds its timeout, is logged
-and ignored, so a broken hook never stops the agent. A hook runs in a process
+and ignored, so a broken hook never stops the agent; so is an answer on
+standard output longer than 1 MiB, and standard error past 1 MiB is dropped. A hook runs in a process
 group of its own, killed at its timeout, or half a second after the hook exits
 if something it left running still holds its output. Arguments a hook
 rewrites go back through plan mode and the tools switched off in the

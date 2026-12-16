@@ -120,8 +120,15 @@ impl Shared {
                     continue;
                 }
             };
-            match (message["id"].as_u64(), message.get("method")) {
-                (Some(id), None) => {
+            // The agent's own requests may carry a string id; only the
+            // answers to ours are known to be numbers.
+            let has_id = message.get("id").is_some_and(|id| !id.is_null());
+            match (
+                has_id.then(|| message["id"].as_u64()),
+                message.get("method"),
+            ) {
+                (Some(None), None) => {}
+                (Some(Some(id)), None) => {
                     let steered = self
                         .steering_out
                         .lock()
@@ -151,9 +158,9 @@ impl Shared {
                         let _ = tx.send(reply);
                     }
                 }
-                (Some(id), Some(method)) => {
+                (Some(_), Some(method)) => {
                     let method = method.as_str().unwrap_or("").to_string();
-                    self.serve_request(id, &method, &message["params"]);
+                    self.serve_request(message["id"].clone(), &method, &message["params"]);
                 }
                 (None, Some(method)) => {
                     if method == "session/update" {
@@ -169,6 +176,28 @@ impl Shared {
                 }
                 (None, None) => {}
             }
+        }
+        // Messages handed to the turn and not yet logged never got there, or
+        // not for sure: they go back to the front of the queue, in the order
+        // they were sent, rather than counting as handed over for good. Done
+        // before the pending prompt learns of the end, so the turn's end
+        // finds them where it finds the rest of the queue.
+        let mut back =
+            std::mem::take(&mut *self.steered.lock().unwrap_or_else(PoisonError::into_inner));
+        let mut out: Vec<_> = self
+            .steering_out
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .drain()
+            .collect();
+        out.sort_by_key(|(id, _)| *id);
+        back.extend(out.into_iter().map(|(_, message)| message));
+        if !back.is_empty() {
+            self.queue
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .splice(0..0, back);
+            self.report_queue();
         }
         // The agent is gone: a pending prompt learns it, later ones are refused.
         self.pending
@@ -277,7 +306,7 @@ impl StderrTail {
     }
 }
 
-pub(crate) fn rpc_reply(id: u64, result: Result<Value, String>) -> Value {
+pub(crate) fn rpc_reply(id: Value, result: Result<Value, String>) -> Value {
     match result {
         Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
         Err(message) => {

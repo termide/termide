@@ -31,7 +31,9 @@ fn steering_agent(dir: &Path, outcome: &'static str) -> Running {
             let Some(steer) = peer.wait_for(|m| m["method"] == "_session/steering") else {
                 return Reply::Hangup;
             };
-            if outcome.starts_with("injected") {
+            if outcome == "hangup" {
+                Reply::Hangup
+            } else if outcome.starts_with("injected") {
                 out.reply(&steer["id"], json!({ "outcome": "injected" }));
                 out.chunk("s1", "noted");
                 Reply::Result(json!({ "stopReason": "end_turn" }))
@@ -148,6 +150,21 @@ fn a_message_taken_past_a_dropped_call_is_logged_before_its_answer() {
         "{events:?}"
     );
     assert_eq!(runtime.queue_lens(), (0, 0));
+}
+
+/// An agent that dies with a steered message unanswered leaves no message
+/// counted as handed over: it goes back to the queue, which the dead
+/// agent's turn end then settles with the rest.
+#[test]
+fn a_message_steered_into_an_agent_that_dies_does_not_stay_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    let Running { runtime, .. } = steering_agent(dir.path(), "hangup");
+    let mut events = steer_into_first(&runtime);
+    std::thread::sleep(Duration::from_millis(50));
+    events.extend(runtime.drain());
+    assert!(runtime.shared.steering_out.lock().unwrap().is_empty());
+    assert_eq!(runtime.shared.in_flight(), 0);
+    assert_eq!(runtime.queue_lens(), (0, 0), "{events:?}");
 }
 
 #[test]
