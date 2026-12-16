@@ -219,6 +219,8 @@ A command with `debugger` debugs a program with the breakpoints placed in the ed
 - a **debug adapter**, driven by Termide over the Debug Adapter Protocol and shown in the [debug panel](#the-debug-panel): `lldb-dap`, `gdb-dap`, `debugpy`, `dlv-dap`;
 - a **command-line debugger** started in a new terminal panel, where you step, print and continue with its own commands: `lldb`, `gdb`, `dlv`, `pdb`.
 
+A debug session runs one debuggee on one adapter connection. Adapters that start a child session for each target they debug, through the DAP `startDebugging` request — vscode-js-debug, for JavaScript and TypeScript, is one — are not supported: the request is refused, and the debug panel's output says the adapter asked for a child session.
+
 | `debugger` | `command` is | Runs as |
 |------------|--------------|---------|
 | `lldb-dap` | the program and its arguments | LLVM's `lldb-dap` (on macOS also found through `xcrun`; `lldb-vscode` in older LLVM): Rust, C, C++ |

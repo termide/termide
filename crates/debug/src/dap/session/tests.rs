@@ -638,6 +638,30 @@ fn a_reverse_request_is_declined() {
 }
 
 #[test]
+fn a_child_session_is_refused_with_the_reason_shown() {
+    let mut h = Harness::stopped_at_breakpoint();
+    h.tx.send(Incoming::Message(json!({
+        "seq": 8, "type": "request", "command": "startDebugging",
+        "arguments": { "request": "launch", "configuration": { "__pendingTargetId": "t1" } }
+    })))
+    .unwrap();
+    h.session.poll();
+    let sent = h.sent();
+    assert_eq!(sent[0]["type"], "response");
+    assert_eq!(sent[0]["command"], "startDebugging");
+    assert_eq!(sent[0]["request_seq"], 8);
+    assert_eq!(sent[0]["success"], false);
+    assert!(sent[0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("child debug sessions"));
+    let last = h.session.output.back().unwrap();
+    assert_eq!(last.kind, OutputKind::Error);
+    assert!(last.text.contains("child session"), "{}", last.text);
+    assert!(h.session.is_stopped(), "the session itself goes on");
+}
+
+#[test]
 fn delve_says_where_it_listens() {
     assert_eq!(
         listen_address("DAP server listening at: 127.0.0.1:38697"),

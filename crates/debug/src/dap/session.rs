@@ -939,8 +939,22 @@ impl Session {
                     self.changed();
                     return;
                 }
-                // Other reverse requests (startDebugging) are not supported;
-                // say so rather than leave the adapter waiting.
+                if command == "startDebugging" {
+                    // A child session would need a second session on the
+                    // adapter (vscode-js-debug runs every target in one),
+                    // which a session here does not hold. Refused, so the
+                    // user is told why nothing stops.
+                    let message = "termide does not run child debug sessions (startDebugging)";
+                    self.push_line(
+                        OutputKind::Error,
+                        format!("the debug adapter asked for a child session: {message}"),
+                    );
+                    self.changed();
+                    self.reply(seq, &command, Err(message.into()));
+                    return;
+                }
+                // Other reverse requests are not supported; say so rather
+                // than leave the adapter waiting.
                 self.reply(seq, &command, Err("not supported by termide".into()));
             }
             _ => {}

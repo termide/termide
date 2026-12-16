@@ -219,6 +219,8 @@ key = "Shift+F5"
 - **调试适配器**，由 Termide 通过 Debug Adapter Protocol 驱动，显示在[调试面板](#调试面板)中：`lldb-dap`、`gdb-dap`、`debugpy`、`dlv-dap`；
 - **命令行调试器**，在新的终端面板中启动，在其中用调试器自己的命令单步、打印和继续：`lldb`、`gdb`、`dlv`、`pdb`。
 
+一个调试会话通过一条适配器连接调试一个程序。为每个调试目标通过 DAP 的 `startDebugging` 请求启动子会话的适配器——例如用于 JavaScript 和 TypeScript 的 vscode-js-debug——不受支持：该请求会被拒绝，调试面板的输出会说明适配器请求了子会话。
+
 | `debugger` | `command` 是 | 运行方式 |
 |------------|--------------|----------|
 | `lldb-dap` | 程序及其参数 | LLVM 的 `lldb-dap`（在 macOS 上也会通过 `xcrun` 查找；旧版 LLVM 中为 `lldb-vscode`）：Rust、C、C++ |
