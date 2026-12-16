@@ -176,6 +176,7 @@ impl GitLogPanel {
         self.log_view = Some(view);
         self.log_waiting = true;
         self.log_done = false;
+        self.found_ahead = 0;
     }
 
     /// Fold in what the log stream sent, then ask for more if the view is
@@ -190,6 +191,7 @@ impl GitLogPanel {
                 LogChunk::Scanned(scanned) => self.scanned = scanned,
                 LogChunk::Found { rows } => {
                     let commits = rows.len();
+                    self.found_ahead += commits;
                     self.take_rows(rows, commits);
                 }
                 LogChunk::Rows {
@@ -199,6 +201,8 @@ impl GitLogPanel {
                 } => {
                     self.log_waiting = false;
                     self.log_done = done;
+                    // The request's count holds the commits found ahead of it.
+                    let commits = commits.saturating_sub(std::mem::take(&mut self.found_ahead));
                     self.take_rows(rows, commits);
                 }
             }
