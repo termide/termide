@@ -4,7 +4,8 @@
 #
 # doc/ru must keep pace with doc/en (AGENTS.md): a page missing or shaped
 # differently fails. doc/zh follows when the change is trivial, so there it
-# only warns. A translation far smaller than its en page warns in either.
+# only warns, as does a zh page last committed before its en page. A
+# translation far smaller than its en page warns in either.
 # Design notes written for developers stay English-only.
 #
 # Usage: tools/docs/headings.sh
@@ -49,6 +50,16 @@ for en in doc/en/*.md; do
       floor=$(min_size "$lang")
       if ((size * 100 < en_size * floor)); then
         report warning "$tr is $((size * 100 / en_size))% of $en's size (under $floor%): part of it may be untranslated"
+      fi
+      # A zh page last committed before its en page has likely missed that
+      # change. In a shallow clone (CI) every page shares one commit, so
+      # nothing warns there; this is for local runs and the pre-commit hook.
+      if [[ $lang == zh ]]; then
+        en_time=$(git log -1 --format=%ct -- "$en")
+        tr_time=$(git log -1 --format=%ct -- "$tr")
+        if [[ -n $en_time && -n $tr_time ]] && ((tr_time < en_time)); then
+          report warning "$tr was last committed before $en ($(git log -1 --format=%h -- "$en")): it may lag behind"
+        fi
       fi
       have=$(skeleton "$tr")
       [[ $have == "$want" ]] && continue

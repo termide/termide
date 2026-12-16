@@ -37,14 +37,16 @@ Rust、Python、TypeScript/TSX/JSX、Go、Java、Kotlin、C、C++、Ruby 和 PHP
 
 无需外部 Mermaid 引擎即可解析与排版（纯 Rust 实现）：
 
-- **flowchart** / **graph** — 分层（Sugiyama 风格）布局，正交折线边、制表符连接点和边标签。
+- **flowchart** / **graph**（以及 `flowchart-elk`）— 分层（Sugiyama 风格）布局，正交折线边、制表符连接点和边标签。
 - **sequenceDiagram** — 参与者方框、生命线、箭头（实线/虚线/开口/叉形箭头）、注释和自消息。
 - **stateDiagram** — 复用 flowchart 引擎（`[*]` 成为开始/结束节点）。
-- **classDiagram** / **erDiagram** — 带有成员/属性分区的方框。
+- **classDiagram**（以及 `classDiagram-v2`）/ **erDiagram** — 带有成员/属性分区的方框。
 - **gantt** — 按区段分组的时间条，采用网格表格布局：上下各有一条日期轴、竖向网格线，以及区段之间的 `┼` 分隔符。
 - **pie**、**journey**、**mindmap**、**timeline**、**gitGraph**、**quadrant**。
 
-尚未支持排版的图表类型（如 `requirementDiagram`、`C4Context`）会显示源码并附带提示说明。
+尚未支持排版的图表类型——`requirementDiagram`、C4 系列（`C4Context`、`C4Container`、`C4Component`、`C4Dynamic`、`C4Deployment`）、`zenuml`、`sankey`、`xychart`、`block`、`packet`、`kanban`、`architecture`、`radar` 和 `treemap`——会显示源码并附带提示说明。
+
+标题行之前的 YAML front matter 块（`---` … `---`）和 `%%{init: …}%%` 指令会被跳过。
 
 ## 导航与复制
 

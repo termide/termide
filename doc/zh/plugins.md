@@ -26,7 +26,7 @@ LOG_LEVEL = "info"
 
 `command` 可以是绝对路径、相对于插件目录的路径（包含 `/`），或者像 `python3` 这样的裸名称。裸名称只在 `PATH` 的绝对路径项中查找。插件以自己的目录作为工作目录运行，并从 `initialize` 得知项目的根目录。
 
-插件在 termide 启动时读取。安装、删除或修改插件后，在命令面板（`Ctrl+P`）中执行 **插件：重新读取插件目录** 即可无需重启地载入它：所有插件都会重新启动，新安装插件的语言功能对此后打开的编辑器生效。**插件：显示状态** 列出已安装的插件及其在当前项目中的状态，**插件：重启 <名称>** 会重新启动某个插件。
+插件在 termide 启动时读取。安装、删除或修改插件后，在命令面板（`Ctrl+P`）中执行 **插件：重新读取插件目录** 即可无需重启地载入它：所有插件都会重新启动，新安装插件的语言功能对此后打开的编辑器生效。**插件：显示状态** 列出已安装的插件及其在当前项目中的状态——程序找不到或无法运行的插件显示 `无法启动：` 及原因——**插件：重启 <名称>** 会重新启动某个插件。
 
 ## 内置插件
 
@@ -86,19 +86,21 @@ termide 从不等待插件读取它发送的内容：停止读取 stdin 的插�
 
 ## 编写插件
 
-每条消息是一行 JSON-RPC 2.0。插件写到标准错误的任何内容都会进入 termide 的日志。用 Python 编写时，仓库中的 `examples/plugins/sdk/termide_plugin.py` 会替你处理协议，`examples/plugins/` 中有用它写成的插件。
+每条消息是一行 JSON-RPC 2.0。插件写到标准错误的任何内容都会进入 termide 的日志。用 Python 编写时，仓库中的 `examples/plugins/sdk/termide_plugin.py` 会替你处理协议，`examples/plugins/` 中有用它写成的插件。该库涵盖握手、事件、命令、带进度的工具、补全、悬停提示、修复、定义与引用、`file/will_save`，并把对 termide 的请求封装为函数：通知、状态栏、编辑器、标记、终端、Markdown 面板，以及确认、选择和输入窗口。其余的——`file/will_edit`、`contributions/changed`、`window/form`、`window/dialog`、列表和 diff 面板、`files/status`、`editor/base`——则交由 `plugin.request()` 和 `plugin.send_notification()` 处理。事件按 termide 发送的顺序逐个送达其处理函数；请求在线程池中并行运行，没有处理函数的请求以 JSON-RPC 的 `method not found`（-32601）作答。
 
 **termide → 插件**
 
 | 方法 | 类型 | 参数 | 结果 |
 |---|---|---|---|
-| `initialize` | 请求 | `protocolVersion`（1）、`termide.version`、`plugin.name`、`plugin.dir`、`project.root`、`settings` | 插件提供的内容，见下文 |
+| `initialize` | 请求 | `protocolVersion`（1）、`termide.version`、`plugin.name`、`plugin.dir`、`project.root`、`settings`、`locale` | 插件提供的内容，见下文 |
 | `initialized` | 通知 | | |
-| `command/execute` | 请求 | `id` | 任意 |
+| `command/execute` | 请求 | `id` | 任意；当插件所属项目为当前项目时，错误会显示给用户 |
 | `tool/call` | 请求 | `name`、`arguments`、`progress` | `text`、`isError` |
 | `$/cancelRequest` | 通知 | termide 已放弃的请求的 `id` | |
 | `shutdown` | 请求 | | `null` |
 | `exit` | 通知 | | |
+
+`locale` 是 termide 界面的语言，按其设置中的写法（`en`、`ru`、`zh`……），供显示自己文字的插件使用；更改语言会让插件重新启动。
 
 插件可订阅的事件，即关于其自身项目的通知：
 
@@ -133,7 +135,7 @@ termide 从不等待插件读取它发送的内容：停止读取 stdin 的插�
 }
 ```
 
-命令以 `<plugin>: <title>` 的形式出现在命令面板（`Plugins` 类别）中以及命令菜单的末尾。命令的 `key` 可以在任何地方运行它，前提是 termide 没有在任何地方绑定该键（包括用户自己的命令），并且它是 `Ctrl` 或 `Alt` 加另一个修饰键（`Ctrl+Alt+K`、`Ctrl+Shift+K`、`Alt+Shift+K`），或 F 键加一个修饰键（`Shift+F7`）：这些是终端中的程序很少需要的键。不符合条件的键不会被绑定，并在日志中留下一行记录。
+命令以 `<plugin>: <title>` 的形式出现在命令面板（`Plugins` 类别）中以及命令菜单的末尾。标题会去掉控制字符与不可见字符，并截断为 60 个字符；标题因此变为空的命令会被丢弃。命令的 `key` 可以在任何地方运行它，前提是 termide 没有在任何地方绑定该键（包括用户自己的命令），并且它是 `Ctrl` 或 `Alt` 加另一个修饰键（`Ctrl+Alt+K`、`Ctrl+Shift+K`、`Alt+Shift+K`），或 F 键加一个修饰键（`Shift+F7`）：这些是终端中的程序很少需要的键。不符合条件的键不会被绑定，并在日志中留下一行记录。
 
 命令可以在 termide 无事可做的地方替代 termide 的某个操作：`"replaces": "open_git_status"` 会在 git 仓库之外的项目中代替 git status 面板（`Alt+G`、菜单和命令面板）运行它，因此版本控制插件自己的状态面板不需要单独的快捷键。
 
@@ -146,6 +148,8 @@ termide 从不等待插件读取它发送的内容：停止读取 stdin 的插�
 | `contributions/changed` | 通知 | 与 `initialize` 的结果相同 |
 | `window/notify` | 请求 | `message`、`level`（`"info"` 或 `"error"`） |
 | `status/set` | 请求 | `id`、`text`（空文本会移除该项目） |
+
+状态栏把每个项目显示为 `<plugin>: <text>`，以便看清它属于谁。文本会去掉控制字符与不可见字符，并截断为 80 个字符；每个插件最多拥有 8 个项目，第九个会被拒绝。
 
 后台项目的插件不会显示在屏幕上：它的通知会写入日志。termide 每次刷新屏幕时最多从所有插件接收 256 条消息，其余的等待下一次刷新。
 
@@ -222,9 +226,9 @@ termide 会与服务器一起询问文件所属项目的插件，并给出一个
 | 方法 | 参数 | 回答 |
 |---|---|---|
 | `window/confirm` | `title`、`message` | `true`、`false` 或 `null` |
-| `window/choose` | `title`、`items`（字符串） | 所选项的索引，或 `null` |
+| `window/choose` | `title`、`items`（字符串；其他类型会被拒绝） | 所选项的索引，或 `null` |
 | `window/input` | `title`、`prompt`、`default`（可选） | 文本，或 `null` |
-| `window/form` | `title`、`fields`：`[{ "name", "label", "type", "options"?, "default"? }]`，`type` 为 `text`、`number`、`bool` 或 `select`，`default` 为字符串、数字或布尔值 | `{ name: value }`（开关为布尔值，数字为数字），或 `null` |
+| `window/form` | `title`、`fields`：`[{ "name", "label", "type", "options"?, "default"? }]`，`type` 为 `text`、`number`、`bool` 或 `select`，`default` 为字符串、数字或布尔值 | `{ name: value }`（开关为布尔值，数字为数字：整数为整型），或 `null` |
 | `window/message` | `title`、`message` | `null` |
 | `window/dialog` | `title`，以及 `message`、`input`、`list`、`buttons` 中的任意几项（见下） | `{ "button", "text"?, "checked"?, "selected"? }`，或 `null` |
 
@@ -232,7 +236,7 @@ termide 会与服务器一起询问文件所属项目的插件，并给出一个
 是 `{ "label"?, "default"?, "lines"? }`，1 到 10 行的输入框；`list` 是
 `{ "items", "pick"? }`，条目为字符串或 `{ "label", "detail"?, "checked"? }`，
 `pick` 为 `none`（只读，默认）、`one`（选一行）或 `many`（勾选多行）；
-`buttons` 最多 6 个按钮文字，省略时为 `["OK"]`。`Tab` 和 `Shift+Tab` 在各部分之间切换。
+`buttons` 最多 6 个按钮文字，省略时为一个使用界面语言的“确定”按钮。`Tab` 和 `Shift+Tab` 在各部分之间切换。
 在单行输入框和列表中，`Enter` 按下第一个按钮；在多行输入框中则换行。`Space`
 勾选一行；`←`/`→` 选择按钮，`Enter` 按下它；点击一行即勾选，点击按钮即按下。
 回答包含按下按钮的序号，以及对话框中有的部分：输入框的 `text`、勾选列表中
@@ -279,7 +283,7 @@ termide 会与服务器一起询问文件所属项目的插件，并给出一个
 |---|---|---|---|
 | `panel/open` | 请求 | 插件 → termide | `title`、`markdown`、`list` 或 `diff` 之一、`menu`（可选）；结果为 `{ "panel" }`，即其 id |
 | `panel/update` | 请求 | 插件 → termide | `panel`、`markdown`、`list` 或 `diff`（与打开时同类），以及可选的 `title` 和 `menu` |
-| `panel/close` | 请求 | 插件 → termide | `panel` |
+| `panel/close` | 请求 | 插件 → termide | `panel`，后台项目的面板也可以 |
 | `panel/action` | 通知 | termide → 插件 | `panel`、`action` |
 | `panel/closed` | 通知 | termide → 插件 | `panel`：用户关闭了它 |
 
