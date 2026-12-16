@@ -45,6 +45,12 @@ impl SessionStarter {
         on_update: &mut dyn FnMut(ToolUpdate),
     ) -> SubagentOutcome {
         let caller = self.caller.as_str();
+        if let Some(id) = request.carry_on {
+            let Some(runner) = &self.runner else {
+                return Err("no session can run out of sight here".to_string()).into();
+            };
+            return runner.carry_on(caller, id, request, ctx, cancel, on_update);
+        }
         if request.context == SessionContext::Fork {
             if let Some(agent) = request.agent.filter(|agent| *agent != caller) {
                 return Err(format!(
@@ -187,9 +193,11 @@ pub(super) fn subagent_mode(parent: Mode, own: Option<Mode>) -> Mode {
     }
 }
 
-/// A runaway subagent is cut off after this many model calls, unless its
-/// `AGENT.md` names another number (`max_turns`).
-pub(super) const SUBAGENT_MAX_TURNS: usize = 50;
+/// A subagent is stopped after this many model calls, unless its `AGENT.md`
+/// names another number (`max_turns`): a check-in, not the end of the task —
+/// its session keeps what it did, and the delegating agent may carry it on
+/// (`start_session` `continue`).
+pub(super) const SUBAGENT_MAX_TURNS: usize = 100;
 
 /// How many times one delegated task is parked at a limit before it is given
 /// up. The waits double between tries, so six of them already cover most of a
@@ -316,10 +324,13 @@ pub(super) struct SubagentReport {
     /// The connection its model calls went to, named in what the delegating
     /// agent is told when the task stops: another is what gets past a limit.
     connection: String,
+    /// The `start_session` call that handed the task over: the id the
+    /// delegating agent carries it on by once it stops at its step limit.
+    call: String,
 }
 
 impl SubagentReport {
-    pub(super) fn new(max_turns: usize, connection: &str) -> Self {
+    pub(super) fn new(max_turns: usize, connection: &str, call: &str) -> Self {
         Self {
             steps: Vec::new(),
             answer: None,
@@ -329,6 +340,7 @@ impl SubagentReport {
             max_turns,
             spent: Usage::default(),
             connection: connection.to_string(),
+            call: call.to_string(),
         }
     }
 
@@ -457,17 +469,16 @@ impl SubagentReport {
     }
 
     /// The delegating call's result.
-    pub(super) fn into_outcome(self, stopped: bool) -> SubagentOutcome {
+    pub(super) fn into_outcome(mut self, stopped: bool) -> SubagentOutcome {
         let spent = self.spent;
         let failure = self.failure;
-        let answer = match self.answer {
-            Some(text) if self.turns > self.max_turns => Ok(format!(
-                "{text}\n\n(subagent stopped after {} steps)",
-                self.max_turns
-            )),
-            Some(text) => Ok(text),
-            None if stopped => Err("the subagent was stopped".into()),
-            None => Err(self.give_up(
+        let cut = (self.turns > self.max_turns).then(|| self.stopped_words());
+        let answer = match (self.answer.take(), cut) {
+            (Some(text), Some(cut)) => Ok(format!("{text}\n\n({cut})")),
+            (Some(text), None) => Ok(text),
+            (None, _) if stopped => Err("the subagent was stopped".into()),
+            (None, Some(cut)) => Err(cut),
+            (None, None) => Err(self.give_up(
                 self.error
                     .as_deref()
                     .map_or_else(
@@ -501,6 +512,18 @@ impl SubagentReport {
             parked: false,
             failure: None,
         }
+    }
+
+    /// What the delegating agent reads when the task stopped at its step
+    /// limit: not done, and not lost either — its session holds what it did,
+    /// and `continue` carries it on there.
+    fn stopped_words(&self) -> String {
+        format!(
+            "the subagent stopped after {} steps, before it finished; its session keeps all it \
+             did. To carry it on from there, call `start_session` with `continue` set to {} and \
+             a `prompt` saying what remains — or finish the work yourself",
+            self.max_turns, self.call
+        )
     }
 
     /// What the delegating agent reads when the task ends without an answer:

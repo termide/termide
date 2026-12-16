@@ -71,6 +71,10 @@ pub struct SessionRequest<'a> {
     pub show: SessionShow,
     /// The id of the `start_session` call.
     pub call: &'a str,
+    /// The id of a task that stopped at its step limit, to carry on in its
+    /// own session rather than start one: `prompt` then says what remains,
+    /// and the task's own agent runs it.
+    pub carry_on: Option<&'a str>,
 }
 
 impl SessionRequest<'_> {
@@ -214,6 +218,32 @@ impl StartSessionTool {
         };
         let agent = text("agent");
         let focus = text("focus");
+        let carry_on = text("continue");
+        if carry_on.is_some() {
+            if context == SessionContext::Fork || focus.is_some() {
+                return Err(
+                    "`continue` carries a stopped task on in its own session, which is not a \
+                     fork: leave `context` and `focus` out"
+                        .into(),
+                );
+            }
+            if show == SessionShow::Panel {
+                return Err(
+                    "a task carried on runs out of sight, as it did: leave `show` out".into(),
+                );
+            }
+            return Ok(SessionRequest {
+                agent: None,
+                prompt,
+                title: None,
+                context,
+                focus: None,
+                reply,
+                show,
+                call: &call.id,
+                carry_on,
+            });
+        }
         match context {
             SessionContext::Fresh => {
                 let Some(agent) = agent else {
@@ -273,6 +303,7 @@ impl StartSessionTool {
             reply,
             show,
             call: &call.id,
+            carry_on: None,
         })
     }
 }
@@ -342,6 +373,10 @@ impl Tool for StartSessionTool {
                 "title": {
                     "type": "string",
                     "description": "A short name for the session, a few words on its part of the work: its panel's title and its name among the sessions"
+                },
+                "continue": {
+                    "type": "string",
+                    "description": "The id of a task that stopped at its step limit, to carry it on in its own session, with all it did so far; `prompt` says what remains, and `agent`, `context` and `focus` are left out"
                 }
             },
             "required": ["prompt"]
@@ -587,9 +622,62 @@ mod tests {
             reply: SessionReply::None,
             show,
             call: "s1",
+            carry_on: None,
         };
         assert!(request(SessionContext::Fresh, SessionShow::Panel).delegated());
         assert!(request(SessionContext::Fork, SessionShow::Background).delegated());
         assert!(!request(SessionContext::Fork, SessionShow::Panel).delegated());
+    }
+
+    #[test]
+    fn continue_carries_a_stopped_task_on_without_naming_its_agent() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        let start: StartSession = Arc::new(move |request: &SessionRequest, _ctx, _c, _u| {
+            log.lock().unwrap().push((
+                request.carry_on.map(str::to_string),
+                request.agent.map(str::to_string),
+                request.prompt.to_string(),
+                request.reply,
+            ));
+            Ok("carried on".to_string()).into()
+        });
+        let tool = StartSessionTool::new(vec![("reviewer".into(), String::new())], start);
+        let ok = run(
+            &tool,
+            json!({ "continue": " call-7 ", "prompt": "the tests remain", "reply": "later" }),
+        );
+        assert!(!ok.is_error, "{}", ok.plain_text());
+        // An agent named along is not the one that runs: the task's own is.
+        run(
+            &tool,
+            json!({ "continue": "call-7", "prompt": "go on", "agent": "reviewer" }),
+        );
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [
+                (
+                    Some("call-7".to_string()),
+                    None,
+                    "the tests remain".to_string(),
+                    SessionReply::Later
+                ),
+                (
+                    Some("call-7".to_string()),
+                    None,
+                    "go on".to_string(),
+                    SessionReply::Wait
+                ),
+            ]
+        );
+        // Not a fork, and not shown in a panel.
+        for args in [
+            json!({ "continue": "call-7", "prompt": "x", "context": "fork" }),
+            json!({ "continue": "call-7", "prompt": "x", "focus": "y" }),
+            json!({ "continue": "call-7", "prompt": "x", "show": "panel", "reply": "later" }),
+        ] {
+            assert!(run(&tool, args).is_error);
+        }
+        assert_eq!(seen.lock().unwrap().len(), 2);
     }
 }

@@ -668,6 +668,7 @@ fn a_subagent_on_a_cli_agent_runs_its_task_to_the_end() {
         permission_rx: Some(&permission_rx),
         refusal: "nobody to ask",
         max_turns: SUBAGENT_MAX_TURNS,
+        call: "call-7",
         cwd: Path::new("/proj"),
         budget: &budget,
         cancel: &cancel,
@@ -770,6 +771,7 @@ fn a_paused_subagent_on_a_cli_agent_carries_on_in_its_session() {
         permission_rx: None,
         refusal: "nobody to ask",
         max_turns: SUBAGENT_MAX_TURNS,
+        call: "call-7",
         cwd: Path::new("/proj"),
         budget: &budget,
         cancel: &cancel,
@@ -1909,6 +1911,82 @@ fn a_fork_out_of_sight_runs_its_copy_on_the_sessions_model() {
     );
 }
 
+/// A subagent stopped at its step limit is carried on by its task's id: its
+/// own agent goes on in the same log, with all it did, told what remains.
+#[test]
+fn a_task_stopped_at_its_step_limit_is_carried_on_by_its_id() {
+    let tmp = tempfile::tempdir().unwrap();
+    let worker = tmp.path().join(".termide/ai/agents/worker");
+    std::fs::create_dir_all(&worker).unwrap();
+    std::fs::write(
+        worker.join(AGENT_FILE),
+        "---\ndescription: Works\nmax_turns: 1\n---\nYou work.\n",
+    )
+    .unwrap();
+    std::fs::write(tmp.path().join("a.txt"), "the first half").unwrap();
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        tool_reply(
+            vec![("r1", "read", serde_json::json!({ "path": "a.txt" }))],
+            termide_agent_core::StopReason::ToolUse,
+        ),
+        text_reply("past the limit"),
+        text_reply("all done"),
+    ]));
+    let starter = SessionStarter {
+        runner: Some(subagents_on(tmp.path(), provider.clone())),
+        project_root: tmp.path().to_path_buf(),
+        caller: "lead".into(),
+        external: false,
+    };
+    let request = |carry_on: Option<&'static str>, call| SessionRequest {
+        agent: carry_on.is_none().then_some("worker"),
+        prompt: "do both halves",
+        title: None,
+        context: SessionContext::Fresh,
+        focus: None,
+        reply: SessionReply::Wait,
+        show: SessionShow::Background,
+        call,
+        carry_on,
+    };
+    let ctx = ToolContext::new(tmp.path().to_path_buf());
+    let start =
+        |request: &SessionRequest| starter.start(request, &ctx, &CancelToken::new(), &mut |_| {});
+
+    let stopped = start(&request(None, "s1"));
+    // What it last said, and how to carry it on.
+    let answer = stopped.answer.unwrap();
+    assert!(answer.contains("`continue` set to s1"), "{answer}");
+    let log = stopped.session.expect("the task kept a log");
+
+    let carried = start(&request(Some("s1"), "s2"));
+    assert!(carried.answer.is_ok(), "{:?}", carried.answer);
+    assert_eq!(carried.session.as_deref(), Some(log.as_path()));
+    // It went on with what it had read, told to carry on.
+    let told = provider.seen_requests().last().unwrap().clone();
+    let text: Vec<String> = told
+        .iter()
+        .map(|message| match message {
+            Message::User(user) => user.plain_text(),
+            Message::ToolResult(result) => result.plain_text(),
+            _ => String::new(),
+        })
+        .collect();
+    assert!(
+        text.iter().any(|t| t.contains("the first half")),
+        "{text:?}"
+    );
+    assert!(
+        text.last().unwrap().contains("Carry this task on")
+            && text.last().unwrap().contains("do both halves"),
+        "{text:?}"
+    );
+
+    // A task this session never handed over is not found.
+    let unknown = start(&request(Some("s9"), "s3"));
+    assert!(unknown.answer.unwrap_err().contains("no task s9"));
+}
+
 /// A fork runs on termide's loop, so a session that does not run on it is
 /// not forked out of sight, nor is a fork asked of another agent.
 #[test]
@@ -1938,6 +2016,7 @@ fn a_fork_out_of_sight_is_refused_where_the_loop_cannot_run_it() {
         reply: SessionReply::Wait,
         show: SessionShow::Background,
         call: "s1",
+        carry_on: None,
     };
     let outcome = starter.start(
         &request,
@@ -2167,7 +2246,7 @@ fn a_stopped_policy_ends_a_parked_task_with_words_that_point_forward() {
         fork: None,
     };
     let report = {
-        let mut report = SubagentReport::new(4, "claude-code");
+        let mut report = SubagentReport::new(4, "claude-code", "call-1");
         let mut reply = AssistantMessage::failed(
             "m",
             "m",
@@ -2344,7 +2423,7 @@ fn a_subagent_is_cut_off_past_its_turn_limit() {
         message.content = vec![termide_agent_core::AssistantContent::Text { text: text.into() }];
         message
     };
-    let mut report = SubagentReport::new(2, "local");
+    let mut report = SubagentReport::new(2, "local", "call-1");
     assert!(!report.turn());
     assert!(!report.turn());
     report.said(&said("half done"), &mut |_| {});
@@ -2353,22 +2432,33 @@ fn a_subagent_is_cut_off_past_its_turn_limit() {
         Ok("half done")
     );
 
-    let mut report = SubagentReport::new(2, "local");
+    let mut report = SubagentReport::new(2, "local", "call-1");
     for _ in 0..2 {
         report.turn();
     }
     assert!(report.turn());
     report.said(&said("half done"), &mut |_| {});
-    assert_eq!(
-        report.into_outcome(false).answer.as_deref(),
-        Ok("half done\n\n(subagent stopped after 2 steps)")
+    let answer = report.into_outcome(false).answer.unwrap();
+    assert!(
+        answer.starts_with("half done\n\n(the subagent stopped after 2 steps"),
+        "{answer}"
     );
+    // The delegating agent is told how to carry it on, by the task's id.
+    assert!(answer.contains("`continue` set to call-1"), "{answer}");
+
+    // Cut off before it said anything: the same way on, as the error.
+    let mut report = SubagentReport::new(2, "local", "call-1");
+    for _ in 0..3 {
+        report.turn();
+    }
+    let error = report.into_outcome(false).answer.unwrap_err();
+    assert!(error.contains("`continue` set to call-1"), "{error}");
 }
 
 #[test]
 fn a_waiting_subagent_says_so_under_what_it_said() {
     let t = termide_i18n::t();
-    let mut report = SubagentReport::new(SUBAGENT_MAX_TURNS, "local");
+    let mut report = SubagentReport::new(SUBAGENT_MAX_TURNS, "local", "call-1");
     let mut shown = Vec::new();
     report.waiting(Some(2), &mut |ToolUpdate::Output(text)| shown.push(text));
     assert_eq!(
