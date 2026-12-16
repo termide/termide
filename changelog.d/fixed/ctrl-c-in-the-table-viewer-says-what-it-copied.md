@@ -1,0 +1,1 @@
+- **`Ctrl+C` in the table viewer says what it copied.** Copying the cell under the cursor with `Ctrl+C` or the Copy action put it on the clipboard without a word, while `y` showed that the cell was copied. Both now copy the same way and show the same message.

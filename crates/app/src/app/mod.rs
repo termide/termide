@@ -1371,8 +1371,9 @@ impl App {
                 self.state.needs_redraw = true;
             }
 
-            // Files the editors wrote, for the plugins that watch saves.
-            self.emit_plugin_saves();
+            // Files the editors wrote: `didSave` to the language servers,
+            // and the save event to the plugins that watch saves.
+            self.announce_saves();
 
             // Check channel for directory size calculation results
             self.check_dir_size_update();

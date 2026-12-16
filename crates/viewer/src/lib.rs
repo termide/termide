@@ -436,12 +436,14 @@ impl Viewer {
 
             let text = self.line_text(line_idx);
 
-            // Search matches.
+            // Search matches: sorted by line, so this line's are found by a
+            // binary search rather than a walk over all of them.
             let match_style = Style::default().fg(self.colors.bg).bg(self.colors.warning);
-            for &(ml, mc) in &self.matches {
-                if ml != line_idx {
-                    continue;
-                }
+            let first = self.matches.partition_point(|&(ml, _)| ml < line_idx);
+            for &(_, mc) in self.matches[first..]
+                .iter()
+                .take_while(|&&(ml, _)| ml == line_idx)
+            {
                 let x0 = char_col_to_display(&text, mc) as u16;
                 let x1 = char_col_to_display(&text, mc + self.match_len) as u16;
                 for dx in x0..x1.max(x0) {

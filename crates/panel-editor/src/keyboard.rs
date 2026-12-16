@@ -66,8 +66,6 @@ pub enum EditorCommand {
     Save,
     /// Save file with new name/path
     SaveAs,
-    /// Force save (ignore external changes)
-    ForceSave,
     /// Reload file from disk (discard local changes)
     ReloadFromDisk,
 
@@ -592,21 +590,6 @@ impl EditorCommand {
             Self::SaveAs => {
                 // This shouldn't be reached from key parsing, but included for completeness
                 editor.handle_save_as()
-            }
-            Self::ForceSave => {
-                match editor.force_save() {
-                    Err(e) => {
-                        editor.status_message =
-                            Some(termide_i18n::t().editor_force_save_failed_fmt(&e.to_string()));
-                        Err(e)
-                    }
-                    Ok(_upload_op) => {
-                        // Discard upload operation - async handling not implemented in keyboard shortcuts yet
-                        editor.status_message =
-                            Some(termide_i18n::t().editor_force_saved().to_string());
-                        Ok(())
-                    }
-                }
             }
             Self::ReloadFromDisk => {
                 if let Err(e) = editor.reload_from_disk() {

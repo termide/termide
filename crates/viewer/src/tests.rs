@@ -371,6 +371,56 @@ fn reports_its_scrollbar_and_scrolls_to_a_dragged_offset() {
     assert!(v.top > 0, "the viewer actually scrolled");
 }
 
+/// The matches of each visible line are highlighted, and only theirs, on a
+/// page scrolled past the first ones.
+#[test]
+fn the_matches_of_the_visible_lines_are_highlighted() {
+    let src = (0..40)
+        .map(|i| format!("row {i} x"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let mut v = view_from(&src);
+    v.open_find();
+    v.find_bar
+        .as_mut()
+        .unwrap()
+        .set_text(FindField::Find, "x".to_string());
+    v.run_search();
+    assert!(v.matches.len() >= 40);
+    v.top = 30;
+    v.find_bar = None;
+
+    let area = Rect::new(0, 0, 80, 10);
+    let mut buf = Buffer::empty(area);
+    let colors = v.colors;
+    let ctx = RenderContext {
+        theme: &colors,
+        config: &termide_core::PanelConfig {
+            tab_size: 4,
+            word_wrap: false,
+            show_line_numbers: false,
+            show_hidden_files: false,
+        },
+        is_focused: false,
+        panel_index: 0,
+        terminal_width: 80,
+        terminal_height: 10,
+        border_right_x: None,
+        border_left_x: None,
+        border_bottom_y: None,
+    };
+    v.render(area, &mut buf, &ctx, None);
+
+    for row in 0..10u16 {
+        let line = v.top + row as usize;
+        let text = v.line_text(line);
+        for (x, ch) in text.chars().enumerate() {
+            let lit = buf[(x as u16, row)].bg == colors.warning;
+            assert_eq!(lit, ch == 'x', "row {row} ({text:?}), column {x}");
+        }
+    }
+}
+
 #[test]
 fn a_followed_link_spins_in_the_title_and_keeps_the_page() {
     let mut v = view_from("page");

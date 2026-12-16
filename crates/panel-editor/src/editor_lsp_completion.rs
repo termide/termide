@@ -196,32 +196,22 @@ impl Editor {
     /// edit arrives via `workspace/applyEdit`). Editing the buffer rather than
     /// the file on disk preserves unsaved changes and keeps the edit aligned
     /// with the server's coordinates; the buffer is left modified and the caller
-    /// sends `didChange`. The caret follows its code past any lines inserted
-    /// above it.
+    /// sends `didChange`. The caret stays with the text it was at, past the
+    /// lines inserted above it and the text changed before it on its line.
     pub fn apply_workspace_edits(&mut self, edits: &[lsp_types::TextEdit]) {
         let Some(min_line) = edits.iter().map(|e| e.range.start.line as usize).min() else {
             return;
         };
 
-        let cursor_line = self.cursor.line;
-        let line_delta: i64 = edits
-            .iter()
-            .filter(|e| (e.range.start.line as usize) < cursor_line)
-            .map(|e| {
-                let inserted = e.new_text.matches('\n').count() as i64;
-                let removed = (e.range.end.line - e.range.start.line) as i64;
-                inserted - removed
-            })
-            .sum();
+        let edits = with_buffer_line_breaks(edits);
+        let cursor = caret_after_edits(&self.buffer, &edits, self.cursor);
 
         // One undo step, however many edits and files the server sent.
         self.buffer.begin_undo_group();
-        apply_text_edits(&mut self.buffer, edits);
+        apply_text_edits(&mut self.buffer, &edits);
         self.buffer.end_undo_group();
 
-        if line_delta != 0 {
-            self.cursor.line = (self.cursor.line as i64 + line_delta).max(0) as usize;
-        }
+        self.cursor = cursor;
         self.clamp_cursor();
         self.invalidate_cache_after_edit(min_line, true);
     }
@@ -422,6 +412,7 @@ fn apply_text_edits(
     if edits.is_empty() {
         return None;
     }
+    let edits: &[lsp_types::TextEdit] = &with_buffer_line_breaks(edits);
 
     let primary = edits
         .iter()
@@ -506,6 +497,73 @@ fn apply_text_edits(
         };
         Cursor::at(line, column)
     })
+}
+
+/// `edits` with their line breaks as the buffer keeps them: a server or a
+/// plugin may send `\r\n` or a lone `\r`, which the buffer would keep as
+/// text and a CRLF file would save as `\r\r\n`.
+fn with_buffer_line_breaks(
+    edits: &[lsp_types::TextEdit],
+) -> std::borrow::Cow<'_, [lsp_types::TextEdit]> {
+    if !edits.iter().any(|e| e.new_text.contains('\r')) {
+        return std::borrow::Cow::Borrowed(edits);
+    }
+    std::borrow::Cow::Owned(
+        edits
+            .iter()
+            .map(|e| lsp_types::TextEdit {
+                range: e.range,
+                new_text: e.new_text.replace("\r\n", "\n").replace('\r', "\n"),
+            })
+            .collect(),
+    )
+}
+
+/// Where `caret` lands once `edits` are applied to `buffer`, read off the
+/// buffer before they are. An edit that ends before the caret, or at it,
+/// moves it by the lines and, on its own line, the columns it inserts or
+/// removes; one that covers it leaves it at the end of the new text; one
+/// after it leaves it alone.
+fn caret_after_edits(
+    buffer: &termide_buffer::TextBuffer,
+    edits: &[lsp_types::TextEdit],
+    caret: Cursor,
+) -> Cursor {
+    let column =
+        |line: u32, character: u32| buffer.grapheme_column(line as usize, character as usize);
+    // Bottom-up, as they are applied: an edit above the ones already
+    // accounted for still has its original coordinates.
+    let mut ordered: Vec<&lsp_types::TextEdit> = edits.iter().collect();
+    ordered.sort_by_key(|e| std::cmp::Reverse((e.range.start.line, e.range.start.character)));
+    let mut caret = caret;
+    for edit in ordered {
+        let start = Cursor::at(
+            edit.range.start.line as usize,
+            column(edit.range.start.line, edit.range.start.character),
+        );
+        let end = Cursor::at(
+            edit.range.end.line as usize,
+            column(edit.range.end.line, edit.range.end.character),
+        );
+        let before = |a: Cursor, b: Cursor| (a.line, a.column) <= (b.line, b.column);
+        if !before(start, caret) || (start != end && caret == start) {
+            continue;
+        }
+        let inserted_lines = edit.new_text.matches('\n').count();
+        let last = edit.new_text.rsplit('\n').next().unwrap_or("");
+        let text_end = Cursor::at(
+            start.line + inserted_lines,
+            if inserted_lines == 0 { start.column } else { 0 } + last.graphemes(true).count(),
+        );
+        caret = if !before(end, caret) {
+            text_end
+        } else if caret.line == end.line {
+            Cursor::at(text_end.line, text_end.column + (caret.column - end.column))
+        } else {
+            Cursor::at(caret.line + text_end.line - end.line, caret.column)
+        };
+    }
+    caret
 }
 
 /// Built-in completion trigger characters, used only when the language server
@@ -671,6 +729,97 @@ mod text_edit_tests {
         assert_eq!(buffer.to_string(), "<?php\nuse App\\Order;\n\nOrder");
         // Completion was on line 2; the import added one line above it -> line 3.
         assert_eq!((cursor.line, cursor.column), (3, 5));
+    }
+
+    /// A server's `\r\n` or lone `\r` goes into the buffer as the `\n` it
+    /// keeps, and the caret counts the lines it made.
+    #[test]
+    fn the_line_breaks_of_an_edit_become_the_buffers() {
+        let mut buffer = TextBuffer::from_text("a\nb");
+        let cursor = apply_text_edits(&mut buffer, &[edit(1, 0, 1, 0, "x\r\ny\rz")]).unwrap();
+        assert_eq!(buffer.to_string(), "a\nx\ny\nzb");
+        assert_eq!((cursor.line, cursor.column), (3, 1));
+    }
+}
+
+#[cfg(test)]
+mod workspace_edit_tests {
+    use lsp_types::{Position, Range, TextEdit};
+    use termide_buffer::Cursor;
+
+    use crate::Editor;
+
+    fn edit(sl: u32, sc: u32, el: u32, ec: u32, text: &str) -> TextEdit {
+        TextEdit {
+            range: Range::new(Position::new(sl, sc), Position::new(el, ec)),
+            new_text: text.to_string(),
+        }
+    }
+
+    fn caret_after(
+        text: &str,
+        caret: (usize, usize),
+        edits: &[TextEdit],
+    ) -> (String, usize, usize) {
+        let mut e = Editor::from_text(text, "t".into());
+        e.cursor = Cursor::at(caret.0, caret.1);
+        e.apply_workspace_edits(edits);
+        (e.buffer.to_string(), e.cursor.line, e.cursor.column)
+    }
+
+    /// Text changed before the caret on its line moves it along with the
+    /// text it was at, not only lines added above.
+    #[test]
+    fn the_caret_follows_its_text_on_its_own_line() {
+        // `let x=1;` with the caret before `1`: a formatter spacing `=`.
+        let (text, line, column) = caret_after("let x=1;", (0, 6), &[edit(0, 5, 0, 6, " = ")]);
+        assert_eq!(text, "let x = 1;");
+        assert_eq!((line, column), (0, 8));
+
+        // Removed before it: back by as much.
+        let (_, line, column) = caret_after("    foo();", (0, 7), &[edit(0, 0, 0, 4, "")]);
+        assert_eq!((line, column), (0, 3));
+
+        // After it: left alone.
+        let (_, line, column) = caret_after("ab cd", (0, 1), &[edit(0, 3, 0, 5, "xyz")]);
+        assert_eq!((line, column), (0, 1));
+    }
+
+    /// A line break inserted before the caret on its line takes it to the
+    /// new line; lines joined above take it up, its column kept.
+    #[test]
+    fn the_caret_follows_its_text_across_lines() {
+        let (text, line, column) = caret_after("f(a, b)", (0, 5), &[edit(0, 4, 0, 5, "\n  ")]);
+        assert_eq!(text, "f(a,\n  b)");
+        assert_eq!((line, column), (1, 2));
+
+        let (text, line, column) = caret_after(
+            "a\n\n\nxy",
+            (3, 1),
+            &[edit(0, 1, 2, 0, ""), edit(3, 0, 3, 0, "> ")],
+        );
+        assert_eq!(text, "a\n> xy");
+        assert_eq!((line, column), (1, 3));
+    }
+
+    /// Inside a replaced range the caret goes to the end of the new text.
+    #[test]
+    fn a_caret_inside_a_replaced_range_lands_at_its_end() {
+        let (_, line, column) = caret_after("foo(bar)", (0, 5), &[edit(0, 4, 0, 7, "baz, q")]);
+        assert_eq!((line, column), (0, 10));
+    }
+
+    /// A CRLF file keeps one `\r\n` per line after a server's edit that
+    /// spells its line breaks so: they were saved as `\r\r\n`.
+    #[test]
+    fn a_crlf_file_saved_after_an_edit_keeps_single_line_breaks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "one\r\ntwo\r\n").unwrap();
+        let mut e = Editor::open_file_with_config(path.clone(), Default::default()).unwrap();
+        e.apply_workspace_edits(&[edit(1, 0, 1, 0, "new\r\n")]);
+        e.save().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"one\r\nnew\r\ntwo\r\n");
     }
 }
 

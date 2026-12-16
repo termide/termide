@@ -1,0 +1,1 @@
+- **An edit from the language server keeps a CRLF file's line breaks.** A completion, a code action or a plugin's edit whose text broke lines with `\r\n` or a lone `\r` went into the buffer as it came, and a file with Windows line breaks was then saved with `\r\r\n` on those lines. Their line breaks are now taken as the editor's own, as a paste already was.
