@@ -160,6 +160,10 @@ struct Shared {
     context_limit: AtomicU64,
     /// The panel's live permission mode.
     mode: ModeHandle,
+    /// Held while the agent is told the mode: Codex takes it in two
+    /// requests, and two switches told at once could leave it with one
+    /// request of each — full access in plan mode.
+    applying_mode: Mutex<()>,
     /// Plan mode's texts, which Claude Code is told as notes.
     plan: PlanPrompt,
     /// What Claude Code was last told of plan mode, a [`ToldPlan`]. Its
@@ -464,6 +468,7 @@ impl AcpRuntime {
             told_tools: Mutex::new(None),
             served_tools: Mutex::new(BTreeSet::new()),
             mode: setup.mode,
+            applying_mode: Mutex::new(()),
             plan: setup.plan,
             resume: setup.resume,
             fork: Mutex::new(setup.fork),
@@ -891,10 +896,11 @@ impl Backend for AcpRuntime {
 
     fn set_mode(&self, mode: Mode) {
         // The hooks read the shared handle; Codex and Gemini CLI are told, off
-        // the UI thread.
+        // the UI thread, the mode the handle holds once their turn comes.
+        self.shared.mode.set(mode);
         if matches!(self.shared.flavor, AcpFlavor::Codex | AcpFlavor::GeminiCli) {
             let shared = Arc::clone(&self.shared);
-            std::thread::spawn(move || shared.apply_mode(mode));
+            std::thread::spawn(move || shared.apply_mode());
         }
     }
 

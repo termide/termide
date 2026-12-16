@@ -93,7 +93,7 @@ impl Shared {
         let ready = matches!(conn, Conn::Ready { .. });
         *self.conn.lock().unwrap_or_else(PoisonError::into_inner) = conn;
         if ready && matches!(self.flavor, AcpFlavor::Codex | AcpFlavor::GeminiCli) {
-            self.apply_mode(self.mode.get());
+            self.apply_mode();
         }
         self.kick();
     }
@@ -392,11 +392,19 @@ impl Shared {
         params
     }
 
-    /// Put the agent in the modes that match the panel's `mode`: Codex's
+    /// Put the agent in the modes that match the panel's mode: Codex's
     /// approval preset, and its plan collaboration mode for `plan`; Gemini
     /// CLI's approval mode. `ask` and `configured` have it ask, so termide's
     /// rules and the user decide.
-    pub(crate) fn apply_mode(&self, mode: Mode) {
+    ///
+    /// One call at a time, each reading the mode once it holds the lock:
+    /// switches made in quick succession end with the agent in the last.
+    pub(crate) fn apply_mode(&self) {
+        let _applying = self
+            .applying_mode
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mode = self.mode.get();
         let session_id = match &*self.conn.lock().unwrap_or_else(PoisonError::into_inner) {
             Conn::Ready { session_id } => session_id.clone(),
             _ => return,

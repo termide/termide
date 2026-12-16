@@ -284,6 +284,55 @@ fn codex_is_put_in_the_modes_that_match_the_panels() {
 }
 
 #[test]
+fn codex_ends_in_the_last_of_quick_switches() {
+    let dir = tempfile::tempdir().unwrap();
+    let Running { runtime, seen, .. } = recording_agent(dir.path(), AcpFlavor::Codex)
+        .mode(Mode::Configured)
+        .start();
+    seen_where(&seen, |m| m["params"]["configId"] == "collaboration_mode");
+    // Each switch is told on a thread of its own; told unordered, a quick
+    // All then Plan could leave Codex in full access with plan's
+    // collaboration mode.
+    for _ in 0..10 {
+        runtime.set_mode(Mode::All);
+        runtime.set_mode(Mode::Plan);
+    }
+    // Once the agent stops being told anything, the last it was told of
+    // each is plan's.
+    let options = || -> Vec<Value> {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .filter(|m| m["method"] == "session/set_config_option")
+            .cloned()
+            .collect()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut told = options();
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let now = options();
+        if now.len() == told.len() {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "never settled");
+        told = now;
+    }
+    let last = |config: &str| {
+        told.iter()
+            .rev()
+            .find(|m| m["params"]["configId"] == config)
+            .map(|m| m["params"]["value"].clone())
+    };
+    assert_eq!(last("mode"), Some(Value::from("read-only")), "{told:?}");
+    assert_eq!(
+        last("collaboration_mode"),
+        Some(Value::from("plan")),
+        "{told:?}"
+    );
+}
+
+#[test]
 fn the_calls_name_the_panels_session_log_so_recall_leaves_its_context_out() {
     let dir = tempfile::tempdir().unwrap();
     let host = HostTools {
