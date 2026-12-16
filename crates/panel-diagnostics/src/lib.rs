@@ -90,6 +90,9 @@ fn grapheme_column(text: &str, utf16: u32) -> u32 {
     u32::try_from(columns::char_to_grapheme(text, char_idx)).unwrap_or(utf16)
 }
 
+/// The filter line above the list.
+const HEADER_ROWS: usize = 1;
+
 /// Severity filter options.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SeverityFilter {
@@ -295,17 +298,23 @@ impl DiagnosticsPanel {
         self.ensure_visible();
     }
 
+    /// Rows the list shows: the panel's inner height less the filter header.
+    /// Rendering, scrolling and clicks all count with it.
+    fn list_height(&self) -> usize {
+        self.last_height.saturating_sub(HEADER_ROWS)
+    }
+
     /// Mouse wheel: scroll the list by `rows` and pull the selection along.
     fn wheel(&mut self, rows: isize) {
-        let height = self.last_height.saturating_sub(3); // Header + border
+        let height = self.list_height();
         let count = self.filtered_count();
         self.cursor.wheel(rows, count, height);
     }
 
     /// Ensure selected item is visible.
     fn ensure_visible(&mut self) {
-        let content_height = self.last_height.saturating_sub(3); // Header + border
-        self.cursor.ensure_visible(content_height);
+        let height = self.list_height();
+        self.cursor.ensure_visible(height);
     }
 
     /// Ensure counts cache is valid.
@@ -436,8 +445,8 @@ impl Panel for DiagnosticsPanel {
         }
 
         // Content area
-        let content_top = area.top() + 1;
-        let content_height = (area.height.saturating_sub(2)) as usize;
+        let content_top = area.top() + HEADER_ROWS as u16;
+        let content_height = self.list_height();
 
         if filtered_len == 0 {
             // Show "No diagnostics" message
@@ -594,13 +603,13 @@ impl Panel for DiagnosticsPanel {
 
         match key.code {
             KeyCode::PageUp => {
-                let page_size = self.last_height.saturating_sub(3);
+                let page_size = self.list_height();
                 for _ in 0..page_size {
                     self.select_prev();
                 }
             }
             KeyCode::PageDown => {
-                let page_size = self.last_height.saturating_sub(3);
+                let page_size = self.list_height();
                 for _ in 0..page_size {
                     self.select_next();
                 }
@@ -628,15 +637,18 @@ impl Panel for DiagnosticsPanel {
     }
 
     fn handle_mouse(&mut self, mouse: MouseEvent, area: Rect) -> Vec<PanelEvent> {
-        let content_top = area.top() + 1;
+        // `area` is the whole panel, its top border included, where `render`
+        // got the inner rect: the list starts below the border and the header.
+        let list_top = area.top() + 1 + HEADER_ROWS as u16;
+        let list_rows = self.list_height();
 
         match mouse.kind {
             MouseEventKind::ScrollUp => self.wheel(-3),
             MouseEventKind::ScrollDown => self.wheel(3),
             MouseEventKind::Down(MouseButton::Left)
-                if mouse.row >= content_top && mouse.row < area.bottom() =>
+                if mouse.row >= list_top && usize::from(mouse.row - list_top) < list_rows =>
             {
-                let click_offset = (mouse.row - content_top) as usize;
+                let click_offset = (mouse.row - list_top) as usize;
                 let count = self.filtered_count();
                 let new_idx = self.cursor.offset + click_offset;
                 if new_idx < count {
@@ -787,5 +799,160 @@ mod tests {
 
         panel.update_diagnostics(PathBuf::from("/p/a.rs"), &[at(15)], |_| None);
         assert!(highlighted(&mut panel)[0].contains(" a.rs:3:16 "));
+    }
+
+    fn key(code: KeyCode, modifiers: KeyModifiers) -> KeyChord {
+        KeyChord::identity(crossterm::event::KeyEvent::new(code, modifiers))
+    }
+
+    /// A panel with `n` errors in one file, on lines 0 to n - 1.
+    fn panel_with_errors(n: u32) -> DiagnosticsPanel {
+        let mut panel = DiagnosticsPanel::new(&Theme::default());
+        let items: Vec<_> = (0..n)
+            .map(|line| diagnostic(line, DiagnosticSeverity::ERROR, &format!("error {line}")))
+            .collect();
+        panel.update_diagnostics(PathBuf::from("/p/a.rs"), &items, |_| None);
+        panel
+    }
+
+    fn click(row: u16) -> MouseEvent {
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 5,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }
+    }
+
+    /// A diagnostic keeps its first message line and its code; one with no
+    /// severity counts as an error, as the protocol says.
+    #[test]
+    fn an_entry_keeps_the_first_line_code_and_default_severity() {
+        let diag = Diagnostic {
+            range: Range::new(Position::new(4, 2), Position::new(4, 3)),
+            severity: None,
+            code: Some(lsp_types::NumberOrString::Number(308)),
+            source: Some("rustc".into()),
+            message: "mismatched types\nexpected `u32`".into(),
+            ..Default::default()
+        };
+        let entry = DiagnosticEntry::from_diagnostic(PathBuf::from("/p/a.rs"), &diag, None);
+        assert_eq!(entry.message, "mismatched types");
+        assert_eq!(entry.code.as_deref(), Some("308"));
+        assert_eq!(entry.source.as_deref(), Some("rustc"));
+        assert_eq!(entry.severity, DiagnosticSeverity::ERROR);
+        assert_eq!((entry.line, entry.column, entry.display_column), (4, 2, 2));
+        assert_eq!(entry.severity_icon(), '●');
+    }
+
+    /// Ctrl+F cycles All → Errors → Errors and warnings → All.
+    #[test]
+    fn the_filter_cycles_through_its_three_levels() {
+        let filter = SeverityFilter::All;
+        assert!(filter.matches(DiagnosticSeverity::HINT));
+        let filter = filter.next();
+        assert!(filter == SeverityFilter::Errors);
+        assert!(filter.matches(DiagnosticSeverity::ERROR));
+        assert!(!filter.matches(DiagnosticSeverity::WARNING));
+        let filter = filter.next();
+        assert!(filter == SeverityFilter::ErrorsAndWarnings);
+        assert!(filter.matches(DiagnosticSeverity::WARNING));
+        assert!(!filter.matches(DiagnosticSeverity::INFORMATION));
+        assert!(filter.next() == SeverityFilter::All);
+    }
+
+    /// Files list in path order and each file's diagnostics by position; an
+    /// empty update drops the file, and the counts follow.
+    #[test]
+    fn the_list_is_ordered_by_file_then_position() {
+        let mut panel = DiagnosticsPanel::new(&Theme::default());
+        panel.update_diagnostics(
+            PathBuf::from("/p/b.rs"),
+            &[
+                diagnostic(9, DiagnosticSeverity::WARNING, "b9"),
+                diagnostic(1, DiagnosticSeverity::ERROR, "b1"),
+            ],
+            |_| None,
+        );
+        panel.update_diagnostics(
+            PathBuf::from("/p/a.rs"),
+            &[diagnostic(5, DiagnosticSeverity::HINT, "a5")],
+            |_| None,
+        );
+        let messages = |panel: &DiagnosticsPanel| {
+            panel
+                .all_diagnostics
+                .iter()
+                .map(|e| e.message.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(messages(&panel), ["a5", "b1", "b9"]);
+        panel.ensure_counts_cache();
+        assert_eq!(
+            (
+                panel.error_count(),
+                panel.warning_count(),
+                panel.total_count()
+            ),
+            (1, 1, 3)
+        );
+
+        panel.update_diagnostics(PathBuf::from("/p/b.rs"), &[], |_| None);
+        assert_eq!(messages(&panel), ["a5"]);
+        panel.ensure_counts_cache();
+        assert_eq!((panel.error_count(), panel.warning_count()), (0, 0));
+    }
+
+    /// The keys move the selection down to the last row the list shows
+    /// before it scrolls, and End and Home reach the ends.
+    #[test]
+    fn the_keys_use_every_row_the_list_shows() {
+        let mut panel = panel_with_errors(30);
+        // 10 inner rows: the header and 9 of the list.
+        highlighted(&mut panel);
+        for _ in 0..8 {
+            panel.handle_key(key(KeyCode::Down, KeyModifiers::NONE));
+        }
+        assert_eq!((panel.cursor.selected, panel.cursor.offset), (8, 0));
+        let rows = highlighted(&mut panel);
+        assert!(rows[0].contains("error 8"), "{rows:?}");
+
+        panel.handle_key(key(KeyCode::Down, KeyModifiers::NONE));
+        assert_eq!((panel.cursor.selected, panel.cursor.offset), (9, 1));
+
+        panel.handle_key(key(KeyCode::PageDown, KeyModifiers::NONE));
+        assert_eq!(panel.cursor.selected, 18);
+
+        panel.handle_key(key(KeyCode::End, KeyModifiers::NONE));
+        assert_eq!(panel.cursor.selected, 29);
+        assert!(highlighted(&mut panel)[0].contains("error 29"));
+
+        panel.handle_key(key(KeyCode::Home, KeyModifiers::NONE));
+        assert_eq!((panel.cursor.selected, panel.cursor.offset), (0, 0));
+    }
+
+    /// A click gets the whole panel's rect, its border included: it selects
+    /// the row under the pointer, and the border and header select nothing.
+    #[test]
+    fn a_click_selects_the_row_under_the_pointer() {
+        let mut panel = panel_with_errors(30);
+        // The panel at rows 0..12 draws its list in rows 1..11, as `highlighted`
+        // renders at rows 0..10: one row lower on screen.
+        let full = Rect::new(0, 0, 62, 12);
+        highlighted(&mut panel);
+
+        // Screen row 0 is the border, 1 the header, 2 the first diagnostic.
+        panel.handle_mouse(click(4), full);
+        assert_eq!(panel.selected_entry().unwrap().message, "error 2");
+        let rows = highlighted(&mut panel);
+        assert!(rows[0].contains("error 2"), "{rows:?}");
+
+        for row in [0, 1, 11] {
+            panel.handle_mouse(click(row), full);
+            assert_eq!(panel.cursor.selected, 2, "row {row}");
+        }
+        // The list's last row.
+        panel.handle_mouse(click(10), full);
+        assert_eq!(panel.selected_entry().unwrap().message, "error 8");
     }
 }

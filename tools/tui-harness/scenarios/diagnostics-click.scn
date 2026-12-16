@@ -1,0 +1,28 @@
+# A click in the diagnostics panel selects the row under the pointer, which
+# Enter then opens: the panel gets the whole panel's rect, border included,
+# for a click. `lsp` needs rust-analyzer on PATH.
+project empty
+lsp
+start
+run "mkdir src && printf '[package]\nname = \"diag\"\nversion = \"0.1.0\"\nedition = \"2021\"\n' > Cargo.toml && printf 'use nope_one;\nuse nope_two;\nuse nope_three;\n\nfn main() {}\n' > src/main.rs"
+wait "Cargo.toml"
+run "true"
+key Down Enter
+wait "main.rs"
+key End F4
+wait "Start the language server?" 30
+key y
+wait "nope_three"
+wait "(indexing)" 30
+wait-gone "(indexing)" 120
+
+# Each unresolved import is a diagnostic on its own line.
+key Alt+I
+wait "main.rs:3:" 120
+click "main.rs:2:"
+key Enter
+# The status line shows the editor's cursor, on line 2, not 3 below it.
+wait "main.rs:2:4"
+expect-not "main.rs:3:4"
+snapshot opened
+quit --force

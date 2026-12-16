@@ -1,0 +1,1 @@
+- **A click in the diagnostics panel selects the row under it.** A click selected the diagnostic one row below the pointer, a click on the filter line selected the first visible one, and a click on the bottom border one that was not shown. The list now also uses the panel's last row, which stayed empty, and the keys scroll it only once the selection leaves that row.
