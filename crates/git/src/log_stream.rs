@@ -135,7 +135,12 @@ impl LogStream {
             "--format=%h\t%an\t%ar\t%d\t%s"
         };
         let mut args = vec!["log", format];
-        if !unicode_graph {
+        if unicode_graph {
+            // The layout needs every child before its parents, which the
+            // default date order breaks under clock skew; `--graph` implies
+            // this order for the ASCII graph.
+            args.push("--topo-order");
+        } else {
             args.push("--graph");
         }
         if let Some(branch) = branch {
@@ -599,6 +604,49 @@ mod tests {
             }
         };
         assert_eq!(total, 6);
+    }
+
+    #[test]
+    fn a_parent_dated_after_its_child_comes_below_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        let commit = |message: &str, date: &str| {
+            let out = termide_test_support::git_command(path)
+                .args(["commit", "-q", "--allow-empty", "-m", message])
+                .env("GIT_COMMITTER_DATE", date)
+                .env("GIT_AUTHOR_DATE", date)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+        };
+        git(path, &["init", "-q", "-b", "main"]);
+        // A clock that ran behind: `base` is dated after its child `late`,
+        // and date order would show it before `late`, after `side`.
+        commit("base", "2020-01-05T00:00:00Z");
+        git(path, &["checkout", "-q", "-b", "side"]);
+        commit("side", "2020-01-02T00:00:00Z");
+        git(path, &["checkout", "-q", "main"]);
+        commit("late", "2020-01-01T00:00:00Z");
+        let out = termide_test_support::git_command(path)
+            .args(["merge", "-q", "--no-ff", "-m", "merge", "side"])
+            .env("GIT_COMMITTER_DATE", "2020-01-06T00:00:00Z")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+
+        let stream = LogStream::start(path, None, true);
+        stream.request(100);
+        let (rows, commits, _) = next_rows(&stream);
+        assert_eq!(commits, 4);
+        let subjects: Vec<&str> = rows
+            .iter()
+            .filter(|row| !row.hash.is_empty())
+            .map(|row| row.message.as_str())
+            .collect();
+        assert_eq!(subjects.last(), Some(&"base"), "{subjects:?}");
+        // One lane runs into `base`: it is not drawn as a second root.
+        let base = rows.iter().find(|row| row.message == "base").unwrap();
+        assert_eq!(base.graph.as_deref(), Some("●"), "{:?}", graphs(&rows));
     }
 
     #[test]

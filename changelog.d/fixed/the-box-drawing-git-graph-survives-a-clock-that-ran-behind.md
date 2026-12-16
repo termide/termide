@@ -1,0 +1,1 @@
+- **The box-drawing git graph survives a clock that ran behind.** With `git_log.unicode_graph` on, a commit dated after one of its children came above it in the log, and the graph drew that child's line running off and the parent as a new root. The log is now read children first, as git's own `--graph` reads it, whatever the dates say.
