@@ -53,6 +53,20 @@ impl App {
                 on_disk.push((path, text_edits));
             }
         }
+        // A file open read-only is not edited in its buffer, nor behind it
+        // on disk: the edit is refused before anything changes.
+        for (path, _) in &in_editor {
+            let read_only = self
+                .layout_manager
+                .iter_all_panels_mut()
+                .filter_map(|panel| panel.as_editor_mut())
+                .find(|editor| editor.file_path() == Some(path.as_path()))
+                .is_some_and(|editor| editor.is_read_only());
+            if read_only {
+                bail!("{} is open read-only", path.display());
+            }
+        }
+
         // Disk first: a failure there is reported before any buffer changes.
         let written = write_staged(&stage_files(on_disk)?)?;
 
