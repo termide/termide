@@ -196,7 +196,7 @@ bg = "Black"
 error = "Red"
 ```
 
-Supported named colors: `Black`, `Red`, `Green`, `Yellow`, `Blue`, `Magenta`, `Cyan`, `White`, `Gray`, `DarkGray`, `LightRed`, `LightGreen`, `LightYellow`, `LightBlue`, `LightMagenta`, `LightCyan`, `Reset`. Names are case-insensitive (`Reset` and `reset` are equivalent); an unrecognised name falls back to `White`.
+Supported named colors: `Black`, `Red`, `Green`, `Yellow`, `Blue`, `Magenta`, `Cyan`, `White`, `Gray`, `DarkGray`, `LightRed`, `LightGreen`, `LightYellow`, `LightBlue`, `LightMagenta`, `LightCyan`, `Reset`. Names are case-insensitive (`Reset` and `reset` are equivalent); an unrecognised name falls back to `White`, with a warning in the log naming the colour's key.
 
 **2. RGB Values:**
 ```toml
@@ -205,7 +205,11 @@ accented_bg = { rgb = [40, 40, 40] }
 selected_bg = { rgb = [0, 120, 215] }
 ```
 
-RGB values range from 0 to 255 for each channel (red, green, blue).
+RGB values range from 0 to 255 for each channel (red, green, blue). The same colour can be written in hex, `#rrggbb` or the short `#rgb`:
+```toml
+selected_bg = "#0078d7"
+error = "#e33"   # #ee3333
+```
 
 **3. `"Reset"` — Transparent Background:**
 ```toml

@@ -196,7 +196,7 @@ bg = "Black"
 error = "Red"
 ```
 
-Поддерживаемые именованные цвета: `Black`, `Red`, `Green`, `Yellow`, `Blue`, `Magenta`, `Cyan`, `White`, `Gray`, `DarkGray`, `LightRed`, `LightGreen`, `LightYellow`, `LightBlue`, `LightMagenta`, `LightCyan`, `Reset`. Имена нечувствительны к регистру (`Reset` и `reset` эквивалентны); нераспознанное имя откатывается к `White`.
+Поддерживаемые именованные цвета: `Black`, `Red`, `Green`, `Yellow`, `Blue`, `Magenta`, `Cyan`, `White`, `Gray`, `DarkGray`, `LightRed`, `LightGreen`, `LightYellow`, `LightBlue`, `LightMagenta`, `LightCyan`, `Reset`. Имена нечувствительны к регистру (`Reset` и `reset` эквивалентны); нераспознанное имя откатывается к `White`, а в журнал пишется предупреждение с ключом этого цвета.
 
 **2. Значения RGB:**
 ```toml
@@ -205,7 +205,11 @@ accented_bg = { rgb = [40, 40, 40] }
 selected_bg = { rgb = [0, 120, 215] }
 ```
 
-Значения RGB варьируются от 0 до 255 для каждого канала (красный, зелёный, синий).
+Значения RGB варьируются от 0 до 255 для каждого канала (красный, зелёный, синий). Тот же цвет можно записать в шестнадцатеричном виде, `#rrggbb` или кратко `#rgb`:
+```toml
+selected_bg = "#0078d7"
+error = "#e33"   # #ee3333
+```
 
 **3. `"Reset"` — прозрачный фон:**
 ```toml

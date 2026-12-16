@@ -1,0 +1,1 @@
+- **A theme colour written in hex is that colour.** In a theme file, `"#0078d7"` or `"#e33"` was not read as a colour and silently turned white, with nothing to say why. Hex colours, `#rrggbb` and the short `#rgb`, now work alongside the names and `{ rgb = [...] }`, and a name that is no colour still falls back to white but is logged with the key it was under.
