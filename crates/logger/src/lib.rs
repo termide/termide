@@ -106,6 +106,10 @@ struct Logger {
     entries: VecDeque<LogEntry>,
     /// Maximum number of entries in log
     max_entries: usize,
+    /// How many entries were ever added, those dropped off the front of
+    /// `entries` too: a reader keeps its place by it, which the length of a
+    /// full queue, standing still, could not tell.
+    added: usize,
     /// Minimum log level to record
     min_level: LogLevel,
     /// Log file path
@@ -127,6 +131,7 @@ impl Logger {
         let mut logger = Self {
             entries: VecDeque::new(),
             max_entries,
+            added: 0,
             min_level,
             file_path,
             default_path,
@@ -200,6 +205,7 @@ impl Logger {
 
         // Add to queue
         self.entries.push_back(entry);
+        self.added += 1;
 
         // Limit queue size
         while self.entries.len() > self.max_entries {
@@ -215,14 +221,20 @@ impl Logger {
         }
     }
 
-    /// Get the total number of entries
+    /// How many entries were ever added, those no longer kept included.
     fn entry_count(&self) -> usize {
-        self.entries.len()
+        self.added
     }
 
-    /// Get entries starting from a specific index (returns clones of only new entries)
+    /// The kept entries from the `start_idx`-th ever added on: all those
+    /// kept when it was dropped already.
     fn get_entries_from(&self, start_idx: usize) -> Vec<LogEntry> {
-        self.entries.iter().skip(start_idx).cloned().collect()
+        let first_kept = self.added - self.entries.len();
+        self.entries
+            .iter()
+            .skip(start_idx.saturating_sub(first_kept))
+            .cloned()
+            .collect()
     }
 }
 
@@ -359,7 +371,8 @@ pub fn relocate_file(from: &std::path::Path, to: &std::path::Path) {
     }
 }
 
-/// Get the total number of log entries
+/// How many entries were ever logged, those no longer kept included: it
+/// keeps growing once the journal is full, so a reader sees new ones come.
 ///
 /// Returns the count without cloning any entries.
 pub fn entry_count() -> usize {
@@ -370,7 +383,8 @@ pub fn entry_count() -> usize {
     }
 }
 
-/// Get log entries starting from a specific index
+/// The kept log entries from the `start_idx`-th ever logged on, as
+/// [`entry_count`] counts them.
 ///
 /// Returns only entries from `start_idx` onwards, avoiding cloning earlier entries.
 /// Used for incremental synchronization with panels.
@@ -399,6 +413,34 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].level, LogLevel::Error);
         assert!(entries[0].message.contains("cannot write the log file"));
+    }
+
+    #[test]
+    fn a_full_journal_still_tells_the_new_entries() {
+        let dir = tempfile_dir("full");
+        let mut logger = Logger::new(dir.join("t.log"), None, 3, LogLevel::Info);
+        let seen = logger.entry_count();
+        for n in 0..5 {
+            logger.add_entry(LogLevel::Info, format!("m{n}"));
+        }
+        // The count stood at the queue's size once it was full, and a reader
+        // waiting for it to grow saw nothing more.
+        assert_eq!(logger.entry_count(), seen + 5);
+        let kept: Vec<_> = logger
+            .get_entries_from(seen)
+            .into_iter()
+            .map(|e| e.message)
+            .collect();
+        assert_eq!(kept, ["m2", "m3", "m4"]);
+        let read = logger.entry_count();
+        logger.add_entry(LogLevel::Info, "m5".into());
+        let new: Vec<_> = logger
+            .get_entries_from(read)
+            .into_iter()
+            .map(|e| e.message)
+            .collect();
+        assert_eq!(new, ["m5"]);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
