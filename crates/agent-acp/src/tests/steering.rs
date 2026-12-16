@@ -153,18 +153,73 @@ fn a_message_taken_past_a_dropped_call_is_logged_before_its_answer() {
 }
 
 /// An agent that dies with a steered message unanswered leaves no message
-/// counted as handed over: it goes back to the queue, which the dead
-/// agent's turn end then settles with the rest.
+/// counted as handed over: it goes back to the queue, which the panel
+/// takes back from the stopped agent.
 #[test]
-fn a_message_steered_into_an_agent_that_dies_does_not_stay_counted() {
+fn a_message_steered_into_an_agent_that_dies_is_given_back() {
     let dir = tempfile::tempdir().unwrap();
-    let Running { runtime, .. } = steering_agent(dir.path(), "hangup");
-    let mut events = steer_into_first(&runtime);
-    std::thread::sleep(Duration::from_millis(50));
-    events.extend(runtime.drain());
+    let Running { runtime, seen, .. } = steering_agent(dir.path(), "hangup");
+    let events = steer_into_first(&runtime);
     assert!(runtime.shared.steering_out.lock().unwrap().is_empty());
     assert_eq!(runtime.shared.in_flight(), 0);
-    assert_eq!(runtime.queue_lens(), (0, 0), "{events:?}");
+    assert!(runtime.has_stopped());
+    assert_eq!(runtime.queue_lens(), (1, 0), "{events:?}");
+    let taken: Vec<String> = runtime
+        .take_queued()
+        .iter()
+        .map(UserMessage::plain_text)
+        .collect();
+    assert_eq!(taken, ["more"]);
+    assert_eq!(runtime.queue_lens(), (0, 0));
+    assert_eq!(
+        seen_where(&seen, |m| m["method"] == "session/prompt").len(),
+        1
+    );
+}
+
+/// Messages queued for an agent that takes no steering stay queued when
+/// it dies mid-turn: none goes as a turn that cannot go, and the panel
+/// takes them all back, in the order they were sent.
+#[test]
+fn messages_queued_for_an_agent_that_dies_are_given_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    let Running { runtime, seen, .. } = FakeAgent::new(dir.path())
+        .on("session/prompt", move |peer, _| {
+            peer.out.chunk("s1", "working");
+            let _ = gate.recv();
+            Reply::Hangup
+        })
+        .start();
+    runtime.prompt(UserMessage::text("first")).unwrap();
+    let mut events = events_until(
+        &runtime,
+        |e| matches!(e, AgentEvent::MessageUpdate(StreamEvent::TextDelta(t)) if t == "working"),
+    );
+    runtime.steer(UserMessage::text("more"));
+    runtime.steer(UserMessage::text("again"));
+    go.send(()).unwrap();
+    events.extend(events_until(&runtime, |e| {
+        matches!(e, AgentEvent::AgentEnd)
+    }));
+    let users: Vec<String> = logged(&events)
+        .into_iter()
+        .filter(|m| m.starts_with("user:"))
+        .collect();
+    assert_eq!(users, ["user:first"], "{events:?}");
+    assert!(runtime.has_stopped());
+    assert_eq!(runtime.queue_lens(), (2, 0));
+    let taken: Vec<String> = runtime
+        .take_queued()
+        .iter()
+        .map(UserMessage::plain_text)
+        .collect();
+    assert_eq!(taken, ["more", "again"]);
+    assert_eq!(runtime.queue_lens(), (0, 0));
+    assert_eq!(
+        seen_where(&seen, |m| m["method"] == "session/prompt").len(),
+        1
+    );
 }
 
 #[test]

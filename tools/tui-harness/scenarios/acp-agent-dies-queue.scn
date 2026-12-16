@@ -1,0 +1,38 @@
+# An external agent that dies with messages queued for it: the Codex
+# stand-in is killed while it writes its answer and two messages wait. They
+# go back into the prompt box, with a notice, and stay there over the
+# agent's restart; nothing is sent again.
+size 200x50
+mock-acp codex
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+type "flag critical low-stock items in the reorder report"
+key Enter
+wait "Agent wants to run shell" 20
+type "1"
+wait "Done:" 20
+type "totals"
+key Enter
+type "csv"
+key Enter
+wait "Queued  csv"
+snapshot queued
+# The bracket keeps pkill's own shell, whose command line holds the
+# pattern, from matching it.
+run "pkill -f \"$TERMIDE_REPO/tools/screenshots/mock-acp/[c]odex-acp.py\""
+wait "before taking your queued messages" 20
+wait-gone "Queued  "
+snapshot returned
+# The agent restarted and tried the request again; the prompt box kept
+# the messages, and the new agent was not sent them.
+wait "trying the request again" 20
+sleep 2
+expect-re "^│› totals\s"
+expect-re "^│  csv\s"
+mock-acp-count "prompt: totals" 0
+mock-acp-count "prompt: csv" 0
+snapshot restarted
+quit --force

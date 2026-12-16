@@ -1,1 +1,0 @@
-- **A message steered into an external agent that dies no longer stays counted as waiting.** When an ACP agent exited after being handed a message typed during its turn and before answering, the state strip went on showing that message as queued for good, and the queue never emptied. The message now goes back to the queue and is settled with it when the agent's end is reported.

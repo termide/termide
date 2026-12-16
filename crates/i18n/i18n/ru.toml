@@ -749,6 +749,7 @@ agent_parked_title = "Делегированная задача припарко
 agent_parked_give_up = "Отменить задачу"
 agent_parked_keep_waiting = "Продолжать ждать"
 agent_notice_agent_restarting = "агент остановился; перезапускаю, чтобы повторить"
+agent_notice_queue_returned = "агент остановился, не приняв сообщения из очереди; они возвращены в поле ввода, их можно отправить снова"
 agent_notice_retrying = "повторяю запрос…"
 agent_notice_unanswered_retry = "ответа не было — карточка закрыта по сроку"
 agent_notice_retry_cancelled = "ожидание повтора отменено"

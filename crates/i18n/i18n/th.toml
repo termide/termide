@@ -708,6 +708,7 @@ agent_parked_title = "งานที่มอบหมายจอดรอท�
 agent_parked_give_up = "ยกเลิกงาน"
 agent_parked_keep_waiting = "รอต่อไป"
 agent_notice_agent_restarting = "เอเจนต์หยุดทำงาน กำลังเริ่มใหม่เพื่อลองอีกครั้ง"
+agent_notice_queue_returned = "เอเจนต์หยุดก่อนรับข้อความที่รอคิว ข้อความเหล่านั้นถูกนำกลับไปไว้ในช่องพิมพ์เพื่อส่งอีกครั้ง"
 agent_notice_retrying = "กำลังลองคำขออีกครั้ง…"
 agent_notice_unanswered_retry = "ไม่มีคำตอบทันเวลา: ปิดการ์ดแล้ว"
 agent_notice_retry_cancelled = "ยกเลิกการรอลองใหม่แล้ว"

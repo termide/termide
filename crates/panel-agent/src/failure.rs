@@ -468,8 +468,7 @@ impl AgentPanel {
             self.loop_task.take(),
             self.retry_attempts,
         );
-        let session = self.session.take();
-        self.switch_session(session);
+        self.restart_on_session();
         self.goal_task = goal;
         self.loop_task = task;
         self.retry_attempts = attempts;

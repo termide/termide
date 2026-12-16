@@ -199,19 +199,24 @@ impl Shared {
                 .splice(0..0, back);
             self.report_queue();
         }
-        // The agent is gone: a pending prompt learns it, later ones are refused.
-        self.pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        // The agent is gone: later prompts are refused, and a pending one
+        // learns it. In that order, so the turn's end finds the connection
+        // failed and leaves the queue for the panel to take back, rather
+        // than sending it as a turn that cannot go.
         // A handshake under way says why itself: its request fails on the
         // closed connection, with the agent's last stderr line, once the
         // stream has ended. A generic reason set here meanwhile would be read
         // first by whoever waits for the start.
-        let mut conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
-        if matches!(*conn, Conn::Ready { .. }) {
-            *conn = Conn::Failed("the agent exited".into());
+        {
+            let mut conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+            if matches!(*conn, Conn::Ready { .. }) {
+                *conn = Conn::Failed("the agent exited".into());
+            }
         }
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
     }
 }
 
