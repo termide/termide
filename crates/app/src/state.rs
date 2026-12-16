@@ -23,9 +23,9 @@ use termide_app_core::{ModalManager, StateManager};
 
 // Re-export pure types from state crate
 pub use termide_state::{
-    ActiveOperation, BatchOperation, BatchOperationType, ConflictMode, DirSizeResult, LayoutInfo,
-    LayoutMode, OperationProgress, OperationType, PendingAction, ProjectsOrigin, RenamePattern,
-    SourceLocation, SpeedTracker, SubmenuState, TerminalState, TrackedOperation, UiState,
+    ActiveOperation, BatchOperation, BatchOperationType, ConflictMode, DirSizeResult,
+    OperationProgress, OperationType, PendingAction, ProjectsOrigin, RenamePattern, SourceLocation,
+    SpeedTracker, SubmenuState, TerminalState, TrackedOperation, UiState,
 };
 
 // Re-export ActiveModal from modal crate
@@ -229,10 +229,6 @@ pub struct AppState {
     pub scrollbar_drag: Option<ScrollBarDrag>,
     /// Terminal state
     pub terminal: TerminalState,
-    /// Current layout mode
-    pub layout_mode: LayoutMode,
-    /// Current layout information
-    pub layout_info: LayoutInfo,
     /// Active modal window
     pub active_modal: Option<ActiveModal>,
     /// Reports that finished while another modal was open, oldest first. A
@@ -442,11 +438,6 @@ impl AppState {
         global_baseline: Config,
         theme: &'static Theme,
     ) -> Self {
-        let layout_info = LayoutInfo {
-            mode: LayoutMode::Single,
-            main_panels_count: 1,
-        };
-
         // Create LSP manager if enabled
         let project_root = std::env::current_dir().unwrap_or_default();
         let lsp_trust_root = std::sync::Arc::new(std::sync::Mutex::new(project_root.clone()));
@@ -463,8 +454,6 @@ impl AppState {
             ui: UiState::default(),
             scrollbar_drag: None,
             terminal: TerminalState::default(),
-            layout_mode: LayoutMode::Single,
-            layout_info,
             active_modal: None,
             queued_info_modals: Vec::new(),
             queued_questions: std::collections::VecDeque::new(),
@@ -888,8 +877,6 @@ impl AppState {
     pub fn update_terminal_size(&mut self, width: u16, height: u16) {
         self.terminal.width = width;
         self.terminal.height = height;
-        self.layout_info = LayoutInfo::calculate(width);
-        self.layout_mode = self.layout_info.mode;
     }
 
     /// Close modal window

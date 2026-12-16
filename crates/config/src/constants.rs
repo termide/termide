@@ -46,14 +46,6 @@ pub const KILOBYTE: u64 = 1024;
 pub const MEGABYTE: u64 = KILOBYTE * 1024;
 pub const GIGABYTE: u64 = MEGABYTE * 1024;
 
-// ===== UI and layout constants =====
-
-/// Minimum terminal width for multi-panel mode.
-pub const MIN_WIDTH_MULTI_PANEL: u16 = 100;
-
-/// Minimum main panel width in multi-panel mode.
-pub const MIN_MAIN_PANEL_WIDTH: u16 = 80;
-
 // ===== Modal constants =====
 
 /// Maximum modal width as percentage of screen width (default).
