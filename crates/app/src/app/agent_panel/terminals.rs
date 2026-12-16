@@ -189,6 +189,18 @@ impl AgentTerminals {
             return Ok((entry.shell.clone(), false));
         }
         let limit = self.limit.load(Ordering::Relaxed);
+        // Shells that exited hold no place under the limit: at it, they go,
+        // as one under the name asked for does above. Below it they stay,
+        // their last output still there to read.
+        if entries.len() >= limit {
+            let (dead, alive) = std::mem::take(entries)
+                .into_iter()
+                .partition::<Vec<_>, _>(|entry| !entry.shell.is_alive());
+            *entries = alive;
+            for entry in dead {
+                end_off_thread(entry.shell, entry.terminal);
+            }
+        }
         if entries.len() >= limit {
             let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
             return Err(format!(
@@ -627,6 +639,38 @@ mod tests {
         assert_eq!(registry.list("b").len(), 1);
         registry.release_all();
         assert!(registry.list("b").is_empty());
+    }
+
+    /// A session whose shell exited does not count against the limit: a
+    /// new one opens in its place.
+    #[test]
+    fn a_shell_that_exited_frees_its_place_under_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = AgentTerminals::new(None);
+        registry.set_limit(1);
+        let Ok(_) = run(&registry, "a", "x", dir.path(), "true") else {
+            return; // No bash or no PTY here.
+        };
+        let _ = run(&registry, "a", "x", dir.path(), "exit");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while registry.lock()["a"]
+            .iter()
+            .any(|entry| entry.shell.is_alive())
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the shell never exited"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let (_, opened) = run(&registry, "a", "y", dir.path(), "true").unwrap();
+        assert!(opened.opened);
+        let names: Vec<String> = registry.lock()["a"]
+            .iter()
+            .map(|entry| entry.name.clone())
+            .collect();
+        assert_eq!(names, ["y"]);
+        registry.release_all();
     }
 
     /// Closing the panel that shows an agent's terminal hands it back: the
