@@ -76,7 +76,7 @@ rules may make the agent ask or refuse but never let a call through: every
 **Layout and icons** (General section, `[general]` in `config.toml`):
 - **Icon mode** (`icon_mode`) — icons in panel titles: `auto` (default) shows emoji when the terminal draws them, `emoji` always, `unicode` none
 - **Auto stack threshold** (`auto_stack_threshold`, default `80`) — a new panel goes under the active one instead of into a new column when a column would be narrower than this many characters
-- **Min panel width** (`min_panel_width`, default `20`) — resizing a panel stops at this width
+- **Min panel width** (`min_panel_width`, default `20`) — resizing a panel stops at this width; no panel gets narrower than 20 columns, so a smaller value works as `20`
 
 **Navigation:**
 
