@@ -8,8 +8,10 @@ unicode-width = { path = "crates/unicode-width-fix" }
 [workspace.package]
 version = "0.52.1"
 edition = "2021"
-# The oldest toolchain the code builds with: the one rust-toolchain.toml pins.
-rust-version = "1.91"
+# The oldest toolchain the code builds with, for packagers' own rustc; CI's
+# MSRV job checks it. sqlx 0.9 sets the floor. rust-toolchain.toml pins the
+# newer one development uses.
+rust-version = "1.94"
 authors = ["Nick Nizovtsev"]
 license = "MIT"
 repository = "https://github.com/termide/termide"

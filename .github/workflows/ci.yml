@@ -7,9 +7,11 @@ name: CI
 # release time.
 #
 # The gates run on Linux and macOS, the two platforms with day-to-day
-# developers. Cross-platform *binary* builds (Windows, musl, aarch64
-# cross) stay in release.yml; they only matter at release time and would
-# burn minutes here on every iteration.
+# developers. Windows gets clippy alone, which compiles its code paths and
+# catches what only its cfgs see; the MSRV job builds with the oldest
+# toolchain packagers use. Cross-platform *binary* builds (Windows, musl,
+# aarch64 cross) stay in release.yml; they only matter at release time and
+# would burn minutes here on every iteration.
 
 on:
   pull_request:
@@ -47,8 +49,8 @@ jobs:
         # Linux and macOS take genuinely different code paths — process
         # and mount-table introspection, clipboard, keyboard enhancement
         # flags — and release.yml only builds macOS at tag time, which is
-        # far too late to learn a PR broke it. Windows stays release-only:
-        # it has no daily developer on it.
+        # far too late to learn a PR broke it. Windows runs no tests here,
+        # having no daily developer on it, only clippy (the `windows` job).
         os: [ubuntu-latest, macos-latest]
     steps:
       - name: Checkout
@@ -100,6 +102,55 @@ jobs:
         # aborts on it, so Linux is where it shows.
         if: matrix.os == 'ubuntu-latest'
         run: cargo test --release -p termide-highlight
+
+  windows:
+    name: clippy (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: ./.github/actions/rust-toolchain
+
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@v2
+
+      # Windows-only code (process trees, the console, paths) builds only
+      # here before a release, and code only Unix uses turns dead here; a
+      # manual run once found a dozen of both. Clippy compiles every target,
+      # tests included, without the minutes a test run would add.
+      - name: Run clippy (strict mode)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  msrv:
+    name: MSRV build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Packagers build with the workspace's `rust-version`, older than
+      # rust-toolchain.toml's pin: a std API or a dependency newer than it
+      # fails here rather than in a distribution's build.
+      - name: Read rust-version
+        id: msrv
+        run: echo "version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust ${{ steps.msrv.outputs.version }}
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@v2
+
+      # RUSTUP_TOOLCHAIN overrides rust-toolchain.toml's pin. What packagers
+      # build is the binary and its libraries, so tests stay out.
+      - name: cargo check
+        env:
+          RUSTUP_TOOLCHAIN: ${{ steps.msrv.outputs.version }}
+        run: cargo check --workspace --locked
 
   unused-deps:
     name: Manifest hygiene

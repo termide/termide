@@ -1,0 +1,1 @@
+- **Building from source needs Rust 1.94.** The manifest said 1.91, but since sqlx 0.9 (0.52.0) cargo refused anything older than 1.94; it now says so, and CI builds with that version on every change so it stays true.
