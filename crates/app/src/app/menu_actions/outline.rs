@@ -62,15 +62,18 @@ impl App {
 
     /// Lightweight check for live editing — only compare edit_version, debounced 1s.
     pub(in crate::app) fn check_outline_live_edit(&mut self) {
-        let (needs_repopulate, stale) = self
+        // No outline panel: nothing to show the symbols in, so the buffer
+        // is not copied for them. One opened later is filled as it opens.
+        let Some((needs_repopulate, stale)) = self
             .layout_manager
             .panel_groups
             .iter_mut()
             .flat_map(|g| g.panels_mut())
             .find_map(|p| p.downcast_mut::<termide_panel_outline::OutlinePanel>())
-            .map_or((false, false), |outline| {
-                (outline.needs_repopulate(), outline.is_stale())
-            });
+            .map(|outline| (outline.needs_repopulate(), outline.is_stale()))
+        else {
+            return;
+        };
         if needs_repopulate {
             self.populate_outline_from_any_editor();
             return;
