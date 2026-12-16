@@ -164,6 +164,19 @@ impl Translation for RuntimeTranslation {
         )
     }
 
+    fn git_commit_title(&self, count: usize, repo: &str, branch: &str) -> String {
+        let plural = self.pluralize(count, "file");
+        self.format(
+            "git_commit_title",
+            &[
+                ("count", &count.to_string()),
+                ("repo", repo),
+                ("branch", branch),
+                ("plural", plural),
+            ],
+        )
+    }
+
     // Navigation help descriptions (static keys)
     // Git Diff help descriptions (static keys)
     // Git Log help descriptions (static keys)
@@ -635,6 +648,38 @@ mod tests {
         let en = RuntimeTranslation::new("en").unwrap();
         assert_eq!(en.editor_replaced_fmt(1), "Replaced 1 occurrence");
         assert_eq!(en.editor_replaced_fmt(4), "Replaced 4 occurrences");
+    }
+
+    /// A commit of one file says "1 file", not "1 files".
+    #[test]
+    fn commit_title_agrees_with_its_count() {
+        let cases = [
+            (
+                "en",
+                "Commit 1 file to app (main)",
+                "Commit 2 files to app (main)",
+            ),
+            (
+                "ru",
+                "Коммит 1 файл в app (main)",
+                "Коммит 2 файла в app (main)",
+            ),
+            (
+                "de",
+                "1 Datei an app (main) committen",
+                "2 Dateien an app (main) committen",
+            ),
+        ];
+        for (lang, one, two) in cases {
+            let t = RuntimeTranslation::new(lang).unwrap();
+            assert_eq!(t.git_commit_title(1, "app", "main"), one, "{lang}");
+            assert_eq!(t.git_commit_title(2, "app", "main"), two, "{lang}");
+        }
+        let ru = RuntimeTranslation::new("ru").unwrap();
+        assert_eq!(
+            ru.git_commit_title(5, "app", "main"),
+            "Коммит 5 файлов в app (main)"
+        );
     }
 
     #[test]
