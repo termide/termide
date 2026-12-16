@@ -1,0 +1,1 @@
+- **Logging keeps the log file open.** Every line of the log opened the file, wrote to it and closed it again while every other thread that logged waited, which a busy language server or agent run made felt. The file now stays open; a log file deleted or moved away is still made again within a second, and a full one is still set aside as `<name>.1`.

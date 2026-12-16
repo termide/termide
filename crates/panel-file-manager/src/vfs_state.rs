@@ -13,6 +13,9 @@ use termide_vfs::{
     VfsPath, VfsProtocol, VfsResult,
 };
 
+/// `[vfs] connection_timeout_secs` until the panel is given the config.
+const DEFAULT_CONNECT_TIMEOUT_SECS: u64 = 60;
+
 /// Result type for pending VFS operations.
 pub enum PendingVfsOperation {
     /// Directory listing operation.
@@ -179,6 +182,8 @@ pub struct VfsState {
     password_request: Option<(VfsPath, bool)>,
     /// This panel's id among the views sharing `manager`.
     view: u64,
+    /// `[vfs] connection_timeout_secs`, handed to every remote connection.
+    connect_timeout_secs: u64,
 }
 
 impl Default for VfsState {
@@ -213,6 +218,7 @@ impl VfsState {
             completed_create: None,
             password_request: None,
             view,
+            connect_timeout_secs: DEFAULT_CONNECT_TIMEOUT_SECS,
         };
         state.note_view_connection();
         state
@@ -340,7 +346,7 @@ impl VfsState {
         self.connection_status = Some(connecting_status(&path));
         self.connection_started = Some(Instant::now());
         self.previous_path = Some(self.current_path.clone());
-        let operation = self.manager.connect_sftp(&path, ConnectOptions::default());
+        let operation = self.manager.connect_sftp(&path, self.remote_options());
         self.current_path = path;
         self.pending_operation = Some(PendingVfsOperation::Connect(operation));
         Some(Ok(()))
@@ -514,6 +520,17 @@ impl VfsState {
         self.completed_create.take()
     }
 
+    /// Give remote connections up after `secs` seconds, as `[vfs]
+    /// connection_timeout_secs` says (at least one).
+    pub fn set_connect_timeout_secs(&mut self, secs: u64) {
+        self.connect_timeout_secs = secs.max(1);
+    }
+
+    /// Options for a remote connection without a password yet.
+    fn remote_options(&self) -> ConnectOptions {
+        ConnectOptions::default().with_timeout(self.connect_timeout_secs)
+    }
+
     /// Start a connection to a remote path.
     fn start_connect(&mut self, path: VfsPath) -> VfsResult<()> {
         // Callers connect remote paths only; a local one is a bug, reported
@@ -523,13 +540,13 @@ impl VfsState {
         let operation = match path.protocol {
             VfsProtocol::Sftp => {
                 // SFTP is enabled by default in termide-vfs
-                self.manager.connect_sftp(&path, ConnectOptions::default())
+                self.manager.connect_sftp(&path, self.remote_options())
             }
             VfsProtocol::Ftp | VfsProtocol::Ftps => {
-                self.manager.connect_ftp(&path, ConnectOptions::default())
+                self.manager.connect_ftp(&path, self.remote_options())
             }
-            VfsProtocol::Smb => self.manager.connect_smb(&path, ConnectOptions::default()),
-            VfsProtocol::Nfs => self.manager.connect_nfs(&path, ConnectOptions::default()),
+            VfsProtocol::Smb => self.manager.connect_smb(&path, self.remote_options()),
+            VfsProtocol::Nfs => self.manager.connect_nfs(&path, self.remote_options()),
             VfsProtocol::Archive => self
                 .manager
                 .connect_archive(&path, ConnectOptions::default()),
@@ -808,7 +825,8 @@ impl VfsState {
                 ConnectOptions::with_ssh_key(key.clone(), Some(password.expose().to_string()))
             }
             None => ConnectOptions::with_password(password.expose()),
-        };
+        }
+        .with_timeout(self.connect_timeout_secs);
         let operation = match path.protocol {
             VfsProtocol::Sftp => self.manager.connect_sftp(&path, options),
             VfsProtocol::Ftp | VfsProtocol::Ftps => self.manager.connect_ftp(&path, options),
@@ -979,6 +997,39 @@ mod tests {
         assert!(!state.is_remote());
         assert!(!state.has_pending_operation());
         assert!(!state.awaiting_password());
+    }
+
+    /// The configured connection timeout reaches the backend: a server that
+    /// takes the connection and never greets fails after it, not after the
+    /// backend's own default of 30 seconds.
+    #[test]
+    fn a_connection_gives_up_after_the_configured_timeout() {
+        // Accepted by the kernel, never answered.
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = silent.local_addr().unwrap().port();
+        let mut state = VfsState::with_path(VfsPath::local("/tmp"), None);
+        state.set_connect_timeout_secs(1);
+        state.set_path(VfsPath::remote(VfsProtocol::Ftp, "127.0.0.1", "/").with_port(port));
+        state.start_list_dir();
+        assert!(state.is_connecting());
+
+        let start = Instant::now();
+        let result = loop {
+            if let Some(result) = state.tick() {
+                break result;
+            }
+            if !state.has_pending_operation() {
+                break Ok(Vec::new());
+            }
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(15),
+                "still connecting after {:?}",
+                start.elapsed()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert!(result.is_err(), "{result:?}");
+        drop(silent);
     }
 
     /// A remote create must not block the UI thread: `start_create` parks the

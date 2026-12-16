@@ -76,7 +76,7 @@ rules may make the agent ask or refuse but never let a call through: every
 **Layout and icons** (General section, `[general]` in `config.toml`):
 - **Icon mode** (`icon_mode`) — icons in panel titles: `auto` (default) shows emoji when the terminal draws them, `emoji` always, `unicode` none
 - **Auto stack threshold** (`auto_stack_threshold`, default `80`) — a new panel goes under the active one instead of into a new column when a column would be narrower than this many characters
-- **Min panel width** (`min_panel_width`, default `20`) — resizing a panel stops at this width
+- **Min panel width** (`min_panel_width`, default `20`) — resizing a panel stops at this width; no panel gets narrower than 20 columns, so a smaller value works as `20`
 
 **Navigation:**
 
@@ -169,7 +169,7 @@ Clicking the same indicator again closes the window it opened (toggle); the same
 
 Color coding (CPU / RAM): green < 50%, yellow 50–75%, red > 75%. Battery uses the same scale inverted (green when charging or above 50%, red below 25%). The battery reading is cached for 5 seconds so the per-frame render path never touches `/sys`.
 
-The indicators, and a details window while it is open, are sampled every `resource_monitor_interval` milliseconds under `[general]` (default `2000`; **General → Resource monitor interval (ms)** in the settings).
+The indicators, and a details window while it is open, are sampled every `resource_monitor_interval` milliseconds under `[general]` (default `2000`, at least `100`; **General → Resource monitor interval (ms)** in the settings). The clock turns over on the minute whatever the interval.
 
 **Network activity modal** shows:
 - **Application** — process name

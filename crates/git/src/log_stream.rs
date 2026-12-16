@@ -129,13 +129,20 @@ impl LogStream {
     #[must_use]
     pub fn start(repo: &Path, branch: Option<&str>, unicode_graph: bool) -> Self {
         let format = if unicode_graph {
-            // Trailing %p adds the space-separated parent hashes for the layout engine.
-            "--format=%h\t%an\t%ar\t%d\t%s\t%p"
+            // Trailing %p adds the space-separated parent hashes for the
+            // layout engine. Fields are parted by FIELD, which a subject's tab
+            // cannot fake.
+            "--format=%h%x1f%an%x1f%ar%x1f%d%x1f%s%x1f%p"
         } else {
             "--format=%h\t%an\t%ar\t%d\t%s"
         };
         let mut args = vec!["log", format];
-        if !unicode_graph {
+        if unicode_graph {
+            // The layout needs every child before its parents, which the
+            // default date order breaks under clock skew; `--graph` implies
+            // this order for the ASCII graph.
+            args.push("--topo-order");
+        } else {
             args.push("--graph");
         }
         if let Some(branch) = branch {
@@ -374,14 +381,19 @@ impl Parser {
 
     /// Lay out one `%h %an %ar %d %s %p` line; how many commits it added.
     fn push_unicode(&mut self, line: &str, rows: &mut Vec<CommitInfo>) -> usize {
-        let parts: Vec<&str> = line.splitn(6, '\t').collect();
-        if parts.len() != 6 {
+        // The parents (hex and spaces) come off the end, so whatever the
+        // subject holds stays in it.
+        let Some((fields, parents)) = line.rsplit_once(FIELD) else {
+            return 0;
+        };
+        let parts: Vec<&str> = fields.splitn(5, FIELD).collect();
+        if parts.len() != 5 {
             return 0;
         }
         let commit = commit_info(&parts, None);
         let graph_commit = GraphCommit {
             hash: parts[0].to_string(),
-            parents: parts[5].split_whitespace().map(str::to_string).collect(),
+            parents: parents.split_whitespace().map(str::to_string).collect(),
         };
         let mut laid = Vec::new();
         self.layout.push(&graph_commit, 0, &mut laid);
@@ -599,6 +611,73 @@ mod tests {
             }
         };
         assert_eq!(total, 6);
+    }
+
+    #[test]
+    fn a_tab_in_a_subject_keeps_the_commit_and_its_graph() {
+        let dir = tempfile::tempdir().unwrap();
+        git(dir.path(), &["init", "-q", "-b", "main"]);
+        for message in ["first", "fix:\tthe parser"] {
+            git(
+                dir.path(),
+                &["commit", "-q", "--allow-empty", "-m", message],
+            );
+        }
+        for unicode in [true, false] {
+            let stream = LogStream::start(dir.path(), None, unicode);
+            stream.request(100);
+            let (rows, commits, _) = next_rows(&stream);
+            assert_eq!(commits, 2, "unicode: {unicode}");
+            assert_eq!(rows.len(), 2, "unicode: {unicode}");
+            assert_eq!(rows[0].message, "fix:\tthe parser", "unicode: {unicode}");
+            if unicode {
+                // Its parent is known: one lane, not a root beside another.
+                assert_eq!(graphs(&rows), ["● fix:\tthe parser", "● first"]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_parent_dated_after_its_child_comes_below_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        let commit = |message: &str, date: &str| {
+            let out = termide_test_support::git_command(path)
+                .args(["commit", "-q", "--allow-empty", "-m", message])
+                .env("GIT_COMMITTER_DATE", date)
+                .env("GIT_AUTHOR_DATE", date)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+        };
+        git(path, &["init", "-q", "-b", "main"]);
+        // A clock that ran behind: `base` is dated after its child `late`,
+        // and date order would show it before `late`, after `side`.
+        commit("base", "2020-01-05T00:00:00Z");
+        git(path, &["checkout", "-q", "-b", "side"]);
+        commit("side", "2020-01-02T00:00:00Z");
+        git(path, &["checkout", "-q", "main"]);
+        commit("late", "2020-01-01T00:00:00Z");
+        let out = termide_test_support::git_command(path)
+            .args(["merge", "-q", "--no-ff", "-m", "merge", "side"])
+            .env("GIT_COMMITTER_DATE", "2020-01-06T00:00:00Z")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+
+        let stream = LogStream::start(path, None, true);
+        stream.request(100);
+        let (rows, commits, _) = next_rows(&stream);
+        assert_eq!(commits, 4);
+        let subjects: Vec<&str> = rows
+            .iter()
+            .filter(|row| !row.hash.is_empty())
+            .map(|row| row.message.as_str())
+            .collect();
+        assert_eq!(subjects.last(), Some(&"base"), "{subjects:?}");
+        // One lane runs into `base`: it is not drawn as a second root.
+        let base = rows.iter().find(|row| row.message == "base").unwrap();
+        assert_eq!(base.graph.as_deref(), Some("●"), "{:?}", graphs(&rows));
     }
 
     #[test]

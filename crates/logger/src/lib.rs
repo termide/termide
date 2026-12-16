@@ -9,10 +9,11 @@
 use chrono::Local;
 use log::{Level, LevelFilter, Log, Metadata, Record};
 use std::collections::VecDeque;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::Write as IoWrite;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 // Re-export log macros for convenient use
 pub use log::{debug, error, info, trace, warn};
@@ -116,6 +117,15 @@ struct Logger {
     file_path: PathBuf,
     /// Where the log goes when no file is set in the config.
     default_path: PathBuf,
+    /// The log file, kept open between lines; `None` when it could not be
+    /// opened.
+    file: Option<File>,
+    /// How long the log file is, as far as this logger knows: counted as it
+    /// writes, read again at each look at the path.
+    file_len: u64,
+    /// When the path was last looked at (see [`FILE_CHECK`]); `None` makes
+    /// the next line look.
+    checked_at: Option<Instant>,
 }
 
 impl Logger {
@@ -135,6 +145,9 @@ impl Logger {
             min_level,
             file_path,
             default_path,
+            file: None,
+            file_len: 0,
+            checked_at: None,
         };
         logger.start_file(true, "=== Termide Log Start ===");
         logger
@@ -145,32 +158,91 @@ impl Logger {
     /// memory; a file that cannot be written is said there.
     fn start_file(&mut self, truncate: bool, header: &str) {
         let opened = self
-            .file_path
-            .parent()
-            .map_or(Ok(()), fs::create_dir_all)
-            .and_then(|()| {
-                let file = log_options()
-                    .write(true)
-                    .truncate(truncate)
-                    .append(!truncate)
-                    .open(&self.file_path)?;
-                // Termide's own log, started afresh, is the user's alone
-                // whatever mode an older one had; one the user names keeps
-                // its own.
-                #[cfg(unix)]
-                if truncate {
-                    use std::os::unix::fs::PermissionsExt as _;
-                    file.set_permissions(fs::Permissions::from_mode(0o600))?;
-                }
-                Ok(file)
-            })
-            .and_then(|mut file| writeln!(file, "{header}"));
+            .open_file(truncate)
+            .and_then(|()| self.write_raw(header));
         if let Err(error) = opened {
             let message = format!(
                 "cannot write the log file {}: {error}",
                 self.file_path.display()
             );
             self.add_entry(LogLevel::Error, message);
+        }
+    }
+
+    /// Open the log file at `file_path` and keep it, emptied first when
+    /// `truncate`, else appended to.
+    fn open_file(&mut self, truncate: bool) -> std::io::Result<()> {
+        self.file = None;
+        self.checked_at = Some(Instant::now());
+        self.file_path.parent().map_or(Ok(()), fs::create_dir_all)?;
+        // Always appending, so lines another writer adds are not written
+        // over; emptied by hand, as `append` refuses `truncate`.
+        let file = log_options().append(true).open(&self.file_path)?;
+        if truncate {
+            file.set_len(0)?;
+        }
+        // Termide's own log, started afresh, is the user's alone whatever
+        // mode an older one had; one the user names keeps its own.
+        #[cfg(unix)]
+        if truncate {
+            use std::os::unix::fs::PermissionsExt as _;
+            file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        }
+        self.file_len = file.metadata().map_or(0, |m| m.len());
+        self.file = Some(file);
+        Ok(())
+    }
+
+    /// Open the log file at `file_path` again, appending, in place of the
+    /// one held; whether it opened. Its folder is not made: while the
+    /// project holding it moves, the new one may not be there yet, and the
+    /// file held still follows the folder it is in.
+    fn reopen(&mut self) -> bool {
+        self.checked_at = Some(Instant::now());
+        match log_options().append(true).open(&self.file_path) {
+            Ok(file) => {
+                self.file_len = file.metadata().map_or(0, |m| m.len());
+                self.file = Some(file);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Write `line` to the open log file.
+    fn write_raw(&mut self, line: &str) -> std::io::Result<()> {
+        let file = self
+            .file
+            .as_mut()
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+        writeln!(file, "{line}")?;
+        self.file_len += line.len() as u64 + 1;
+        Ok(())
+    }
+
+    /// Write `line` to the log file, making it again when it was deleted or
+    /// moved away and setting it aside once it is full.
+    fn write_line(&mut self, line: &str) {
+        let due = self.checked_at.is_none_or(|at| at.elapsed() >= FILE_CHECK);
+        if due {
+            self.checked_at = Some(Instant::now());
+            match fs::metadata(&self.file_path) {
+                Ok(meta) if self.file.is_some() => self.file_len = meta.len(),
+                // Gone, or never opened: made again.
+                _ => {
+                    self.reopen();
+                }
+            }
+        }
+        let was_open = self.file.is_some();
+        if self.write_raw(line).is_err() && was_open && self.reopen() {
+            let _ = self.write_raw(line);
+        }
+        if self.file_len > MAX_LOG_BYTES {
+            // Closed first: Windows renames no open file.
+            self.file = None;
+            rotate(&self.file_path);
+            self.reopen();
         }
     }
 
@@ -212,13 +284,7 @@ impl Logger {
             self.entries.pop_front();
         }
 
-        // Write to file (create if deleted)
-        if let Ok(mut file) = log_options().append(true).open(&self.file_path) {
-            let _ = writeln!(file, "[{}] {}: {}", timestamp, level.to_str(), message);
-            if file.metadata().is_ok_and(|m| m.len() > MAX_LOG_BYTES) {
-                rotate(&self.file_path);
-            }
-        }
+        self.write_line(&format!("[{}] {}: {}", timestamp, level.to_str(), message));
     }
 
     /// How many entries were ever added, those no longer kept included.
@@ -242,6 +308,11 @@ impl Logger {
 /// the one set aside before, and a new one begun: a long session's log
 /// does not fill the disk.
 const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
+
+/// How often the log file's path is looked at, rather than on every line:
+/// a file deleted or moved away is made again, and a length grown by
+/// another writer is taken up.
+const FILE_CHECK: Duration = Duration::from_secs(1);
 
 /// How the log file is opened: created when missing, readable by the user
 /// alone, since what it says of the projects and the agents is theirs.
@@ -356,8 +427,9 @@ pub fn set_file_path(file_override: Option<PathBuf>) {
 }
 
 /// Follow the log file when the directory `from` holding it moves to `to`:
-/// it is opened by path for every line, which would otherwise bring the old
-/// directory back.
+/// it is opened again by path when found missing, which would otherwise
+/// bring the old directory back. The file held open goes along with its
+/// directory meanwhile.
 pub fn relocate_file(from: &std::path::Path, to: &std::path::Path) {
     if let Some(logger) = LOGGER.get() {
         if let Ok(mut logger) = logger.lock() {
@@ -523,6 +595,8 @@ mod tests {
             .unwrap()
             .set_len(MAX_LOG_BYTES)
             .unwrap();
+        // A second on: the length grown outside is taken up.
+        logger.checked_at = None;
         logger.add_entry(LogLevel::Info, "over the limit".into());
         logger.add_entry(LogLevel::Info, "afresh".into());
         let aside = fs::metadata(dir.join("l.log.1")).map(|m| m.len());
@@ -530,6 +604,60 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
         assert!(aside.unwrap() > MAX_LOG_BYTES);
         assert!(text.contains("afresh") && !text.contains("over the limit"));
+    }
+
+    #[test]
+    fn the_log_file_is_kept_open_and_its_length_counted() {
+        let dir = tempfile_dir("open");
+        let path = dir.join("l.log");
+        let mut logger = Logger::new(path.clone(), None, 10, LogLevel::Info);
+        logger.add_entry(LogLevel::Info, "one".into());
+        logger.add_entry(LogLevel::Info, "two".into());
+        let len = fs::metadata(&path).unwrap().len();
+        let text = fs::read_to_string(&path).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(logger.file.is_some());
+        assert_eq!(logger.file_len, len);
+        assert!(text.contains("one") && text.contains("two"));
+    }
+
+    #[test]
+    fn a_deleted_log_file_is_made_again() {
+        let dir = tempfile_dir("deleted");
+        let path = dir.join("l.log");
+        let mut logger = Logger::new(path.clone(), None, 10, LogLevel::Info);
+        logger.add_entry(LogLevel::Info, "before".into());
+        fs::remove_file(&path).unwrap();
+        // A second on, the next line looks at the path.
+        logger.checked_at = None;
+        logger.add_entry(LogLevel::Info, "after".into());
+        let text = fs::read_to_string(&path);
+        fs::remove_dir_all(&dir).unwrap();
+        let text = text.expect("the log file is made again");
+        assert!(text.contains("after") && !text.contains("before"));
+    }
+
+    #[test]
+    fn a_relocated_log_follows_its_directory() {
+        let dir = tempfile_dir("relocate");
+        let old = dir.join("old");
+        let new = dir.join("new");
+        let mut logger = Logger::new(old.join("l.log"), None, 10, LogLevel::Info);
+        logger.add_entry(LogLevel::Info, "before".into());
+        // What `relocate_file` does to the global logger, before the
+        // directory moves; a look at the path then makes nothing.
+        logger.file_path = new.join("l.log");
+        logger.checked_at = None;
+        logger.add_entry(LogLevel::Info, "between".into());
+        assert!(!new.exists(), "the new directory is left to the move");
+        fs::rename(&old, &new).unwrap();
+        logger.checked_at = None;
+        logger.add_entry(LogLevel::Info, "after".into());
+        let text = fs::read_to_string(new.join("l.log")).unwrap();
+        let old_back = old.exists();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(text.contains("before") && text.contains("between") && text.contains("after"));
+        assert!(!old_back);
     }
 
     /// A fresh directory for one test.

@@ -1,0 +1,19 @@
+# A paste while a menu is open goes nowhere: the menu holds the keys, so
+# the terminal beneath does not get it either. With the menu closed, the
+# terminal does.
+start
+wait "README.md"
+key Alt+T
+wait "demo$"
+key F9
+wait "Add bookmark"
+paste "echo pasted-under-menu"
+sleep 0.3
+key Esc
+wait-gone "Add bookmark"
+sleep 0.3
+expect-not "pasted-under-menu"
+paste "echo pasted-$((6 * 7))"
+key Enter
+wait "pasted-42"
+quit

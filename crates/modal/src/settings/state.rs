@@ -918,8 +918,10 @@ impl SettingsModal {
             SettingsTab::General => match index {
                 4 => self.config.general.auto_stack_threshold = u16_of(val),
                 5 => self.config.general.min_panel_width = u16_of(val),
-                // Sampling on every pass of the loop costs CPU for nothing.
-                7 => self.config.general.resource_monitor_interval = val.max(100),
+                7 => {
+                    self.config.general.resource_monitor_interval =
+                        val.max(termide_config::defaults::MIN_RESOURCE_MONITOR_INTERVAL)
+                }
                 _ => {}
             },
             SettingsTab::Editor => match index {
@@ -935,8 +937,9 @@ impl SettingsModal {
             },
             SettingsTab::Terminal => {
                 if index == 1 {
-                    self.config.terminal.scrollback_lines =
-                        usize::try_from(val).unwrap_or(usize::MAX);
+                    self.config.terminal.scrollback_lines = usize::try_from(val)
+                        .unwrap_or(usize::MAX)
+                        .min(termide_config::defaults::MAX_SCROLLBACK_LINES);
                 }
             }
             SettingsTab::Lsp => match index {
@@ -1092,6 +1095,11 @@ mod content_row_tests {
         modal.commit_edit();
         assert_eq!(modal.config.terminal.scrollback_lines, 2500);
         assert_eq!(modal.config.terminal.default_shell, None);
+
+        modal.start_edit();
+        modal.edit_input = termide_ui::TextInput::with_text("99999999999".to_string());
+        modal.commit_edit();
+        assert_eq!(modal.config.terminal.scrollback_lines, 1_000_000);
     }
 
     /// An emptied or mistyped number was saved as `0`: the vault's auto-lock
