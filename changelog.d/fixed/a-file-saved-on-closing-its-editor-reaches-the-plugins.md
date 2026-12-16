@@ -1,0 +1,1 @@
+- **A file saved on closing its editor reaches the plugins.** Save on the "unsaved changes" prompt wrote the file, but the editor was gone before the save was announced, so plugins watching `file/saved` never heard of it; and the language server was told of the save only after it had been told the file was closed. Both now hear of it before the editor closes.

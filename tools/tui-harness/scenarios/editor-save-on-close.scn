@@ -1,0 +1,24 @@
+# Save on the close prompt announces the save as Ctrl+S does, though the
+# editor is gone by the next tick: the plugin save-log (from
+# tools/tui-harness/plugins) hears of it, and the language server gets its
+# didSave before the didClose.
+project empty
+setup "P=\"$TERMIDE_CONFIG/plugins/save-log\" && mkdir -p \"$P\" && cp \"$TERMIDE_REPO\"/tools/tui-harness/plugins/save-log/* \"$TERMIDE_REPO/examples/plugins/sdk/termide_plugin.py\" \"$P/\" && chmod +x \"$P/run.py\" && printf 'alpha\n' > notes.txt"
+start
+wait "notes.txt"
+# Until the plugin is ready, it would miss the event.
+key Ctrl+P
+type "show where"
+key Enter
+wait "save-log  running" 15
+key Esc
+key End F4
+wait "alpha"
+key Ctrl+End
+type "beta"
+key Alt+W
+wait "File has unsaved changes"
+key Enter
+file-contains notes.txt "beta"
+file-contains saves.log "notes.txt"
+quit
