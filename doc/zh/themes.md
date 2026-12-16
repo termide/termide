@@ -196,7 +196,7 @@ bg = "Black"
 error = "Red"
 ```
 
-支持的颜色名称：`Black`、`Red`、`Green`、`Yellow`、`Blue`、`Magenta`、`Cyan`、`White`、`Gray`、`DarkGray`、`LightRed`、`LightGreen`、`LightYellow`、`LightBlue`、`LightMagenta`、`LightCyan`、`Reset`。名称不区分大小写（`Reset` 与 `reset` 等价）；无法识别的名称回退为 `White`。
+支持的颜色名称：`Black`、`Red`、`Green`、`Yellow`、`Blue`、`Magenta`、`Cyan`、`White`、`Gray`、`DarkGray`、`LightRed`、`LightGreen`、`LightYellow`、`LightBlue`、`LightMagenta`、`LightCyan`、`Reset`。名称不区分大小写（`Reset` 与 `reset` 等价）；无法识别的名称回退为 `White`，并在日志中记录一条警告，指明该颜色的键。
 
 **2. RGB 值：**
 ```toml
@@ -205,7 +205,11 @@ accented_bg = { rgb = [40, 40, 40] }
 selected_bg = { rgb = [0, 120, 215] }
 ```
 
-RGB 值范围为每个通道（红、绿、蓝）0 到 255。
+RGB 值范围为每个通道（红、绿、蓝）0 到 255。同一颜色也可以用十六进制书写，即 `#rrggbb` 或简写 `#rgb`：
+```toml
+selected_bg = "#0078d7"
+error = "#e33"   # #ee3333
+```
 
 **3. `"Reset"` — 透明背景：**
 ```toml

@@ -773,7 +773,7 @@ Termide 自己的提示词也是文件，位于 `system/` 下，并像默认代�
 ```toml
 [ai.compaction]
 enabled = true              # 接近窗口时自动压缩
-reserve_tokens = 16384      # 当上下文超过窗口减去此值时开始
+reserve_tokens = 16384      # 当上下文超过窗口减去此值时开始（最多为窗口的四分之一）
 keep_recent_tokens = 4096   # 原样保留的最近消息（最多为窗口的四分之一）
 ```
 
@@ -922,7 +922,7 @@ command = "scripts/guard.sh"    # 在面板目录中运行
 timeout_secs = 30
 ```
 
-调用之前，输入为 `{"event","hook","cwd","tool","arguments"}`。程序可以输出 `{"decision": "block", "reason": "…"}` 跳过该调用（原因会交给模型），输出 `{"decision": "allow"}` 不经模式的权限询问直接运行（你的 `deny` 规则仍会拒绝它，`ask` 规则或 `.git` 下的编辑仍会询问，与 Claude Code 相同），或输出 `{"arguments": {…}}` 以其他参数运行；没有决定或为 `"ask"` 时由权限规则决定。以代码 2 退出同样会阻止调用，并以标准错误作为原因。调用之后，输入还带有 `"result": {"text", "is_error"}`，`{"text": "…"}` 会改写模型看到的内容；退出代码 2 会把结果变为错误，并以标准错误作为其文本。钩子按名称顺序在权限规则之前运行；以其他方式失败或超时的钩子会被记录并忽略，因此出故障的钩子永远不会让代理停止。钩子在自己的进程组中运行，超时时被终止；如果钩子退出后它留下的某个进程仍占着其输出，则在半秒后终止。钩子改写的参数会再次经过计划模式和会话中关闭的工具，因此改写无法让调用绕过它们。面板的子代理和 `termide --prompt` 的调用前后同样会运行钩子。
+调用之前，输入为 `{"event","hook","cwd","tool","arguments"}`。程序可以输出 `{"decision": "block", "reason": "…"}` 跳过该调用（原因会交给模型），输出 `{"decision": "allow"}` 不经模式的权限询问直接运行（你的 `deny` 规则仍会拒绝它，`ask` 规则或 `.git` 下的编辑仍会询问，与 Claude Code 相同），或输出 `{"arguments": {…}}` 以其他参数运行；没有决定或为 `"ask"` 时由权限规则决定。以代码 2 退出同样会阻止调用，并以标准错误作为原因。调用之后，输入中的参数是调用实际运行时的参数（即调用之前的钩子改写后的参数），并且还带有 `"result": {"text", "is_error"}`，`{"text": "…"}` 会改写模型看到的内容；退出代码 2 会把结果变为错误，并以标准错误作为其文本。钩子按名称顺序在权限规则之前运行；以其他方式失败或超时的钩子会被记录并忽略，因此出故障的钩子永远不会让代理停止；标准输出上超过 1 MiB 的回答同样如此，标准错误超过 1 MiB 的部分会被丢弃。钩子在自己的进程组中运行，超时时被终止；如果钩子退出后它留下的某个进程仍占着其输出，则在半秒后终止。钩子改写的参数会再次经过计划模式和会话中关闭的工具，因此改写无法让调用绕过它们。面板的子代理和 `termide --prompt` 的调用前后同样会运行钩子。
 
 Claude Code 的字段名与 Termide 自己的字段并存。输入还带有 `hook_event_name`（`PreToolUse` 或 `PostToolUse`）、`tool_name`、`tool_input`、`tool_use_id`，调用之后还有 `tool_response`（`{"text", "is_error"}`）。调用之前，回答可以是 `{"hookSpecificOutput": {"permissionDecision": "deny", "permissionDecisionReason": "…"}}`（`"allow"` 同理；`"ask"` 和 `"defer"` 交由规则决定），并可用 `"updatedInput": {…}` 换成其他参数；旧的顶层 `"approve"` 等同于 `"allow"`。调用之后，`{"decision": "block", "reason": "…"}` 会把结果变为以原因为文本的错误，`{"hookSpecificOutput": {"updatedToolOutput": "…"}}` 会改写结果。工具名称是 Termide 的（`shell`、`edit` 等），而不是 Claude Code 的。
 
