@@ -170,6 +170,28 @@ impl Shared {
                 (None, None) => {}
             }
         }
+        // Messages handed to the turn and not yet logged never got there, or
+        // not for sure: they go back to the front of the queue, in the order
+        // they were sent, rather than counting as handed over for good. Done
+        // before the pending prompt learns of the end, so the turn's end
+        // finds them where it finds the rest of the queue.
+        let mut back =
+            std::mem::take(&mut *self.steered.lock().unwrap_or_else(PoisonError::into_inner));
+        let mut out: Vec<_> = self
+            .steering_out
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .drain()
+            .collect();
+        out.sort_by_key(|(id, _)| *id);
+        back.extend(out.into_iter().map(|(_, message)| message));
+        if !back.is_empty() {
+            self.queue
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .splice(0..0, back);
+            self.report_queue();
+        }
         // The agent is gone: a pending prompt learns it, later ones are refused.
         self.pending
             .lock()
