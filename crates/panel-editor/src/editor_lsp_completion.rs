@@ -203,6 +203,7 @@ impl Editor {
             return;
         };
 
+        let edits = with_buffer_line_breaks(edits);
         let cursor_line = self.cursor.line;
         let line_delta: i64 = edits
             .iter()
@@ -216,7 +217,7 @@ impl Editor {
 
         // One undo step, however many edits and files the server sent.
         self.buffer.begin_undo_group();
-        apply_text_edits(&mut self.buffer, edits);
+        apply_text_edits(&mut self.buffer, &edits);
         self.buffer.end_undo_group();
 
         if line_delta != 0 {
@@ -422,6 +423,7 @@ fn apply_text_edits(
     if edits.is_empty() {
         return None;
     }
+    let edits: &[lsp_types::TextEdit] = &with_buffer_line_breaks(edits);
 
     let primary = edits
         .iter()
@@ -506,6 +508,26 @@ fn apply_text_edits(
         };
         Cursor::at(line, column)
     })
+}
+
+/// `edits` with their line breaks as the buffer keeps them: a server or a
+/// plugin may send `\r\n` or a lone `\r`, which the buffer would keep as
+/// text and a CRLF file would save as `\r\r\n`.
+fn with_buffer_line_breaks(
+    edits: &[lsp_types::TextEdit],
+) -> std::borrow::Cow<'_, [lsp_types::TextEdit]> {
+    if !edits.iter().any(|e| e.new_text.contains('\r')) {
+        return std::borrow::Cow::Borrowed(edits);
+    }
+    std::borrow::Cow::Owned(
+        edits
+            .iter()
+            .map(|e| lsp_types::TextEdit {
+                range: e.range,
+                new_text: e.new_text.replace("\r\n", "\n").replace('\r', "\n"),
+            })
+            .collect(),
+    )
 }
 
 /// Built-in completion trigger characters, used only when the language server
@@ -671,6 +693,42 @@ mod text_edit_tests {
         assert_eq!(buffer.to_string(), "<?php\nuse App\\Order;\n\nOrder");
         // Completion was on line 2; the import added one line above it -> line 3.
         assert_eq!((cursor.line, cursor.column), (3, 5));
+    }
+
+    /// A server's `\r\n` or lone `\r` goes into the buffer as the `\n` it
+    /// keeps, and the caret counts the lines it made.
+    #[test]
+    fn the_line_breaks_of_an_edit_become_the_buffers() {
+        let mut buffer = TextBuffer::from_text("a\nb");
+        let cursor = apply_text_edits(&mut buffer, &[edit(1, 0, 1, 0, "x\r\ny\rz")]).unwrap();
+        assert_eq!(buffer.to_string(), "a\nx\ny\nzb");
+        assert_eq!((cursor.line, cursor.column), (3, 1));
+    }
+}
+
+#[cfg(test)]
+mod workspace_edit_tests {
+    use crate::Editor;
+    use lsp_types::{Position, Range, TextEdit};
+
+    fn edit(sl: u32, sc: u32, el: u32, ec: u32, text: &str) -> TextEdit {
+        TextEdit {
+            range: Range::new(Position::new(sl, sc), Position::new(el, ec)),
+            new_text: text.to_string(),
+        }
+    }
+
+    /// A CRLF file keeps one `\r\n` per line after a server's edit that
+    /// spells its line breaks so: they were saved as `\r\r\n`.
+    #[test]
+    fn a_crlf_file_saved_after_an_edit_keeps_single_line_breaks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, "one\r\ntwo\r\n").unwrap();
+        let mut e = Editor::open_file_with_config(path.clone(), Default::default()).unwrap();
+        e.apply_workspace_edits(&[edit(1, 0, 1, 0, "new\r\n")]);
+        e.save().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"one\r\nnew\r\ntwo\r\n");
     }
 }
 
