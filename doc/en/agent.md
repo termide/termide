@@ -3340,7 +3340,8 @@ also carries `"result": {"text", "is_error"}`, and `{"text": "…"}` rewrites
 what the model sees; exit code 2 turns the result into an error with
 standard error as its text. Hooks run in name order before the permission
 rules; a hook that fails in any other way, or exceeds its timeout, is logged
-and ignored, so a broken hook never stops the agent. A hook runs in a process
+and ignored, so a broken hook never stops the agent; so is an answer on
+standard output longer than 1 MiB, and standard error past 1 MiB is dropped. A hook runs in a process
 group of its own, killed at its timeout, or half a second after the hook exits
 if something it left running still holds its output. Arguments a hook
 rewrites go back through plan mode and the tools switched off in the
