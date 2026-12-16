@@ -1,0 +1,1 @@
+- **A terminal's status bar shows the shell's directory.** With a terminal panel focused, the status bar named the directory termide was started in, whatever the terminal was opened in or `cd`'d to, and the disk indicator showed the free space of that directory's disk. Both now follow the shell, as the panel's title does.

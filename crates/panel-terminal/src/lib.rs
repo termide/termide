@@ -284,6 +284,42 @@ fn build_terminal_hotkey_table(config: &Config) -> HotkeyTable {
     t
 }
 
+/// `user@host` of this machine for the status bar, worked out once: the
+/// status bar asks every frame, and on macOS the host name is a system call.
+fn local_user_host() -> &'static str {
+    static USER_HOST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    USER_HOST.get_or_init(|| {
+        let username = std::env::var("USER")
+            .or_else(|_| std::env::var("USERNAME"))
+            .unwrap_or_else(|_| "user".to_string());
+        let hostname = std::env::var("HOSTNAME")
+            .or_else(|_| std::env::var("HOST"))
+            .or_else(|_| std::env::var("COMPUTERNAME"))
+            .unwrap_or_else(|_| {
+                #[cfg(unix)]
+                {
+                    let mut buf = [0u8; 256];
+                    // SAFETY: gethostname is a POSIX function that writes a null-terminated
+                    // hostname into the provided buffer. We provide a stack-allocated buffer
+                    // of 256 bytes (sufficient for hostnames per POSIX HOST_NAME_MAX).
+                    // On success (return 0), the buffer contains a valid C string.
+                    // We use CStr::from_ptr which requires a null-terminated string - guaranteed
+                    // by gethostname on success. The buffer outlives the CStr usage.
+                    unsafe {
+                        if libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len()) == 0
+                        {
+                            let cstr =
+                                std::ffi::CStr::from_ptr(buf.as_ptr() as *const libc::c_char);
+                            return cstr.to_string_lossy().into_owned();
+                        }
+                    }
+                }
+                "localhost".to_string()
+            });
+        format!("{username}@{hostname}")
+    })
+}
+
 impl Terminal {
     /// Set common environment variables for a terminal command.
     fn set_env(cmd: &mut CommandBuilder, working_dir: &std::path::Path) {
@@ -744,45 +780,13 @@ impl Terminal {
         self.is_alive.lock().map(|alive| *alive).unwrap_or(false)
     }
 
-    /// Get terminal info for status bar
+    /// Get terminal info for status bar: `user@host` and the directory the
+    /// shell is in (not termide's own), both cheap enough for every frame.
     pub fn get_terminal_info(&self) -> TerminalInfo {
-        // Get user@host
-        let username = std::env::var("USER")
-            .or_else(|_| std::env::var("USERNAME"))
-            .unwrap_or_else(|_| "user".to_string());
-        let hostname = std::env::var("HOSTNAME")
-            .or_else(|_| std::env::var("HOST"))
-            .or_else(|_| std::env::var("COMPUTERNAME"))
-            .unwrap_or_else(|_| {
-                #[cfg(unix)]
-                {
-                    // Try to get hostname via gethostname
-                    let mut buf = [0u8; 256];
-                    // SAFETY: gethostname is a POSIX function that writes a null-terminated
-                    // hostname into the provided buffer. We provide a stack-allocated buffer
-                    // of 256 bytes (sufficient for hostnames per POSIX HOST_NAME_MAX).
-                    // On success (return 0), the buffer contains a valid C string.
-                    // We use CStr::from_ptr which requires a null-terminated string - guaranteed
-                    // by gethostname on success. The buffer outlives the CStr usage.
-                    unsafe {
-                        if libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len()) == 0
-                        {
-                            let cstr =
-                                std::ffi::CStr::from_ptr(buf.as_ptr() as *const libc::c_char);
-                            return cstr.to_string_lossy().into_owned();
-                        }
-                    }
-                }
-                "localhost".to_string()
-            });
-        let user_host = format!("{}@{}", username, hostname);
-
-        // Get current directory (using environment variable)
-        let cwd = std::env::current_dir()
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|_| "~".to_string());
-
-        TerminalInfo { user_host, cwd }
+        TerminalInfo {
+            user_host: local_user_host().to_string(),
+            cwd: self.shell_cwd().display().to_string(),
+        }
     }
 
     /// Whether a full-screen program (vim, less, fzf…) has the alternate
@@ -2236,6 +2240,20 @@ mod title_tests {
             title.contains(&expected),
             "title {title:?} does not name the shell directory as {expected:?}"
         );
+    }
+
+    /// The status bar and the disk indicator read the shell's directory, not
+    /// termide's own working directory.
+    #[test]
+    fn status_info_names_the_shell_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dunce::canonicalize(dir.path()).unwrap();
+        let Ok(term) = Terminal::new_with_cwd(24, 80, Some(dir.clone())) else {
+            return; // No PTY available.
+        };
+        let info = term.get_terminal_info();
+        assert_eq!(info.cwd, dir.display().to_string());
+        assert!(info.user_host.contains('@'), "{}", info.user_host);
     }
 
     /// Reopening a project must land the shell where the user left off, so the
