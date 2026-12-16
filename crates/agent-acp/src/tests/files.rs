@@ -28,6 +28,36 @@ fn read_text_file_pages_ranges_and_caps_whole_reads() {
     assert!(error.contains("in parts"), "{error}");
 }
 
+/// A request of the agent's with a string id is answered under that id,
+/// not taken for a notification.
+#[test]
+fn a_request_with_a_string_id_is_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    let Running { runtime, seen, .. } = FakeAgent::new(dir.path())
+        .on("session/prompt", |peer, _| {
+            peer.out.send(json!({ "jsonrpc": "2.0", "id": "req-1",
+                "method": "x/unknown", "params": {} }));
+            if peer
+                .wait_for(|m| m["id"] == "req-1" && m.get("method").is_none())
+                .is_none()
+            {
+                return Reply::Hangup;
+            }
+            Reply::Result(json!({ "stopReason": "end_turn" }))
+        })
+        .start();
+    runtime.prompt(UserMessage::text("go")).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let answer = loop {
+        if let Some(answer) = seen_where(&seen, |m| m["id"] == "req-1").pop() {
+            break answer;
+        }
+        assert!(Instant::now() < deadline, "the request was never answered");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(answer["error"]["code"], -32601);
+}
+
 /// `fs/write_text_file` replaces a file whole, through a symlink to its
 /// target, keeping the target's permissions.
 #[cfg(unix)]

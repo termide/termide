@@ -6,7 +6,7 @@ use super::*;
 impl Shared {
     /// Answer the agent's requests: permissions through the user, files
     /// from the working directory, nothing else.
-    pub(crate) fn serve_request(self: &Arc<Self>, id: u64, method: &str, params: &Value) {
+    pub(crate) fn serve_request(self: &Arc<Self>, id: Value, method: &str, params: &Value) {
         match method {
             // A side request is answered from what the agent knows.
             "session/request_permission" if self.is_side_request(params) => {
@@ -106,7 +106,7 @@ impl Shared {
         }
     }
 
-    pub(crate) fn serve_file(self: &Arc<Self>, id: u64, method: &str, params: &Value) {
+    pub(crate) fn serve_file(self: &Arc<Self>, id: Value, method: &str, params: &Value) {
         let write = method == "fs/write_text_file";
         let checked = match params["path"].as_str() {
             Some(path) => self.file_access(write, path),
@@ -121,7 +121,10 @@ impl Shared {
         if let (Ok(_), Some(path)) = (&reply, params["path"].as_str()) {
             // Surfaces as an edit so an open editor reloads the file.
             let call = ToolCall {
-                id: format!("fs-{id}"),
+                id: match &id {
+                    Value::String(id) => format!("fs-{id}"),
+                    id => format!("fs-{id}"),
+                },
                 name: "write".into(),
                 arguments: json!({ "path": path }),
                 extra_content: None,

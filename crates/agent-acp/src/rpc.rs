@@ -120,8 +120,15 @@ impl Shared {
                     continue;
                 }
             };
-            match (message["id"].as_u64(), message.get("method")) {
-                (Some(id), None) => {
+            // The agent's own requests may carry a string id; only the
+            // answers to ours are known to be numbers.
+            let has_id = message.get("id").is_some_and(|id| !id.is_null());
+            match (
+                has_id.then(|| message["id"].as_u64()),
+                message.get("method"),
+            ) {
+                (Some(None), None) => {}
+                (Some(Some(id)), None) => {
                     let steered = self
                         .steering_out
                         .lock()
@@ -151,9 +158,9 @@ impl Shared {
                         let _ = tx.send(reply);
                     }
                 }
-                (Some(id), Some(method)) => {
+                (Some(_), Some(method)) => {
                     let method = method.as_str().unwrap_or("").to_string();
-                    self.serve_request(id, &method, &message["params"]);
+                    self.serve_request(message["id"].clone(), &method, &message["params"]);
                 }
                 (None, Some(method)) => {
                     if method == "session/update" {
@@ -299,7 +306,7 @@ impl StderrTail {
     }
 }
 
-pub(crate) fn rpc_reply(id: u64, result: Result<Value, String>) -> Value {
+pub(crate) fn rpc_reply(id: Value, result: Result<Value, String>) -> Value {
     match result {
         Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
         Err(message) => {

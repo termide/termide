@@ -1,0 +1,1 @@
+- **An external agent's request with a string id is answered.** JSON-RPC lets an id be a string; an ACP agent that numbered its own requests that way — to read or write a file, or to ask permission — got no answer, as termide took them for notifications, and the agent waited for good. They are now answered under the id they came with.
