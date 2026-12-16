@@ -501,3 +501,39 @@ fn the_decision_on_an_agents_own_call_is_logged_with_its_result() {
     assert!(note.allowed);
     assert_eq!(note.by, termide_agent_core::DecidedBy::Rules);
 }
+
+/// A call closed without an answer — the agent went on without it — takes
+/// what was kept for its answer with it: its decision and, for a call of
+/// termide's own tool, its host record.
+#[test]
+fn a_call_closed_without_an_answer_forgets_what_waited_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let Running { runtime, .. } = recording_agent(dir.path(), AcpFlavor::Codex)
+        .capabilities(json!({}))
+        .mode(Mode::Edit)
+        .start();
+    let shared = &runtime.shared;
+    shared.ask_permission(&json!({
+        "toolCall": { "toolCallId": "e1", "kind": "edit", "title": "Write notes.md",
+                      "rawInput": { "path": "notes.md" } },
+        "options": [
+            { "kind": "allow_once", "optionId": "yes" },
+            { "kind": "reject_once", "optionId": "no" },
+        ],
+    }));
+    shared.on_update(&json!({
+        "sessionUpdate": "tool_call", "toolCallId": "e1", "kind": "edit",
+        "title": "Write notes.md", "status": "in_progress", "rawInput": { "path": "notes.md" },
+    }));
+    shared.on_update(&json!({
+        "sessionUpdate": "tool_call", "toolCallId": "c1", "kind": "execute",
+        "status": "in_progress", "title": "mcp.termide.vault__secret_word",
+        "rawInput": { "server": "termide", "tool": "vault__secret_word", "arguments": { "a": 1 } },
+        "_meta": { "is_mcp_tool_call": true },
+    }));
+    assert!(!shared.decided.lock().unwrap().is_empty());
+    assert!(!shared.host_calls.lock().unwrap().is_empty());
+    shared.close_open_calls("The agent went on without this call.");
+    assert!(shared.decided.lock().unwrap().is_empty());
+    assert!(shared.host_calls.lock().unwrap().is_empty());
+}

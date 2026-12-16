@@ -133,6 +133,21 @@ impl Shared {
         if open.is_empty() {
             return;
         }
+        // Closed without an answer, they are done with: what was kept for
+        // their answer goes too.
+        let mut host_calls = self
+            .host_calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        for call in &open {
+            host_calls.remove(&call.id);
+        }
+        drop(host_calls);
+        let mut decided = self.decided.lock().unwrap_or_else(PoisonError::into_inner);
+        for call in &open {
+            decided.remove(&call.id);
+        }
+        drop(decided);
         self.log_started_calls();
         for call in open {
             let result = ToolResultMessage::error(&call, why);
