@@ -2935,7 +2935,7 @@ default:
 ```toml
 [ai.compaction]
 enabled = true              # compact automatically near the window
-reserve_tokens = 16384      # start when the context passes the window minus this
+reserve_tokens = 16384      # start when the context passes the window minus this (at most a quarter of the window)
 keep_recent_tokens = 4096   # recent messages kept verbatim (at most a quarter of the window)
 ```
 
