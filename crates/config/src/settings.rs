@@ -1524,6 +1524,10 @@ impl Config {
             .general
             .resource_monitor_interval
             .max(defaults::MIN_RESOURCE_MONITOR_INTERVAL);
+        self.terminal.scrollback_lines = self
+            .terminal
+            .scrollback_lines
+            .min(defaults::MAX_SCROLLBACK_LINES);
 
         // Migrate deprecated editor.vim_mode to general.vim_mode
         // If editor.vim_mode is true and general.vim_mode is false (default),
@@ -1563,6 +1567,24 @@ mod terminal_settings_tests {
             loaded("[general]\nresource_monitor_interval = 60000\n"),
             60_000
         );
+    }
+
+    #[test]
+    fn scrollback_lines_past_the_bound_are_lowered_on_load() {
+        let loaded = |text: &str| {
+            let mut config = toml::from_str::<Config>(text).unwrap();
+            config.normalize();
+            config.terminal.scrollback_lines
+        };
+        assert_eq!(
+            loaded("[terminal]\nscrollback_lines = 900000000\n"),
+            1_000_000
+        );
+        assert_eq!(
+            loaded("[terminal]\nscrollback_lines = 1000000\n"),
+            1_000_000
+        );
+        assert_eq!(loaded("[terminal]\nscrollback_lines = 0\n"), 0);
     }
 
     #[test]

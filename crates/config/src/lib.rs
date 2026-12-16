@@ -79,6 +79,10 @@ pub mod defaults {
     /// The shortest `resource_monitor_interval` taken: sampling on every pass
     /// of the event loop costs CPU for nothing.
     pub const MIN_RESOURCE_MONITOR_INTERVAL: u64 = 100;
+    /// The most scrollback lines a terminal keeps: each line is kept to its
+    /// last visible character, but without a bound a typo of a few digits
+    /// lets one terminal grow until memory runs out.
+    pub const MAX_SCROLLBACK_LINES: usize = 1_000_000;
     pub const BELL_ON_OPERATION_COMPLETE: bool = true;
     /// Minimum panel width (columns) to enable tree/wide view in list panels
     pub const TREE_VIEW_MIN_WIDTH: u16 = 35;
