@@ -68,14 +68,16 @@ impl CommandHooks {
 }
 
 impl Hooks for CommandHooks {
-    fn before_tool_call(&mut self, call: &ToolCall, ctx: &ToolContext) -> ToolDecision {
+    /// The input's `cwd` is the directory the hook runs in, the panel's,
+    /// before a call as after it.
+    fn before_tool_call(&mut self, call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
         let mut arguments = call.arguments.clone();
         let mut replaced = false;
         for (name, config) in self.matching(HookEvent::BeforeToolCall, &call.name) {
             let input = json!({
                 "event": "before_tool_call",
                 "hook": name,
-                "cwd": ctx.cwd,
+                "cwd": self.cwd,
                 "tool": call.name,
                 "arguments": arguments,
                 "hook_event_name": "PreToolUse",
@@ -651,6 +653,51 @@ mod tests {
         );
         std::thread::sleep(Duration::from_secs(3));
         assert!(!marker.exists(), "the background job outlived the hook");
+    }
+
+    /// The input's `cwd` is where the hook runs — the panel's directory —
+    /// before a call as after it, whatever directory the call's context
+    /// names.
+    #[test]
+    fn the_input_names_the_directory_the_hook_runs_in() {
+        let dir = tempfile::tempdir().unwrap();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a unix-only test: no `\\\\?\\` paths to avoid"
+        )]
+        let cwd = std::fs::canonicalize(dir.path()).unwrap();
+        // Answers `same` or `differs` under `key`, comparing the input's
+        // `cwd` with the directory the hook runs in.
+        let script = |key: &str| {
+            format!(
+                r#"input=$(cat); case "$input" in *'"cwd":"'"$(pwd -P)"'"'*) w=same;; *) w=differs;; esac; printf '{{{key}"%s"}}' "$w""#
+            )
+        };
+        let mut hooks = BTreeMap::new();
+        hooks.insert(
+            "where".to_string(),
+            hook(
+                HookEvent::BeforeToolCall,
+                &[],
+                &script(r#""decision":"block","reason":"#),
+                5,
+            ),
+        );
+        hooks.insert(
+            "where-after".to_string(),
+            hook(HookEvent::AfterToolCall, &[], &script(r#""text":"#), 5),
+        );
+        let mut chain = CommandHooks::new(hooks, cwd);
+        // The call's context names another directory.
+        assert_eq!(
+            chain.before_tool_call(&bash("ls"), &ctx()),
+            ToolDecision::Block {
+                reason: "hook where: same".into()
+            }
+        );
+        let call = bash("ls");
+        let result = chain.after_tool_call(&call, ToolResultMessage::text(&call, "x"));
+        assert_eq!(result.plain_text(), "same");
     }
 
     /// At the timeout what the hook started goes with it.
