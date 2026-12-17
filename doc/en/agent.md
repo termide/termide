@@ -25,7 +25,7 @@ fold_blocks = "immediately"        # immediately (default) | on-finish | never
 bell_on_attention = true           # default; ring the bell when a panel out of sight waits for you
 on_limit = "ask"                   # default; ask | ask_else_wait | wait | stop — see "When a run fails"
 max_terminal_sessions = 10         # default; terminals one agent session keeps open at most — see "Terminal sessions"
-max_agent_messages = 10            # default; messages agents pass one another without you, 0 for no limit — see "Talking to other panels"
+max_agent_messages = 100           # default; messages agents pass one another without you, 0 for no limit — see "Talking to other panels"
 
 [ai.connections.local]
 provider = "openai_compatible"     # openai_compatible (default), anthropic_compatible, claude_code, codex, gemini_cli
@@ -2695,7 +2695,7 @@ agent opens with `&` in the transcript, the verb saying which way it goes:
 for a message sent, `& Listing agent sessions` for `sessions`. `send_message` acts outside the
 panel, so it asks as such tools do: in `ask` mode you confirm each message,
 seeing whom it goes to and all it says, and no answer outlasts it — what it
-asks for is in its text, which no rule reads; in plan mode none goes; `sessions` only reads. Agents may pass ten messages to
+asks for is in its text, which no rule reads; in plan mode none goes; `sessions` only reads. Agents may pass a hundred messages to
 one another without you — `max_agent_messages` under `[ai]`, also on the
 settings window's AI page, sets how many, `0` for no limit, and open panels
 take a change at once. Before the next, the agent asks you on a card whether

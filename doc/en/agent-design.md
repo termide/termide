@@ -258,7 +258,7 @@ sender is known without a session id. The calls go down a channel the app
 serves on its tick, like the delegations; the app delivers the message as a
 `MessageOrigin` with the sender's panel (the frame's `panel="…"`, for the
 answer) and a hop count: the sender panel's count plus one, refused past
-`ai.max_agent_messages` (ten by default, zero for none, a process-wide atomic
+`ai.max_agent_messages` (a hundred by default, zero for none, a process-wide atomic
 `publish_ai_settings` sets). Before refusing, `clear_to_pass` asks the user
 on the sending agent's thread, through its `UserAsker`; a yes sends
 `Request::Renew`, which zeroes the sender panel's count as a message of the

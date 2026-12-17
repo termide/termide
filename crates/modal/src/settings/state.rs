@@ -1140,7 +1140,7 @@ mod content_row_tests {
             .iter()
             .position(|row| *row == ContentRow::Field(field))
             .expect("the agent messages field is shown");
-        assert_eq!(modal.field_value(field), "10");
+        assert_eq!(modal.field_value(field), "100");
 
         let set = |modal: &mut SettingsModal, text: &str| {
             modal.start_edit();

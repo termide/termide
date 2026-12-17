@@ -744,7 +744,7 @@ impl Default for AiSettings {
             bell_on_attention: true,
             on_limit: termide_agent_core::LimitPolicy::default(),
             max_terminal_sessions: 10,
-            max_agent_messages: 10,
+            max_agent_messages: 100,
         }
     }
 }
@@ -1607,12 +1607,12 @@ mod ai_settings_tests {
     use super::*;
 
     #[test]
-    fn agent_messages_default_to_ten_and_are_read() {
+    fn agent_messages_default_to_a_hundred_and_are_read() {
         let ai = |text: &str| toml::from_str::<Config>(text).unwrap().ai;
-        assert_eq!(ai("").max_agent_messages, 10);
+        assert_eq!(ai("").max_agent_messages, 100);
         assert_eq!(
             ai("[ai]\nbell_on_attention = false\n").max_agent_messages,
-            10
+            100
         );
         assert_eq!(ai("[ai]\nmax_agent_messages = 0\n").max_agent_messages, 0);
         assert_eq!(ai("[ai]\nmax_agent_messages = 40\n").max_agent_messages, 40);
@@ -2235,7 +2235,7 @@ mod serde_default_tests {
         assert_eq!(ai.reasoning, termide_agent_core::ThinkingLevel::High);
         assert!(ai.bell_on_attention);
         assert_eq!(ai.max_terminal_sessions, 10);
-        assert_eq!(ai.max_agent_messages, 10);
+        assert_eq!(ai.max_agent_messages, 100);
         assert_eq!(ai.recall.sessions_timeout_secs, 60);
         assert_eq!(ai.recall.git_timeout_secs, 60);
         assert_eq!(ai.recall.files_timeout_secs, 60);

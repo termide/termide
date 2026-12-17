@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **A subagent stopped at its step limit is carried on, not lost.** The limit is a check-in now, and a higher one: a hundred model calls instead of fifty (`max_turns` in `AGENT.md` still sets it). The delegating agent reads what the subagent last said and its task's id, and `start_session` with `continue` set to that id carries the task on in the subagent's own session, with all it did, the `prompt` saying what remains; it works again after a later stop and after termide restarted.
+- **Agents may pass a hundred messages to one another without you, not ten.** The default of `max_agent_messages` under `[ai]` is now 100, so a session of agents working together asks you less often whether to go on; a value you set stays as it is, and `0` still sets no limit.
 - **Building from source needs Rust 1.94.** The manifest said 1.91, but since sqlx 0.9 (0.52.0) cargo refused anything older than 1.94; it now says so, and CI builds with that version on every change so it stays true.
 
 ### Fixed
