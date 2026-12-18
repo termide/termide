@@ -170,6 +170,8 @@ pub struct App {
     vault: vault::VaultState,
     /// An open project held by the mouse to reorder.
     project_drag: Option<mouse::project_drag::ProjectDrag>,
+    /// A menu title held by the mouse to reorder the menu bar.
+    menu_drag: Option<mouse::menu_drag::MenuDrag>,
     /// Destinations confirmed in the path prompts, per project, this run.
     recent_destinations: recent_destinations::RecentDestinations,
 }
@@ -298,6 +300,7 @@ impl App {
             project_transfers: Vec::new(),
             vacated_root: None,
             project_drag: None,
+            menu_drag: None,
             restore_projects: None,
             pending_agent_work: Default::default(),
             last_focus_sig: None,
@@ -389,6 +392,7 @@ impl App {
             project_transfers: Vec::new(),
             vacated_root: None,
             project_drag: None,
+            menu_drag: None,
             restore_projects: None,
             pending_agent_work: Default::default(),
             last_focus_sig: None,
@@ -782,6 +786,10 @@ impl App {
         }
         if config.general.icon_mode != old.general.icon_mode {
             termide_core::set_icon_mode(config.general.icon_mode);
+            self.state.needs_redraw = true;
+        }
+        if config.menu != old.menu {
+            termide_ui_render::set_menu_bar(&config.menu);
             self.state.needs_redraw = true;
         }
         if config.logging.min_level != old.logging.min_level {

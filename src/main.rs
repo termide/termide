@@ -638,6 +638,7 @@ fn main() -> Result<()> {
 
     // Initialize icon mode based on config + terminal capabilities
     set_icon_mode(config.general.icon_mode);
+    termide_ui_render::set_menu_bar(&config.menu);
 
     // Initialize theme system with themes directory from config
     if let Ok(themes_dir) = Config::get_themes_dir() {

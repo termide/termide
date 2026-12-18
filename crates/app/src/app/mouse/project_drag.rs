@@ -198,7 +198,7 @@ impl App {
 /// Where a project at `current` moves with the cursor over the project at
 /// `hovered`, heading `heading` (positive: right or down): there, when the
 /// cursor heads towards it.
-fn drop_place(current: usize, hovered: usize, heading: i32) -> Option<usize> {
+pub(in crate::app) fn drop_place(current: usize, hovered: usize, heading: i32) -> Option<usize> {
     let towards = (hovered > current && heading > 0) || (hovered < current && heading < 0);
     towards.then_some(hovered)
 }

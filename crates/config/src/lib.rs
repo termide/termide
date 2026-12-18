@@ -45,9 +45,9 @@ pub use settings::{
     AgentRoute, AiSettings, Config, Connection, CustomLanguage, DatabaseSettings, DebugSettings,
     DebuggerSettings, EditorSettings, FileManagerSettings, FoldBlocks, GeneralSettings,
     GitDiffSettings, GitLogSettings, GitStatusSettings, HighlightSettings, IconMode, LegacyConfig,
-    LoggingSettings, LspServerSettings, LspSettings, RecallSettings, SideModel, TerminalSettings,
-    VaultSettings, VfsSettings, ViewerSettings, WebSettings, CLAUDE_CODE_MIN_CONTEXT_LIMIT,
-    DEFAULT_CONTEXT_WINDOW_FALLBACK,
+    LoggingSettings, LspServerSettings, LspSettings, MenuSettings, RecallSettings, SideModel,
+    TerminalSettings, VaultSettings, VfsSettings, ViewerSettings, WebSettings,
+    CLAUDE_CODE_MIN_CONTEXT_LIMIT, DEFAULT_CONTEXT_WINDOW_FALLBACK, FIXED_MENUS, MOVABLE_MENUS,
 };
 /// The type of `[ai] reasoning`.
 pub use termide_agent_core::{LimitPolicy, ThinkingLevel};

@@ -94,6 +94,22 @@ impl App {
             }
         }
 
+        // A menu title held to reorder the bar owns the mouse until release.
+        if self.is_dragging_menu() {
+            match mouse.kind {
+                MouseEventKind::Drag(MouseButton::Left) => {
+                    self.handle_menu_drag_move(mouse.column, mouse.row);
+                    return Ok(());
+                }
+                MouseEventKind::Up(MouseButton::Left) => {
+                    return self.handle_menu_drag_end();
+                }
+                // The release was lost (outside the window): let go.
+                MouseEventKind::Down(_) => self.handle_menu_drag_end()?,
+                _ => {}
+            }
+        }
+
         // Handle modal mouse events first if a modal is open
         if self.state.has_modal() {
             // Indicator modals (menu-integrated): click anywhere closes and falls through
@@ -552,23 +568,22 @@ impl App {
         // The layout of the bar as drawn, the Projects attention mark included
         let layout = termide_ui_render::MenuLayout::compute();
 
-        for (i, (&item_x, &item_width)) in layout.x_positions.iter().zip(&layout.widths).enumerate()
-        {
-            if x >= item_x && x < item_x + item_width {
-                // Toggle: if this menu item is already open, close it
-                if self.state.is_menu_open() && self.state.ui.selected_menu_item == Some(i) {
-                    // Restore theme if nested submenu was open
-                    if let Some(original_name) = self.state.ui.theme_preview_original.take() {
-                        self.state.theme = Theme::get_by_name(&original_name);
-                    }
-                    self.state.close_menu();
-                } else {
-                    // Open menu with the selected item
-                    self.state.open_menu(Some(i));
-                    self.execute_menu_action()?;
+        if let Some(i) = layout.menu_at(x) {
+            // Toggle: if this menu item is already open, close it
+            if self.state.is_menu_open() && self.state.ui.selected_menu_item == Some(i) {
+                // Restore theme if nested submenu was open
+                if let Some(original_name) = self.state.ui.theme_preview_original.take() {
+                    self.state.theme = Theme::get_by_name(&original_name);
                 }
-                return Ok(());
+                self.state.close_menu();
+            } else {
+                // Open menu with the selected item
+                self.state.open_menu(Some(i));
+                self.execute_menu_action()?;
             }
+            // Held and dragged along the bar, the title moves.
+            self.begin_menu_drag(i, x);
+            return Ok(());
         }
 
         let bar = self.menu_bar();

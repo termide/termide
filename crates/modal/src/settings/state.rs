@@ -553,6 +553,12 @@ impl SettingsModal {
                 Header(t.settings_header_instance()),
                 Field(8), // always_detachable
                 Field(9), // restore_projects
+                Spacer,
+                Header(t.settings_header_menu_bar()),
+                Field(12), // menu.items: bookmarks
+                Field(13), // commands
+                Field(14), // windows
+                Field(15), // ai
             ],
             SettingsTab::Editor => vec![
                 Header(t.settings_header_typing()),

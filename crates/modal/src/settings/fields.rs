@@ -4,11 +4,16 @@
 //! each tab, how to read/write them on a `Config`, and the type markers used
 //! by the renderer. It deliberately contains no UI state or rendering logic.
 
-use termide_config::{Config, LimitPolicy, SideModel};
+use termide_config::{Config, LimitPolicy, SideModel, MOVABLE_MENUS};
+
 use termide_i18n as i18n;
 use termide_theme::Theme;
 
 use super::SettingsTab;
+
+/// The General field of the first movable menu; the others follow it in
+/// the order of [`MOVABLE_MENUS`].
+pub(super) const MENU_FIELDS: usize = 12;
 
 /// Type of a settings field for rendering and editing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,6 +122,23 @@ pub(super) fn fields_for_tab(tab: SettingsTab) -> Vec<FieldDescriptor> {
             },
             FieldDescriptor {
                 label: t.settings_general_unicode_git_graph(),
+                field_type: FieldType::Bool,
+            },
+            // 12..16: the movable menus of the menu bar, shown or hidden
+            FieldDescriptor {
+                label: t.menu_bookmarks(),
+                field_type: FieldType::Bool,
+            },
+            FieldDescriptor {
+                label: t.menu_commands(),
+                field_type: FieldType::Bool,
+            },
+            FieldDescriptor {
+                label: t.menu_windows(),
+                field_type: FieldType::Bool,
+            },
+            FieldDescriptor {
+                label: t.menu_ai(),
                 field_type: FieldType::Bool,
             },
         ],
@@ -328,6 +350,7 @@ pub(super) fn get_field_value(config: &Config, tab: SettingsTab, index: usize) -
             9 => bool_str(config.general.restore_projects),
             10 => bool_str(config.general.report_all_keys),
             11 => bool_str(config.git_log.unicode_graph),
+            12..=15 => bool_str(config.menu.shows(MOVABLE_MENUS[index - MENU_FIELDS])),
             _ => String::new(),
         },
         SettingsTab::Editor => match index {
@@ -493,6 +516,11 @@ pub(super) fn toggle_field(config: &mut Config, tab: SettingsTab, index: usize) 
             9 => config.general.restore_projects = !config.general.restore_projects,
             10 => config.general.report_all_keys = !config.general.report_all_keys,
             11 => config.git_log.unicode_graph = !config.git_log.unicode_graph,
+            12..=15 => {
+                let menu = MOVABLE_MENUS[index - MENU_FIELDS];
+                let shown = config.menu.shows(menu);
+                config.menu.set_shown(menu, !shown);
+            }
             _ => {}
         },
         SettingsTab::Editor => match index {
@@ -1107,8 +1135,8 @@ mod field_index_tests {
         let fields = fields_for_tab(SettingsTab::General);
         assert_eq!(
             fields.len(),
-            index + 3,
-            "only report_all_keys and unicode_graph follow restore_projects"
+            index + 3 + MOVABLE_MENUS.len(),
+            "only report_all_keys, unicode_graph and the menus follow restore_projects"
         );
         assert!(matches!(fields[index].field_type, FieldType::Bool));
 
@@ -1123,6 +1151,26 @@ mod field_index_tests {
             !config.general.always_detachable,
             "toggling index {index} must not flip always_detachable"
         );
+    }
+
+    /// Each menu field shows and hides its own menu of the bar.
+    #[test]
+    fn the_menu_fields_hide_and_show_their_menus() {
+        let fields = fields_for_tab(SettingsTab::General);
+        for (offset, menu) in MOVABLE_MENUS.iter().enumerate() {
+            let index = MENU_FIELDS + offset;
+            assert!(matches!(fields[index].field_type, FieldType::Bool));
+            let mut config = Config::default();
+            assert_eq!(
+                get_field_value(&config, SettingsTab::General, index),
+                bool_str(true)
+            );
+            toggle_field(&mut config, SettingsTab::General, index);
+            assert!(!config.menu.shows(menu), "{menu} hidden");
+            assert_eq!(config.menu.bar().len(), 5, "only {menu}");
+            toggle_field(&mut config, SettingsTab::General, index);
+            assert_eq!(config.menu, Config::default().menu, "{menu} back in place");
+        }
     }
 
     /// The toggles for keys that had no field: each flips its own setting,

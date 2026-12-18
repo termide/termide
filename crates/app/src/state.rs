@@ -850,7 +850,7 @@ impl AppState {
         if self.ui.menu_open {
             self.close_menu();
         } else {
-            self.open_menu(Some(0));
+            self.open_menu(Some(termide_ui_render::first_menu()));
         }
     }
 

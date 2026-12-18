@@ -35,12 +35,13 @@ pub use language_dropdown::{
     find_current_language_index, language_dropdown_geometry, LanguageDropdown,
 };
 pub use menu::{
-    get_menu_item_x_position, get_menu_items, menu_bar_layout, project_button_of, render_menu,
-    resource_color, MenuBarLayout, MenuLayout, MenuRenderParams, AI_MENU_INDEX,
-    BOOKMARKS_MENU_INDEX, COMMANDS_MENU_INDEX, INDICATOR_CLOCK_INDEX, INDICATOR_CPU_INDEX,
-    INDICATOR_DISK_INDEX, INDICATOR_NET_INDEX, INDICATOR_RAM_INDEX, MENU_INDICATOR_COUNT,
-    MENU_ITEM_COUNT, MENU_TOTAL_COUNT, OPTIONS_MENU_INDEX, PROJECTS_MENU_INDEX,
-    PROJECT_BUTTON_BASE, WINDOWS_MENU_INDEX,
+    first_menu, get_menu_item_x_position, get_menu_items, menu_bar_layout, menu_bar_order,
+    menu_index_of, menu_movable, menu_name_of, menu_shown, project_button_of, render_menu,
+    resource_color, set_menu_bar, set_menu_bar_order, MenuBarLayout, MenuLayout, MenuRenderParams,
+    AI_MENU_INDEX, BOOKMARKS_MENU_INDEX, COMMANDS_MENU_INDEX, INDICATOR_CLOCK_INDEX,
+    INDICATOR_CPU_INDEX, INDICATOR_DISK_INDEX, INDICATOR_NET_INDEX, INDICATOR_RAM_INDEX,
+    MENU_INDICATOR_COUNT, MENU_ITEM_COUNT, MENU_TOTAL_COUNT, OPTIONS_MENU_INDEX,
+    PROJECTS_MENU_INDEX, PROJECT_BUTTON_BASE, WINDOWS_MENU_INDEX,
 };
 pub use panel_rendering::{
     panel_icon, render_collapsed_panel, render_dividers, render_expanded_panel,

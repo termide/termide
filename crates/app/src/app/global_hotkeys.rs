@@ -176,7 +176,7 @@ impl App {
             if self.state.is_menu_open() {
                 self.state.close_menu();
             } else {
-                self.state.open_menu(Some(0));
+                self.state.open_menu(Some(termide_ui_render::first_menu()));
                 self.execute_menu_action()?;
             }
             return Ok(true);
@@ -440,7 +440,7 @@ impl App {
                 if self.state.is_menu_open() {
                     self.state.close_menu();
                 } else {
-                    self.state.open_menu(Some(0));
+                    self.state.open_menu(Some(termide_ui_render::first_menu()));
                     self.execute_menu_action()?;
                 }
             }

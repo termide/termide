@@ -87,8 +87,82 @@ pub fn get_menu_items() -> &'static Vec<String> {
     leaked
 }
 
-/// Number of menu items
+/// Number of menu items. A menu's index identifies it wherever the bar
+/// shows it; [`menu_bar_order`] gives the order it shows them in.
 pub const MENU_ITEM_COUNT: usize = 6;
+
+/// The config name of each menu, by index.
+const MENU_NAMES: [&str; MENU_ITEM_COUNT] = [
+    "bookmarks",
+    "commands",
+    "windows",
+    "ai",
+    "options",
+    "projects",
+];
+
+/// The menus of the bar, by index, in the order it shows them.
+static MENU_BAR: std::sync::RwLock<Option<Vec<usize>>> = std::sync::RwLock::new(None);
+
+/// Bumped when [`MENU_BAR`] changes, so the cached layouts are rebuilt.
+static MENU_BAR_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The index of the menu named `name` in the config.
+pub fn menu_index_of(name: &str) -> Option<usize> {
+    MENU_NAMES.iter().position(|&known| known == name)
+}
+
+/// The config name of menu `index`.
+pub fn menu_name_of(index: usize) -> Option<&'static str> {
+    MENU_NAMES.get(index).copied()
+}
+
+/// Make the bar show the menus `menus` gives, in its order.
+pub fn set_menu_bar(menus: &termide_config::MenuSettings) {
+    set_menu_bar_order(
+        menus
+            .bar()
+            .iter()
+            .filter_map(|n| menu_index_of(n))
+            .collect(),
+    );
+}
+
+/// Make the bar show the menus of `order`, by index, in that order.
+pub fn set_menu_bar_order(order: Vec<usize>) {
+    let mut guard = MENU_BAR.write().expect("menu bar poisoned");
+    if guard.as_deref().unwrap_or(&DEFAULT_ORDER) != order.as_slice() {
+        *guard = Some(order);
+        MENU_BAR_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+const DEFAULT_ORDER: [usize; MENU_ITEM_COUNT] = [0, 1, 2, 3, 4, 5];
+
+/// The menus the bar shows, by index, in its order.
+pub fn menu_bar_order() -> Vec<usize> {
+    MENU_BAR
+        .read()
+        .ok()
+        .and_then(|guard| guard.clone())
+        .unwrap_or_else(|| DEFAULT_ORDER.to_vec())
+}
+
+/// The first menu of the bar, where opening the menu bar starts.
+pub fn first_menu() -> usize {
+    menu_bar_order()[0]
+}
+
+/// Whether the bar shows menu `index`.
+pub fn menu_shown(index: usize) -> bool {
+    menu_bar_order().contains(&index)
+}
+
+/// Whether menu `index` can be hidden and moved: all but Options and
+/// Projects, which stay last.
+pub fn menu_movable(index: usize) -> bool {
+    index < MENU_ITEM_COUNT && index != OPTIONS_MENU_INDEX && index != PROJECTS_MENU_INDEX
+}
 
 /// Number of indicators (net, cpu, ram, clock + disk in status bar)
 pub const MENU_INDICATOR_COUNT: usize = 5;
@@ -137,13 +211,16 @@ pub const OPTIONS_MENU_INDEX: usize = 4;
 /// projects' buttons.
 pub const PROJECTS_MENU_INDEX: usize = 5;
 
-/// Pre-computed x positions and widths for all menu items.
+/// Pre-computed x positions and widths for all menu items, by index.
 /// Avoids repeated `get_menu_items()` allocations in hot paths.
 pub struct MenuLayout {
-    /// X position of each menu item
+    /// X position of each menu item; a hidden one has none of its own and
+    /// opens at the left edge, by its hotkey
     pub x_positions: [u16; MENU_ITEM_COUNT],
-    /// Width of each menu item
+    /// Width of each menu item, zero for a hidden one
     pub widths: [u16; MENU_ITEM_COUNT],
+    /// The menus shown, by index, in the order of the bar
+    pub order: Vec<usize>,
     /// Total width used by all menu items (including separators)
     pub total_width: usize,
 }
@@ -152,7 +229,10 @@ pub struct MenuLayout {
 /// attention mark. Widths depend on the translated labels, so these are
 /// rebuilt (and leaked) alongside [`get_menu_items`] on a language switch;
 /// see that function for the leak/`&'static` rationale.
-static CACHED_LAYOUT: std::sync::RwLock<Option<(u64, [&'static MenuLayout; 2])>> =
+/// The language and menu bar generations the cached layouts were built for.
+type LayoutGeneration = (u64, u64);
+
+static CACHED_LAYOUT: std::sync::RwLock<Option<(LayoutGeneration, [&'static MenuLayout; 2])>> =
     std::sync::RwLock::new(None);
 
 /// Whether the menu bar last drawn showed the Projects attention mark. The
@@ -167,13 +247,16 @@ fn projects_mark() -> String {
 }
 
 impl MenuLayout {
-    fn build(projects_marked: bool) -> MenuLayout {
+    fn build(order: &[usize], projects_marked: bool) -> MenuLayout {
         let menu_items = get_menu_items();
-        let mut x_positions = [0u16; MENU_ITEM_COUNT];
+        let mut x_positions = [1u16; MENU_ITEM_COUNT];
         let mut widths = [0u16; MENU_ITEM_COUNT];
         let mut x = 1u16; // initial " " padding
 
-        for (i, item) in menu_items.iter().enumerate() {
+        for &i in order {
+            let Some(item) = menu_items.get(i) else {
+                continue;
+            };
             x_positions[i] = x;
             widths[i] = str_display_width(item) as u16;
             if i == PROJECTS_MENU_INDEX && projects_marked {
@@ -186,8 +269,17 @@ impl MenuLayout {
         MenuLayout {
             x_positions,
             widths,
+            order: order.to_vec(),
             total_width,
         }
+    }
+
+    /// The shown menu whose title covers column `x`.
+    pub fn menu_at(&self, x: u16) -> Option<usize> {
+        self.order.iter().copied().find(|&i| {
+            let start = self.x_positions[i];
+            x >= start && x < start + self.widths[i]
+        })
     }
 
     /// The layout of the menu bar as last drawn.
@@ -198,7 +290,10 @@ impl MenuLayout {
     /// The layout with or without the Projects attention mark.
     fn with_mark(marked: bool) -> &'static Self {
         let marked = usize::from(marked);
-        let generation = i18n::language_generation();
+        let generation = (
+            i18n::language_generation(),
+            MENU_BAR_GENERATION.load(std::sync::atomic::Ordering::Relaxed),
+        );
         if let Ok(guard) = CACHED_LAYOUT.read() {
             if let Some((cached_gen, layouts)) = *guard {
                 if cached_gen == generation {
@@ -212,9 +307,10 @@ impl MenuLayout {
                 return layouts[marked];
             }
         }
+        let order = menu_bar_order();
         let layouts: [&'static MenuLayout; 2] = [
-            Box::leak(Box::new(Self::build(false))),
-            Box::leak(Box::new(Self::build(true))),
+            Box::leak(Box::new(Self::build(&order, false))),
+            Box::leak(Box::new(Self::build(&order, true))),
         ];
         *guard = Some((generation, layouts));
         layouts[marked]
@@ -298,6 +394,8 @@ impl IndicatorTexts {
 /// navigation all read this one layout.
 #[derive(Debug, Clone)]
 pub struct MenuBarLayout {
+    /// The menus shown, by index, in their order.
+    pub menus: Vec<usize>,
     /// The Projects title carries the attention mark: a waiting project has
     /// no button on screen.
     pub projects_marked: bool,
@@ -313,7 +411,9 @@ impl MenuBarLayout {
     /// The navigation indices in the order Left/Right walk them: the menu
     /// titles, the project buttons on screen, then the indicators.
     pub fn nav_order(&self) -> Vec<usize> {
-        (0..MENU_ITEM_COUNT)
+        self.menus
+            .iter()
+            .copied()
             .chain(
                 self.projects
                     .buttons
@@ -379,6 +479,7 @@ pub fn menu_bar_layout(area_width: u16, params: &MenuRenderParams) -> MenuBarLay
     let clock_start = ram_end + indicators.battery.as_deref().map_or(0, |s| s.width()) as u16;
     let clock_end = clock_start + indicators.clock.width() as u16;
     MenuBarLayout {
+        menus: MenuLayout::with_mark(projects_marked).order.clone(),
         projects_marked,
         projects,
         net: net_start..net_end,
@@ -410,7 +511,10 @@ pub fn render_menu(frame: &mut Frame, area: Rect, params: &MenuRenderParams) {
 
     let mut spans = vec![Span::raw(" ")];
     let items = get_menu_items();
-    for (i, item) in items.iter().enumerate() {
+    for (step, &i) in bar.menus.iter().enumerate() {
+        let Some(item) = items.get(i) else {
+            continue;
+        };
         let style = if is_selected(i) {
             selected_style
         } else {
@@ -427,7 +531,7 @@ pub fn render_menu(frame: &mut Frame, area: Rect, params: &MenuRenderParams) {
         // The gap after the last title is left to the padding below: the
         // project buttons start two columns after it, so that the strip of
         // projects reads as a block of its own.
-        if i + 1 < items.len() {
+        if step + 1 < bar.menus.len() {
             spans.push(Span::raw("  "));
         }
     }
@@ -557,8 +661,8 @@ mod tests {
 
     #[test]
     fn the_projects_mark_widens_projects_and_shifts_the_items_after_it() {
-        let plain = MenuLayout::build(false);
-        let marked = MenuLayout::build(true);
+        let plain = MenuLayout::build(&DEFAULT_ORDER, false);
+        let marked = MenuLayout::build(&DEFAULT_ORDER, true);
         let extra = str_display_width(&projects_mark()) as u16;
         for i in 0..MENU_ITEM_COUNT {
             let width = plain.widths[i] + if i == PROJECTS_MENU_INDEX { extra } else { 0 };
@@ -567,6 +671,60 @@ mod tests {
             assert_eq!(marked.x_positions[i], plain.x_positions[i] + shift);
         }
         assert_eq!(marked.total_width, plain.total_width + extra as usize);
+    }
+
+    #[test]
+    fn a_hidden_menu_takes_no_room_and_the_rest_follow_their_order() {
+        let order = [
+            WINDOWS_MENU_INDEX,
+            BOOKMARKS_MENU_INDEX,
+            OPTIONS_MENU_INDEX,
+            PROJECTS_MENU_INDEX,
+        ];
+        let layout = MenuLayout::build(&order, false);
+        let full = MenuLayout::build(&DEFAULT_ORDER, false);
+        assert_eq!(layout.widths[AI_MENU_INDEX], 0);
+        assert_eq!(layout.widths[COMMANDS_MENU_INDEX], 0);
+        assert_eq!(
+            layout.x_positions[WINDOWS_MENU_INDEX], 1,
+            "first on the bar"
+        );
+        let windows = layout.x_positions[WINDOWS_MENU_INDEX];
+        assert_eq!(
+            layout.x_positions[BOOKMARKS_MENU_INDEX],
+            windows + layout.widths[WINDOWS_MENU_INDEX] + 2
+        );
+        assert!(layout.total_width < full.total_width);
+        assert_eq!(layout.menu_at(windows), Some(WINDOWS_MENU_INDEX));
+        assert_eq!(
+            layout.menu_at(layout.x_positions[PROJECTS_MENU_INDEX]),
+            Some(PROJECTS_MENU_INDEX)
+        );
+        assert_eq!(layout.menu_at(0), None);
+    }
+
+    #[test]
+    fn menu_settings_map_onto_the_indices() {
+        let menus = termide_config::MenuSettings {
+            items: vec!["ai".into(), "bookmarks".into()],
+        };
+        let order: Vec<usize> = menus
+            .bar()
+            .iter()
+            .filter_map(|n| menu_index_of(n))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                AI_MENU_INDEX,
+                BOOKMARKS_MENU_INDEX,
+                OPTIONS_MENU_INDEX,
+                PROJECTS_MENU_INDEX
+            ]
+        );
+        for index in 0..MENU_ITEM_COUNT {
+            assert_eq!(menu_index_of(menu_name_of(index).unwrap()), Some(index));
+        }
     }
 
     fn params<'a>(theme: &'a Theme, projects: &'a [ProjectButton]) -> MenuRenderParams<'a> {
