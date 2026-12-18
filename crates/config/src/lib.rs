@@ -47,7 +47,8 @@ pub use settings::{
     GitDiffSettings, GitLogSettings, GitStatusSettings, HighlightSettings, IconMode, LegacyConfig,
     LoggingSettings, LspServerSettings, LspSettings, MenuSettings, RecallSettings, SideModel,
     TerminalSettings, VaultSettings, VfsSettings, ViewerSettings, WebSettings,
-    CLAUDE_CODE_MIN_CONTEXT_LIMIT, DEFAULT_CONTEXT_WINDOW_FALLBACK, FIXED_MENUS, MOVABLE_MENUS,
+    CLAUDE_CODE_MIN_CONTEXT_LIMIT, DEFAULT_CONTEXT_WINDOW_FALLBACK, HIDEABLE_MENUS, LAST_MENU,
+    ORDERED_MENUS,
 };
 /// The type of `[ai] reasoning`.
 pub use termide_agent_core::{LimitPolicy, ThinkingLevel};

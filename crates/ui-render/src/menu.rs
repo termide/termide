@@ -158,10 +158,10 @@ pub fn menu_shown(index: usize) -> bool {
     menu_bar_order().contains(&index)
 }
 
-/// Whether menu `index` can be hidden and moved: all but Options and
-/// Projects, which stay last.
+/// Whether menu `index` can be moved along the bar: all but Projects, which
+/// stays last, before the open projects' buttons.
 pub fn menu_movable(index: usize) -> bool {
-    index < MENU_ITEM_COUNT && index != OPTIONS_MENU_INDEX && index != PROJECTS_MENU_INDEX
+    index < MENU_ITEM_COUNT && index != PROJECTS_MENU_INDEX
 }
 
 /// Number of indicators (net, cpu, ram, clock + disk in status bar)
@@ -204,7 +204,8 @@ pub const WINDOWS_MENU_INDEX: usize = 2;
 /// Index of the AI menu item
 pub const AI_MENU_INDEX: usize = 3;
 
-/// Index of Options menu item: just before Projects.
+/// Index of Options menu item: by default just before Projects; it moves
+/// but is never hidden.
 pub const OPTIONS_MENU_INDEX: usize = 4;
 
 /// Index of Projects menu item: the last title, just before the open

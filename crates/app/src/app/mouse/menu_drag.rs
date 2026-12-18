@@ -2,8 +2,8 @@
 //!
 //! The press opens the menu, as a click on a title does; dragging moves the
 //! title as the cursor crosses the other movable ones, and letting go saves
-//! the order in the global settings (`[menu] items`). Options and Projects
-//! stay last and neither move nor are passed. `Esc` puts the order back.
+//! the order in the global settings (`[menu] items`). Projects stays last
+//! and neither moves nor is passed. `Esc` puts the order back.
 
 use anyhow::Result;
 use termide_ui_render::{

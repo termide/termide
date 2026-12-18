@@ -1037,66 +1037,78 @@ pub struct GeneralSettings {
     pub keybindings: GlobalKeybindings,
 }
 
-/// The menus a user may hide and order, by name, in their default order.
-pub const MOVABLE_MENUS: [&str; 4] = ["bookmarks", "commands", "windows", "ai"];
+/// The menus a user may hide, by name, in their default order.
+pub const HIDEABLE_MENUS: [&str; 4] = ["bookmarks", "commands", "windows", "ai"];
 
-/// The menus always shown, last and in this order: Options holds the
-/// settings, where a hidden menu is brought back, and the open projects'
-/// buttons follow Projects.
-pub const FIXED_MENUS: [&str; 2] = ["options", "projects"];
+/// The menus a user may put in another order, by name, in their default
+/// order: the hideable ones and Options, which is always shown, since the
+/// settings where a hidden menu is brought back are in it.
+pub const ORDERED_MENUS: [&str; 5] = ["bookmarks", "commands", "windows", "ai", "options"];
+
+/// The menu always shown last: the open projects' buttons follow it, and
+/// their strip changes width as projects open and close, which would shift
+/// any title after it.
+pub const LAST_MENU: &str = "projects";
 
 /// The menu bar's menus.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MenuSettings {
     /// The menus the bar shows, in its order, by name: `bookmarks`,
-    /// `commands`, `windows`, `ai`. A menu left out is hidden; its hotkeys
-    /// still open it. `options` and `projects` are always shown, last, and
-    /// may be listed or not; an unknown name is ignored.
+    /// `commands`, `windows`, `ai`, `options`. A menu left out is hidden;
+    /// its hotkeys still open it. `options` is never hidden: left out, it
+    /// goes last. `projects` is always shown, last, and may be listed or
+    /// not; an unknown name is ignored.
     pub items: Vec<String>,
 }
 
 impl Default for MenuSettings {
     fn default() -> Self {
         Self {
-            items: MOVABLE_MENUS.iter().map(|name| name.to_string()).collect(),
+            items: ORDERED_MENUS.iter().map(|name| name.to_string()).collect(),
         }
     }
 }
 
 impl MenuSettings {
-    /// The menus of the bar, in its order: the movable ones `items` lists,
-    /// each once, then Options and Projects.
+    /// The menus of the bar, in its order: the ones `items` lists, each
+    /// once, Options among them or after them, then Projects.
     pub fn bar(&self) -> Vec<&'static str> {
         let mut bar: Vec<&'static str> = Vec::new();
         for item in &self.items {
             let name = item.trim().to_ascii_lowercase();
-            if let Some(&known) = MOVABLE_MENUS.iter().find(|&&m| m == name) {
+            if let Some(&known) = ORDERED_MENUS.iter().find(|&&m| m == name) {
                 if !bar.contains(&known) {
                     bar.push(known);
                 }
             }
         }
-        bar.extend(FIXED_MENUS);
+        if !bar.contains(&"options") {
+            bar.push("options");
+        }
+        bar.push(LAST_MENU);
         bar
     }
 
-    /// Whether the movable menu `name` is shown.
+    /// Whether the menu `name` is shown.
     pub fn shows(&self, name: &str) -> bool {
         self.bar().contains(&name)
     }
 
-    /// Show or hide the movable menu `name`: a menu shown again takes its
-    /// default place among those shown.
+    /// Show or hide the hideable menu `name`: a menu shown again goes
+    /// before the first shown one that comes after it by default.
     pub fn set_shown(&mut self, name: &str, shown: bool) {
+        if !HIDEABLE_MENUS.contains(&name) {
+            return;
+        }
         let mut items: Vec<&'static str> = self
             .bar()
             .into_iter()
-            .filter(|m| MOVABLE_MENUS.contains(m) && *m != name)
+            .filter(|m| ORDERED_MENUS.contains(m) && *m != name)
             .collect();
         if shown {
-            if let Some(&known) = MOVABLE_MENUS.iter().find(|&&m| m == name) {
-                let rank = |m: &str| MOVABLE_MENUS.iter().position(|&k| k == m);
+            if let Some(&known) = HIDEABLE_MENUS.iter().find(|&&m| m == name) {
+                let rank = |m: &str| ORDERED_MENUS.iter().position(|&k| k == m);
                 let at = items
                     .iter()
                     .position(|m| rank(m) > rank(known))
@@ -1880,8 +1892,22 @@ mod menu_settings_tests {
 
     #[test]
     fn the_list_hides_and_orders_options_and_projects_stay_last() {
-        let bar = menu("[menu]\nitems = [\"projects\", \"Windows\", \"x\", \"bookmarks\", \"windows\", \"options\"]\n").bar();
+        let bar = menu(
+            "[menu]\nitems = [\"projects\", \"Windows\", \"x\", \"bookmarks\", \"windows\"]\n",
+        )
+        .bar();
         assert_eq!(bar, ["windows", "bookmarks", "options", "projects"]);
+    }
+
+    #[test]
+    fn options_moves_but_is_never_hidden_and_projects_stays_last() {
+        let bar = menu("[menu]\nitems = [\"options\", \"ai\", \"projects\"]\n").bar();
+        assert_eq!(bar, ["options", "ai", "projects"]);
+        assert_eq!(menu("[menu]\nitems = []\n").bar(), ["options", "projects"]);
+        let mut menus = MenuSettings::default();
+        menus.set_shown("options", false);
+        menus.set_shown("projects", false);
+        assert_eq!(menus, MenuSettings::default());
     }
 
     #[test]
@@ -1889,10 +1915,14 @@ mod menu_settings_tests {
         let mut menu = MenuSettings::default();
         menu.set_shown("ai", false);
         menu.set_shown("commands", false);
-        assert_eq!(menu.items, ["bookmarks", "windows"]);
+        assert_eq!(menu.items, ["bookmarks", "windows", "options"]);
         assert!(!menu.shows("ai"));
         menu.set_shown("commands", true);
-        assert_eq!(menu.items, ["bookmarks", "commands", "windows"]);
+        assert_eq!(menu.items, ["bookmarks", "commands", "windows", "options"]);
+        // Options moved first stays there; AI comes back before it.
+        menu.items = vec!["options".into(), "bookmarks".into()];
+        menu.set_shown("ai", true);
+        assert_eq!(menu.items, ["ai", "options", "bookmarks"]);
     }
 }
 
