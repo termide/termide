@@ -730,6 +730,16 @@ impl App {
         if let Some(save) = self.settings_save.take() {
             self.persist_settings(save);
         }
+        // Routes the user asked an agent's card to remember.
+        for (agent, route) in agent_panel::take_routes_to_save() {
+            if let Err(e) = self.save_global_preference(|config| {
+                config.ai.agents.insert(agent.clone(), route.clone());
+            }) {
+                log::error!("Failed to save the route of agent {agent}: {e}");
+                self.state
+                    .set_error(termide_i18n::t().settings_save_failed_fmt(&e.to_string()));
+            }
+        }
         self.take_settings_key_changes();
     }
 

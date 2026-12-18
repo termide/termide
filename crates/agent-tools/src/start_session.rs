@@ -55,6 +55,45 @@ pub enum SessionShow {
     Panel,
 }
 
+/// Where a session runs, as a call or the user names it: a connection, a
+/// model of it and a reasoning level, each empty when not named.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RouteChoice {
+    pub connection: String,
+    pub model: String,
+    pub reasoning: String,
+}
+
+impl RouteChoice {
+    /// Nothing named.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.connection.is_empty() && self.model.is_empty() && self.reasoning.is_empty()
+    }
+
+    /// `connection · model · reasoning`, the parts named.
+    #[must_use]
+    pub fn label(&self) -> String {
+        [&self.connection, &self.model, &self.reasoning]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+}
+
+/// Where each agent a fresh session can run is routed, for the model to
+/// pick by, and the connections it may propose in place of a route.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Routing {
+    /// The route of each agent by name, as [`RouteChoice::label`] or why it
+    /// cannot run.
+    pub routes: std::collections::BTreeMap<String, String>,
+    /// The connections a subagent can run on.
+    pub connections: Vec<String>,
+}
+
 /// What a `start_session` call asks for, its arguments checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRequest<'a> {
@@ -75,6 +114,9 @@ pub struct SessionRequest<'a> {
     /// own session rather than start one: `prompt` then says what remains,
     /// and the task's own agent runs it.
     pub carry_on: Option<&'a str>,
+    /// Where the call asks a fresh session to run in place of its agent's
+    /// route; empty for the route.
+    pub route: RouteChoice,
 }
 
 impl SessionRequest<'_> {
@@ -140,6 +182,9 @@ pub struct SubagentTask<'a> {
     /// names it) rather than a fresh one, compacted on `focus` first when
     /// given.
     pub fork: Option<ForkedTask<'a>>,
+    /// Where it runs in place of its agent's route, as the user agreed;
+    /// `None` for the route.
+    pub route: Option<RouteChoice>,
 }
 
 /// What a delegate running out of a copy of the delegating session keeps.
@@ -165,6 +210,7 @@ pub type StartSession = Arc<
 pub struct StartSessionTool {
     /// The agents a fresh session can run, as `(name, description)`.
     agents: Vec<(String, String)>,
+    routing: Routing,
     start: StartSession,
     description: String,
 }
@@ -172,8 +218,20 @@ pub struct StartSessionTool {
 impl StartSessionTool {
     #[must_use]
     pub fn new(agents: Vec<(String, String)>, start: StartSession) -> Self {
+        Self::with_routing(agents, Routing::default(), start)
+    }
+
+    /// With where each agent runs and the connections the model may
+    /// propose, listed beside the agents.
+    #[must_use]
+    pub fn with_routing(
+        agents: Vec<(String, String)>,
+        routing: Routing,
+        start: StartSession,
+    ) -> Self {
         let mut tool = Self {
             agents,
+            routing,
             start,
             description: String::new(),
         };
@@ -219,6 +277,38 @@ impl StartSessionTool {
         let agent = text("agent");
         let focus = text("focus");
         let carry_on = text("continue");
+        let route = RouteChoice {
+            connection: text("connection").unwrap_or_default().to_string(),
+            model: text("model").unwrap_or_default().to_string(),
+            reasoning: text("reasoning").unwrap_or_default().to_string(),
+        };
+        if !route.is_empty() {
+            if carry_on.is_some() {
+                return Err(
+                    "a task carried on runs where it ran: leave `connection`, `model` and \
+                     `reasoning` out"
+                        .into(),
+                );
+            }
+            if context == SessionContext::Fork {
+                return Err(
+                    "a fork runs on this session's connection and model, which its copy of \
+                     the conversation belongs to: leave `connection`, `model` and `reasoning` \
+                     out, or start a fresh session"
+                        .into(),
+                );
+            }
+            if !route.connection.is_empty()
+                && !self.routing.connections.is_empty()
+                && !self.routing.connections.contains(&route.connection)
+            {
+                return Err(format!(
+                    "no connection {} runs a session; available: {}",
+                    route.connection,
+                    self.routing.connections.join(", ")
+                ));
+            }
+        }
         if carry_on.is_some() {
             if context == SessionContext::Fork || focus.is_some() {
                 return Err(
@@ -242,6 +332,7 @@ impl StartSessionTool {
                 show,
                 call: &call.id,
                 carry_on,
+                route,
             });
         }
         match context {
@@ -304,6 +395,7 @@ impl StartSessionTool {
             show,
             call: &call.id,
             carry_on: None,
+            route,
         })
     }
 }
@@ -317,19 +409,30 @@ impl Tool for StartSessionTool {
         &self.description
     }
 
-    /// `{{agents}}` takes the agents a fresh session can run, one per line.
+    /// `{{agents}}` takes the agents a fresh session can run, one per line,
+    /// each with where it is routed, then the connections a call may name.
     fn render_description(&self, template: &str) -> String {
-        let agents: Vec<String> = self
+        let mut agents: Vec<String> = self
             .agents
             .iter()
             .map(|(name, desc)| {
+                let head = match self.routing.routes.get(name) {
+                    Some(route) if !route.is_empty() => format!("{name} ({route})"),
+                    _ => name.clone(),
+                };
                 if desc.is_empty() {
-                    format!("- {name}")
+                    format!("- {head}")
                 } else {
-                    format!("- {name}: {desc}")
+                    format!("- {head}: {desc}")
                 }
             })
             .collect();
+        if !self.routing.connections.is_empty() {
+            agents.push(format!(
+                "Connections a fresh session can run on (`connection`): {}",
+                self.routing.connections.join(", ")
+            ));
+        }
         template.replace("{{agents}}", &agents.join("\n"))
     }
 
@@ -342,6 +445,13 @@ impl Tool for StartSessionTool {
         // An empty `enum` matches nothing, which some providers refuse.
         if !names.is_empty() {
             agent["enum"] = json!(names);
+        }
+        let mut connection = json!({
+            "type": "string",
+            "description": "A fresh session only: the connection it runs on, in place of its agent's route; the user is asked first"
+        });
+        if !self.routing.connections.is_empty() {
+            connection["enum"] = json!(self.routing.connections);
         }
         json!({
             "type": "object",
@@ -373,6 +483,15 @@ impl Tool for StartSessionTool {
                 "title": {
                     "type": "string",
                     "description": "A short name for the session, a few words on its part of the work: its panel's title and its name among the sessions"
+                },
+                "connection": connection,
+                "model": {
+                    "type": "string",
+                    "description": "A fresh session only: the model of its connection to run, in place of its agent's route; the user is asked first"
+                },
+                "reasoning": {
+                    "type": "string",
+                    "description": "A fresh session only: its reasoning level, `off` through `max` (or a CLI agent's own name of one), in place of its agent's route; the user is asked first"
                 },
                 "continue": {
                     "type": "string",
@@ -611,6 +730,94 @@ mod tests {
         assert!(seen.lock().unwrap().is_empty());
     }
 
+    /// Each agent is listed with its route, then the connections a call may
+    /// name; a call naming a route passes it on for a fresh session only.
+    #[test]
+    fn routes_are_listed_and_a_fresh_session_may_name_another() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        let start: StartSession = Arc::new(move |request: &SessionRequest, _ctx, _c, _u| {
+            log.lock().unwrap().push(request.route.clone());
+            Ok("done".to_string()).into()
+        });
+        let routing = Routing {
+            routes: [
+                ("scout".to_string(), "local · qwen · low".to_string()),
+                ("reviewer".to_string(), String::new()),
+            ]
+            .into_iter()
+            .collect(),
+            connections: vec!["local".into(), "opus".into()],
+        };
+        let tool = StartSessionTool::with_routing(
+            vec![
+                ("scout".into(), "Searches".into()),
+                ("reviewer".into(), "Reviews".into()),
+            ],
+            routing,
+            start,
+        );
+        let description = tool.description();
+        assert!(
+            description.contains("- scout (local · qwen · low): Searches"),
+            "{description}"
+        );
+        assert!(description.contains("- reviewer: Reviews"), "{description}");
+        assert!(
+            description
+                .contains("Connections a fresh session can run on (`connection`): local, opus"),
+            "{description}"
+        );
+        assert_eq!(
+            tool.parameters()["properties"]["connection"]["enum"],
+            json!(["local", "opus"])
+        );
+        let ok = run(
+            &tool,
+            json!({ "agent": "scout", "prompt": "x", "connection": " opus ", "reasoning": "high" }),
+        );
+        assert!(!ok.is_error, "{}", ok.plain_text());
+        assert_eq!(
+            seen.lock().unwrap()[0],
+            RouteChoice {
+                connection: "opus".into(),
+                model: String::new(),
+                reasoning: "high".into(),
+            }
+        );
+        let refused = |args: Value, words: &str| {
+            let result = run(&tool, args);
+            assert!(result.is_error, "{}", result.plain_text());
+            assert!(
+                result.plain_text().contains(words),
+                "{}",
+                result.plain_text()
+            );
+        };
+        refused(
+            json!({ "context": "fork", "prompt": "x", "model": "big" }),
+            "a fork runs on this session's connection",
+        );
+        refused(
+            json!({ "continue": "call-1", "prompt": "x", "connection": "opus" }),
+            "runs where it ran",
+        );
+        refused(
+            json!({ "agent": "scout", "prompt": "x", "connection": "gone" }),
+            "no connection gone",
+        );
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        assert_eq!(
+            RouteChoice {
+                connection: "opus".into(),
+                model: String::new(),
+                reasoning: "max".into(),
+            }
+            .label(),
+            "opus · max"
+        );
+    }
+
     #[test]
     fn only_a_fork_in_a_panel_is_not_a_delegate() {
         let request = |context, show| SessionRequest {
@@ -623,6 +830,7 @@ mod tests {
             show,
             call: "s1",
             carry_on: None,
+            route: RouteChoice::default(),
         };
         assert!(request(SessionContext::Fresh, SessionShow::Panel).delegated());
         assert!(request(SessionContext::Fork, SessionShow::Background).delegated());

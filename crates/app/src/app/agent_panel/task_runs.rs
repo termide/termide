@@ -144,6 +144,7 @@ impl Subagents {
             .name(format!("background-{agent}"))
             .spawn(move || {
                 let task = SubagentTask {
+                    route: None,
                     agent: &thread_agent,
                     prompt: &prompt,
                     call: &call,
@@ -288,6 +289,7 @@ impl Subagents {
                     ..ToolContext::new(cwd)
                 };
                 let task = SubagentTask {
+                    route: None,
                     agent: &thread_agent,
                     prompt: &carried,
                     call: &call,
@@ -365,6 +367,7 @@ impl Subagents {
             ..ctx.clone()
         };
         let task = SubagentTask {
+            route: None,
             agent: &agent,
             prompt: &prompt,
             call: id,
@@ -466,6 +469,7 @@ impl Subagents {
             .name(format!("task-{agent}"))
             .spawn(move || {
                 let task = SubagentTask {
+                    route: None,
                     agent: &agent,
                     prompt: &prompt,
                     call: &call,

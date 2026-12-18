@@ -479,6 +479,9 @@ pub struct ConnectionChoice {
     /// The connection as the settings give it, built from: what the panel
     /// keeps to tell a later change of it from the same one.
     pub settings: termide_config::Connection,
+    /// The reasoning level of termide's loop the agent it was built for is
+    /// routed to on it; `None` keeps the panel's.
+    pub thinking: Option<termide_agent_core::ThinkingLevel>,
 }
 
 /// The app's connections (`[ai.connections.<name>]`); the
@@ -490,6 +493,11 @@ pub trait ConnectionCatalog: Send + Sync {
     /// The panel switched to `choice`: what it hands off (a delegated task)
     /// follows. The default hands nothing off.
     fn activate(&self, _choice: &ConnectionChoice) {}
+    /// The connection `agent` is routed to, which a panel switched to the
+    /// agent moves to; `None` leaves the panel where it is.
+    fn connection_of(&self, _agent: &str) -> Option<String> {
+        None
+    }
 }
 
 /// One agent the picker offers.
@@ -1177,6 +1185,8 @@ pub struct AgentPanel {
     /// What the panel last told [`live`] of its loop, for the `jobs` tool;
     /// told again only when it changes.
     published_loop: Option<live::LoopInfo>,
+    /// Whether a `/goal` was last told [`live`] to be going.
+    published_goal: bool,
     /// A running `/goal`: autonomous work toward a goal with a judge; `None`
     /// when no goal is active.
     goal_task: Option<GoalTask>,
@@ -1666,6 +1676,7 @@ impl AgentPanel {
             loop_task: None,
             loop_judging: false,
             published_loop: None,
+            published_goal: false,
             goal_task: None,
             goal_errored: false,
             run_start: None,
@@ -1871,6 +1882,7 @@ impl Drop for AgentPanel {
         self.log_cut_off_calls();
         self.sync_autorun();
         live::publish_loop(self.panel_id, None);
+        live::publish_goal(self.panel_id, false);
         if let Some(session) = self.session.take() {
             self.release_terminals(&session);
             discard_if_empty(session);

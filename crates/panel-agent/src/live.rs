@@ -623,6 +623,33 @@ pub fn loop_of(panel: u64) -> Option<LoopInfo> {
     loops_lock().get(&panel).map(|(info, _)| info.clone())
 }
 
+/// The panels with a `/goal` going.
+fn goals_lock() -> std::sync::MutexGuard<'static, std::collections::HashSet<u64>> {
+    static GOALS: OnceLock<Mutex<std::collections::HashSet<u64>>> = OnceLock::new();
+    GOALS
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether the panel has a `/goal` going.
+pub fn publish_goal(panel: u64, going: bool) {
+    let mut goals = goals_lock();
+    if going {
+        goals.insert(panel);
+    } else {
+        goals.remove(&panel);
+    }
+}
+
+/// Whether the panel's agent works on its own: a `/loop` or a `/goal`
+/// going, which sends it turn after turn with no one bound to be watching.
+/// What would ask the user is refused there rather than left waiting.
+#[must_use]
+pub fn runs_unattended(panel: u64) -> bool {
+    loop_of(panel).is_some() || goals_lock().contains(&panel)
+}
+
 /// The panel's agent asks to stop its loop: the loop it stops, `None`
 /// when the panel has none.
 pub fn ask_loop_stop(panel: u64) -> Option<LoopInfo> {
@@ -643,6 +670,29 @@ pub(crate) fn take_loop_stop(panel: u64) -> bool {
 mod tests {
     use super::*;
     use termide_agent_core::FailureKind;
+
+    #[test]
+    fn a_loop_or_a_goal_runs_unattended() {
+        let panel = 90_011;
+        assert!(!runs_unattended(panel));
+        publish_goal(panel, true);
+        assert!(runs_unattended(panel));
+        publish_goal(panel, false);
+        assert!(!runs_unattended(panel));
+        publish_loop(
+            panel,
+            Some(LoopInfo {
+                prompt: "check".into(),
+                interval: None,
+                until: None,
+                iterations: 0,
+                max: 5,
+            }),
+        );
+        assert!(runs_unattended(panel));
+        publish_loop(panel, None);
+        assert!(!runs_unattended(panel));
+    }
 
     #[test]
     fn a_loop_stop_is_asked_once_and_only_of_a_loop_that_goes() {

@@ -2391,7 +2391,9 @@ YAML list of `- name` lines under `tools:`),
 none. Skills and MCP servers' tools are not governed by
 it: they come with what you configured. `max_turns` is how many model calls
 a task delegated to the agent may take before it is stopped (a hundred when
-absent; see [Subagents](#subagents)). `icon` is what the panel's header,
+absent; see [Subagents](#subagents)). `connection`, `model` and `reasoning`
+are where the agent runs — the connection, the model on it and the reasoning
+level; see [Routing by role](#routing-by-role). `icon` is what the panel's header,
 the agent picker and the agents menu show in place of 🤖 (with emoji icons
 on). Only its first character is kept, an emoji sequence counting as one, and
 invisible marks a copy may bring along — a zero-width space, a byte order
@@ -2407,7 +2409,10 @@ An agent a project defines may start only in `plan` or `ask`, and cannot be
 an external agent (`command:`): the model can delegate to it by itself, and a
 repository must not loosen what the agent may do or name a program for
 termide to start. Such a `mode` or `command` is ignored, with a line in the
-log; define those agents in the configuration's `agents/`.
+log; define those agents in the configuration's `agents/`. Nor does it say
+where the agent runs: its `connection`, `model` and `reasoning` are dropped
+with a warning under the banner, and `[ai.agents.<name>]` in your
+configuration routes it instead.
 
 Switching agents mid-session swaps the prompt and the tools for the next
 request; the model and the mode change only when the definition names them,
@@ -2559,9 +2564,8 @@ session's own when neither names one; a model named with it (**Subagent
 model**) runs in place of the connection's. What the page names takes the
 place of the default whole, the default's model too; left empty, the page
 says what the default is, `(default this connection)`. On a connection termide talks to a model on,
-it runs termide's own loop, on that connection's model; the `model` its
-`AGENT.md` names applies on the session's connection, whose endpoint the id is
-for. On a Claude Code connection it is a copy of Claude Code: a session of its
+it runs termide's own loop, on that connection's model, unless the agent's
+route names another (see [Routing by role](#routing-by-role)). On a Claude Code connection it is a copy of Claude Code: a session of its
 own, started for the task and ended with it, with the delegate's prompt and
 tools as Claude Code takes the panel's, the connection's model picked before
 the task goes out, and the same checks — its own permission requests go to
@@ -2570,9 +2574,65 @@ session delegates to copies of itself unless its connection names another, and
 a local model's session can hand its tasks to Claude Code. Codex and Gemini CLI
 keep tools of their own and run no delegates: their **Subagents** reads
 *none*, and only a connection named there runs their tasks — Codex and Gemini
-CLI delegate on their own anyway. The choice follows a renamed connection, and
-a deleted one, or one turned into Codex or Gemini CLI, hands its delegates back
-to their own connection.
+CLI delegate on their own anyway. The choice, and an agent's route in
+`[ai.agents.<name>]`, follows a renamed connection; a deleted one, or one
+turned into Codex or Gemini CLI, hands its delegates back to their own
+connection and drops the routes to it.
+
+#### Routing by role
+
+An agent can be given a route of its own: the connection its tasks run on,
+the model there and the reasoning level — a strong model to plan and review,
+a cheap or local one to search, a specialised one for one kind of work. The
+route goes in the agent's `AGENT.md`:
+
+```markdown
+---
+description: Searches the code
+connection: local
+model: qwen3-coder
+reasoning: low
+---
+```
+
+or in your configuration, which wins over it and is the only place for an
+agent a project defines:
+
+```toml
+[ai.agents.scout]
+connection = "local"
+model = "qwen3-coder"
+reasoning = "low"
+```
+
+Each part of the route is taken from the first of these that names it:
+`[ai.agents.<name>]`, the agent's `AGENT.md`, the **Subagents** of the
+session's connection, `[ai.subagents]`, the session's own connection. A
+`model` or `reasoning` named without a `connection` belongs to the
+connection the task lands on, and one named with a connection is dropped
+when a higher layer sends the task to another. `reasoning` is a level of
+termide's loop (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`), or the
+one a CLI agent names on a Claude Code connection. A route to a connection
+that is not configured, or to Codex or Gemini CLI, which run no delegates, is
+an error of the `start_session` call that says so, rather than a task run
+somewhere else.
+
+The route holds in a panel too: picking the agent on the **Agent** chip, or
+opening a panel on it, moves the panel to its route's connection, with that
+model and level.
+
+The `start_session` tool lists each agent with its route
+(`- scout (local · qwen3-coder · low): Searches the code`) and the
+connections a fresh session can run on. A call may name another `connection`,
+`model` or `reasoning` for one task; one that matches the route starts at
+once, and one that does not puts a card to you first: **Start** runs the task
+there, **Choose…** picks another connection from the list, **Remember for
+role** runs it there and writes the route into `[ai.agents.<name>]`, and
+**Don't start** refuses it, telling the agent its route. Where no one is
+there to answer — `termide --prompt`, a subagent, a `/loop` or a `/goal`
+going — a route off the agent's own is refused. A fork runs on the session's
+connection and model, and a task carried on with `continue` where it ran, so
+neither takes these arguments.
 
 #### In the background
 

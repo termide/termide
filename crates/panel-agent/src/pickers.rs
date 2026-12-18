@@ -490,20 +490,46 @@ impl AgentPanel {
     /// loop in flight takes them at its next step; a switch to or from an
     /// external agent, which restarts the session, asks whether to wait for
     /// the run's end or stop it.
+    ///
+    /// An agent routed to a connection moves the panel there once it is
+    /// switched to, the route's model and reasoning level with it; the model
+    /// its definition names is then that connection's, not the one left.
     pub(crate) fn switch_agent(&mut self, name: &str) -> bool {
+        let routed = self
+            .connections
+            .as_ref()
+            .and_then(|connections| connections.connection_of(name))
+            .filter(|connection| *connection != self.connection);
+        if !self.switch_agent_here(name, routed.is_none()) {
+            return false;
+        }
+        if let Some(connection) = routed {
+            // A switch that waits (a run in flight, the cache) asks, as one
+            // the user picks does.
+            self.switch_connection(&connection);
+        }
+        true
+    }
+
+    /// [`Self::switch_agent`] on the connection in use; `model_here` takes
+    /// the model the definition names.
+    fn switch_agent_here(&mut self, name: &str, model_here: bool) -> bool {
         if name == self.agent {
             // A pick back to the one in use drops a switch waiting for the
             // run's end.
             self.deferred_agent = None;
             return true;
         }
-        let Some(profile) = self.catalog.resolve_without(name, &self.toolset_off) else {
+        let Some(mut profile) = self.catalog.resolve_without(name, &self.toolset_off) else {
             self.notice(
                 termide_i18n::t().agent_notice_no_agent_fmt(name),
                 NoticeKind::Warn,
             );
             return false;
         };
+        if !model_here {
+            profile.model = None;
+        }
         // An external agent, or leaving one: the runtime is rebuilt on the
         // same session log, which is replayed into the transcript only.
         if profile.backend.is_some() || self.external {
@@ -717,6 +743,7 @@ impl AgentPanel {
             id: choice.model.clone(),
             context_window: choice.context_window,
             reasoning_budget: choice.settings.reasoning_budget(),
+            thinking: choice.thinking.unwrap_or(self.model.thinking),
             ..self.model.clone()
         };
         self.configured_model = model.clone();

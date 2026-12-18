@@ -57,8 +57,8 @@ pub mod jobs_text {
     pub use crate::jobs::{duration, first_line};
 }
 pub use start_session::{
-    ForkedTask, SessionContext, SessionReply, SessionRequest, SessionShow, StartSession,
-    StartSessionTool, SubagentOutcome, SubagentTask, START_SESSION,
+    ForkedTask, RouteChoice, Routing, SessionContext, SessionReply, SessionRequest, SessionShow,
+    StartSession, StartSessionTool, SubagentOutcome, SubagentTask, START_SESSION,
 };
 pub use terminals::TerminalsTool;
 pub use write::WriteTool;

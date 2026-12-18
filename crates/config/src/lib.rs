@@ -42,7 +42,7 @@ pub use settings::{attribution_of, url_host, ATTRIBUTION_HOSTS};
 pub use settings::{builtin_web_engines, WEB_BACKENDS, WEB_DISPLAYS};
 pub use settings::{is_cli_provider, permission_modes};
 pub use settings::{
-    AiSettings, Config, Connection, CustomLanguage, DatabaseSettings, DebugSettings,
+    AgentRoute, AiSettings, Config, Connection, CustomLanguage, DatabaseSettings, DebugSettings,
     DebuggerSettings, EditorSettings, FileManagerSettings, FoldBlocks, GeneralSettings,
     GitDiffSettings, GitLogSettings, GitStatusSettings, HighlightSettings, IconMode, LegacyConfig,
     LoggingSettings, LspServerSettings, LspSettings, RecallSettings, SideModel, TerminalSettings,

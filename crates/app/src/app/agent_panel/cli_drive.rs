@@ -19,6 +19,9 @@ pub(super) struct CliDrive<'a> {
     pub(super) name: &'a str,
     /// The model to pick for the task, empty for the agent's own.
     pub(super) model: &'a str,
+    /// The reasoning level to pick, as the agent names it; empty for its
+    /// own.
+    pub(super) reasoning: &'a str,
     /// The agent's own permission requests, refused: nobody watches. `None`
     /// when they go to the user of its parent's panel instead.
     pub(super) permission_rx:
@@ -79,6 +82,17 @@ impl CliDrive<'_> {
                 ),
                 None => {}
             }
+        }
+        // So does the reasoning level; one the model does not offer is
+        // skipped, as for a panel.
+        if !self.reasoning.is_empty() {
+            while starting() && !stopped() {
+                std::thread::sleep(CLI_SUBAGENT_POLL);
+            }
+            backend.apply_choices(vec![(
+                termide_agent_core::THOUGHT_LEVEL_OPTION.to_string(),
+                self.reasoning.to_string(),
+            )]);
         }
         if stopped() {
             return Err("the subagent was stopped".into());
@@ -198,6 +212,9 @@ pub(super) struct CliSubagent {
     pub(super) config: AcpConfig,
     /// The model to pick for the task, empty for the agent's own.
     pub(super) model: String,
+    /// The reasoning level to pick, as the agent names it; empty for its
+    /// own.
+    pub(super) reasoning: String,
     pub(super) system_prompt: String,
     pub(super) tools: ToolRegistry,
     pub(super) skills: Vec<termide_agent_core::SkillInfo>,

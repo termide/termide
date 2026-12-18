@@ -104,9 +104,33 @@ impl ConnectionCatalog for AiConnections {
             .collect()
     }
 
+    /// Built for an agent routed to it, with the route's model and
+    /// reasoning level in place of the connection's own.
     fn build(&self, name: &str, agent: &str) -> Option<ConnectionChoice> {
         let settings = self.settings();
-        let connection = settings.connections.get(name)?;
+        let routed = panel_route(&settings, &self.dirs, agent);
+        let on_route = routed.connection == name;
+        let mut connection = settings.connections.get(name)?.clone();
+        let mut thinking = None;
+        if on_route {
+            if !routed.model.is_empty() {
+                connection.model = routed.model.clone();
+            }
+            if !routed.reasoning.is_empty() {
+                if connection.is_cli() {
+                    connection.reasoning = routed.reasoning.clone();
+                } else {
+                    thinking = ThinkingLevel::parse(&routed.reasoning);
+                    if thinking.is_none() {
+                        log::warn!(
+                            "agent {agent}: reasoning {} is no level of termide's loop",
+                            routed.reasoning
+                        );
+                    }
+                }
+            }
+        }
+        let connection = &connection;
         Some(ConnectionChoice {
             name: name.to_string(),
             kind: connection.provider.clone(),
@@ -117,7 +141,25 @@ impl ConnectionCatalog for AiConnections {
             reviewer: reviewer_setup(&settings, &self.dirs, name),
             side_models: side_models(&settings),
             settings: connection.clone(),
+            thinking,
         })
+    }
+
+    /// The connection of the agent's route, when one exists to move to.
+    fn connection_of(&self, agent: &str) -> Option<String> {
+        let settings = self.settings();
+        let routed = panel_route(&settings, &self.dirs, agent);
+        if routed.connection.is_empty() {
+            return None;
+        }
+        if !settings.connections.contains_key(&routed.connection) {
+            log::warn!(
+                "agent {agent} is routed to connection {}, which is not configured",
+                routed.connection
+            );
+            return None;
+        }
+        Some(routed.connection)
     }
 
     fn activate(&self, choice: &ConnectionChoice) {
@@ -130,6 +172,23 @@ impl ConnectionCatalog for AiConnections {
             reasoning_budget: choice.settings.reasoning_budget(),
         };
     }
+}
+
+/// Where a panel switched to `agent` runs: the user's `[ai.agents.<agent>]`
+/// over the agent's `AGENT.md`. The subagents' keys do not count — they say
+/// where a session hands its tasks, not where it runs itself.
+pub(super) fn panel_route(
+    settings: &AiSettings,
+    dirs: &AgentDirs,
+    agent: &str,
+) -> termide_config::AgentRoute {
+    let defined = super::delegate::defined_route(&dirs.agent(agent));
+    settings
+        .agents
+        .get(agent)
+        .cloned()
+        .unwrap_or_default()
+        .over(&defined.trimmed())
 }
 
 /// The connection new sessions start on, if there is any.

@@ -32,6 +32,9 @@ const PROJECT_FORBIDDEN: &[KeyPath] = &[
     // Limits the user set: a project may not lift the cap on an agent's
     // messages to others, nor keep the vault open forever.
     &["ai", "max_agent_messages"],
+    // Where the agents run: some connections cost money, and a project's
+    // agents are routed by the user alone.
+    &["ai", "agents"],
     &["vault", "lock_after_mins"],
 ];
 
@@ -219,6 +222,18 @@ mod tests {
         let mut dropped = restrict_layer(&mut value, Layer::Project);
         dropped.sort();
         assert_eq!(dropped, ["ai.max_agent_messages", "vault.lock_after_mins"]);
+    }
+
+    #[test]
+    fn a_project_cannot_route_the_agents() {
+        let mut value = parse(
+            r#"
+            [ai.agents.scout]
+            connection = "paid"
+            "#,
+        );
+        assert_eq!(restrict_layer(&mut value, Layer::Project), ["ai.agents"]);
+        assert!(value["ai"].get("agents").is_none());
     }
 
     #[test]

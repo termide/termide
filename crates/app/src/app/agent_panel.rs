@@ -59,12 +59,14 @@ mod delegate_log;
 mod forks;
 mod panel_tasks;
 mod providers;
+mod routing;
 mod subagents;
 mod task_runs;
 mod web;
 pub(crate) use connections::{publish_ai_settings, publish_shell};
 pub(in crate::app) use forks::Handover;
 pub(crate) use providers::{spawn_settings_model_fetch, SettingsModels};
+pub(crate) use routing::take_routes_to_save;
 pub(crate) use web::toggle_web_browser;
 pub use web::web_browser_shown;
 
