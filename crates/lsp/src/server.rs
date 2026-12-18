@@ -930,11 +930,13 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let out = dir.path().join("received");
             let reply = r#"{"jsonrpc":"2.0","id":1,"result":{"capabilities":{}}}"#;
-            // Answer `initialize`, then record everything that comes in. No
-            // `exec`: the shell keeps its output open, so the connection
+            // Answer `initialize` once its header line is in — a reply sent
+            // before the request is not yet awaited and is dropped — then
+            // record everything that comes in, the request's body included.
+            // No `exec`: the shell keeps its output open, so the connection
             // stands until the shutdown.
             let script = format!(
-                "printf 'Content-Length: {}\\r\\n\\r\\n%s' '{reply}'; cat > '{}'",
+                "IFS= read -r _; printf 'Content-Length: {}\\r\\n\\r\\n%s' '{reply}'; cat > '{}'",
                 reply.len(),
                 out.display()
             );

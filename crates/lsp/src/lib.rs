@@ -1170,15 +1170,21 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let starts = dir.path().join("starts");
         let server = dir.path().join("rust-analyzer");
+        // Written aside and renamed in, so no thread forking meanwhile holds
+        // it open for writing (`ETXTBSY`). No `exec` before `cat >/dev/null`:
+        // the shell keeps its output open, where an `exec` would close it at
+        // once and the server would fail to start or crash, by the timing.
+        let staged = dir.path().join("rust-analyzer.new");
         std::fs::write(
-            &server,
+            &staged,
             format!(
-                "#!/bin/sh\necho x >> '{}'\nexec cat >/dev/null\n",
+                "#!/bin/sh\necho x >> '{}'\ncat >/dev/null\n",
                 starts.display()
             ),
         )
         .unwrap();
-        std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::rename(&staged, &server).unwrap();
         let mut config = LspConfig::default();
         config.servers.insert(
             "test".into(),
@@ -1308,7 +1314,7 @@ mod tests {
             // The first run publishes and dies; the second stays up.
             let script = format!(
                 "echo >> starts; if [ -e crashed ]; then exec sleep 60; fi; : > crashed; \
-                 printf 'Content-Length: {}\\r\\n\\r\\n%s' '{publish}'",
+                 read -r _; printf 'Content-Length: {}\\r\\n\\r\\n%s' '{publish}'",
                 publish.len()
             );
             let (mut manager, file) = manager(dir.path(), &script);
@@ -1340,7 +1346,9 @@ mod tests {
         #[test]
         fn a_crash_loop_stops_at_the_budget_and_a_manual_restart_resets_it() {
             let dir = tempfile::tempdir().unwrap();
-            let (mut manager, file) = manager(dir.path(), "echo >> starts");
+            // Crashes once `initialize` is sent: a server gone before that
+            // fails to start rather than crashes, depending on the timing.
+            let (mut manager, file) = manager(dir.path(), "echo >> starts; read -r _");
             let budget = manager.restart_policy.max_restarts;
 
             assert_stays_crashed(&mut manager, dir.path(), &file, 1 + budget);
