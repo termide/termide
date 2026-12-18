@@ -281,6 +281,26 @@ fn a_new_session_is_recorded_and_told_a_recap_once() {
 }
 
 #[test]
+fn a_new_session_is_recorded_only_with_its_first_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let Running { runtime, seen, .. } = session_agent(dir.path(), json!({}), false).start();
+    // Opened at start, before any request: the agent keeps nothing of it
+    // yet, so a log naming it could not resume it.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut events = Vec::new();
+    while !methods(&seen).contains(&"session/new".to_string()) {
+        assert!(Instant::now() < deadline, "no session opened");
+        events.extend(runtime.drain());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    events.extend(runtime.drain());
+    assert!(opened(&events).is_empty(), "recorded too early: {events:?}");
+    let (events, _) = run_prompt(&runtime, &seen, "first");
+    assert_eq!(opened(&events), ["fake:fresh"]);
+}
+
+#[test]
 fn a_session_the_agent_lost_or_never_had_starts_anew_with_the_recap() {
     for (forgotten, resume) in [(true, old_session("fake")), (false, old_session("other"))] {
         let dir = tempfile::tempdir().unwrap();

@@ -239,6 +239,17 @@ impl Shared {
 
     /// Send a turn's blocks and close the turn when the agent answers.
     pub(crate) fn send_turn(self: &Arc<Self>, session_id: &str, prompt: Vec<Value>) {
+        let unrecorded = self
+            .unrecorded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(id) = unrecorded {
+            let _ = self.events.send(AgentEvent::ExternalSession {
+                agent: self.name.clone(),
+                session_id: id,
+            });
+        }
         *self
             .last_prompt
             .lock()

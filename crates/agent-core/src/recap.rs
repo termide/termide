@@ -2,7 +2,7 @@
 //! without a session of its own to resume.
 //!
 //! When the agent's window is known, the whole conversation goes, as a
-//! record of what was said and done — requests, answers, reasoning, calls
+//! record of what was said and done — requests, answers, calls
 //! and their output — cut down to fit half the window by
 //! [`crate::fit::fit`] ([`handoff`]). Otherwise only the decisions go:
 //!
@@ -27,7 +27,7 @@ and their output are left out, so re-read anything before relying on it. The req
 answer now follows after this history.";
 
 const RECORD_LEAD: &str = "You are joining a conversation that began before this session, so its \
-earlier part follows as a record: the requests, the answers, the reasoning, the tool calls \
+earlier part follows as a record: the requests, the answers, the tool calls \
 made and their output. Parts may be shortened or left out to fit, as marked. The calls in it \
 already ran — do not run them again unless you need fresh output, and keep in mind that files \
 may have changed since. The request to answer now follows after this history.";
@@ -42,11 +42,15 @@ const RECENT_SHARE: usize = 4;
 /// fit, for the caller to fall back on [`recap`].
 #[must_use]
 pub fn handoff(messages: &[Message], budget: usize) -> Option<String> {
+    // The model's reasoning stays out: fed back as text in a request, it
+    // reads to the provider's safeguards as an attempt to extract it, and
+    // Claude models refuse the turn (`reasoning_extraction`).
+    let messages = without_reasoning(messages);
     // The tags take room the fitting does not count: fit to less, and
     // again to less still if the text comes out over.
     let mut room = budget.saturating_sub(RECORD_LEAD.len() + 200);
     for _ in 0..4 {
-        let fitted = fit(messages, room, room / RECENT_SHARE);
+        let fitted = fit(&messages, room, room / RECENT_SHARE);
         let text = record(&fitted.messages)?;
         if text.chars().count() <= budget {
             return fitted.fits.then_some(text);
@@ -54,6 +58,24 @@ pub fn handoff(messages: &[Message], budget: usize) -> Option<String> {
         room = room.saturating_sub(text.chars().count() - budget + room / 20);
     }
     None
+}
+
+/// `messages` with the assistant's reasoning left out; an answer that held
+/// nothing else goes with it.
+fn without_reasoning(messages: &[Message]) -> Vec<Message> {
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            Message::Assistant(assistant) => {
+                let mut assistant = assistant.clone();
+                assistant
+                    .content
+                    .retain(|content| !matches!(content, AssistantContent::Thinking { .. }));
+                (!assistant.content.is_empty()).then_some(Message::Assistant(assistant))
+            }
+            other => Some(other.clone()),
+        })
+        .collect()
 }
 
 /// `messages` as a tagged record, `None` when they hold nothing.
@@ -81,7 +103,7 @@ fn record(messages: &[Message]) -> Option<String> {
                     .iter()
                     .filter_map(|content| match content {
                         AssistantContent::Text { text } => block("assistant", text),
-                        AssistantContent::Thinking { text, .. } => block("reasoning", text),
+                        AssistantContent::Thinking { .. } => None,
                         AssistantContent::ToolCall(call) => Some(format!(
                             "<tool_call name=\"{}\">\n{}\n</tool_call>",
                             call.name, call.arguments
@@ -294,7 +316,6 @@ mod tests {
         let text = handoff(&history, 10_000).unwrap();
         for kept in [
             "<user>\nplan the change\n</user>",
-            "<reasoning>\nlook around\n</reasoning>",
             "<assistant>\nReading.\n</assistant>",
             "<tool_call name=\"read\">\n{\"path\":\"src/lib.rs\"}\n</tool_call>",
             "<tool_result name=\"read\">\nfn main() {}\n</tool_result>",
@@ -302,6 +323,8 @@ mod tests {
         ] {
             assert!(text.contains(kept), "{kept} missing from {text}");
         }
+        // Reasoning fed back reads as an attempt to extract it.
+        assert!(!text.contains("look around") && !text.contains("<reasoning>"));
         assert!(text.starts_with("<conversation_history>"));
         assert!(text.ends_with("</conversation_history>"));
     }

@@ -198,6 +198,11 @@ struct Shared {
     /// ([`handoff`]) when that is known, else as a recap of the decisions
     /// ([`recap`]). Made when the request goes, once the model is settled.
     untold: Mutex<Option<Vec<Message>>>,
+    /// A new session not yet put in the log, reported with its first
+    /// request: Claude Code keeps a session only once it is sent one, so a
+    /// session recorded before that cannot be resumed, and the conversation
+    /// would go on in yet another, told it again.
+    unrecorded: Mutex<Option<String>>,
     /// Where the windows agents report are remembered, see [`windows`].
     windows: OnceLock<PathBuf>,
     /// Set while `session/load` replays the conversation, which the panel
@@ -486,6 +491,7 @@ impl AcpRuntime {
             session_provider: OnceLock::new(),
             history: Mutex::new(setup.history),
             untold: Mutex::new(None),
+            unrecorded: Mutex::new(None),
             windows: windows::windows_file().map_or_else(OnceLock::new, OnceLock::from),
             replaying: AtomicBool::new(false),
             steering: AtomicBool::new(false),

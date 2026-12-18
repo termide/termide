@@ -194,6 +194,11 @@ impl Shared {
     ) -> Result<Value, String> {
         let history =
             std::mem::take(&mut *self.history.lock().unwrap_or_else(PoisonError::into_inner));
+        // One opened before and never sent a request is gone with its agent.
+        self.unrecorded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
         let resume = self
             .resume
             .as_ref()
@@ -264,10 +269,10 @@ impl Shared {
         }
         let value = self.request("session/new", params, timeout)?;
         if let Some(id) = value["sessionId"].as_str() {
-            let _ = self.events.send(AgentEvent::ExternalSession {
-                agent: self.name.clone(),
-                session_id: id.to_string(),
-            });
+            *self
+                .unrecorded
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(id.to_string());
             *self.untold.lock().unwrap_or_else(PoisonError::into_inner) =
                 Some(history).filter(|history| !history.is_empty());
         }
