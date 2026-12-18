@@ -56,8 +56,8 @@ tree-sitter = "0.27"
 tree-sitter-highlight = "0.27"
 lsp-types = "0.97"
 regex = "1.12"
-notify = { version = "6.1", default-features = false, features = ["macos_fsevent"] }
-notify-debouncer-mini = "0.4"
+notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
+notify-debouncer-mini = { version = "0.8", default-features = false, features = ["macos_fsevent"] }
 ignore = "0.4"
 nucleo-matcher = "0.3"
 # Snowball stemming (English, Russian) for the agent's `recall` ranking.
@@ -65,7 +65,7 @@ rust-stemmers = "1.2"
 sysinfo = "0.31"
 starship-battery = "0.12"
 chrono = { version = "0.4", features = ["serde"] }
-portable-pty = "0.8"
+portable-pty = "0.9"
 vte = "0.13"
 # Additional shared dependencies
 base64 = "0.22"
@@ -101,7 +101,7 @@ open = "5"
 percent-encoding = "2"
 webpki-roots = "1"
 bzip2 = "0.6"
-lzma-rust2 = { version = "0.23", default-features = false }
+lzma-rust2 = { version = "0.25", default-features = false }
 tree-sitter-bash = "0.23"
 tree-sitter-c = "0.23"
 tree-sitter-cpp = "0.23"

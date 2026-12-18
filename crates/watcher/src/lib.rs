@@ -442,14 +442,17 @@ fn debounced_handler(
     rescan: Arc<AtomicBool>,
 ) -> impl FnMut(notify_debouncer_mini::DebounceEventResult) + Send + 'static {
     move |result| match result {
-        Ok(events) => {
+        Ok(notify_debouncer_mini::DebouncedEventBatch::Events(events)) => {
             for event in events {
                 let _ = paths.send(event.path);
             }
         }
-        // An error carries no path, and the events it stands for may be
-        // gone: have the listeners look again.
-        Err(_) => rescan.store(true, Ordering::Relaxed),
+        // Events the backend missed, an error, which carries no path and
+        // whose events may be gone, or news of a kind not known here: have
+        // the listeners look again.
+        Ok(_) | Err(_) => {
+            rescan.store(true, Ordering::Relaxed);
+        }
     }
 }
 
