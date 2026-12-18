@@ -278,19 +278,24 @@ impl App {
         self.project_claims.retain(|root, _| open.is_open(root));
         self.save_open_projects();
         self.plugins.mark_dirty();
-        let views: Vec<OpenProjectView> =
-            self.open_projects
-                .roots()
-                .map(|root| OpenProjectView {
-                    root: root.to_path_buf(),
-                    taken: self.open_projects.is_pending(root)
-                        && !self.project_claims.contains_key(root)
-                        && termide_project::project_owner(root).is_some(),
-                    attention: self.open_projects.parked().any(|(parked_root, parked)| {
+        // Entered or closed, a pending project is marked by its panels now.
+        let pending = &self.open_projects;
+        self.pending_agent_work
+            .retain(|root| pending.is_pending(root));
+        let views: Vec<OpenProjectView> = self
+            .open_projects
+            .roots()
+            .map(|root| OpenProjectView {
+                root: root.to_path_buf(),
+                taken: self.open_projects.is_pending(root)
+                    && !self.project_claims.contains_key(root)
+                    && termide_project::project_owner(root).is_some(),
+                attention: self.pending_agent_work.contains(root)
+                    || self.open_projects.parked().any(|(parked_root, parked)| {
                         parked_root == root && parked.needs_attention()
                     }),
-                })
-                .collect();
+            })
+            .collect();
         if views != self.state.open_projects {
             self.state.open_projects = views;
             self.state.needs_redraw = true;
@@ -404,6 +409,15 @@ impl App {
         log::info!("Reopened {} projects of the last run", opened);
         if resume_agent_work {
             self.load_projects_holding_agent_work();
+        } else {
+            // Left unloaded, so no request goes out; marked all the same, so
+            // the user sees where an agent waits.
+            self.pending_agent_work = self
+                .open_projects
+                .roots()
+                .filter(|root| self.open_projects.is_pending(root) && holds_agent_work(root))
+                .map(Path::to_path_buf)
+                .collect();
         }
         self.sync_open_projects();
     }

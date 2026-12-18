@@ -144,6 +144,9 @@ pub struct App {
     /// `general.restore_projects`, which leaves it until its project is
     /// entered.
     restore_projects: Option<bool>,
+    /// Projects reopened without loading whose agents left work unfinished:
+    /// marked for attention until entered, as a loaded one would be.
+    pending_agent_work: std::collections::HashSet<std::path::PathBuf>,
     /// Terminal capabilities this process was started with. Kept so that a
     /// reattach can re-enter exactly the modes startup entered.
     #[cfg_attr(
@@ -296,6 +299,7 @@ impl App {
             vacated_root: None,
             project_drag: None,
             restore_projects: None,
+            pending_agent_work: Default::default(),
             last_focus_sig: None,
             settings_model_fetch: None,
             settings_save: None,
@@ -386,6 +390,7 @@ impl App {
             vacated_root: None,
             project_drag: None,
             restore_projects: None,
+            pending_agent_work: Default::default(),
             last_focus_sig: None,
             settings_model_fetch: None,
             settings_save: None,
