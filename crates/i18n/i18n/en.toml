@@ -713,6 +713,16 @@ agent_perm_stop = "Stop the run"
 # Agent panel — the model's question card
 ## Question card title: the agent asks the user something
 agent_question_title = "Agent asks"
+agent_route_header = "Route"
+agent_route_start = "Start"
+agent_route_choose = "Choose…"
+agent_route_remember = "Remember for role"
+agent_route_dont_start = "Don't start"
+agent_route_pick = "Which connection should it run on?"
+agent_route_routed = "its route"
+agent_route_start_desc = "Run this task there"
+agent_route_choose_desc = "Pick another connection for this task"
+agent_route_dont_start_desc = "The agent is told you refused"
 ## Question card: the row for an answer typed by the user
 agent_question_own_answer = "Type your own answer"
 ## Question card: decline to answer and stop the run
@@ -1704,6 +1714,8 @@ p4_status_not_in_depot = "not in depot"
 p4_status_locked = "locked"
 
 [formats]
+agent_route_question_fmt = "{agent} would run on {chosen} instead of its route, {routed}. Start it there?"
+agent_route_remember_desc_fmt = "Run it there and route {agent} there from now on"
 ## `reload` and `save_as` are the keys bound to those editor actions.
 editor_modified_on_disk_fmt = "File was modified on disk. Reload ({reload}) to load the disk version and discard your changes, or Save As ({save_as}) to write to a different file."
 command_run_label_fmt = "Run command: {name}"

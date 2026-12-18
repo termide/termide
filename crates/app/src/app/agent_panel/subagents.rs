@@ -17,10 +17,10 @@ use termide_agent_tools::{
     SubagentTask,
 };
 use termide_agent_web::Web;
-use termide_config::{AiSettings, Connection};
+use termide_config::{AgentRoute, AiSettings, Connection};
 use termide_panel_agent::HooksFactory;
 
-use super::connections::{Active, ActiveSlot};
+use super::connections::{applied_ai_settings, Active, ActiveSlot};
 use super::peers;
 
 /// What a panel's agent starts sessions with: where each kind of session
@@ -72,7 +72,27 @@ impl SessionStarter {
             let Some(agent) = request.agent else {
                 return Err("a fresh session needs `agent`".to_string()).into();
             };
+            // Off its agent's route only as the user agrees.
+            let settings = applied_ai_settings(&runner.settings);
+            let session = runner
+                .active
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .connection
+                .clone();
+            let route = match super::routing::agree_route(
+                &settings,
+                &runner.dirs,
+                &session,
+                agent,
+                &request.route,
+                ctx,
+            ) {
+                Ok(route) => route,
+                Err(error) => return Err(error).into(),
+            };
             let task = SubagentTask {
+                route,
                 agent,
                 prompt: request.prompt,
                 call: request.call,
@@ -103,6 +123,7 @@ impl SessionStarter {
             ..ctx.clone()
         };
         let task = SubagentTask {
+            route: None,
             agent: caller,
             prompt: request.prompt,
             call: request.call,
@@ -218,45 +239,52 @@ pub(super) enum SubagentTarget {
     Cli(String, Connection),
 }
 
-/// Where a task delegated from a session on `active` runs: where its
-/// connection's `subagents` or `[ai.subagents]` says — a connection, under
-/// the model named in place of its own — else on the session's own, for a
-/// Claude Code session a copy of Claude Code. Codex and Gemini CLI keep
-/// tools of their own and run none: one named there is passed over, and a
-/// session on one with nothing usable named has nowhere to run them, which
-/// the error says.
+/// Where a task delegated from a session on `active` runs, `route` being
+/// what [`AiSettings::route_of`] made of the agent's route: the connection
+/// it names, under its model and reasoning level in place of the
+/// connection's own, else the session's own — for a Claude Code session a
+/// copy of Claude Code. Codex and Gemini CLI keep tools of their own and
+/// run none: a session on one with nothing else named has nowhere to run
+/// them, which the error says.
 pub(super) fn subagent_target(
     settings: &AiSettings,
     active: &Active,
+    route: &AgentRoute,
 ) -> Result<SubagentTarget, String> {
     let session = active.connection.as_str();
-    let side = settings.subagents_of(session);
-    let named = side.connection.as_str();
-    let model = (!side.model.is_empty()).then(|| side.model.clone());
-    // The named model in place of the connection's own.
-    let with_model = |connection: &Connection| Connection {
+    let named = route.connection.as_str();
+    let model = (!route.model.is_empty()).then(|| route.model.clone());
+    // The route's model and reasoning level in place of the connection's own.
+    let with_route = |connection: &Connection| Connection {
         model: model.clone().unwrap_or_else(|| connection.model.clone()),
+        reasoning: if route.reasoning.is_empty() {
+            connection.reasoning.clone()
+        } else {
+            route.reasoning.clone()
+        },
         ..connection.clone()
     };
     if !named.is_empty() && named != session {
-        match settings.connections.get(named) {
-            Some(connection) if !connection.is_cli() => {
-                return Ok(SubagentTarget::Model(
-                    named.to_string(),
-                    with_model(connection),
-                ));
-            }
-            Some(connection) if connection.runs_subagents() => {
-                return Ok(SubagentTarget::Cli(
-                    named.to_string(),
-                    with_model(connection),
-                ));
-            }
-            Some(_) => log::warn!(
-                "connection {session}: subagents names {named}, a CLI agent, which cannot run them"
-            ),
-            None => log::warn!("connection {session}: subagents names no connection {named:?}"),
+        // [`AiSettings::route_of`] let through only a connection that exists
+        // and runs subagents.
+        let Some(connection) = settings.connections.get(named) else {
+            return Err(format!("no connection named {named}"));
+        };
+        if !connection.is_cli() {
+            return Ok(SubagentTarget::Model(
+                named.to_string(),
+                with_route(connection),
+            ));
         }
+        if connection.runs_subagents() {
+            return Ok(SubagentTarget::Cli(
+                named.to_string(),
+                with_route(connection),
+            ));
+        }
+        return Err(format!(
+            "the connection {named} is a CLI agent on tools of its own, which cannot run subagents"
+        ));
     }
     if !termide_config::is_cli_provider(&active.kind) {
         return Ok(SubagentTarget::Session(model));
@@ -270,7 +298,7 @@ pub(super) fn subagent_target(
             ..Connection::default()
         });
     if own.runs_subagents() {
-        return Ok(SubagentTarget::Cli(session.to_string(), with_model(&own)));
+        return Ok(SubagentTarget::Cli(session.to_string(), with_route(&own)));
     }
     Err(format!(
         "the connection {session} is a CLI agent on tools of its own, which cannot run \

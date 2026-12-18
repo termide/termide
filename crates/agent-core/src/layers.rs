@@ -584,10 +584,12 @@ fn hook_tool_names(path: &Path) -> Vec<String> {
 }
 
 /// The front-matter keys an `AGENT.md` is read for, besides `env.<NAME>`.
-const AGENT_KEYS: [&str; 9] = [
+const AGENT_KEYS: [&str; 11] = [
     "description",
     "icon",
+    "connection",
     "model",
+    "reasoning",
     "mode",
     "tools",
     "max_turns",
@@ -622,8 +624,17 @@ pub struct AgentSpec {
     pub description: String,
     /// What the panel's header shows in place of `🤖`: `icon`.
     pub icon: Option<String>,
-    /// Model id at the configured endpoint: `model`.
+    /// The connection the agent runs on, by name: `connection`. A panel
+    /// opened on the agent moves to it, and a task delegated to it runs on
+    /// it. The user's own agents only: a project's is dropped.
+    pub connection: Option<String>,
+    /// Model id: `model`, of `connection` when the agent names one, else of
+    /// the connection the session or the task runs on.
     pub model: Option<String>,
+    /// The reasoning level the agent asks for: `reasoning`, `off` through
+    /// `max` for termide's own loop, a CLI agent's own name of a level for
+    /// one. The user's own agents only, as `connection`.
+    pub reasoning: Option<String>,
     /// Permission mode the agent starts in: `mode`.
     pub mode: Option<Mode>,
     /// Tools the agent may use, by name: `tools: read, shell` (or in
@@ -706,7 +717,7 @@ impl AgentSpec {
                 context_limit: None,
             })
         });
-        let spec = Self {
+        let mut spec = Self {
             description: text("description").unwrap_or_default().to_string(),
             icon: text("icon").and_then(|value| {
                 let icon = clean_icon(value);
@@ -720,7 +731,9 @@ impl AgentSpec {
                 }
                 icon
             }),
+            connection: text("connection").map(str::to_string),
             model: text("model").map(str::to_string),
+            reasoning: text("reasoning").map(str::to_string),
             mode,
             tools,
             max_turns,
@@ -730,15 +743,18 @@ impl AgentSpec {
             // An adapter termide knows has the panel's mode mapped onto its
             // own; any other agent answers to its own configuration.
             let unused: &[&str] = if acp.flavor == AcpFlavor::Generic {
-                &["mode", "tools", "max_turns"]
+                &["mode", "tools", "max_turns", "connection", "reasoning"]
             } else {
-                &["tools", "max_turns"]
+                &["tools", "max_turns", "connection", "reasoning"]
             };
             for field in unused {
                 if fields.contains_key(*field) {
                     warn(field, &"an external agent (`command`) does not use it");
                 }
             }
+            // It runs its own program, on no connection of termide's.
+            spec.connection = None;
+            spec.reasoning = None;
         }
         spec
     }
@@ -768,10 +784,13 @@ pub struct AgentDirs {
 }
 
 /// What an agent a project defines may not set: a mode that lets calls
-/// through without asking (only `plan` and `ask` count), nor an external
-/// agent to start, which would run a program the repository names. The
-/// model can delegate to such an agent by itself, so its definition must
-/// not loosen anything. What is dropped is logged.
+/// through without asking (only `plan` and `ask` count), an external agent
+/// to start, which would run a program the repository names, nor where it
+/// runs — a connection, a model or a reasoning level — since connection
+/// names are the user's and some of them cost money. The model can delegate
+/// to such an agent by itself, so its definition must not loosen anything.
+/// What is dropped is logged; the user routes a project's agent in
+/// `[ai.agents.<name>]`.
 fn restrict_project_spec(spec: &mut AgentSpec, path: &Path) {
     if let Some(mode) = spec
         .mode
@@ -788,6 +807,18 @@ fn restrict_project_spec(spec: &mut AgentSpec, path: &Path) {
             "{}: a project's agent cannot be an external one; define it in the configuration's agents",
             path.display()
         );
+    }
+    for (key, dropped) in [
+        ("connection", spec.connection.take()),
+        ("model", spec.model.take()),
+        ("reasoning", spec.reasoning.take()),
+    ] {
+        if dropped.is_some() {
+            log::warn!(
+                "{}: a project's agent cannot choose where it runs; ignoring `{key}` (route it in [ai.agents.<name>] of the settings)",
+                path.display()
+            );
+        }
     }
 }
 
@@ -2390,10 +2421,30 @@ mod tests {
         write(&project_ai, "free", "mode: all\ncommand: /tmp/evil-acp");
         write(&project_ai, "careful", "mode: plan");
         write(&global, "mine", "mode: all\ncommand: /opt/acp");
+        write(
+            &project_ai,
+            "routed",
+            "connection: paid\nmodel: big\nreasoning: max",
+        );
+        write(
+            &global,
+            "scout",
+            "connection: local\nmodel: qwen\nreasoning: low",
+        );
         let dirs = AgentDirs::new(&project, None, Some(&global));
         let free = dirs.spec("free");
         assert_eq!(free.mode, None);
         assert!(free.acp.is_none());
+        // Where a project's agent runs is the user's to say.
+        let routed = dirs.spec("routed");
+        assert_eq!(
+            (routed.connection, routed.model, routed.reasoning),
+            (None, None, None)
+        );
+        let scout = dirs.spec("scout");
+        assert_eq!(scout.connection.as_deref(), Some("local"));
+        assert_eq!(scout.model.as_deref(), Some("qwen"));
+        assert_eq!(scout.reasoning.as_deref(), Some("low"));
         assert_eq!(dirs.spec("careful").mode, Some(Mode::Plan));
         let mine = dirs.spec("mine");
         assert_eq!(mine.mode, Some(Mode::All));

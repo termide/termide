@@ -123,6 +123,15 @@ pub struct AiSettings {
     /// connection.
     pub subagents: SideModel,
 
+    /// `[ai.agents.<name>]`: where the user routes an agent — a connection, a
+    /// model and a reasoning level — over what its `AGENT.md` says. The
+    /// user's file only: a project's may not route its agents.
+    #[serde(
+        deserialize_with = "map_with_removals",
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    pub agents: std::collections::BTreeMap<String, AgentRoute>,
+
     /// `[ai.goal_judge]`: the model that judges whether a `/goal` is reached.
     /// Left empty, the model the session runs on. termide's own loop only: a
     /// CLI agent's session is judged by the agent, which holds the
@@ -555,6 +564,84 @@ impl<'de> Deserialize<'de> for SideModel {
     }
 }
 
+/// Where an agent runs: `[ai.agents.<name>]` in the settings, or the
+/// `connection`, `model` and `reasoning` of its `AGENT.md`. Each part is
+/// optional: an empty connection leaves it to the next layer of the route,
+/// a model without a connection is one of the connection the task lands on,
+/// and an empty model is that connection's own.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentRoute {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub connection: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub model: String,
+    /// `off` through `max` for termide's own loop, a CLI agent's own name of
+    /// a level for one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub reasoning: String,
+}
+
+impl AgentRoute {
+    /// Nothing named: the route is left to the next layer.
+    #[must_use]
+    pub fn is_unset(&self) -> bool {
+        self.connection.trim().is_empty()
+            && self.model.trim().is_empty()
+            && self.reasoning.trim().is_empty()
+    }
+
+    /// The same, trimmed.
+    #[must_use]
+    pub fn trimmed(&self) -> Self {
+        Self {
+            connection: self.connection.trim().to_string(),
+            model: self.model.trim().to_string(),
+            reasoning: self.reasoning.trim().to_string(),
+        }
+    }
+}
+
+impl AgentRoute {
+    /// This route over `below`, the route resolved without it: each part
+    /// it names wins, and a model or a reasoning level below goes with the
+    /// connection it was resolved for, so a connection named here without a
+    /// model runs its own.
+    #[must_use]
+    pub fn over(&self, below: &AgentRoute) -> AgentRoute {
+        let top = self.trimmed();
+        let moved = !top.connection.is_empty() && top.connection != below.connection;
+        let part = |mine: &String, theirs: &String| {
+            if !mine.is_empty() {
+                mine.clone()
+            } else if moved {
+                String::new()
+            } else {
+                theirs.clone()
+            }
+        };
+        AgentRoute {
+            connection: if top.connection.is_empty() {
+                below.connection.clone()
+            } else {
+                top.connection.clone()
+            },
+            model: part(&top.model, &below.model),
+            reasoning: part(&top.reasoning, &below.reasoning),
+        }
+    }
+}
+
+impl From<&SideModel> for AgentRoute {
+    fn from(side: &SideModel) -> Self {
+        Self {
+            connection: side.connection.clone(),
+            model: side.model.clone(),
+            reasoning: String::new(),
+        }
+    }
+}
+
 /// `[ai.recall]`: how long each source of a `recall` search may take, and whether it
 /// answers from its results with one model call before handing them back,
 /// and with which model.
@@ -664,6 +751,97 @@ impl AiSettings {
         self.side_of(session, |connection| &connection.subagents, &self.subagents)
     }
 
+    /// Where a task delegated to `agent` from a session on connection
+    /// `session` runs, `defined` being what the agent's `AGENT.md` says.
+    ///
+    /// The layers, first to last: `[ai.agents.<agent>]`, the `AGENT.md`, the
+    /// session connection's `subagents`, `[ai.subagents]`. The connection is
+    /// the first one named, else the session's; the model and the reasoning
+    /// level are the first named by a layer that names that connection or
+    /// none — a model of another connection would not be served there. A
+    /// connection named that does not exist, or that cannot run subagents
+    /// (Codex, Gemini CLI), is an error that says so: the task does not go
+    /// quietly where it was not meant to.
+    pub fn route_of(
+        &self,
+        agent: &str,
+        defined: &AgentRoute,
+        session: &str,
+    ) -> Result<AgentRoute, String> {
+        let layers = [
+            (
+                format!("[ai.agents.{agent}]"),
+                self.agents.get(agent).map(AgentRoute::trimmed),
+            ),
+            (format!("{agent}'s AGENT.md"), Some(defined.trimmed())),
+            (
+                format!("the subagents of connection {session}"),
+                Some(AgentRoute::from(&self.subagents_of(session))),
+            ),
+        ];
+        let layers: Vec<(String, AgentRoute)> = layers
+            .into_iter()
+            .filter_map(|(source, route)| route.map(|route| (source, route)))
+            .collect();
+        let named = layers
+            .iter()
+            .find(|(_, route)| !route.connection.is_empty());
+        let connection = named.map_or(session, |(_, route)| route.connection.as_str());
+        if let Some((source, route)) = named {
+            self.check_subagent_connection(&route.connection)
+                .map_err(|why| format!("{source} routes {agent} to {why}"))?;
+        }
+        let fits =
+            |route: &AgentRoute| route.connection.is_empty() || route.connection == connection;
+        let first = |part: fn(&AgentRoute) -> &String| {
+            layers
+                .iter()
+                .map(|(_, route)| route)
+                .filter(|route| fits(route))
+                .map(part)
+                .find(|value| !value.is_empty())
+                .cloned()
+                .unwrap_or_default()
+        };
+        Ok(AgentRoute {
+            connection: connection.to_string(),
+            model: first(|route| &route.model),
+            reasoning: first(|route| &route.reasoning),
+        })
+    }
+
+    /// Whether a subagent can run on connection `name`; the error is the
+    /// connection named and why not, to follow "routes <agent> to".
+    pub fn check_subagent_connection(&self, name: &str) -> Result<(), String> {
+        match self.connections.get(name) {
+            None => Err(format!(
+                "connection {name}, which is not configured; configured: {}",
+                self.connections
+                    .keys()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+            Some(found) if !found.runs_subagents() => Err(format!(
+                "connection {name}, a {} agent on tools of its own, which cannot run \
+                 subagents; route it to a model connection or a Claude Code one",
+                found.provider
+            )),
+            Some(_) => Ok(()),
+        }
+    }
+
+    /// The connections a subagent can run on, by name: model connections
+    /// and Claude Code ones.
+    #[must_use]
+    pub fn subagent_connections(&self) -> Vec<&str> {
+        self.connections
+            .iter()
+            .filter(|(_, connection)| connection.runs_subagents())
+            .map(|(name, _)| name.as_str())
+            .collect()
+    }
+
     /// The side model connection `session` names in `own`, else `fallback`;
     /// trimmed either way.
     fn side_of(
@@ -735,6 +913,7 @@ impl Default for AiSettings {
             permissions: termide_agent_core::PermissionRules::default(),
             auto_reviewer: SideModel::default(),
             subagents: SideModel::default(),
+            agents: std::collections::BTreeMap::new(),
             goal_judge: SideModel::default(),
             handoff: SideModel::default(),
             compaction: termide_agent_core::CompactionPolicy::default(),
@@ -1862,6 +2041,170 @@ mod ai_settings_tests {
         let saved = toml::to_string(&connection).unwrap();
         assert!(saved.contains("reviewer = \"claude\""), "{saved}");
         assert_eq!(toml::from_str::<Connection>(&saved).unwrap(), connection);
+    }
+
+    /// `[ai.agents.<name>]` reads and writes back; an agent the user left
+    /// unrouted is not written.
+    #[test]
+    fn agent_routes_read_and_write_back() {
+        let text = "[agents.scout]\nconnection = \"local\"\nmodel = \"qwen\"\n\
+                    [agents.reviewer]\nreasoning = \"max\"\n";
+        let settings: AiSettings = toml::from_str(text).unwrap();
+        assert_eq!(
+            settings.agents["scout"],
+            AgentRoute {
+                connection: "local".into(),
+                model: "qwen".into(),
+                reasoning: String::new(),
+            }
+        );
+        assert_eq!(settings.agents["reviewer"].reasoning, "max");
+        let saved = toml::to_string(&settings).unwrap();
+        assert!(saved.contains("[agents.scout]"), "{saved}");
+        assert!(!saved.contains("reasoning = \"\""), "{saved}");
+        let back: AiSettings = toml::from_str(&saved).unwrap();
+        assert_eq!(back.agents, settings.agents);
+        let none = toml::to_string(&AiSettings::default()).unwrap();
+        assert!(!none.contains("[agents"), "{none}");
+    }
+
+    fn routed_settings() -> AiSettings {
+        let mut settings = AiSettings::default();
+        for (name, provider, model) in [
+            ("opus", "anthropic_compatible", "opus"),
+            ("local", "openai_compatible", "qwen-big"),
+            ("cheap", "openai_compatible", "mini"),
+            ("claude", "claude_code", ""),
+            ("codex", "codex", ""),
+        ] {
+            settings.connections.insert(
+                name.into(),
+                Connection {
+                    provider: provider.into(),
+                    model: model.into(),
+                    ..Connection::default()
+                },
+            );
+        }
+        settings
+    }
+
+    fn route(connection: &str, model: &str, reasoning: &str) -> AgentRoute {
+        AgentRoute {
+            connection: connection.into(),
+            model: model.into(),
+            reasoning: reasoning.into(),
+        }
+    }
+
+    /// The user's route, then the agent's definition, then the session's
+    /// subagents, then `[ai.subagents]`, then the session's own connection;
+    /// a model goes with the connection it was named for.
+    #[test]
+    fn a_route_takes_the_first_layer_that_names_each_part() {
+        let mut settings = routed_settings();
+        let none = AgentRoute::default();
+        // Nothing named: the session's connection and its own model.
+        assert_eq!(
+            settings.route_of("scout", &none, "opus").unwrap(),
+            route("opus", "", "")
+        );
+        // `[ai.subagents]`, and the session connection's `subagents` over it.
+        settings.subagents = SideModel::from("cheap");
+        assert_eq!(
+            settings.route_of("scout", &none, "opus").unwrap(),
+            route("cheap", "", "")
+        );
+        settings.connections.get_mut("opus").unwrap().subagents = SideModel {
+            connection: "local".into(),
+            model: "qwen-small".into(),
+        };
+        assert_eq!(
+            settings.route_of("scout", &none, "opus").unwrap(),
+            route("local", "qwen-small", "")
+        );
+        // The definition over them; its model without a connection is one of
+        // the connection the task lands on.
+        assert_eq!(
+            settings
+                .route_of("scout", &route("", "qwen-tiny", "low"), "opus")
+                .unwrap(),
+            route("local", "qwen-tiny", "low")
+        );
+        assert_eq!(
+            settings
+                .route_of("scout", &route("cheap", "", ""), "opus")
+                .unwrap(),
+            route("cheap", "", ""),
+            "the subagents' model is local's, not cheap's"
+        );
+        // The user's route over everything; the definition's model was named
+        // for another connection, so it is not taken.
+        settings
+            .agents
+            .insert("scout".into(), route("claude", "", ""));
+        assert_eq!(
+            settings
+                .route_of("scout", &route("cheap", "mini-2", "low"), "opus")
+                .unwrap(),
+            route("claude", "", "")
+        );
+        // Only part of it named: the rest comes from below.
+        settings
+            .agents
+            .insert("scout".into(), route("", "", "high"));
+        assert_eq!(
+            settings
+                .route_of("scout", &route("cheap", "mini-2", "low"), "opus")
+                .unwrap(),
+            route("cheap", "mini-2", "high")
+        );
+    }
+
+    /// A connection that is not there, or a CLI agent that cannot run
+    /// subagents, is an error naming the layer that routed there.
+    #[test]
+    fn a_route_to_a_connection_that_cannot_run_it_is_refused() {
+        let mut settings = routed_settings();
+        let error = settings
+            .route_of("scout", &route("gone", "", ""), "opus")
+            .unwrap_err();
+        assert!(error.contains("scout's AGENT.md"), "{error}");
+        assert!(error.contains("not configured"), "{error}");
+        settings
+            .agents
+            .insert("scout".into(), route("codex", "", ""));
+        let error = settings
+            .route_of("scout", &AgentRoute::default(), "opus")
+            .unwrap_err();
+        assert!(error.contains("[ai.agents.scout]"), "{error}");
+        assert!(error.contains("cannot run subagents"), "{error}");
+        assert_eq!(
+            settings.subagent_connections(),
+            ["cheap", "claude", "local", "opus"]
+        );
+        assert!(settings.check_subagent_connection("local").is_ok());
+    }
+
+    /// A route chosen for one task goes over the resolved one; a model of
+    /// the connection it leaves does not come along.
+    #[test]
+    fn a_chosen_route_goes_over_the_resolved_one() {
+        let resolved = route("local", "qwen-small", "low");
+        assert_eq!(AgentRoute::default().over(&resolved), resolved);
+        assert_eq!(
+            route("", "", "high").over(&resolved),
+            route("local", "qwen-small", "high")
+        );
+        assert_eq!(
+            route("local", "", "").over(&resolved),
+            route("local", "qwen-small", "low")
+        );
+        assert_eq!(route("opus", "", "").over(&resolved), route("opus", "", ""));
+        assert_eq!(
+            route(" opus ", "opus-4", "").over(&resolved),
+            route("opus", "opus-4", "")
+        );
     }
 
     /// Subagents run where the connection says, else where `[ai.subagents]`

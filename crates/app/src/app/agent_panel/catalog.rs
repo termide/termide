@@ -294,7 +294,24 @@ impl AgentCatalog for FsCatalog {
         } else {
             Vec::new()
         };
-        tools.insert(Arc::new(StartSessionTool::new(delegates, start)));
+        // Where each runs, for the model to pick by.
+        let routing = self
+            .subagents
+            .as_ref()
+            .map(|runner| {
+                let settings = super::connections::applied_ai_settings(&runner.settings);
+                let session = runner
+                    .active
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .connection
+                    .clone();
+                super::routing::routing(&settings, &self.dirs, &session, &delegates)
+            })
+            .unwrap_or_default();
+        tools.insert(Arc::new(StartSessionTool::with_routing(
+            delegates, routing, start,
+        )));
         // What the agent set going is its own to see and stop.
         tools.insert(Arc::new(JobsTool::new(Arc::new(PanelTasks))));
         // An external agent's `tools` list is ignored, with a warning.

@@ -226,6 +226,22 @@ fn retarget_side(side: &mut SideModel, old: &str, new: &str) {
     }
 }
 
+/// Point the agents' routes (`[ai.agents.<name>]`) on `old` at `new`; an
+/// empty `new` drops the connection with the model and level named for it,
+/// and a route left with nothing goes.
+fn retarget_routes(ai: &mut termide_config::AiSettings, old: &str, new: &str) {
+    for route in ai.agents.values_mut() {
+        if route.connection == old {
+            if new.is_empty() {
+                *route = termide_config::AgentRoute::default();
+            } else {
+                route.connection = new.to_string();
+            }
+        }
+    }
+    ai.agents.retain(|_, route| !route.is_unset());
+}
+
 /// The side model field `index` of the page edits on `connection`: the
 /// subagents' or the reviewer's.
 fn side_mut(connection: &mut Connection, index: usize) -> Option<&mut SideModel> {
@@ -862,6 +878,7 @@ impl SettingsModal {
         ] {
             retarget_side(side, old, new);
         }
+        retarget_routes(ai, old, new);
     }
 
     /// What the open connection's reviewer can run on: the default,
@@ -935,6 +952,7 @@ impl SettingsModal {
                 retarget_side(&mut connection.subagents, &name, "");
             }
             retarget_side(&mut ai.subagents, &name, "");
+            retarget_routes(ai, &name, "");
         }
         self.refetch_models();
     }
@@ -2216,6 +2234,31 @@ mod tests {
         );
         modal.delete_connection("remote");
         assert_eq!(key_changes(&mut modal), ["remove remote"]);
+    }
+
+    /// An agent's route follows its connection's rename, and goes with
+    /// the connection, its model and level with it.
+    #[test]
+    fn an_agents_route_follows_a_rename_and_goes_with_a_delete() {
+        let mut config = with_local();
+        config.ai.agents.insert(
+            "scout".into(),
+            termide_config::AgentRoute {
+                connection: "local".into(),
+                model: "qwen".into(),
+                reasoning: "low".into(),
+            },
+        );
+        let mut modal = ai_modal(config);
+        modal.open_connection("local".into());
+        edit(&mut modal, NAME, "remote");
+        let route = &modal.config.ai.agents["scout"];
+        assert_eq!(
+            (route.connection.as_str(), route.model.as_str()),
+            ("remote", "qwen")
+        );
+        modal.delete_connection("remote");
+        assert!(modal.config.ai.agents.is_empty());
     }
 
     #[test]

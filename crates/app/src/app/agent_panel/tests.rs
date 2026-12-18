@@ -439,18 +439,23 @@ fn subagents_run_where_the_session_connection_says() {
         );
     }
     let target = |settings: &AiSettings, session: &str| {
-        subagent_target(settings, &active_on(settings, session)).map(|target| match target {
-            SubagentTarget::Session(None) => "session".to_string(),
-            SubagentTarget::Session(Some(model)) => format!("session {model}"),
-            // Named only when it is not the connection's own.
-            SubagentTarget::Model(name, connection)
-                if connection.model == settings.connections[&name].model =>
-            {
-                format!("model {name}")
-            }
-            SubagentTarget::Model(name, connection) => format!("model {name} {}", connection.model),
-            SubagentTarget::Cli(name, _) => format!("cli {name}"),
-        })
+        let route = settings.route_of("scout", &termide_config::AgentRoute::default(), session)?;
+        subagent_target(settings, &active_on(settings, session), &route).map(
+            |target| match target {
+                SubagentTarget::Session(None) => "session".to_string(),
+                SubagentTarget::Session(Some(model)) => format!("session {model}"),
+                // Named only when it is not the connection's own.
+                SubagentTarget::Model(name, connection)
+                    if connection.model == settings.connections[&name].model =>
+                {
+                    format!("model {name}")
+                }
+                SubagentTarget::Model(name, connection) => {
+                    format!("model {name} {}", connection.model)
+                }
+                SubagentTarget::Cli(name, _) => format!("cli {name}"),
+            },
+        )
     };
     // Nothing named: the session's own — termide's loop, or a copy of
     // Claude Code.
@@ -469,14 +474,14 @@ fn subagents_run_where_the_session_connection_says() {
     assert_eq!(target(&settings, "local").as_deref(), Ok("cli claude"));
     set(&mut settings, "claude", "cloud");
     assert_eq!(target(&settings, "claude").as_deref(), Ok("model cloud"));
-    // Itself, Codex or a name of no connection: the session's own.
-    for named in ["local", "codex", "gone"] {
+    // Itself: the session's own. Codex or a name of no connection is an
+    // error that says so, not a quiet run on the session's connection.
+    set(&mut settings, "local", "local");
+    assert_eq!(target(&settings, "local").as_deref(), Ok("session"));
+    for named in ["codex", "gone"] {
         set(&mut settings, "local", named);
-        assert_eq!(
-            target(&settings, "local").as_deref(),
-            Ok("session"),
-            "{named}"
-        );
+        let error = target(&settings, "local").unwrap_err();
+        assert!(error.contains(&format!("connection {named}")), "{error}");
     }
     set(&mut settings, "codex", "gone");
     assert!(target(&settings, "codex").is_err());
@@ -665,6 +670,7 @@ fn a_subagent_on_a_cli_agent_runs_its_task_to_the_end() {
         name: "claude:search",
         connection: "claude-code",
         model: "haiku",
+        reasoning: "",
         permission_rx: Some(&permission_rx),
         refusal: "nobody to ask",
         max_turns: SUBAGENT_MAX_TURNS,
@@ -768,6 +774,7 @@ fn a_paused_subagent_on_a_cli_agent_carries_on_in_its_session() {
         name: "claude:search",
         connection: "claude-code",
         model: "",
+        reasoning: "",
         permission_rx: None,
         refusal: "nobody to ask",
         max_turns: SUBAGENT_MAX_TURNS,
@@ -1475,6 +1482,7 @@ fn a_stopped_parent_stops_its_subagent_at_once() {
     let result = subagents.run(
         "lead",
         &SubagentTask {
+            route: None,
             agent: DEFAULT_AGENT,
             prompt: "look around",
             call: "c1",
@@ -1616,6 +1624,7 @@ fn plan_mode_switched_on_mid_task_holds_the_subagent() {
     let result = subagents.run(
         "lead",
         &SubagentTask {
+            route: None,
             agent: DEFAULT_AGENT,
             prompt: "write it",
             call: "c1",
@@ -1698,6 +1707,7 @@ fn a_subagents_calls_go_through_the_command_hooks() {
     let result = subagents.run(
         "lead",
         &SubagentTask {
+            route: None,
             agent: DEFAULT_AGENT,
             prompt: "read the notes",
             call: "c1",
@@ -1738,6 +1748,7 @@ fn a_subagents_calls_go_through_the_command_hooks() {
     let result = subagents.run(
         "lead",
         &SubagentTask {
+            route: None,
             agent: DEFAULT_AGENT,
             prompt: "read the notes",
             call: "c2",
@@ -1875,6 +1886,7 @@ fn a_fork_out_of_sight_runs_its_copy_on_the_sessions_model() {
     let outcome = subagents.run(
         "lead",
         &SubagentTask {
+            route: None,
             agent: "lead",
             prompt: "port the tests",
             call: "s1",
@@ -1939,6 +1951,7 @@ fn a_task_stopped_at_its_step_limit_is_carried_on_by_its_id() {
         external: false,
     };
     let request = |carry_on: Option<&'static str>, call| SessionRequest {
+        route: Default::default(),
         agent: carry_on.is_none().then_some("worker"),
         prompt: "do both halves",
         title: None,
@@ -2008,6 +2021,7 @@ fn a_fork_out_of_sight_is_refused_where_the_loop_cannot_run_it() {
         external: false,
     };
     let request = SessionRequest {
+        route: Default::default(),
         agent: Some("review"),
         prompt: "go on",
         title: None,
@@ -2037,6 +2051,7 @@ fn a_session_asked_for_no_answer_says_so_in_its_log() {
     let outcome = subagents.run(
         "lead",
         &SubagentTask {
+            route: None,
             agent: DEFAULT_AGENT,
             prompt: "tidy up",
             call: "s2",
@@ -2098,6 +2113,7 @@ fn a_waited_task_moves_to_the_background_when_the_user_writes() {
             subagents.run_detachable(
                 "lead",
                 &SubagentTask {
+                    route: None,
                     agent: DEFAULT_AGENT,
                     prompt: "look around",
                     call,
@@ -2170,6 +2186,7 @@ fn a_waited_task_moves_to_the_background_when_the_user_writes() {
 fn a_delegate_stopped_by_a_limit_is_parked_rather_than_answered() {
     let panel = 7101;
     let task = SubagentTask {
+        route: None,
         agent: "methodical",
         prompt: "cut the release",
         call: "call-1",
@@ -2237,6 +2254,7 @@ fn a_delegate_stopped_by_a_limit_is_parked_rather_than_answered() {
 fn a_stopped_policy_ends_a_parked_task_with_words_that_point_forward() {
     let panel = 7102;
     let task = SubagentTask {
+        route: None,
         agent: "methodical",
         prompt: "cut the release",
         call: "call-2",
@@ -2282,6 +2300,7 @@ fn a_stopped_policy_ends_a_parked_task_with_words_that_point_forward() {
 fn a_failure_that_waits_for_nothing_is_not_parked() {
     let panel = 7103;
     let task = SubagentTask {
+        route: None,
         agent: "methodical",
         prompt: "cut the release",
         call: "call-3",
@@ -2332,6 +2351,7 @@ fn a_failure_that_waits_for_nothing_is_not_parked() {
 fn a_task_parked_past_its_tries_is_given_up() {
     let panel = 7104;
     let task = SubagentTask {
+        route: None,
         agent: "methodical",
         prompt: "cut the release",
         call: "call-4",
@@ -2841,4 +2861,89 @@ fn jobs_lists_and_stops_the_panels_loop() {
     );
     live::publish_loop(7401, None);
     assert_eq!(PanelTasks.stop("loop", &ctx(7401)), None);
+}
+
+/// An agent's route: `connection`, `reasoning` from its `AGENT.md`, the
+/// model from the user's `[ai.agents.<name>]`. A panel opened on it goes to
+/// that connection with that model and level; a task handed to it runs
+/// there, unless the call's chosen route — agreed on the card — goes over it.
+#[test]
+fn an_agents_route_places_its_panel_and_its_tasks() {
+    let _turn = applied_turn();
+    let tmp = tempfile::tempdir().unwrap();
+    let global = tmp.path().join("ai");
+    let dir = global.join("agents").join("scout");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(AGENT_FILE),
+        "---\nconnection: cloud\nreasoning: high\n---\n",
+    )
+    .unwrap();
+    let dirs = AgentDirs::new(tmp.path(), Some(tmp.path()), Some(&global));
+    let mut settings = with_cloud();
+    settings.agents.insert(
+        "scout".into(),
+        termide_config::AgentRoute {
+            model: "claude-y".into(),
+            ..Default::default()
+        },
+    );
+    let connections = AiConnections {
+        settings: settings.clone(),
+        dirs: dirs.clone(),
+        active: Arc::new(std::sync::RwLock::new(active_on(&settings, "local"))),
+    };
+    assert_eq!(connections.connection_of("scout").as_deref(), Some("cloud"));
+    assert_eq!(connections.connection_of(DEFAULT_AGENT), None);
+    let cloud = connections.build("cloud", "scout").unwrap();
+    assert_eq!(cloud.model, "claude-y");
+    assert_eq!(cloud.thinking, Some(ThinkingLevel::High));
+    // Off its route the connection is as configured.
+    let local = connections.build("local", "scout").unwrap();
+    assert_eq!(
+        (local.model.as_str(), local.thinking),
+        ("local-model", None)
+    );
+
+    let definition = dirs.agent("scout");
+    let task = |route| SubagentTask {
+        route,
+        agent: "scout",
+        prompt: "look",
+        call: "c1",
+        background: false,
+        panel: false,
+        report: true,
+        fork: None,
+    };
+    let routed = delegate::task_route(&settings, &definition, "local", &task(None)).unwrap();
+    assert_eq!(
+        (
+            routed.connection.as_str(),
+            routed.model.as_str(),
+            routed.reasoning.as_str()
+        ),
+        ("cloud", "claude-y", "high")
+    );
+    // A chosen connection drops the model and level named for the other.
+    let chosen = termide_agent_tools::RouteChoice {
+        connection: "local".into(),
+        model: String::new(),
+        reasoning: "low".into(),
+    };
+    let moved = delegate::task_route(&settings, &definition, "local", &task(Some(chosen))).unwrap();
+    assert_eq!(
+        (
+            moved.connection.as_str(),
+            moved.model.as_str(),
+            moved.reasoning.as_str()
+        ),
+        ("local", "", "low")
+    );
+    let gone = termide_agent_tools::RouteChoice {
+        connection: "gone".into(),
+        ..Default::default()
+    };
+    let refused = delegate::task_route(&settings, &definition, "local", &task(Some(gone)));
+    assert!(refused.unwrap_err().contains("not configured"));
 }

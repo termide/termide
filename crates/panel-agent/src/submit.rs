@@ -791,6 +791,11 @@ impl AgentPanel {
             crate::live::publish_loop(self.panel_id, info.clone());
             self.published_loop = info;
         }
+        let goal = self.goal_task.is_some();
+        if goal != self.published_goal {
+            crate::live::publish_goal(self.panel_id, goal);
+            self.published_goal = goal;
+        }
     }
 
     /// The panel's agent stopped the loop through `jobs`: it ends as if
@@ -826,6 +831,8 @@ impl AgentPanel {
             judge_failures: 0,
             first_turn: busy.then(|| command.clone()),
         });
+        // At once, not at the next tick: the goal's first turn may delegate.
+        self.publish_loop();
         self.notice(
             termide_i18n::t().agent_notice_goal_working(),
             NoticeKind::Info,

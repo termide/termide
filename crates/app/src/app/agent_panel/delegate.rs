@@ -7,10 +7,11 @@ use termide_agent_acp::AcpRuntime;
 use termide_agent_core::{
     permission_channel, Agent, AgentEvent, AutoDenyPrompter, BackendSetup, CancelToken,
     ChainedHooks, HostTools, IntentLog, Message, MessageOrigin, ModeHandle, ModelSpec, OriginKind,
-    PermissionHooks, PlanGuard, Session, SessionParent, StreamEvent, ToolContext, ToolUpdate,
-    UserMessage,
+    PermissionHooks, PlanGuard, Session, SessionParent, StreamEvent, ThinkingLevel, ToolContext,
+    ToolUpdate, UserMessage,
 };
 use termide_agent_tools::{SubagentOutcome, SubagentTask};
+use termide_config::{AgentRoute, AiSettings};
 
 use super::cli_drive::{CliDrive, CliSubagent, CLI_SUBAGENT_POLL};
 use super::connections::{applied_ai_settings, resolve_model, reviewer_setup};
@@ -172,17 +173,14 @@ impl Subagents {
             || resumed
                 .as_ref()
                 .is_some_and(|session| session.header().copied.is_some());
-        let target = if forked {
+        if forked {
             if definition.spec.acp.is_some() {
                 return Err("an external agent's session cannot run out of sight".into());
             }
             if termide_config::is_cli_provider(&active.kind) {
                 return Err("a CLI agent's session cannot run out of sight".into());
             }
-            SubagentTarget::Session(Some(active.model.clone()))
-        } else {
-            subagent_target(&settings, &active)?
-        };
+        }
         // An external agent runs its own program, whatever the session's
         // connection: out of sight as a Claude Code copy does, asking the
         // user of its parent's panel what its rules leave open. Carried on,
@@ -210,6 +208,7 @@ impl Subagents {
                 reviewer,
                 config,
                 model: String::new(),
+                reasoning: String::new(),
                 system_prompt,
                 // It drives its own tools, as in a panel.
                 tools,
@@ -224,6 +223,26 @@ impl Subagents {
             return self.run_cli(run, message, log, &budget, cancel, caller, task, on_update);
         }
 
+        // A fresh task runs where its agent is routed, or where the user
+        // agreed for this one; a copy runs where its conversation did.
+        let (target, route) = if forked {
+            (
+                SubagentTarget::Session(Some(active.model.clone())),
+                AgentRoute::default(),
+            )
+        } else {
+            let route = task_route(&settings, &definition, &active.connection, task)?;
+            (subagent_target(&settings, &active, &route)?, route)
+        };
+        let thinking = match route.reasoning.as_str() {
+            "" => self.reasoning,
+            level => ThinkingLevel::parse(level).ok_or_else(|| {
+                format!(
+                    "reasoning {level} is no level of termide's loop; it takes {}",
+                    ThinkingLevel::ALL.map(ThinkingLevel::label).join(", ")
+                )
+            })?,
+        };
         let (provider, requested, context_window, connection_name, kind, reasoning_budget) =
             match target {
                 SubagentTarget::Cli(connection_name, connection) => {
@@ -251,6 +270,7 @@ impl Subagents {
                         reviewer,
                         config,
                         model: connection.model.trim().to_string(),
+                        reasoning: connection.reasoning.trim().to_string(),
                         system_prompt,
                         tools,
                         skills,
@@ -277,13 +297,7 @@ impl Subagents {
                 ),
                 SubagentTarget::Session(model) => (
                     Arc::clone(&active.provider),
-                    definition
-                        .spec
-                        .model
-                        .clone()
-                        .filter(|_| !forked)
-                        .or(model)
-                        .unwrap_or_else(|| active.model.clone()),
+                    model.unwrap_or_else(|| active.model.clone()),
                     active.context_window,
                     active.connection.clone(),
                     active.kind.clone(),
@@ -298,7 +312,7 @@ impl Subagents {
             id,
             context_window,
             max_tokens: self.max_tokens,
-            thinking: self.reasoning,
+            thinking,
             reasoning_budget,
         };
         let cwd = resumed
@@ -532,6 +546,7 @@ impl Subagents {
             name: &run.name,
             connection: &run.connection,
             model: &run.model,
+            reasoning: &run.reasoning,
             permission_rx: permission_rx.as_ref(),
             refusal: &self.refusals.unattended_subagent,
             max_turns: run.max_turns,
@@ -571,5 +586,41 @@ impl Subagents {
             drive.held_at_end.get() || outcome.as_ref().is_ok_and(|outcome| outcome.parked);
         log.note_run_end(unfinished);
         outcome.map(|outcome| log.into_outcome(outcome))
+    }
+}
+
+/// Where a fresh task delegated to `definition`'s agent from a session on
+/// connection `session` runs: the agent's route, under what the user agreed
+/// for this task when the call asked for another.
+pub(super) fn task_route(
+    settings: &AiSettings,
+    definition: &termide_agent_core::AgentDefinition,
+    session: &str,
+    task: &SubagentTask,
+) -> Result<AgentRoute, String> {
+    let routed = settings.route_of(&definition.name, &defined_route(definition), session)?;
+    let Some(choice) = &task.route else {
+        return Ok(routed);
+    };
+    let chosen = AgentRoute {
+        connection: choice.connection.clone(),
+        model: choice.model.clone(),
+        reasoning: choice.reasoning.clone(),
+    };
+    if !chosen.connection.trim().is_empty() {
+        settings
+            .check_subagent_connection(chosen.connection.trim())
+            .map_err(|why| format!("the route chosen for {} goes to {why}", definition.name))?;
+    }
+    Ok(chosen.over(&routed))
+}
+
+/// The route an agent's `AGENT.md` gives it.
+pub(super) fn defined_route(definition: &termide_agent_core::AgentDefinition) -> AgentRoute {
+    let spec = &definition.spec;
+    AgentRoute {
+        connection: spec.connection.clone().unwrap_or_default(),
+        model: spec.model.clone().unwrap_or_default(),
+        reasoning: spec.reasoning.clone().unwrap_or_default(),
     }
 }

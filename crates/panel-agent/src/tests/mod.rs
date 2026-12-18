@@ -682,6 +682,7 @@ impl ConnectionCatalog for Connections {
             }) as BackendFactory
         });
         Some(ConnectionChoice {
+            thinking: None,
             name: entry.name,
             kind: entry.kind,
             provider: Arc::new(Scripted::new(vec![])),
@@ -759,6 +760,7 @@ impl ConnectionCatalog for Moving {
 
     fn build(&self, name: &str, _agent: &str) -> Option<ConnectionChoice> {
         (name == "local").then(|| ConnectionChoice {
+            thinking: None,
             name: name.into(),
             kind: "openai_compatible".into(),
             provider: Arc::new(endpoint(format!(
@@ -1754,6 +1756,7 @@ impl ConnectionCatalog for Switchable {
             }) as BackendFactory
         });
         Some(ConnectionChoice {
+            thinking: None,
             name: entry.name,
             kind: entry.kind,
             provider: Arc::clone(&self.provider),
@@ -1776,6 +1779,42 @@ fn on_endpoint(dir: &Path, replies: Vec<AssistantMessage>) -> AgentPanel {
         provider: Arc::clone(&provider) as Arc<dyn Provider>,
     }));
     AgentPanel::new(setup)
+}
+
+/// [`Switchable`] with the `review` agent routed to the `cloud` endpoint.
+struct Routed(Switchable);
+
+impl ConnectionCatalog for Routed {
+    fn list(&self) -> Vec<ConnectionEntry> {
+        self.0.list()
+    }
+    fn build(&self, name: &str, agent: &str) -> Option<ConnectionChoice> {
+        self.0.build(name, agent)
+    }
+    fn connection_of(&self, agent: &str) -> Option<String> {
+        (agent == "review").then(|| "cloud".to_string())
+    }
+}
+
+/// An agent picked in the panel moves it to the connection of its route,
+/// with that connection's model rather than the one its definition names
+/// for the connection left; an agent with no route stays where it is.
+#[test]
+fn an_agent_picked_moves_the_panel_to_its_route() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut panel = on_endpoint(dir.path(), vec![]);
+    assert!(panel.switch_agent("review"));
+    assert_eq!(panel.connection_name(), "local");
+    assert_eq!(panel.model.id, "big");
+
+    let mut panel = on_endpoint(dir.path(), vec![]);
+    let provider = Arc::new(Scripted::new(vec![])) as Arc<dyn Provider>;
+    panel.connections = Some(Arc::new(Routed(Switchable { provider })));
+    assert!(panel.switch_agent("review"));
+    panel.tick();
+    assert_eq!(panel.connection_name(), "cloud");
+    assert_eq!(panel.model.id, "claude-x");
+    assert_eq!(panel.agent, "review");
 }
 
 /// When the card that is up tries again by itself, if it does.
