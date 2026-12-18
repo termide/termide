@@ -216,7 +216,7 @@ pub const PROJECTS_MENU_INDEX: usize = 5;
 /// Avoids repeated `get_menu_items()` allocations in hot paths.
 pub struct MenuLayout {
     /// X position of each menu item; a hidden one has none of its own and
-    /// opens at the left edge, by its hotkey
+    /// gets the left edge, should anything open it
     pub x_positions: [u16; MENU_ITEM_COUNT],
     /// Width of each menu item, zero for a hidden one
     pub widths: [u16; MENU_ITEM_COUNT],

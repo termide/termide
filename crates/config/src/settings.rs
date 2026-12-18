@@ -1055,9 +1055,8 @@ pub const LAST_MENU: &str = "projects";
 #[serde(default)]
 pub struct MenuSettings {
     /// The menus the bar shows, in its order, by name: `bookmarks`,
-    /// `commands`, `windows`, `ai`, `options`. A menu left out is hidden;
-    /// its hotkeys still open it. `options` is never hidden: left out, it
-    /// goes last. `projects` is always shown, last, and may be listed or
+    /// `commands`, `windows`, `ai`, `options`. A menu left out is hidden.
+    /// `options` is never hidden: left out, it goes last. `projects` is always shown, last, and may be listed or
     /// not; an unknown name is ignored.
     pub items: Vec<String>,
 }
