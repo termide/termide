@@ -2904,6 +2904,27 @@ fn an_agents_route_places_its_panel_and_its_tasks() {
         (local.model.as_str(), local.thinking),
         ("local-model", None)
     );
+    // A panel already on its route stays there with the route's model and
+    // level; on another connection the route names nothing for it.
+    let here = connections.route_here("cloud", "scout");
+    assert_eq!(here.model.as_deref(), Some("claude-y"));
+    assert_eq!(here.thinking, Some(ThinkingLevel::High));
+    assert_eq!(
+        connections.route_here("local", "scout"),
+        termide_panel_agent::RouteHere::default()
+    );
+    // A route to a connection that is not configured says which.
+    let mut lost = settings.clone();
+    lost.agents.get_mut("scout").unwrap().connection = "gone".into();
+    let lost = AiConnections {
+        settings: lost,
+        dirs: dirs.clone(),
+        active: Arc::new(std::sync::RwLock::new(active_on(&settings, "local"))),
+    };
+    assert_eq!(
+        lost.route_here("local", "scout").missing.as_deref(),
+        Some("gone")
+    );
 
     let definition = dirs.agent("scout");
     let task = |route| SubagentTask {

@@ -120,13 +120,7 @@ impl ConnectionCatalog for AiConnections {
                 if connection.is_cli() {
                     connection.reasoning = routed.reasoning.clone();
                 } else {
-                    thinking = ThinkingLevel::parse(&routed.reasoning);
-                    if thinking.is_none() {
-                        log::warn!(
-                            "agent {agent}: reasoning {} is no level of termide's loop",
-                            routed.reasoning
-                        );
-                    }
+                    thinking = loop_thinking(agent, &routed.reasoning);
                 }
             }
         }
@@ -162,6 +156,36 @@ impl ConnectionCatalog for AiConnections {
         Some(routed.connection)
     }
 
+    /// The route's model and level on connection `name`, where the panel
+    /// stays: the route names it, or names no connection. A level a CLI
+    /// agent names its own way waits for the agent's next start there.
+    fn route_here(&self, name: &str, agent: &str) -> termide_panel_agent::RouteHere {
+        let settings = self.settings();
+        let routed = panel_route(&settings, &self.dirs, agent);
+        let named = !routed.connection.is_empty();
+        if named && !settings.connections.contains_key(&routed.connection) {
+            return termide_panel_agent::RouteHere {
+                missing: Some(routed.connection),
+                ..Default::default()
+            };
+        }
+        let Some(connection) = settings.connections.get(name) else {
+            return termide_panel_agent::RouteHere::default();
+        };
+        if named && routed.connection != name {
+            return termide_panel_agent::RouteHere::default();
+        }
+        termide_panel_agent::RouteHere {
+            model: (!routed.model.is_empty()).then_some(routed.model),
+            thinking: if routed.reasoning.is_empty() || connection.is_cli() {
+                None
+            } else {
+                loop_thinking(agent, &routed.reasoning)
+            },
+            missing: None,
+        }
+    }
+
     fn activate(&self, choice: &ConnectionChoice) {
         *self.active.write().unwrap_or_else(PoisonError::into_inner) = Active {
             connection: choice.name.clone(),
@@ -172,6 +196,16 @@ impl ConnectionCatalog for AiConnections {
             reasoning_budget: choice.settings.reasoning_budget(),
         };
     }
+}
+
+/// `reasoning` of `agent`'s route as a level of termide's loop; one that is
+/// none is left out, with a warning.
+fn loop_thinking(agent: &str, reasoning: &str) -> Option<ThinkingLevel> {
+    let thinking = ThinkingLevel::parse(reasoning);
+    if thinking.is_none() {
+        log::warn!("agent {agent}: reasoning {reasoning} is no level of termide's loop");
+    }
+    thinking
 }
 
 /// Where a panel switched to `agent` runs: the user's `[ai.agents.<agent>]`

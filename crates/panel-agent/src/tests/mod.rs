@@ -1817,6 +1817,64 @@ fn an_agent_picked_moves_the_panel_to_its_route() {
     assert_eq!(panel.agent, "review");
 }
 
+/// [`Switchable`] with the `review` agent's route naming, for the connection
+/// the panel is on, what `here` holds.
+struct RoutedHere(Switchable, crate::RouteHere);
+
+impl ConnectionCatalog for RoutedHere {
+    fn list(&self) -> Vec<ConnectionEntry> {
+        self.0.list()
+    }
+    fn build(&self, name: &str, agent: &str) -> Option<ConnectionChoice> {
+        self.0.build(name, agent)
+    }
+    fn route_here(&self, _name: &str, agent: &str) -> crate::RouteHere {
+        if agent == "review" {
+            self.1.clone()
+        } else {
+            crate::RouteHere::default()
+        }
+    }
+}
+
+/// An agent picked in the panel whose route names the connection it is on,
+/// or none, takes the route's model and reasoning level there; a route to a
+/// connection that is not configured says so and stays.
+#[test]
+fn an_agent_picked_takes_its_route_on_the_connection_in_use() {
+    let dir = tempfile::tempdir().unwrap();
+    let catalog = |here: crate::RouteHere| {
+        let provider = Arc::new(Scripted::new(vec![])) as Arc<dyn Provider>;
+        Some(Arc::new(RoutedHere(Switchable { provider }, here)) as Arc<dyn ConnectionCatalog>)
+    };
+
+    let mut panel = on_endpoint(dir.path(), vec![]);
+    panel.connections = catalog(crate::RouteHere {
+        model: Some("small".into()),
+        thinking: Some(ThinkingLevel::High),
+        missing: None,
+    });
+    assert!(panel.switch_agent("review"));
+    assert_eq!(panel.connection_name(), "local");
+    assert_eq!(panel.model.id, "small");
+    assert_eq!(panel.model.thinking, ThinkingLevel::High);
+
+    let mut panel = on_endpoint(dir.path(), vec![]);
+    panel.connections = catalog(crate::RouteHere {
+        missing: Some("gone".into()),
+        ..crate::RouteHere::default()
+    });
+    assert!(panel.switch_agent("review"));
+    assert_eq!(panel.connection_name(), "local");
+    // The model the definition names, as with no route.
+    assert_eq!(panel.model.id, "big");
+    let said = notices(&panel);
+    assert!(
+        said.iter().any(|notice| notice.contains("gone")),
+        "{said:?}"
+    );
+}
+
 /// When the card that is up tries again by itself, if it does.
 fn auto_at(panel: &AgentPanel) -> Option<u64> {
     match &panel.pending {

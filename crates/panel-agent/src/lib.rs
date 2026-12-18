@@ -498,6 +498,22 @@ pub trait ConnectionCatalog: Send + Sync {
     fn connection_of(&self, _agent: &str) -> Option<String> {
         None
     }
+    /// What `agent`'s route names for connection `name`, the one a panel
+    /// switched to the agent stays on. The default names nothing.
+    fn route_here(&self, _name: &str, _agent: &str) -> RouteHere {
+        RouteHere::default()
+    }
+}
+
+/// What an agent's route names for the connection a panel stays on.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RouteHere {
+    /// The model to run in place of the one the definition names.
+    pub model: Option<String>,
+    /// The reasoning level of termide's loop.
+    pub thinking: Option<termide_agent_core::ThinkingLevel>,
+    /// The connection the route names, which is not configured.
+    pub missing: Option<String>,
 }
 
 /// One agent the picker offers.

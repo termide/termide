@@ -234,15 +234,6 @@ impl Subagents {
             let route = task_route(&settings, &definition, &active.connection, task)?;
             (subagent_target(&settings, &active, &route)?, route)
         };
-        let thinking = match route.reasoning.as_str() {
-            "" => self.reasoning,
-            level => ThinkingLevel::parse(level).ok_or_else(|| {
-                format!(
-                    "reasoning {level} is no level of termide's loop; it takes {}",
-                    ThinkingLevel::ALL.map(ThinkingLevel::label).join(", ")
-                )
-            })?,
-        };
         let (provider, requested, context_window, connection_name, kind, reasoning_budget) =
             match target {
                 SubagentTarget::Cli(connection_name, connection) => {
@@ -304,6 +295,17 @@ impl Subagents {
                     active.reasoning_budget,
                 ),
             };
+        // Read only for termide's own loop: a CLI agent took its route's
+        // level, which may be one of its own names, as it is above.
+        let thinking = match route.reasoning.as_str() {
+            "" => self.reasoning,
+            level => ThinkingLevel::parse(level).ok_or_else(|| {
+                format!(
+                    "reasoning {level} is no level of termide's loop; it takes {}",
+                    ThinkingLevel::ALL.map(ThinkingLevel::label).join(", ")
+                )
+            })?,
+        };
         let Some(id) = resolve_model(provider.as_ref(), &requested) else {
             return Err("the provider lists no model to run the subagent on".into());
         };

@@ -60,6 +60,18 @@ pub(super) fn route_label(settings: &AiSettings, route: &AgentRoute) -> String {
     .label()
 }
 
+/// `route` with its model named even when it is its connection's own, so a
+/// call naming that model asks for nothing the route does not run.
+fn with_own_model(settings: &AiSettings, route: &AgentRoute) -> AgentRoute {
+    let mut route = route.trimmed();
+    if route.model.is_empty() {
+        if let Some(connection) = settings.connections.get(&route.connection) {
+            route.model = connection.model.trim().to_string();
+        }
+    }
+    route
+}
+
 fn choice_of(route: &AgentRoute) -> RouteChoice {
     RouteChoice {
         connection: route.connection.clone(),
@@ -249,7 +261,7 @@ pub(super) fn agree_route(
             .map_err(|why| format!("`connection` names {why}"))?;
     }
     let asked = wanted.over(&routed);
-    if asked == routed {
+    if with_own_model(settings, &asked) == with_own_model(settings, &routed) {
         return Ok(None);
     }
     let attended = ctx
@@ -269,6 +281,10 @@ pub(super) fn agree_route(
         RouteAnswer::Remember => {
             remember_route(agent, &asked);
             Ok(Some(choice_of(&asked)))
+        }
+        // The route's own connection runs as routed; another, its own model.
+        RouteAnswer::Picked(connection) if connection == routed.connection => {
+            Ok(Some(choice_of(&routed)))
         }
         RouteAnswer::Picked(connection) => {
             let picked = AgentRoute {
@@ -377,6 +393,12 @@ mod tests {
         };
         assert_eq!(run(&RouteChoice::default()), Ok(None));
         assert_eq!(run(&asked("local", "")), Ok(None));
+        // The connection's own model, named, is still the route.
+        let own_model = RouteChoice {
+            model: "qwen".into(),
+            ..asked("local", "")
+        };
+        assert_eq!(run(&own_model), Ok(None));
         let codex = run(&asked("codex", "")).unwrap_err();
         assert!(codex.contains("`connection` names"), "{codex}");
     }
@@ -484,5 +506,31 @@ mod tests {
         );
         let (declined, _) = run(|_| QuestionReply::Declined);
         assert!(declined.is_err());
+    }
+
+    /// Picking the route's own connection on the card runs the route, its
+    /// model and reasoning level included.
+    #[test]
+    fn picking_the_routed_connection_keeps_the_route() {
+        let dirs = AgentDirs::new(Path::new("/tmp"), None, None);
+        let mut settings = settings();
+        let route = AgentRoute {
+            connection: "local".into(),
+            model: "qwen-big".into(),
+            reasoning: "low".into(),
+        };
+        settings.agents.insert("scout".into(), route.clone());
+        let (ctx, seen) = answered(9_103, |card| {
+            let t = termide_i18n::t();
+            if card.question == t.agent_route_pick() {
+                pick("local")
+            } else {
+                pick(t.agent_route_choose())
+            }
+        });
+        let picked = agree_route(&settings, &dirs, "opus", "scout", &asked("opus", ""), &ctx);
+        drop(ctx);
+        assert_eq!(seen.join().unwrap().len(), 2);
+        assert_eq!(picked, Ok(Some(choice_of(&route))));
     }
 }

@@ -44,6 +44,16 @@ pub(crate) enum RunSwitch {
     Agent(String),
 }
 
+/// The model a panel switched to an agent runs.
+pub(crate) enum SwitchModel {
+    /// The connection's, which the panel moves to.
+    Connection,
+    /// The one the agent's definition names, else the one in use.
+    Definition,
+    /// The one the agent's route names on the connection in use.
+    Routed(String),
+}
+
 /// Picker prefix: `●` on the current entry, blank otherwise.
 pub(crate) fn current_mark(current: bool) -> &'static str {
     if current {
@@ -495,13 +505,32 @@ impl AgentPanel {
     /// switched to, the route's model and reasoning level with it; the model
     /// its definition names is then that connection's, not the one left.
     pub(crate) fn switch_agent(&mut self, name: &str) -> bool {
-        let routed = self
-            .connections
+        let connections = self.connections.clone();
+        let routed = connections
             .as_ref()
             .and_then(|connections| connections.connection_of(name))
             .filter(|connection| *connection != self.connection);
-        if !self.switch_agent_here(name, routed.is_none()) {
+        // Staying, the route's model and level apply on this connection.
+        let here = match (&connections, &routed) {
+            (Some(connections), None) => connections.route_here(&self.connection, name),
+            _ => crate::RouteHere::default(),
+        };
+        if let Some(missing) = &here.missing {
+            self.notice(
+                termide_i18n::t().agent_notice_no_connection_fmt(missing),
+                NoticeKind::Warn,
+            );
+        }
+        let model = match (&routed, here.model) {
+            (Some(_), _) => SwitchModel::Connection,
+            (None, Some(model)) => SwitchModel::Routed(model),
+            (None, None) => SwitchModel::Definition,
+        };
+        if !self.switch_agent_here(name, model) {
             return false;
+        }
+        if let Some(level) = here.thinking.filter(|level| *level != self.model.thinking) {
+            self.set_thinking(level);
         }
         if let Some(connection) = routed {
             // A switch that waits (a run in flight, the cache) asks, as one
@@ -511,9 +540,8 @@ impl AgentPanel {
         true
     }
 
-    /// [`Self::switch_agent`] on the connection in use; `model_here` takes
-    /// the model the definition names.
-    fn switch_agent_here(&mut self, name: &str, model_here: bool) -> bool {
+    /// [`Self::switch_agent`] on the connection in use, with `model`.
+    fn switch_agent_here(&mut self, name: &str, model: SwitchModel) -> bool {
         if name == self.agent {
             // A pick back to the one in use drops a switch waiting for the
             // run's end.
@@ -527,8 +555,10 @@ impl AgentPanel {
             );
             return false;
         };
-        if !model_here {
-            profile.model = None;
+        match model {
+            SwitchModel::Connection => profile.model = None,
+            SwitchModel::Routed(routed) => profile.model = Some(routed),
+            SwitchModel::Definition => {}
         }
         // An external agent, or leaving one: the runtime is rebuilt on the
         // same session log, which is replayed into the transcript only.
