@@ -12,11 +12,10 @@
 //! agents cannot keep each other going without anyone watching.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
 use std::time::Duration;
-use termide_agent_core::LockExt;
 
 use termide_agent_core::{
     MessageOrigin, OriginKind, Question, QuestionOption, QuestionReply, Session, Tool, ToolContext,
@@ -25,6 +24,7 @@ use termide_agent_core::{
 use termide_agent_tools::{PeerInfo, SendMessageTool, SessionReply, SessionRequest, SessionsTool};
 use termide_panel_agent::AgentPanel;
 
+use super::port::Port;
 use super::Handover;
 use crate::app::App;
 
@@ -139,20 +139,11 @@ enum Request {
     },
 }
 
-fn port() -> &'static (Sender<Request>, Mutex<Receiver<Request>>) {
-    static PORT: OnceLock<(Sender<Request>, Mutex<Receiver<Request>>)> = OnceLock::new();
-    PORT.get_or_init(|| {
-        let (sender, receiver) = mpsc::channel();
-        (sender, Mutex::new(receiver))
-    })
-}
-
-/// Set once an app answers the requests.
-static SERVED: AtomicBool = AtomicBool::new(false);
+static PORT: Port<Request> = Port::new();
 
 /// Send `request` and wait for the answer `answer` brings.
 fn ask<T>(request: Request, answer: &Receiver<Result<T, String>>) -> Result<T, String> {
-    ask_if_served(SERVED.load(Ordering::Acquire), request, answer)
+    ask_if_served(PORT.served(), request, answer)
 }
 
 /// [`ask`] with whether an app answers given: the flag is process-wide, and
@@ -165,10 +156,9 @@ fn ask_if_served<T>(
     if !served {
         return Err("no agent panels are open to message here".into());
     }
-    port()
-        .0
-        .send(request)
-        .map_err(|_| "the panels cannot be reached".to_string())?;
+    if !PORT.send(request) {
+        return Err("the panels cannot be reached".into());
+    }
     match answer.recv_timeout(REPLY_WAIT) {
         Ok(result) => result,
         Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
@@ -397,7 +387,7 @@ pub(super) fn report(
         text,
         held,
     };
-    if !SERVED.load(Ordering::Acquire) || port().0.send(request).is_err() {
+    if !PORT.served() || !PORT.send(request) {
         log::warn!("the answer of {agent}'s background task found no panel to go to");
     }
 }
@@ -414,9 +404,7 @@ pub(in crate::app) fn same_dir(a: &Path, b: &Path) -> bool {
 impl App {
     /// Answer what the agents asked of the panels. Called on every tick.
     pub(in crate::app) fn serve_peers(&mut self) {
-        SERVED.store(true, Ordering::Release);
-        let requests: Vec<Request> = port().1.lock_ok().try_iter().collect();
-        for request in requests {
+        for request in PORT.take() {
             match request {
                 Request::List {
                     from,
@@ -899,10 +887,10 @@ pub(super) fn serve_for_test(
     reports: Sender<String>,
     stop: termide_agent_core::CancelToken,
 ) -> std::thread::JoinHandle<()> {
-    SERVED.store(true, Ordering::Release);
+    PORT.mark_served();
     std::thread::spawn(move || {
         while !stop.is_cancelled() {
-            let request = port().1.lock_ok().recv_timeout(Duration::from_millis(20));
+            let request = PORT.recv_timeout(Duration::from_millis(20));
             match request {
                 Ok(Request::Hops { reply, .. }) => {
                     let _ = reply.send(Ok(hops));

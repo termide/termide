@@ -9,10 +9,11 @@ use std::collections::HashMap;
 use std::sync::mpsc::{self, SendError, Sender};
 use std::sync::Arc;
 use std::time::Duration;
-use termide_agent_core::LockExt;
 
 use serde_json::json;
-use termide_agent_core::{choice_wanted, ChoiceOutcome, MODEL_OPTION, THOUGHT_LEVEL_OPTION};
+use termide_agent_core::{
+    choice_wanted, ChoiceOutcome, LockExt, MODEL_OPTION, THOUGHT_LEVEL_OPTION,
+};
 
 use crate::Shared;
 

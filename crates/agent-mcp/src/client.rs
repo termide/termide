@@ -21,10 +21,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use termide_agent_core::LockExt;
 
 use serde_json::{json, Value};
-use termide_agent_core::{expand_env, CancelToken, McpServerConfig, McpTarget};
+use termide_agent_core::{expand_env, CancelToken, LockExt, McpServerConfig, McpTarget};
 
 /// The protocol revision requested; servers answer with the one they speak.
 pub const PROTOCOL_VERSION: &str = "2024-11-05";

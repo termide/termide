@@ -38,10 +38,9 @@ use std::io::{BufRead, BufReader, Read};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
-use termide_agent_core::LockExt;
 
 use serde_json::{json, Value};
-use termide_agent_core::{expand_env, CancelToken, McpServerConfig};
+use termide_agent_core::{expand_env, CancelToken, LockExt, McpServerConfig};
 
 use crate::client::{answer_server_request, cancelled, wait, McpTransport, OnMessage, WaitError};
 use crate::oauth::{self, Grant, TokenStore};

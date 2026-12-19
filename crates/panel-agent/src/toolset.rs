@@ -5,11 +5,10 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc, RwLock};
-use termide_agent_core::RwLockExt;
 
 use termide_agent_core::{
-    companion_tools, Hooks, LateTools, McpStatus, Mode, PromptError, Refit, SkillInfo, ToolCall,
-    ToolContext, ToolDecision, ToolRegistry,
+    companion_tools, Hooks, LateTools, McpStatus, Mode, PromptError, Refit, RwLockExt, SkillInfo,
+    ToolCall, ToolContext, ToolDecision, ToolRegistry,
 };
 use termide_core::{ChecklistGroup, ChecklistItem, ChecklistRefresh, PanelEvent};
 

@@ -7,14 +7,16 @@
 //! refused, the model told to read it again first. A call from outside a
 //! panel (headless) is neither checked nor noted.
 
-use crate::LockExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use crate::agent::{Hooks, ToolDecision};
 use crate::message::{ToolCall, ToolResultMessage};
 use crate::tool::ToolContext;
+use crate::{
+    agent::{Hooks, ToolDecision},
+    LockExt,
+};
 
 /// Who did what to which file, in the order it happened.
 #[derive(Default)]

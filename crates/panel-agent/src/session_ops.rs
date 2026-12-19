@@ -4,11 +4,10 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
-use termide_agent_core::LockExt;
 
 use crate::runtime::local_minute;
 use termide_agent_core::{
-    ContextLoad, EntryKind, PromptError, Session, SessionSummary, UserMessage,
+    ContextLoad, EntryKind, LockExt, PromptError, Session, SessionSummary, UserMessage,
 };
 use termide_core::{ConfirmAction, InputAction, PanelEvent};
 use termide_ui::ChoiceForm;

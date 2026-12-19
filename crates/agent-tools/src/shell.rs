@@ -6,11 +6,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use termide_agent_core::LockExt;
 
 use serde_json::{json, Value};
 use termide_agent_core::{
-    CancelToken, CommandDir, ShellSyntax, Tool, ToolCall, ToolContext, ToolResultMessage,
+    CancelToken, CommandDir, LockExt, ShellSyntax, Tool, ToolCall, ToolContext, ToolResultMessage,
     ToolTraits, ToolUpdate,
 };
 use termide_agent_core::{TerminalRun, TerminalRunEnd, TerminalSessions, ToolText, SHELL_TOOL};

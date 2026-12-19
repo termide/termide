@@ -6,11 +6,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::mpsc::{self, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-use termide_agent_core::LockExt;
 
 use termide_agent_core::{CancelToken, Tool, ToolContext};
 use termide_agent_tools::{DebugAction, DebugCheck, DebugTool};
@@ -18,6 +16,7 @@ use termide_config::commands::{CommandItem, CommandsRegistry};
 use termide_debug::breakpoints;
 
 use super::super::debug::DebugChoice;
+use super::port::{await_answer, Port};
 use crate::app::menu_actions::commands_exec::command_text;
 use crate::app::App;
 use crate::PanelExt;
@@ -58,15 +57,7 @@ enum Until {
     Evaluated(u64),
 }
 
-fn port() -> &'static (Sender<Request>, Mutex<Receiver<Request>>) {
-    static PORT: OnceLock<(Sender<Request>, Mutex<Receiver<Request>>)> = OnceLock::new();
-    PORT.get_or_init(|| {
-        let (sender, receiver) = mpsc::channel();
-        (sender, Mutex::new(receiver))
-    })
-}
-
-static SERVED: AtomicBool = AtomicBool::new(false);
+static PORT: Port<Request> = Port::new();
 
 /// `debug` for an agent of a panel in the project at `project_root`. A
 /// `start` of a command the agent cannot launch is refused before the user
@@ -86,37 +77,28 @@ pub(super) fn debug_tool(project_root: &Path) -> Arc<dyn Tool> {
     );
     let tool = DebugTool::new(Arc::new(
         move |_ctx: &ToolContext, action: DebugAction, cancel: &CancelToken| {
-            if !SERVED.load(Ordering::Acquire) {
+            if !PORT.served() {
                 return Err("there is no debugger to drive here".into());
             }
             let (reply, answer) = mpsc::channel();
-            port()
-                .0
-                .send(Request {
-                    project_root: root.clone(),
-                    action,
-                    reply,
-                })
-                .map_err(|_| "the debugger cannot be reached".to_string())?;
-            // The app answers by its deadline; this one only guards against
-            // an app that went away.
-            let give_up = Instant::now() + START_WAIT + Duration::from_secs(30);
-            loop {
-                match answer.recv_timeout(Duration::from_millis(200)) {
-                    Ok(result) => return result,
-                    Err(RecvTimeoutError::Disconnected) => {
-                        return Err("the debugger did not answer".into())
-                    }
-                    Err(RecvTimeoutError::Timeout) => {
-                        if cancel.is_cancelled() {
-                            return Err("cancelled; the program is left as it was".into());
-                        }
-                        if Instant::now() > give_up {
-                            return Err("the debugger did not answer".into());
-                        }
-                    }
-                }
+            if !PORT.send(Request {
+                project_root: root.clone(),
+                action,
+                reply,
+            }) {
+                return Err("the debugger cannot be reached".into());
             }
+            let give_up = Instant::now() + START_WAIT + Duration::from_secs(30);
+            await_answer(&answer, Duration::from_millis(200), || {
+                cancel.is_cancelled() || Instant::now() > give_up
+            })
+            .unwrap_or_else(|| {
+                Err(if cancel.is_cancelled() {
+                    "cancelled; the program is left as it was".into()
+                } else {
+                    "the debugger did not answer".into()
+                })
+            })
         },
     ));
     Arc::new(tool.with_check(check))
@@ -126,9 +108,7 @@ impl App {
     /// Take the agents' debug actions and answer the ones whose outcome has
     /// come. Called on every tick, after the session was polled.
     pub(in crate::app) fn serve_debug_tool(&mut self) {
-        SERVED.store(true, Ordering::Release);
-        let requests: Vec<Request> = port().1.lock_ok().try_iter().collect();
-        for request in requests {
+        for request in PORT.take() {
             let Request {
                 project_root,
                 action,

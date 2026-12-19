@@ -6,7 +6,6 @@
 //! an earlier entry and appending starts a new branch without rewriting
 //! anything.
 
-use crate::LockExt;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
@@ -18,7 +17,6 @@ use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
-use crate::acp::ACP_PROVIDER;
 use crate::checklist::ChecklistItem;
 use crate::compaction::{context_tokens, CompactionCall, CompactionPrompts};
 use crate::context::file_timestamp;
@@ -30,6 +28,7 @@ use crate::permissions::Mode;
 use crate::provider::ThinkingLevel;
 use crate::prune::{prune_by, prune_to_decisions};
 use crate::spend::{Spender, Spending, Timeline};
+use crate::{acp::ACP_PROVIDER, LockExt};
 
 /// Bumped when a line shape changes incompatibly.
 pub const SESSION_FORMAT_VERSION: u32 = 1;

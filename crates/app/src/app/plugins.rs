@@ -9,11 +9,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
-use termide_agent_core::LockExt;
 
 use serde_json::{json, Value};
 use termide_agent_core::{
-    CancelToken, LateTools, Tool, ToolCall, ToolContext, ToolResultMessage, ToolTraits, ToolUpdate,
+    CancelToken, LateTools, LockExt, Tool, ToolCall, ToolContext, ToolResultMessage, ToolTraits,
+    ToolUpdate,
 };
 use termide_config::{builtin_plugin_enabled, plugin_enabled, Config, PluginSettings};
 use termide_plugins::protocol::{self, events};

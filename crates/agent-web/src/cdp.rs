@@ -16,10 +16,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use termide_agent_core::LockExt;
 
 use serde_json::{json, Value};
-use termide_agent_core::CancelToken;
+use termide_agent_core::{CancelToken, LockExt};
 
 type Pending = Arc<Mutex<HashMap<u64, Sender<Result<Value, String>>>>>;
 

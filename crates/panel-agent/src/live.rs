@@ -18,9 +18,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
-use termide_agent_core::LockExt;
 
-use termide_agent_core::Failure;
+use termide_agent_core::{Failure, LockExt};
 
 use crate::watch::{DelegateControl, Watch};
 

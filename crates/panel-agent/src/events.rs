@@ -4,11 +4,10 @@
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
-use termide_agent_core::LockExt;
 
 use termide_agent_core::{
-    AgentEvent, Message, Spender, StopReason, StreamEvent, Timing, ToolCall, ToolResultMessage,
-    ToolUpdate, Usage,
+    AgentEvent, LockExt, Message, Spender, StopReason, StreamEvent, Timing, ToolCall,
+    ToolResultMessage, ToolUpdate, Usage,
 };
 use termide_core::PanelEvent;
 use termide_ui::ChoiceForm;

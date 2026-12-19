@@ -8,9 +8,8 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
-use termide_agent_core::RwLockExt;
 
-use termide_agent_core::CancelToken;
+use termide_agent_core::{CancelToken, RwLockExt};
 
 /// An error a language server reports in a file.
 #[derive(Debug, Clone, PartialEq, Eq)]

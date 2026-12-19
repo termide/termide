@@ -13,16 +13,16 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, Once, OnceLock};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Once};
 use std::time::{Duration, Instant};
-use termide_agent_core::LockExt;
 
 use lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString};
 use termide_agent_core::CancelToken;
 use termide_agent_tools::{set_lsp_check, FileError, LspReport};
 use termide_lsp::{LspManager, ServerStatus};
 
+use super::port::{await_answer, Port};
 use crate::app::App;
 use crate::PanelExt;
 
@@ -58,16 +58,7 @@ struct Waiter {
     reply: Sender<Option<LspReport>>,
 }
 
-fn port() -> &'static (Sender<Request>, Mutex<Receiver<Request>>) {
-    static PORT: OnceLock<(Sender<Request>, Mutex<Receiver<Request>>)> = OnceLock::new();
-    PORT.get_or_init(|| {
-        let (sender, receiver) = mpsc::channel();
-        (sender, Mutex::new(receiver))
-    })
-}
-
-/// When an app last served the checks.
-static SERVED: Mutex<Option<Instant>> = Mutex::new(None);
+static PORT: Port<Request> = Port::new();
 
 /// The check `edit` and `write` run, installed once an app serves it.
 fn install() {
@@ -75,32 +66,21 @@ fn install() {
     INSTALL.call_once(|| {
         set_lsp_check(Arc::new(|path: &Path, cancel: &CancelToken| {
             // No app has served lately: none would answer.
-            let served = *SERVED.lock_ok();
-            if served.is_none_or(|at| at.elapsed() > Duration::from_secs(1)) {
+            if !PORT.served_within(Duration::from_secs(1)) {
                 return None;
             }
             let (reply, answer) = mpsc::channel();
-            port()
-                .0
-                .send(Request {
-                    path: path.to_path_buf(),
-                    reply,
-                })
-                .ok()?;
-            // The app answers by its deadline; this one only guards against
-            // an app that went away.
-            let give_up = Instant::now() + WAIT + Duration::from_secs(2);
-            loop {
-                match answer.recv_timeout(Duration::from_millis(100)) {
-                    Ok(report) => return report,
-                    Err(RecvTimeoutError::Disconnected) => return None,
-                    Err(RecvTimeoutError::Timeout) => {
-                        if cancel.is_cancelled() || Instant::now() > give_up {
-                            return None;
-                        }
-                    }
-                }
+            if !PORT.send(Request {
+                path: path.to_path_buf(),
+                reply,
+            }) {
+                return None;
             }
+            let give_up = Instant::now() + WAIT + Duration::from_secs(2);
+            await_answer(&answer, Duration::from_millis(100), || {
+                cancel.is_cancelled() || Instant::now() > give_up
+            })
+            .flatten()
         }));
     });
 }
@@ -132,9 +112,7 @@ impl App {
     /// Called on every tick.
     pub(in crate::app) fn serve_lsp_check(&mut self) {
         install();
-        *SERVED.lock_ok() = Some(Instant::now());
-        let requests: Vec<Request> = port().1.lock_ok().try_iter().collect();
-        for request in requests {
+        for request in PORT.take() {
             match self.begin_lsp_check(request.path, &request.reply) {
                 Some(waiter) => self.lsp_checks.waiting.push(waiter),
                 None => {

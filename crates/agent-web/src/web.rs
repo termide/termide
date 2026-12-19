@@ -6,10 +6,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
-use termide_agent_core::LockExt;
 
-use termide_agent_core::permissions::reaches_this_network;
 use termide_agent_core::CancelToken;
+use termide_agent_core::{permissions::reaches_this_network, LockExt};
 use termide_html_markdown::html_to_markdown;
 
 use crate::browser::{find_chrome, Browser, Display, Page};

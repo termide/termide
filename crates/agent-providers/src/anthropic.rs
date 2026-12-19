@@ -7,12 +7,11 @@
 //! stream — to warrant its own provider rather than another `Compat` dialect.
 
 use std::collections::HashMap;
-use termide_agent_core::LockExt;
 
 use serde_json::{json, Map, Value};
 use termide_agent_core::{
-    now_millis, AssistantContent, AssistantMessage, Attribution, CancelToken, Message, ModelInfo,
-    Provider, Request, StopReason, StreamEvent, ThinkingLevel, ToolCall, Usage,
+    now_millis, AssistantContent, AssistantMessage, Attribution, CancelToken, LockExt, Message,
+    ModelInfo, Provider, Request, StopReason, StreamEvent, ThinkingLevel, ToolCall, Usage,
 };
 
 use crate::http::{

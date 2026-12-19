@@ -4,11 +4,10 @@
 
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
-use termide_agent_core::LockExt;
 
 use termide_agent_core::{
-    AgentCommand, CancelToken, CommandScript, Decision, DefinitionProblem, GoalOutcome, Message,
-    Mode, PromptError, Session, SkillInfo, Timing, UserMessage,
+    AgentCommand, CancelToken, CommandScript, Decision, DefinitionProblem, GoalOutcome, LockExt,
+    Message, Mode, PromptError, Session, SkillInfo, Timing, UserMessage,
 };
 use termide_core::{Panel, PanelEvent};
 use termide_ui::ChoiceForm;

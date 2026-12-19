@@ -6,11 +6,10 @@
 //! does.
 
 use std::path::PathBuf;
-use termide_agent_core::LockExt;
 
 use crossterm::event::{KeyEvent, KeyModifiers};
 
-use termide_agent_core::{EntryKind, Message};
+use termide_agent_core::{EntryKind, LockExt, Message};
 use termide_core::PanelEvent;
 use termide_ui::{ChoiceForm, CompletionAction, CompletionItem, CompletionList};
 

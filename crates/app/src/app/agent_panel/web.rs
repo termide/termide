@@ -2,9 +2,8 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use termide_agent_core::LockExt;
 
-use termide_agent_core::AgentDirs;
+use termide_agent_core::{AgentDirs, LockExt};
 use termide_agent_web::{Web, WebConfig};
 use termide_config::WebSettings;
 

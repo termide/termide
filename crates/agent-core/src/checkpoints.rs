@@ -8,16 +8,18 @@
 //! recorded as such and removed again on undo. Nothing depends on git, so
 //! it works in any directory and for files git ignores.
 
-use crate::LockExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::agent::{Hooks, ToolDecision};
 use crate::message::ToolCall;
 use crate::tool::ToolContext;
+use crate::{
+    agent::{Hooks, ToolDecision},
+    LockExt,
+};
 
 /// One file as it was before the request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

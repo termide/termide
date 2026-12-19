@@ -2,12 +2,11 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
-use termide_agent_core::LockExt;
 
 use serde_json::{json, Map, Value};
 use termide_agent_core::{
-    AssistantContent, AssistantMessage, Attribution, CancelToken, Message, ModelInfo, Provider,
-    Request, StopReason, StreamEvent, ThinkingLevel,
+    AssistantContent, AssistantMessage, Attribution, CancelToken, LockExt, Message, ModelInfo,
+    Provider, Request, StopReason, StreamEvent, ThinkingLevel,
 };
 
 use crate::http::{

@@ -22,11 +22,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
-use termide_agent_core::LockExt;
 
 use termide_agent_core::{
-    AssistantMessage, CancelToken, Failure, FailureKind, ModelInfo, Provider, Request, StopReason,
-    StreamEvent, ThinkingLevel,
+    AssistantMessage, CancelToken, Failure, FailureKind, LockExt, ModelInfo, Provider, Request,
+    StopReason, StreamEvent, ThinkingLevel,
 };
 use termide_config::Connection;
 use termide_core::SecretText;

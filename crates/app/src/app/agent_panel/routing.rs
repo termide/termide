@@ -8,9 +8,6 @@
 //! name another connection, model or reasoning level; that runs only once
 //! the user agrees on a card, and is refused where no one is there to ask.
 
-use std::sync::Mutex;
-use termide_agent_core::LockExt;
-
 use termide_agent_core::{
     AgentDirs, Question, QuestionOption, QuestionReply, ThinkingLevel, ToolContext,
 };
@@ -19,6 +16,7 @@ use termide_config::{AgentRoute, AiSettings};
 
 use super::connections::Active;
 use super::delegate::defined_route;
+use super::port::Port;
 
 /// The session a task is delegated from: its connection, and the model a
 /// task routed there without a model of its own runs — the session's, which
@@ -88,18 +86,16 @@ fn check_reasoning(
 
 /// Routes the user asked on a card to remember, waiting for the app to save
 /// them in `[ai.agents.<name>]`.
-static ROUTES_TO_SAVE: Mutex<Vec<(String, AgentRoute)>> = Mutex::new(Vec::new());
+static ROUTES_TO_SAVE: Port<(String, AgentRoute)> = Port::new();
 
 /// The routes the user asked to remember since the last call, by agent, for
 /// the app to save in its settings.
 pub(crate) fn take_routes_to_save() -> Vec<(String, AgentRoute)> {
-    std::mem::take(&mut *ROUTES_TO_SAVE.lock_ok())
+    ROUTES_TO_SAVE.take()
 }
 
 fn remember_route(agent: &str, route: &AgentRoute) {
-    ROUTES_TO_SAVE
-        .lock_ok()
-        .push((agent.to_string(), route.clone()));
+    ROUTES_TO_SAVE.send((agent.to_string(), route.clone()));
 }
 
 /// `connection · model · reasoning` for the user and the model to read; the

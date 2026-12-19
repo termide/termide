@@ -1,13 +1,11 @@
 //! The agent loop: turns, tool execution, steering and follow-up queues.
 
-use crate::LockExt;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
-use crate::ask::UserAsker;
 use crate::cancel::{CancelToken, PauseGate};
 use crate::checklist::ChecklistItem;
 use crate::classifier::{ChoiceCell, IntentEntry, IntentLog, ModelChoice, SessionView, SideModels};
@@ -29,6 +27,7 @@ use crate::shell::ShellRunner;
 use crate::spend::Spender;
 use crate::suggest::CommandSuggester;
 use crate::tool::{InheritedHooks, ToolContext, ToolRegistry, ToolUpdate};
+use crate::{ask::UserAsker, LockExt};
 
 /// How many queued messages one drain point delivers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -27,12 +27,11 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use termide_agent_core::{LockExt, RwLockExt};
 
 use serde_json::{json, Value};
 use termide_agent_core::{
-    judge_tool_call, run_judged_call, CancelToken, Hooks, Judgment, ToolCall, ToolContext,
-    ToolRegistry,
+    judge_tool_call, run_judged_call, CancelToken, Hooks, Judgment, LockExt, RwLockExt, ToolCall,
+    ToolContext, ToolRegistry,
 };
 
 /// The protocol revisions this server speaks, newest first. Its transport is

@@ -1,15 +1,14 @@
 //! One delegated run, on the built-in loop or on a CLI agent.
 
 use std::sync::Arc;
-use termide_agent_core::RwLockExt;
 
 use anyhow::Result;
 use termide_agent_acp::AcpRuntime;
 use termide_agent_core::{
     permission_channel, Agent, AgentEvent, AutoDenyPrompter, BackendSetup, CancelToken,
     ChainedHooks, HostTools, IntentLog, Message, MessageOrigin, ModeHandle, ModelSpec, OriginKind,
-    PermissionHooks, PlanGuard, Session, SessionParent, StreamEvent, ToolContext, ToolUpdate,
-    UserMessage,
+    PermissionHooks, PlanGuard, RwLockExt, Session, SessionParent, StreamEvent, ToolContext,
+    ToolUpdate, UserMessage,
 };
 use termide_agent_tools::{SubagentOutcome, SubagentTask};
 use termide_config::{AgentRoute, AiSettings};

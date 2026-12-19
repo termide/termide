@@ -2,13 +2,12 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use termide_agent_core::RwLockExt;
 
 use anyhow::Result;
 use termide_agent_acp::AcpRuntime;
 use termide_agent_core::{
     apply_tool_texts, build_system_prompt, discover_context_files, ensure_global_layout, AgentDirs,
-    Mode, PromptOptions, ToolRegistry, DEFAULT_AGENT, GLOBAL_AGENT_DIR,
+    Mode, PromptOptions, RwLockExt, ToolRegistry, DEFAULT_AGENT, GLOBAL_AGENT_DIR,
 };
 use termide_agent_mcp::{Connections, TokenStore};
 use termide_agent_recall::RecallTool;

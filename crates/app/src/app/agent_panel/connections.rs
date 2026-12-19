@@ -2,13 +2,12 @@
 //! the side models picked on them.
 
 use std::sync::Arc;
-use termide_agent_core::RwLockExt;
 
 use anyhow::Result;
 use termide_agent_acp::AcpProvider;
 use termide_agent_core::{
-    AgentDirs, CancelToken, ModelChoice, ModelSpec, Provider, ReviewerSetup, Session, SideModels,
-    ThinkingLevel,
+    AgentDirs, CancelToken, ModelChoice, ModelSpec, Provider, ReviewerSetup, RwLockExt, Session,
+    SideModels, ThinkingLevel,
 };
 use termide_agent_providers::Slots;
 use termide_config::{AiSettings, Connection};

@@ -10,9 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::Instant;
-use termide_agent_core::{LockExt, RwLockExt};
 
-use termide_agent_core::terminals::duration;
+use termide_agent_core::{terminals::duration, LockExt, RwLockExt};
 use termide_agent_core::{
     ShellSyntax, TerminalEntry, TerminalOutput, TerminalRun, TerminalRunEnd, TerminalRunOutcome,
     TerminalScreenText, TerminalSend, TerminalSendEnd, TerminalSendOutcome, TerminalSessions,

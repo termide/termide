@@ -29,10 +29,9 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-use termide_agent_core::LockExt;
 
 use serde_json::{json, Value};
-use termide_agent_core::permissions::wildcard_match;
+use termide_agent_core::{permissions::wildcard_match, LockExt};
 use termide_agent_core::{
     AssistantMessage, HookConfig, HookEvent, Hooks, ToolCall, ToolContext, ToolDecision,
     ToolResultContent, ToolResultMessage,

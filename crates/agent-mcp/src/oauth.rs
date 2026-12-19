@@ -28,14 +28,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use termide_agent_core::LockExt;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use termide_agent_core::{expand_env, McpOAuth};
+use termide_agent_core::{expand_env, LockExt, McpOAuth};
 
 /// How long the browser has to come back. Long enough to type a password
 /// and pass a second factor, short enough that a forgotten tab does not hold

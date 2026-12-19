@@ -5,10 +5,11 @@
 //! left unanswered runs out of time.
 
 use std::time::Instant;
-use termide_agent_core::LockExt;
 
 use chrono::{Local, TimeZone};
-use termide_agent_core::{now_secs, Failure, FailureKind, LimitPolicy, PromptError, Session};
+use termide_agent_core::{
+    now_secs, Failure, FailureKind, LimitPolicy, LockExt, PromptError, Session,
+};
 use termide_core::PanelEvent;
 use termide_ui::ChoiceForm;
 

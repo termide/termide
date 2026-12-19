@@ -3,12 +3,12 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use termide_agent_core::RwLockExt;
 
 use anyhow::Result;
 use termide_agent_core::{
     AgentDirs, AssistantMessage, CancelToken, CompactionPolicy, Failure, FailureKind, Message,
-    Mode, PermissionRules, Refusals, ThinkingLevel, ToolCall, ToolContext, ToolUpdate, Usage,
+    Mode, PermissionRules, Refusals, RwLockExt, ThinkingLevel, ToolCall, ToolContext, ToolUpdate,
+    Usage,
 };
 use termide_agent_hooks::CommandHooks;
 use termide_agent_mcp::Connections;

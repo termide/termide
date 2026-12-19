@@ -27,10 +27,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
-use termide_agent_core::LockExt;
 
 use termide_agent_core::{
-    LateTools, McpReload, McpServerConfig, McpServerState, McpSignIn, McpStatus, McpTarget, Tool,
+    LateTools, LockExt, McpReload, McpServerConfig, McpServerState, McpSignIn, McpStatus,
+    McpTarget, Tool,
 };
 
 pub use client::{McpClient, McpToolInfo, McpTransport, OnMessage, PROTOCOL_VERSION};

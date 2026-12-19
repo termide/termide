@@ -10,10 +10,9 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
-use termide_agent_core::LockExt;
 
 use termide_agent_core::{
-    AssistantMessage, CancelToken, ModelInfo, Provider, Request, StopReason, StreamEvent,
+    AssistantMessage, CancelToken, LockExt, ModelInfo, Provider, Request, StopReason, StreamEvent,
     ThinkingLevel,
 };
 

@@ -10,8 +10,7 @@
 //! log, and a permission request from the session is refused.
 
 use super::*;
-use termide_agent_core::LockExt;
-use termide_agent_core::{permission_channel, ModelInfo, PermissionRules, Request};
+use termide_agent_core::{permission_channel, LockExt, ModelInfo, PermissionRules, Request};
 
 /// How long a side call's turn may take.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);

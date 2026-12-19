@@ -22,10 +22,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
-use termide_agent_core::LockExt;
 
 use serde_json::{json, Value};
-use termide_agent_core::{chars_for_tokens, handoff, recap};
+use termide_agent_core::{chars_for_tokens, handoff, recap, LockExt};
 use termide_agent_core::{
     companion_tools, parse_verdict, GoalPrompt, HandoffPrompt, IntentLog, ModelSpec, Provider,
     ReviewerSetup, SessionView, Spender, ThinkingLevel,

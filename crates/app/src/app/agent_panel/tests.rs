@@ -1,6 +1,8 @@
 use super::*;
-use termide_agent_core::test_support::{text_reply, tool_reply, ScriptedProvider};
-use termide_agent_core::{LockExt, RwLockExt};
+use termide_agent_core::{
+    test_support::{text_reply, tool_reply, ScriptedProvider},
+    LockExt, RwLockExt,
+};
 use termide_agent_core::{AGENT_FILE, DEFAULT_AGENT_FILE, SEED_TOOLS};
 
 /// What a project brings that runs programs waits for the user: its

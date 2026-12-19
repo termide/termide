@@ -7,16 +7,15 @@
 //! case. What it is told comes from `system/classify.md`, the seed being a
 //! data file in `assets/`, the way the other service prompts are.
 
-use crate::LockExt;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use crate::cancel::CancelToken;
 use crate::layers::split_front_matter;
 use crate::message::{Message, OriginKind, StopReason, ToolCall, Usage, UserMessage};
 use crate::provider::{ModelSpec, Provider, Request, ThinkingLevel};
 use crate::tool::ToolContext;
+use crate::{cancel::CancelToken, LockExt};
 
 /// The seed of `system/classify.md`.
 pub const SEED_CLASSIFY: &str = include_str!("../assets/system/classify.md");

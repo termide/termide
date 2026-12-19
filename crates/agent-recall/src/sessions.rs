@@ -12,12 +12,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError};
 use std::time::SystemTime;
-use termide_agent_core::LockExt;
 
 use regex::Regex;
 use serde_json::Value;
-use termide_agent_core::handoff::CONTINUATION_LEAD;
 use termide_agent_core::message::{AssistantContent, Message};
+use termide_agent_core::{handoff::CONTINUATION_LEAD, LockExt};
 use termide_agent_core::{prune_by, CancelToken, Entry, EntryKind, Session};
 
 use crate::filter::PathFilter;
