@@ -2609,13 +2609,17 @@ Each part of the route is taken from the first of these that names it:
 `[ai.agents.<name>]`, the agent's `AGENT.md`, the **Subagents** of the
 session's connection, `[ai.subagents]`, the session's own connection. A
 `model` or `reasoning` named without a `connection` belongs to the
-connection the task lands on, and one named with a connection is dropped
-when a higher layer sends the task to another. `reasoning` is a level of
+connection the task lands on — but for the **Subagents** keys, where such a
+model is the session connection's, as everywhere they are read — and one
+named with a connection is dropped when a higher layer sends the task to
+another. With nothing naming a model, a task on the session's own connection
+runs the model the session runs. `reasoning` is a level of
 termide's loop (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`), or the
 one a CLI agent names on a Claude Code connection. A route to a connection
 that is not configured, or to Codex or Gemini CLI, which run no delegates, is
 an error of the `start_session` call that says so, rather than a task run
-somewhere else.
+somewhere else; so is a `reasoning` level termide's loop does not have, and a
+session on Codex or Gemini CLI with no route naming a connection.
 
 The route holds in a panel too: picking the agent on the **Agent** chip, or
 opening a panel on it, moves the panel to its route's connection, with that
@@ -2627,7 +2631,8 @@ connections a fresh session can run on. A call may name another `connection`,
 `model` or `reasoning` for one task; one that matches the route starts at
 once, and one that does not puts a card to you first: **Start** runs the task
 there, **Choose…** picks another connection from the list, **Remember for
-role** runs it there and writes the route into `[ai.agents.<name>]`, and
+role** runs it there and writes what the call named into
+`[ai.agents.<name>]`, over what that table held, and
 **Don't start** refuses it, telling the agent its route. Where no one is
 there to answer — `termide --prompt`, a subagent, a `/loop` or a `/goal`
 going — a route off the agent's own is refused. A fork runs on the session's

@@ -231,7 +231,7 @@ fn retarget_side(side: &mut SideModel, old: &str, new: &str) {
 /// and a route left with nothing goes.
 fn retarget_routes(ai: &mut termide_config::AiSettings, old: &str, new: &str) {
     for route in ai.agents.values_mut() {
-        if route.connection == old {
+        if route.connection.trim() == old {
             if new.is_empty() {
                 *route = termide_config::AgentRoute::default();
             } else {

@@ -502,3 +502,67 @@ fn a_non_positive_output_limit_means_none() {
     let parsed: AiSettings = toml::from_str("max_tokens_per_turn = -1").unwrap();
     assert_eq!(parsed.output_limit(), None);
 }
+
+/// A model the subagents' keys name without a connection is the session
+/// connection's: a task routed elsewhere runs that connection's own.
+#[test]
+fn a_subagents_model_without_a_connection_stays_on_the_session() {
+    let mut settings = routed_settings();
+    settings.subagents = SideModel {
+        connection: String::new(),
+        model: "haiku".into(),
+    };
+    let none = AgentRoute::default();
+    assert_eq!(
+        settings.route_of("scout", &none, "opus").unwrap(),
+        route("opus", "haiku", "")
+    );
+    assert_eq!(
+        settings
+            .route_of("scout", &route("local", "", ""), "opus")
+            .unwrap(),
+        route("local", "", "")
+    );
+}
+
+/// A panel switched to an agent runs where a task delegated to it would,
+/// but for the subagents' keys: the layers merge the same way.
+#[test]
+fn a_panel_merges_an_agents_own_layers_as_a_task_does() {
+    let mut settings = routed_settings();
+    let defined = route("", "qwen-tiny", "low");
+    assert_eq!(
+        settings.own_route_of("scout", &defined),
+        route("", "qwen-tiny", "low")
+    );
+    settings
+        .agents
+        .insert("scout".into(), route("local", "", ""));
+    let own = settings.own_route_of("scout", &defined);
+    assert_eq!(own, route("local", "qwen-tiny", "low"));
+    assert_eq!(settings.route_of("scout", &defined, "opus").unwrap(), own);
+    // A model named for another connection is not taken.
+    assert_eq!(
+        settings.own_route_of("scout", &route("cheap", "mini-2", "")),
+        route("local", "", "")
+    );
+}
+
+/// With no layer naming a connection, a session that cannot run subagents
+/// says so as the route, not only once the task starts.
+#[test]
+fn a_session_that_cannot_run_subagents_routes_nowhere() {
+    let settings = routed_settings();
+    let none = AgentRoute::default();
+    let error = settings.route_of("scout", &none, "codex").unwrap_err();
+    assert!(error.contains("cannot run subagents"), "{error}");
+    assert_eq!(
+        settings.route_of("scout", &none, "claude").unwrap(),
+        route("claude", "", "")
+    );
+    // A session on a connection since removed is left to the task's start.
+    assert_eq!(
+        settings.route_of("scout", &none, "gone").unwrap(),
+        route("gone", "", "")
+    );
+}

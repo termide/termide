@@ -645,6 +645,52 @@ impl From<&SideModel> for AgentRoute {
     }
 }
 
+/// One layer of an agent's route, trimmed, and where it comes from.
+struct RouteLayer {
+    source: String,
+    route: AgentRoute,
+    /// The connection a model or level named without one belongs to; `None`
+    /// for whatever connection the route lands on.
+    bound: Option<String>,
+}
+
+/// `layers` merged, first to last: the connection is the first one named,
+/// else `fallback`; the model and the reasoning level are the first named
+/// by a layer whose parts belong to that connection — it names it, or names
+/// none and is bound to none or to it. Also the source of the layer that
+/// named the connection, if one did.
+fn resolve_layers<'a>(layers: &'a [RouteLayer], fallback: &str) -> (AgentRoute, Option<&'a str>) {
+    let named = layers
+        .iter()
+        .find(|layer| !layer.route.connection.is_empty());
+    let connection = named.map_or(fallback, |layer| layer.route.connection.as_str());
+    let fits = |layer: &RouteLayer| {
+        if layer.route.connection.is_empty() {
+            layer
+                .bound
+                .as_deref()
+                .is_none_or(|bound| bound == connection)
+        } else {
+            layer.route.connection == connection
+        }
+    };
+    let first = |part: fn(&AgentRoute) -> &String| {
+        layers
+            .iter()
+            .filter(|layer| fits(layer))
+            .map(|layer| part(&layer.route))
+            .find(|value| !value.is_empty())
+            .cloned()
+            .unwrap_or_default()
+    };
+    let route = AgentRoute {
+        connection: connection.to_string(),
+        model: first(|route| &route.model),
+        reasoning: first(|route| &route.reasoning),
+    };
+    (route, named.map(|layer| layer.source.as_str()))
+}
+
 /// `[ai.recall]`: how long each source of a `recall` search may take, and whether it
 /// answers from its results with one model call before handing them back,
 /// and with which model.
@@ -765,52 +811,72 @@ impl AiSettings {
     /// connection named that does not exist, or that cannot run subagents
     /// (Codex, Gemini CLI), is an error that says so: the task does not go
     /// quietly where it was not meant to.
+    ///
+    /// The subagents' keys name a model without a connection for the
+    /// session's connection, as everywhere else they are read: such a model
+    /// is taken only when the task runs there. With no layer naming a
+    /// connection, a session on a connection that cannot run subagents is an
+    /// error too.
     pub fn route_of(
         &self,
         agent: &str,
         defined: &AgentRoute,
         session: &str,
     ) -> Result<AgentRoute, String> {
-        let layers = [
-            (
-                format!("[ai.agents.{agent}]"),
-                self.agents.get(agent).map(AgentRoute::trimmed),
-            ),
-            (format!("{agent}'s AGENT.md"), Some(defined.trimmed())),
-            (
-                format!("the subagents of connection {session}"),
-                Some(AgentRoute::from(&self.subagents_of(session))),
-            ),
-        ];
-        let layers: Vec<(String, AgentRoute)> = layers
-            .into_iter()
-            .filter_map(|(source, route)| route.map(|route| (source, route)))
-            .collect();
-        let named = layers
-            .iter()
-            .find(|(_, route)| !route.connection.is_empty());
-        let connection = named.map_or(session, |(_, route)| route.connection.as_str());
-        if let Some((source, route)) = named {
-            self.check_subagent_connection(&route.connection)
-                .map_err(|why| format!("{source} routes {agent} to {why}"))?;
+        let mut layers = self.own_layers(agent, defined);
+        let subagents = AgentRoute::from(&self.subagents_of(session)).trimmed();
+        layers.push(RouteLayer {
+            source: format!("the subagents of connection {session}"),
+            bound: subagents.connection.is_empty().then(|| session.to_string()),
+            route: subagents,
+        });
+        let (route, named) = resolve_layers(&layers, session);
+        match named {
+            Some(source) => self
+                .check_subagent_connection(&route.connection)
+                .map_err(|why| format!("{source} routes {agent} to {why}"))?,
+            None => {
+                if self
+                    .connections
+                    .get(session)
+                    .is_some_and(|connection| !connection.runs_subagents())
+                {
+                    return Err(format!(
+                        "the session's connection {session}, a CLI agent on tools of its own, \
+                         which cannot run subagents; route {agent} to a model connection or a \
+                         Claude Code one, or choose one under Subagents on its settings page"
+                    ));
+                }
+            }
         }
-        let fits =
-            |route: &AgentRoute| route.connection.is_empty() || route.connection == connection;
-        let first = |part: fn(&AgentRoute) -> &String| {
-            layers
-                .iter()
-                .map(|(_, route)| route)
-                .filter(|route| fits(route))
-                .map(part)
-                .find(|value| !value.is_empty())
-                .cloned()
-                .unwrap_or_default()
-        };
-        Ok(AgentRoute {
-            connection: connection.to_string(),
-            model: first(|route| &route.model),
-            reasoning: first(|route| &route.reasoning),
-        })
+        Ok(route)
+    }
+
+    /// Where a panel switched to `agent` runs: `[ai.agents.<agent>]` and
+    /// its `AGENT.md`, merged as [`Self::route_of`] merges them, without the
+    /// subagents' keys, which say where a session hands its tasks rather
+    /// than where it runs itself. The connection is empty when neither names
+    /// one: the panel stays where it is.
+    #[must_use]
+    pub fn own_route_of(&self, agent: &str, defined: &AgentRoute) -> AgentRoute {
+        resolve_layers(&self.own_layers(agent, defined), "").0
+    }
+
+    /// The layers of `agent`'s route that are its own: the user's
+    /// `[ai.agents.<agent>]`, then its `AGENT.md`.
+    fn own_layers(&self, agent: &str, defined: &AgentRoute) -> Vec<RouteLayer> {
+        let user = self.agents.get(agent).map(|route| RouteLayer {
+            source: format!("[ai.agents.{agent}]"),
+            route: route.trimmed(),
+            bound: None,
+        });
+        user.into_iter()
+            .chain(std::iter::once(RouteLayer {
+                source: format!("{agent}'s AGENT.md"),
+                route: defined.trimmed(),
+                bound: None,
+            }))
+            .collect()
     }
 
     /// Whether a subagent can run on connection `name`; the error is the

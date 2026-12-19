@@ -208,21 +208,13 @@ fn loop_thinking(agent: &str, reasoning: &str) -> Option<ThinkingLevel> {
     thinking
 }
 
-/// Where a panel switched to `agent` runs: the user's `[ai.agents.<agent>]`
-/// over the agent's `AGENT.md`. The subagents' keys do not count — they say
-/// where a session hands its tasks, not where it runs itself.
+/// Where a panel switched to `agent` runs: [`AiSettings::own_route_of`].
 pub(super) fn panel_route(
     settings: &AiSettings,
     dirs: &AgentDirs,
     agent: &str,
 ) -> termide_config::AgentRoute {
-    let defined = super::delegate::defined_route(&dirs.agent(agent));
-    settings
-        .agents
-        .get(agent)
-        .cloned()
-        .unwrap_or_default()
-        .over(&defined.trimmed())
+    settings.own_route_of(agent, &super::delegate::defined_route(&dirs.agent(agent)))
 }
 
 /// The connection new sessions start on, if there is any.

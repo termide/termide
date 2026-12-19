@@ -10,11 +10,80 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use termide_agent_core::{AgentDirs, Question, QuestionOption, QuestionReply, ToolContext};
+use termide_agent_core::{
+    AgentDirs, Question, QuestionOption, QuestionReply, ThinkingLevel, ToolContext,
+};
 use termide_agent_tools::{RouteChoice, Routing};
 use termide_config::{AgentRoute, AiSettings};
 
+use super::connections::Active;
 use super::delegate::defined_route;
+
+/// The session a task is delegated from: its connection, and the model a
+/// task routed there without a model of its own runs — the session's, which
+/// may be one picked by hand rather than the connection's configured one.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Delegator {
+    pub(super) connection: String,
+    pub(super) model: String,
+    /// Whether the session is a CLI agent: a task routed to it runs a copy
+    /// of its connection, with the configured model.
+    pub(super) cli: bool,
+}
+
+impl Delegator {
+    pub(super) fn of(active: &Active) -> Self {
+        Self {
+            connection: active.connection.clone(),
+            model: active.model.clone(),
+            cli: termide_config::is_cli_provider(&active.kind),
+        }
+    }
+
+    /// The model a task on `connection` runs when its route names none.
+    fn own_model(&self, settings: &AiSettings, connection: &str) -> String {
+        if connection == self.connection && !self.cli {
+            return self.model.trim().to_string();
+        }
+        settings
+            .connections
+            .get(connection)
+            .map(|connection| connection.model.trim().to_string())
+            .unwrap_or_default()
+    }
+
+    /// Whether a task on `connection` runs a CLI agent, which names its
+    /// reasoning levels its own way.
+    fn runs_cli(&self, settings: &AiSettings, connection: &str) -> bool {
+        settings.connections.get(connection).map_or(
+            connection == self.connection && self.cli,
+            termide_config::Connection::is_cli,
+        )
+    }
+}
+
+/// `level` as a reasoning level of termide's own loop.
+pub(super) fn loop_level(level: &str) -> Result<ThinkingLevel, String> {
+    ThinkingLevel::parse(level).ok_or_else(|| {
+        format!(
+            "reasoning {level} is no level of termide's loop; it takes {}",
+            ThinkingLevel::ALL.map(ThinkingLevel::label).join(", ")
+        )
+    })
+}
+
+/// Whether `route` can run as far as its reasoning level goes: a CLI agent
+/// takes a name of its own, termide's loop one of its levels.
+fn check_reasoning(
+    settings: &AiSettings,
+    from: &Delegator,
+    route: &AgentRoute,
+) -> Result<(), String> {
+    if route.reasoning.is_empty() || from.runs_cli(settings, &route.connection) {
+        return Ok(());
+    }
+    loop_level(&route.reasoning).map(|_| ())
+}
 
 /// Routes the user asked on a card to remember, waiting for the app to save
 /// them in `[ai.agents.<name>]`.
@@ -38,41 +107,23 @@ fn remember_route(agent: &str, route: &AgentRoute) {
 }
 
 /// `connection · model · reasoning` for the user and the model to read; the
-/// model is the connection's own when the route names none.
-pub(super) fn route_label(settings: &AiSettings, route: &AgentRoute) -> String {
-    let own_model = || {
-        settings
-            .connections
-            .get(&route.connection)
-            .map(|connection| connection.model.trim().to_string())
-            .unwrap_or_default()
-    };
-    let model = if route.model.is_empty() {
-        own_model()
-    } else {
-        route.model.clone()
-    };
-    RouteChoice {
-        connection: route.connection.clone(),
-        model,
-        reasoning: route.reasoning.clone(),
-    }
-    .label()
+/// model is the one the task runs there when the route names none.
+pub(super) fn route_label(settings: &AiSettings, from: &Delegator, route: &AgentRoute) -> String {
+    choice_of(&with_own_model(settings, from, route)).label()
 }
 
-/// `route` with its model named even when it is its connection's own, so a
-/// call naming that model asks for nothing the route does not run.
-fn with_own_model(settings: &AiSettings, route: &AgentRoute) -> AgentRoute {
+/// `route` with its model named even when it is the one its connection
+/// runs anyway, so a call naming that model asks for nothing the route does
+/// not run.
+fn with_own_model(settings: &AiSettings, from: &Delegator, route: &AgentRoute) -> AgentRoute {
     let mut route = route.trimmed();
     if route.model.is_empty() {
-        if let Some(connection) = settings.connections.get(&route.connection) {
-            route.model = connection.model.trim().to_string();
-        }
+        route.model = from.own_model(settings, &route.connection);
     }
     route
 }
 
-fn choice_of(route: &AgentRoute) -> RouteChoice {
+pub(super) fn choice_of(route: &AgentRoute) -> RouteChoice {
     RouteChoice {
         connection: route.connection.clone(),
         model: route.model.clone(),
@@ -80,7 +131,7 @@ fn choice_of(route: &AgentRoute) -> RouteChoice {
     }
 }
 
-fn route_of_choice(choice: &RouteChoice) -> AgentRoute {
+pub(super) fn route_of_choice(choice: &RouteChoice) -> AgentRoute {
     AgentRoute {
         connection: choice.connection.clone(),
         model: choice.model.clone(),
@@ -96,7 +147,7 @@ fn route_of_choice(choice: &RouteChoice) -> AgentRoute {
 pub(super) fn routing(
     settings: &AiSettings,
     dirs: &AgentDirs,
-    session: &str,
+    from: &Delegator,
     agents: &[(String, String)],
 ) -> Routing {
     let routes = agents
@@ -106,8 +157,11 @@ pub(super) fn routing(
             if definition.spec.acp.is_some() {
                 return None;
             }
-            let label = match settings.route_of(name, &defined_route(&definition), session) {
-                Ok(route) => route_label(settings, &route),
+            let route = settings
+                .route_of(name, &defined_route(&definition), &from.connection)
+                .and_then(|route| check_reasoning(settings, from, &route).map(|()| route));
+            let label = match route {
+                Ok(route) => route_label(settings, from, &route),
                 Err(why) => format!("cannot run: {why}"),
             };
             Some((name.clone(), label))
@@ -142,6 +196,7 @@ pub(super) enum RouteAnswer {
 fn ask_route(
     asker: &termide_agent_core::UserAsker,
     settings: &AiSettings,
+    from: &Delegator,
     agent: &str,
     asked: &AgentRoute,
     routed: &AgentRoute,
@@ -155,8 +210,8 @@ fn ask_route(
         header: t.agent_route_header().to_string(),
         question: t.agent_route_question_fmt(
             agent,
-            &route_label(settings, asked),
-            &route_label(settings, routed),
+            &route_label(settings, from, asked),
+            &route_label(settings, from, routed),
         ),
         options: vec![
             option(
@@ -196,6 +251,7 @@ fn ask_route(
             .map(|name| {
                 let mut description = route_label(
                     settings,
+                    from,
                     &AgentRoute {
                         connection: name.to_string(),
                         ..AgentRoute::default()
@@ -238,7 +294,7 @@ fn ask_route(
 pub(super) fn agree_route(
     settings: &AiSettings,
     dirs: &AgentDirs,
-    session: &str,
+    from: &Delegator,
     agent: &str,
     requested: &RouteChoice,
     ctx: &ToolContext,
@@ -253,7 +309,7 @@ pub(super) fn agree_route(
              `connection`, `model` or `reasoning`"
         ));
     }
-    let routed = settings.route_of(agent, &defined_route(&definition), session)?;
+    let routed = settings.route_of(agent, &defined_route(&definition), &from.connection)?;
     let wanted = route_of_choice(requested);
     if !wanted.connection.is_empty() {
         settings
@@ -261,9 +317,12 @@ pub(super) fn agree_route(
             .map_err(|why| format!("`connection` names {why}"))?;
     }
     let asked = wanted.over(&routed);
-    if with_own_model(settings, &asked) == with_own_model(settings, &routed) {
+    if with_own_model(settings, from, &asked) == with_own_model(settings, from, &routed) {
         return Ok(None);
     }
+    // Before the card: a level the task could not run on is no question
+    // for the user, nor a route to remember.
+    check_reasoning(settings, from, &asked).map_err(|why| format!("`reasoning`: {why}"))?;
     let attended = ctx
         .panel
         .is_some_and(|panel| !termide_panel_agent::live::runs_unattended(panel));
@@ -272,14 +331,21 @@ pub(super) fn agree_route(
             "{agent} is routed to {}; running it on {} needs the user's consent, and no one \
              is there to give it (a headless run, a /loop or a /goal): start it on its route, \
              leaving `connection`, `model` and `reasoning` out",
-            route_label(settings, &routed),
-            route_label(settings, &asked)
+            route_label(settings, from, &routed),
+            route_label(settings, from, &asked)
         ));
     };
-    match ask_route(asker, settings, agent, &asked, &routed) {
+    match ask_route(asker, settings, from, agent, &asked, &routed) {
         RouteAnswer::Start => Ok(Some(choice_of(&asked))),
+        // What the call named goes over the user's own route of the agent,
+        // so the layers below it go on counting for the rest.
         RouteAnswer::Remember => {
-            remember_route(agent, &asked);
+            let own = settings
+                .agents
+                .get(agent)
+                .map(AgentRoute::trimmed)
+                .unwrap_or_default();
+            remember_route(agent, &wanted.over(&own));
             Ok(Some(choice_of(&asked)))
         }
         // The route's own connection runs as routed; another, its own model.
@@ -300,10 +366,10 @@ pub(super) fn agree_route(
         RouteAnswer::Refused(said) => Err(format!(
             "the user did not start {agent} on {}{}; its route is {}: start it there, leaving \
              `connection`, `model` and `reasoning` out, or ask the user",
-            route_label(settings, &asked),
+            route_label(settings, from, &asked),
             said.map(|said| format!(" and said: {said}"))
                 .unwrap_or_default(),
-            route_label(settings, &routed)
+            route_label(settings, from, &routed)
         )),
     }
 }
@@ -341,6 +407,15 @@ mod tests {
             },
         );
         settings
+    }
+
+    /// A session on connection `connection`, running its configured model.
+    fn on(connection: &str) -> Delegator {
+        Delegator {
+            connection: connection.into(),
+            model: connection.into(),
+            cli: false,
+        }
     }
 
     fn asked(connection: &str, reasoning: &str) -> RouteChoice {
@@ -389,7 +464,7 @@ mod tests {
         let ctx = ToolContext::new(Path::new("/tmp").to_path_buf());
         let settings = settings();
         let run = |requested: &RouteChoice| {
-            agree_route(&settings, &dirs, "opus", "scout", requested, &ctx)
+            agree_route(&settings, &dirs, &on("opus"), "scout", requested, &ctx)
         };
         assert_eq!(run(&RouteChoice::default()), Ok(None));
         assert_eq!(run(&asked("local", "")), Ok(None));
@@ -410,8 +485,15 @@ mod tests {
         let dirs = AgentDirs::new(Path::new("/tmp"), None, None);
         let settings = settings();
         let refused = |ctx: &ToolContext| {
-            let why = agree_route(&settings, &dirs, "opus", "scout", &asked("opus", ""), ctx)
-                .unwrap_err();
+            let why = agree_route(
+                &settings,
+                &dirs,
+                &on("opus"),
+                "scout",
+                &asked("opus", ""),
+                ctx,
+            )
+            .unwrap_err();
             assert!(why.contains("needs the user's consent"), "{why}");
             assert!(why.contains("routed to local · qwen"), "{why}");
         };
@@ -438,7 +520,7 @@ mod tests {
             let result = agree_route(
                 &settings,
                 &dirs,
-                "opus",
+                &on("opus"),
                 "scout",
                 &asked("opus", "high"),
                 &ctx,
@@ -528,9 +610,140 @@ mod tests {
                 pick(t.agent_route_choose())
             }
         });
-        let picked = agree_route(&settings, &dirs, "opus", "scout", &asked("opus", ""), &ctx);
+        let picked = agree_route(
+            &settings,
+            &dirs,
+            &on("opus"),
+            "scout",
+            &asked("opus", ""),
+            &ctx,
+        );
         drop(ctx);
         assert_eq!(seen.join().unwrap().len(), 2);
         assert_eq!(picked, Ok(Some(choice_of(&route))));
+    }
+
+    /// On the session's connection a task with no model of its own runs the
+    /// session's model, which the label names and a call naming the
+    /// configured one is asked about.
+    #[test]
+    fn the_session_connection_runs_the_sessions_model() {
+        let dirs = AgentDirs::new(Path::new("/tmp"), None, None);
+        let settings = settings();
+        let from = Delegator {
+            model: "opus-picked".into(),
+            ..on("opus")
+        };
+        let routed = settings
+            .route_of("plain", &AgentRoute::default(), "opus")
+            .unwrap();
+        assert_eq!(route_label(&settings, &from, &routed), "opus · opus-picked");
+        let ctx = ToolContext::new(Path::new("/tmp").to_path_buf());
+        let configured = RouteChoice {
+            model: "opus".into(),
+            ..asked("opus", "")
+        };
+        let why = agree_route(&settings, &dirs, &from, "plain", &configured, &ctx).unwrap_err();
+        assert!(why.contains("needs the user's consent"), "{why}");
+        let picked = RouteChoice {
+            model: "opus-picked".into(),
+            ..asked("", "")
+        };
+        assert_eq!(
+            agree_route(&settings, &dirs, &from, "plain", &picked, &ctx),
+            Ok(None)
+        );
+    }
+
+    /// A level termide's loop does not have is refused before any card, and
+    /// so never remembered; a CLI agent's own name for one is its to judge.
+    #[test]
+    fn a_reasoning_level_the_loop_lacks_is_refused_before_the_card() {
+        let dirs = AgentDirs::new(Path::new("/tmp"), None, None);
+        let mut settings = settings();
+        settings.connections.insert(
+            "claude".into(),
+            Connection {
+                provider: "claude_code".into(),
+                ..Connection::default()
+            },
+        );
+        let (ctx, seen) = answered(9_104, |_| pick(termide_i18n::t().agent_route_remember()));
+        let bad = agree_route(
+            &settings,
+            &dirs,
+            &on("opus"),
+            "scout",
+            &asked("opus", "ultra"),
+            &ctx,
+        );
+        let why = bad.unwrap_err();
+        assert!(why.contains("`reasoning`"), "{why}");
+        let cli = agree_route(
+            &settings,
+            &dirs,
+            &on("opus"),
+            "scout",
+            &asked("claude", "ultra"),
+            &ctx,
+        );
+        assert_eq!(cli, Ok(Some(asked("claude", "ultra"))));
+        drop(ctx);
+        assert_eq!(seen.join().unwrap().len(), 1);
+        let _ = take_routes_to_save();
+        let mut routes = settings;
+        routes.agents.insert(
+            "scout".into(),
+            AgentRoute {
+                reasoning: "ultra".into(),
+                ..AgentRoute::default()
+            },
+        );
+        let listed = routing(
+            &routes,
+            &dirs,
+            &on("local"),
+            &[("scout".into(), String::new())],
+        );
+        assert!(
+            listed.routes["scout"].starts_with("cannot run: reasoning ultra"),
+            "{:?}",
+            listed.routes
+        );
+    }
+
+    /// Remembering keeps what the call named over the user's own route of
+    /// the agent, not the route the lower layers resolved.
+    #[test]
+    fn remembering_saves_what_the_call_named() {
+        let dirs = AgentDirs::new(Path::new("/tmp"), None, None);
+        let mut settings = settings();
+        settings.agents.remove("scout");
+        settings.subagents = termide_config::SideModel::from("local");
+        let (ctx, _) = answered(9_105, |_| pick(termide_i18n::t().agent_route_remember()));
+        let _ = take_routes_to_save();
+        let run = agree_route(
+            &settings,
+            &dirs,
+            &on("opus"),
+            "keeper",
+            &asked("", "high"),
+            &ctx,
+        );
+        assert_eq!(run, Ok(Some(asked("local", "high"))));
+        let saved: Vec<_> = take_routes_to_save()
+            .into_iter()
+            .filter(|(agent, _)| agent == "keeper")
+            .collect();
+        assert_eq!(
+            saved,
+            vec![(
+                "keeper".to_string(),
+                AgentRoute {
+                    reasoning: "high".into(),
+                    ..AgentRoute::default()
+                }
+            )]
+        );
     }
 }

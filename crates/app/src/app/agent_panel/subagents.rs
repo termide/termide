@@ -74,16 +74,16 @@ impl SessionStarter {
             };
             // Off its agent's route only as the user agrees.
             let settings = applied_ai_settings(&runner.settings);
-            let session = runner
-                .active
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .connection
-                .clone();
+            let from = super::routing::Delegator::of(
+                &runner
+                    .active
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
             let route = match super::routing::agree_route(
                 &settings,
                 &runner.dirs,
-                &session,
+                &from,
                 agent,
                 &request.route,
                 ctx,

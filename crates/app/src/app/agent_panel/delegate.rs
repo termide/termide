@@ -7,8 +7,8 @@ use termide_agent_acp::AcpRuntime;
 use termide_agent_core::{
     permission_channel, Agent, AgentEvent, AutoDenyPrompter, BackendSetup, CancelToken,
     ChainedHooks, HostTools, IntentLog, Message, MessageOrigin, ModeHandle, ModelSpec, OriginKind,
-    PermissionHooks, PlanGuard, Session, SessionParent, StreamEvent, ThinkingLevel, ToolContext,
-    ToolUpdate, UserMessage,
+    PermissionHooks, PlanGuard, Session, SessionParent, StreamEvent, ToolContext, ToolUpdate,
+    UserMessage,
 };
 use termide_agent_tools::{SubagentOutcome, SubagentTask};
 use termide_config::{AgentRoute, AiSettings};
@@ -299,12 +299,7 @@ impl Subagents {
         // level, which may be one of its own names, as it is above.
         let thinking = match route.reasoning.as_str() {
             "" => self.reasoning,
-            level => ThinkingLevel::parse(level).ok_or_else(|| {
-                format!(
-                    "reasoning {level} is no level of termide's loop; it takes {}",
-                    ThinkingLevel::ALL.map(ThinkingLevel::label).join(", ")
-                )
-            })?,
+            level => super::routing::loop_level(level)?,
         };
         let Some(id) = resolve_model(provider.as_ref(), &requested) else {
             return Err("the provider lists no model to run the subagent on".into());
@@ -604,14 +599,10 @@ pub(super) fn task_route(
     let Some(choice) = &task.route else {
         return Ok(routed);
     };
-    let chosen = AgentRoute {
-        connection: choice.connection.clone(),
-        model: choice.model.clone(),
-        reasoning: choice.reasoning.clone(),
-    };
-    if !chosen.connection.trim().is_empty() {
+    let chosen = super::routing::route_of_choice(choice);
+    if !chosen.connection.is_empty() {
         settings
-            .check_subagent_connection(chosen.connection.trim())
+            .check_subagent_connection(&chosen.connection)
             .map_err(|why| format!("the route chosen for {} goes to {why}", definition.name))?;
     }
     Ok(chosen.over(&routed))

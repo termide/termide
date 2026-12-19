@@ -300,13 +300,13 @@ impl AgentCatalog for FsCatalog {
             .as_ref()
             .map(|runner| {
                 let settings = super::connections::applied_ai_settings(&runner.settings);
-                let session = runner
-                    .active
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .connection
-                    .clone();
-                super::routing::routing(&settings, &self.dirs, &session, &delegates)
+                let from = super::routing::Delegator::of(
+                    &runner
+                        .active
+                        .read()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner),
+                );
+                super::routing::routing(&settings, &self.dirs, &from, &delegates)
             })
             .unwrap_or_default();
         tools.insert(Arc::new(StartSessionTool::with_routing(

@@ -298,16 +298,9 @@ impl StartSessionTool {
                         .into(),
                 );
             }
-            if !route.connection.is_empty()
-                && !self.routing.connections.is_empty()
-                && !self.routing.connections.contains(&route.connection)
-            {
-                return Err(format!(
-                    "no connection {} runs a session; available: {}",
-                    route.connection,
-                    self.routing.connections.join(", ")
-                ));
-            }
+            // Whether the connection exists is checked where the task
+            // starts, against the settings of that moment: the list this
+            // tool was built with may predate a connection added since.
         }
         if carry_on.is_some() {
             if context == SessionContext::Fork || focus.is_some() {
@@ -802,11 +795,15 @@ mod tests {
             json!({ "continue": "call-1", "prompt": "x", "connection": "opus" }),
             "runs where it ran",
         );
-        refused(
-            json!({ "agent": "scout", "prompt": "x", "connection": "gone" }),
-            "no connection gone",
-        );
         assert_eq!(seen.lock().unwrap().len(), 1);
+        // A connection the list predates goes on to the start, which checks
+        // it against the settings of the moment.
+        let added = run(
+            &tool,
+            json!({ "agent": "scout", "prompt": "x", "connection": "added" }),
+        );
+        assert!(!added.is_error, "{}", added.plain_text());
+        assert_eq!(seen.lock().unwrap()[1].connection, "added");
         assert_eq!(
             RouteChoice {
                 connection: "opus".into(),
