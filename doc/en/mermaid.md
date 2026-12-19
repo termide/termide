@@ -47,7 +47,8 @@ Parsed and laid out without an external Mermaid engine (pure Rust):
   elbow edges, box-drawing junctions, and edge labels.
 - **sequenceDiagram** — participant boxes, lifelines, arrows (solid/dashed/open/
   cross heads), notes, and self-messages.
-- **stateDiagram** — reuses the flowchart engine (`[*]` becomes start/end nodes).
+- **stateDiagram** — reuses the flowchart engine (`[*]` becomes start/end nodes);
+  the states inside a composite state are drawn, but not boxed inside it.
 - **classDiagram** (and `classDiagram-v2`) / **erDiagram** — boxes with members/attributes drawn in
   compartments.
 - **gantt** — timeline bars grouped by section, with a gridded table layout: a
