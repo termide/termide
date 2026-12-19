@@ -214,6 +214,26 @@ pub trait Panel {
 - 原生图片渲染（Kitty、iTerm2、Sixel 协议）
 - 回退到 Unicode 块字符
 
+**Agent** (`crates/panel-agent/src/lib.rs`)
+- 编码代理的对话记录位于多行输入框之上，每个工具调用折叠为一行
+- 权限卡片、问题，以及代理提议的卡片（命令、`/goal`、`/loop`）
+- 运行 termide 自己的循环，或通过 ACP 运行外部代理（见 [编码代理](#12-编码代理)）
+
+**Debug** (`crates/panel-debug/src/lib.rs`)
+- DAP 会话：已停止线程的调用栈、所选帧的变量、程序输出
+- 求值的表达式列在作用域之下
+
+**预览** — 文件的只读视图，文件变化时重新读取
+- Markdown（`crates/panel-markdown`）和 HTML（`crates/panel-html`），经 `crates/richtext` 渲染
+- Mermaid 图（`crates/panel-mermaid`，布局在 `crates/mermaid`）
+- 分隔符表格（`crates/panel-csv`）和数据库（`crates/panel-db`）
+
+**Binary** (`crates/panel-binary/src/lib.rs`)
+- 以 hex/ASCII 查看和编辑二进制文件
+
+**Plugin list** (`crates/panel-plugin-list/src/lib.rs`)
+- 插件的面板：若干组行，每行带插件提供的操作，由 termide 绘制和驱动
+
 **帮助窗口** (`crates/modal/src/help.rs`) — 模态窗口，而非面板
 - 基于快捷键配置动态生成的帮助内容（`crates/modal/src/help_content.rs`）
 - 打开时定位到当前焦点面板的章节
@@ -387,20 +407,21 @@ fn render_main_area(frame, layout_manager, state) {
 
 #### 5.1 AppState
 
-**位置：** `crates/state/src/`（拆分为 `batch.rs`、`layout.rs`、`operations.rs`、`pending_action.rs`、`ui.rs`）
+**位置：** `crates/app/src/state.rs`；组成它的各部分位于 `crates/state/src/`（`ai_section.rs`、`batch.rs`、`operations.rs`、`pending_action.rs`、`ui.rs`）
 
-中央状态容器：
+中央状态容器（节选）：
 
 ```rust
 pub struct AppState {
-    pub theme: Theme,                    // 当前主题
-    pub terminal: TerminalInfo,          // 宽度、高度
-    pub config: Config,                  // 用户配置
-    pub should_quit: bool,               // 退出标志
-    pub batch_operation: Option<BatchOp>, // 待处理的批量操作
-    pub active_modal: Option<ActiveModal>, // 当前模态框
-    pub error_message: Option<String>,   // 要显示的错误
-    pub fs_watcher: Option<Watcher>,     // 文件系统监视器
+    pub should_quit: bool,                        // 退出标志
+    pub ui: UiState,                              // 焦点、消息、菜单
+    pub terminal: TerminalState,                  // 宽度、高度
+    pub active_modal: Option<ActiveModal>,        // 当前模态框
+    pub pending_action: Option<PendingAction>,    // 模态框的回答要做什么
+    pub batch: BatchOperationState,               // 进行中的批量上传/删除
+    pub operation_manager: Option<OperationManager>, // 后台文件操作
+    pub theme: &'static Theme,                    // 当前主题
+    pub config: Arc<Config>,                      // 用户配置
     // ... 其他字段
 }
 ```
@@ -651,6 +672,23 @@ OpenSSL 或 libssh——SFTP 运行在 `russh` + `russh-sftp` 上，FTPS 运行�
 - 内存使用量
 - 磁盘空间
 
+### 12. 编码代理
+
+代理面板只是前端；代理本身拆分为若干不含 UI 的 crate：
+
+| Crate | 作用 |
+|---|---|
+| `agent-core` | 消息、工具 trait、代理循环、引导队列、磁盘上的会话、`AGENT.md` 定义 |
+| `agent-providers` | 模型端点：OpenAI 兼容和 Anthropic 兼容的聊天 API |
+| `agent-tools` | 内置工具：`read`、`edit`、`write`、`shell`、`start_session` 等 |
+| `agent-acp` | 通过 ACP 在同一面板后运行的外部代理（Claude Code、Codex、Gemini CLI） |
+| `agent-mcp` | 来自 MCP 服务器的工具，经 stdio 或 Streamable HTTP |
+| `agent-hooks` | 在工具调用前后运行的命令钩子 |
+| `agent-recall` | `recall` 工具：对会话、git 历史和文件的排序搜索 |
+| `agent-web` | `fetch` 和 `web_search`，经 HTTP 或本地 Chrome |
+
+`crates/app/src/app/agent_panel/` 把它们接入应用：面板运行所在的连接、每个代理获得的工具、委派的任务及其路由，以及工具借以触及应用状态（调试器、语言服务器、其他面板）的桥。用户视角见 `doc/zh/agent.md`，设计见 `doc/en/agent-design.md`。
+
 ## 设计决策
 
 ### 为什么采用拆分布局加全屏预设？
@@ -731,18 +769,12 @@ actor（见 `crates/vfs/src/sftp/`）。同步工作线程驱动分块循环，�
 
 **潜在改进：**
 
-1. **异步面板**
-   - 长时间运行的操作（搜索、编译）不阻塞 UI
-   - 带进度指示器的后台任务
+1. **列表之外的插件面板**
+   - 插件（`crates/plugins`，见 `doc/en/plugins-design.md`）已经可以打开列表面板（`crates/panel-plugin-list`）；
+     由插件发送的富文本模型绘制的面板是下一阶段
 
-2. **插件面板**
-   - 插件（`crates/plugins`，见 `doc/en/plugins-design.md`）作为进程在 termide 旁运行；
-     由插件发送的富文本模型绘制的插件自有面板是下一阶段
-
-3. **网络面板**
-   - SSH 终端面板
-   - 远程文件浏览器
-   - 协作编辑
+2. **协作编辑**
+   - 多人或多个实例编辑同一个缓冲区
 
 ## 调试架构
 

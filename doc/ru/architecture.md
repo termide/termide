@@ -214,6 +214,26 @@ pub trait Panel {
 - Нативный рендеринг изображений (Kitty, iTerm2, Sixel протоколы)
 - Fallback на Unicode-блоки
 
+**Agent** (`crates/panel-agent/src/lib.rs`)
+- Переписка с агентом над многострочным полем ввода, вызовы инструментов свёрнуты в строку каждый
+- Карточки разрешений, вопросы и карточки, которые предлагает агент (команда, `/goal`, `/loop`)
+- Работает на собственном цикле termide или с внешним агентом по ACP (см. [Агент](#12-агент))
+
+**Debug** (`crates/panel-debug/src/lib.rs`)
+- Сессия DAP: стек вызовов остановленного потока, переменные выбранного кадра, вывод программы
+- Вычисленные выражения перечислены под областями видимости
+
+**Просмотрщики** — только для чтения, перечитывают файл при его изменении
+- Markdown (`crates/panel-markdown`) и HTML (`crates/panel-html`), отрисовка через `crates/richtext`
+- Диаграммы Mermaid (`crates/panel-mermaid`, раскладка в `crates/mermaid`)
+- Таблицы с разделителями (`crates/panel-csv`) и базы данных (`crates/panel-db`)
+
+**Binary** (`crates/panel-binary/src/lib.rs`)
+- Просмотр и правка двоичного файла в виде hex/ASCII
+
+**Plugin list** (`crates/panel-plugin-list/src/lib.rs`)
+- Панель плагина: группы строк с действиями, которые плагин предлагает для каждой; рисует и обслуживает её termide
+
 **Окно помощи** (`crates/modal/src/help.rs`) — модал, а не панель
 - Динамическое содержимое помощи, генерируемое из конфигурации клавиатурных комбинаций (`crates/modal/src/help_content.rs`)
 - Открывается на разделе панели в фокусе (разделы знают свои панели)
@@ -388,20 +408,21 @@ fn render_main_area(frame, layout_manager, state) {
 
 #### 5.1 AppState
 
-**Расположение:** `crates/state/src/` (разделён на `batch.rs`, `layout.rs`, `operations.rs`, `pending_action.rs`, `ui.rs`)
+**Расположение:** `crates/app/src/state.rs`; части, из которых он состоит, лежат в `crates/state/src/` (`ai_section.rs`, `batch.rs`, `operations.rs`, `pending_action.rs`, `ui.rs`)
 
-Центральный контейнер состояния:
+Центральный контейнер состояния (фрагмент):
 
 ```rust
 pub struct AppState {
-    pub theme: Theme,                    // Текущая тема
-    pub terminal: TerminalInfo,          // Ширина, высота
-    pub config: Config,                  // Конфигурация пользователя
-    pub should_quit: bool,               // Флаг выхода
-    pub batch_operation: Option<BatchOp>, // Ожидающие пакетные операции
-    pub active_modal: Option<ActiveModal>, // Текущее модальное окно
-    pub error_message: Option<String>,   // Ошибка для отображения
-    pub fs_watcher: Option<Watcher>,     // Наблюдатель файловой системы
+    pub should_quit: bool,                        // Флаг выхода
+    pub ui: UiState,                              // Фокус, сообщения, меню
+    pub terminal: TerminalState,                  // Ширина, высота
+    pub active_modal: Option<ActiveModal>,        // Текущее модальное окно
+    pub pending_action: Option<PendingAction>,    // Что делает ответ модального окна
+    pub batch: BatchOperationState,               // Идущая пакетная загрузка/удаление
+    pub operation_manager: Option<OperationManager>, // Фоновые файловые операции
+    pub theme: &'static Theme,                    // Текущая тема
+    pub config: Arc<Config>,                      // Конфигурация пользователя
     // ... другие поля
 }
 ```
@@ -689,6 +710,28 @@ Alpine / musl.
 - Использование памяти
 - Дисковое пространство
 
+### 12. Агент
+
+Панель агента — только интерфейс; сам агент разделён на крейты без UI:
+
+| Крейт | Роль |
+|---|---|
+| `agent-core` | Сообщения, трейт инструмента, цикл агента, очереди подсказок, сессии на диске, определения `AGENT.md` |
+| `agent-providers` | Конечные точки моделей: OpenAI- и Anthropic-совместимые API чата |
+| `agent-tools` | Встроенные инструменты: `read`, `edit`, `write`, `shell`, `start_session` и остальные |
+| `agent-acp` | Внешний агент (Claude Code, Codex, Gemini CLI) по ACP за той же панелью |
+| `agent-mcp` | Инструменты MCP-серверов, по stdio или Streamable HTTP |
+| `agent-hooks` | Командные хуки до и после вызовов инструментов |
+| `agent-recall` | Инструмент `recall`: ранжированный поиск по сессиям, истории git и файлам |
+| `agent-web` | `fetch` и `web_search`, по HTTP или через локальный Chrome |
+
+`crates/app/src/app/agent_panel/` связывает их с приложением: подключения,
+на которых работает панель, инструменты каждого агента, делегированные
+задачи и их маршруты, а также мосты, через которые инструмент добирается до
+состояния приложения (отладчик, языковые серверы, другие панели).
+Пользовательский взгляд — в `doc/ru/agent.md`, устройство — в
+`doc/en/agent-design.md`.
+
 ## Архитектурные решения
 
 ### Почему split-компоновка с fullscreen-пресетом?
@@ -773,19 +816,13 @@ Alpine / musl.
 
 **Потенциальные улучшения:**
 
-1. **Асинхронные панели**
-   - Долго выполняющиеся операции (поиск, компиляция) не блокируют UI
-   - Фоновые задачи с индикаторами прогресса
+1. **Панели плагинов сложнее списков**
+   - Плагины (`crates/plugins`, см. `doc/en/plugins-design.md`) уже открывают
+     панели-списки (`crates/panel-plugin-list`); панели, нарисованные по
+     присланной плагином модели rich-text, — следующий этап
 
-2. **Панели плагинов**
-   - Плагины (`crates/plugins`, см. `doc/en/plugins-design.md`) работают как
-     процессы рядом с termide; их собственные панели, нарисованные по
-     присланной модели rich-text, — следующий этап
-
-3. **Сетевые панели**
-   - SSH терминальные панели
-   - Удалённые браузеры файлов
-   - Совместное редактирование
+2. **Совместное редактирование**
+   - Несколько человек или несколько экземпляров правят один буфер
 
 ## Отладка архитектуры
 

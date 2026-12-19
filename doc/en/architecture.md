@@ -215,6 +215,26 @@ pub trait Panel {
 - Native image rendering (Kitty, iTerm2, Sixel protocols)
 - Fallback to Unicode block characters
 
+**Agent** (`crates/panel-agent/src/lib.rs`)
+- A coding agent's transcript above a multi-line input, tool calls folded to one line each
+- Permission cards, questions and cards the agent offers (a command, a `/goal`, a `/loop`)
+- Runs termide's own loop or an external agent over ACP (see [Coding agent](#12-coding-agent))
+
+**Debug** (`crates/panel-debug/src/lib.rs`)
+- A DAP session: the call stack of the stopped thread, the selected frame's variables, the program's output
+- Evaluated expressions listed under the scopes
+
+**Previews** — read-only views of a file, re-read when it changes
+- Markdown (`crates/panel-markdown`) and HTML (`crates/panel-html`), rendered through `crates/richtext`
+- Mermaid diagrams (`crates/panel-mermaid`, layout in `crates/mermaid`)
+- Delimited tables (`crates/panel-csv`) and databases (`crates/panel-db`)
+
+**Binary** (`crates/panel-binary/src/lib.rs`)
+- Hex/ASCII view and editing of a binary file
+
+**Plugin list** (`crates/panel-plugin-list/src/lib.rs`)
+- A plugin's panel: groups of rows with the actions the plugin offers on each, drawn and driven by termide
+
 **Help window** (`crates/modal/src/help.rs`) — a modal, not a panel
 - Dynamic help content generated from keybindings config (`crates/modal/src/help_content.rs`)
 - Opens on the section of the focused panel (sections name their panels)
@@ -389,20 +409,21 @@ Borders and buttons are drawn by `panel_rendering.rs`, then panel's `render()` m
 
 #### 5.1 AppState
 
-**Location:** `crates/state/src/` (split into `batch.rs`, `layout.rs`, `operations.rs`, `pending_action.rs`, `ui.rs`)
+**Location:** `crates/app/src/state.rs`; the parts it is made of live in `crates/state/src/` (`ai_section.rs`, `batch.rs`, `operations.rs`, `pending_action.rs`, `ui.rs`)
 
-Central state container:
+Central state container (an excerpt):
 
 ```rust
 pub struct AppState {
-    pub theme: Theme,                    // Current theme
-    pub terminal: TerminalInfo,          // Width, height
-    pub config: Config,                  // User configuration
-    pub should_quit: bool,               // Exit flag
-    pub batch_operation: Option<BatchOp>, // Pending batch ops
-    pub active_modal: Option<ActiveModal>, // Current modal
-    pub error_message: Option<String>,   // Error to display
-    pub fs_watcher: Option<Watcher>,     // File system watcher
+    pub should_quit: bool,                        // Exit flag
+    pub ui: UiState,                              // Focus, messages, menus
+    pub terminal: TerminalState,                  // Width, height
+    pub active_modal: Option<ActiveModal>,        // Current modal
+    pub pending_action: Option<PendingAction>,    // What the modal's answer does
+    pub batch: BatchOperationState,               // In-flight batch upload/delete
+    pub operation_manager: Option<OperationManager>, // Background file operations
+    pub theme: &'static Theme,                    // Current theme
+    pub config: Arc<Config>,                      // User configuration
     // ... other fields
 }
 ```
@@ -688,6 +709,28 @@ the app's `VaultState`. See `doc/en/passwords.md` for the user view.
 - Memory usage
 - Disk space
 
+### 12. Coding Agent
+
+The agent panel is a front end; the agent itself is split into crates
+with no UI:
+
+| Crate | Role |
+|---|---|
+| `agent-core` | Messages, the tool trait, the agent loop, steering queues, sessions on disk, `AGENT.md` definitions |
+| `agent-providers` | Model endpoints: OpenAI-compatible and Anthropic-compatible chat APIs |
+| `agent-tools` | Built-in tools: `read`, `edit`, `write`, `shell`, `start_session` and the rest |
+| `agent-acp` | An external agent (Claude Code, Codex, Gemini CLI) over ACP behind the same panel |
+| `agent-mcp` | Tools from MCP servers, over stdio or Streamable HTTP |
+| `agent-hooks` | Command hooks run before and after tool calls |
+| `agent-recall` | The `recall` tool: ranked search over sessions, git history and files |
+| `agent-web` | `fetch` and `web_search`, over HTTP or a local Chrome |
+
+`crates/app/src/app/agent_panel/` wires them to the app: the connections
+a panel runs on, the tools each agent gets, delegated tasks and their
+routes, and the bridges through which a tool reaches the app's state
+(debugger, language servers, other panels). See `doc/en/agent.md` for the
+user view and `doc/en/agent-design.md` for the design.
+
 ## Design Decisions
 
 ### Why Split Layout with a Fullscreen Preset?
@@ -773,19 +816,13 @@ leaves the actor free to serve other panels' metadata requests.
 
 **Potential Improvements:**
 
-1. **Async Panels**
-   - Long-running operations (search, compile) don't block UI
-   - Background tasks with progress indicators
+1. **Plugin panels beyond lists**
+   - Plugins (`crates/plugins`, see `plugins-design.md`) already open list
+     panels (`crates/panel-plugin-list`); panels drawn from a rich-text model
+     a plugin sends are the next stage
 
-2. **Plugin panels**
-   - Plugins (`crates/plugins`, see `plugins-design.md`) run as processes
-     beside termide; their own panels, drawn from a rich-text model they send,
-     are the next stage
-
-3. **Network Panels**
-   - SSH terminal panels
-   - Remote file browsers
-   - Collaborative editing
+2. **Collaborative editing**
+   - Several people, or several instances, editing one buffer
 
 ## Debugging Architecture
 
