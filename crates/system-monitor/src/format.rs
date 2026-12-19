@@ -28,14 +28,28 @@ pub fn format_bytes(bytes: u64) -> String {
     const GB: u64 = MB * 1024;
 
     let t = termide_i18n::t();
-    if bytes >= GB {
-        format!("{:.1}{}", bytes as f64 / GB as f64, t.size_gigabytes())
-    } else if bytes >= MB {
-        format!("{:.1}{}", bytes as f64 / MB as f64, t.size_megabytes())
-    } else if bytes >= KB {
-        format!("{:.1}{}", bytes as f64 / KB as f64, t.size_kilobytes())
-    } else {
-        format!("{}{}", bytes, t.size_bytes())
+    if bytes < KB {
+        return format!("{}{}", bytes, t.size_bytes());
+    }
+    let units = [
+        (KB, t.size_kilobytes()),
+        (MB, t.size_megabytes()),
+        (GB, t.size_gigabytes()),
+    ];
+    let mut unit = units
+        .iter()
+        .rposition(|&(size, _)| bytes >= size)
+        .unwrap_or(0);
+    // A value that rounds to 1024.0 is shown in the next unit up: 1.0MB,
+    // not 1024.0KB.
+    loop {
+        let (size, name) = units[unit];
+        let value = bytes as f64 / size as f64;
+        if unit + 1 < units.len() && (value * 10.0).round() / 10.0 >= 1024.0 {
+            unit += 1;
+            continue;
+        }
+        return format!("{value:.1}{name}");
     }
 }
 
@@ -108,6 +122,12 @@ mod tests {
     #[test]
     fn test_format_bytes_gb() {
         assert_eq!(format_bytes(2 * 1024 * 1024 * 1024), "2.0GB");
+    }
+
+    #[test]
+    fn test_format_bytes_rounds_into_the_next_unit() {
+        assert_eq!(format_bytes(1024 * 1024 - 1), "1.0MB");
+        assert_eq!(format_bytes(1024 * 1024 - 60), "1023.9KB");
     }
 
     #[test]
