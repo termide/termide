@@ -1,0 +1,16 @@
+# The menu bar as `[menu] items` orders it: Bookmarks and AI hidden, Options
+# first, Projects still last; F9 opens the first menu shown, and → walks
+# the shown ones in that order.
+config menu-bar.toml
+start
+wait "README.md"
+expect-row 0 "^ Options  Windows  Commands  Projects  "
+expect-not "Bookmarks"
+key F9
+wait "Settings  Alt+P"
+snapshot options
+key Right
+wait-gone "Settings  Alt+P"
+snapshot windows
+key Esc
+quit

@@ -156,6 +156,19 @@ IN_PANEL_STEP = {
     "tool": ("start_session", {"agent": "default", "prompt": SUBTASK, "show": "panel"}),
 }
 
+# Asked to delegate it "on another model" (the TUI harness's delegate-route),
+# the agent names a model for the subagent off its role's route, which the
+# user is asked about first.
+ELSEWHERE = "on another model"
+ELSEWHERE_MODEL = "qwen3-coder-asked"
+ELSEWHERE_STEP = {
+    "reasoning": "",
+    "text": "I'll hand the stock scan to a subagent on another model.",
+    "tool": (
+        "start_session",
+        {"agent": "default", "prompt": SUBTASK, "reply": "later", "model": ELSEWHERE_MODEL},
+    ),
+}
 
 # Asked to "fork the stock scan" (the TUI harness's fork-background), the
 # agent hands the scan over to a copy of its session run out of sight, whose
@@ -471,6 +484,8 @@ class Handler(BaseHTTPRequestHandler):
                     }
                 elif done == 0 and any(IN_PANEL in u for u in users):
                     step = IN_PANEL_STEP
+                elif done == 0 and any(ELSEWHERE in u for u in users):
+                    step = ELSEWHERE_STEP
                 else:
                     step = DELEGATE_SCRIPT[min(done, len(DELEGATE_SCRIPT) - 1)]
         kwargs = request.get("chat_template_kwargs") or {}

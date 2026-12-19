@@ -43,7 +43,8 @@ minute.
   "delegate the stock scan", hands a task to a subagent in the background
   and quotes its report ("… and again" hands it over a second time when the
   first report comes back, "… in a panel" hands it over to show in a panel
-  of its own); asked to "ask the delegates", hands two tasks over side by
+  of its own, "… on another model" names the model `qwen3-coder-asked` for
+  it); asked to "ask the delegates", hands two tasks over side by
   side, one of whose delegates asks a question; asked to "fork the stock scan", hands it to a copy of its
   session run out of sight and quotes what the copy reports; asked to "break the count", it makes a number a
   string in a Cargo project's `src/main.rs` and repeats what the edit's
@@ -124,6 +125,11 @@ the mock model's edit result, for a file no editor has, and the new ones
 alone for one an editor has; both need rust-analyzer on `PATH`), `delegate` (a background subagent's row and report, on the model
 `[ai.subagents]` names), `delegate-panel` (a subagent shown in a panel of
 its own, the focus staying put, its report going back too),
+`delegate-route` (a call naming a model off its role's route in
+`[ai.agents.default]`: the card naming both, **Remember for role** running
+the task on the model asked for and writing it into the configuration),
+`menu-bar` (`[menu] items` hiding Bookmarks and AI and putting Options
+first, `F9` opening the first menu shown and `→` walking the shown ones),
 `agent-question-sibling` (two tasks handed over side by side, one
 delegate's question staying on screen while the other reports, the answer
 reaching the delegate that asked),

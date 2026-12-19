@@ -1,0 +1,31 @@
+# A task handed to a role routed to a model of its own, the call naming
+# another: the card asks first, naming both, and "Remember for role" runs the
+# task on the model asked for and writes it into [ai.agents.default].
+config delegate-route.toml
+mock-llm
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+type "delegate the stock scan on another model"
+key Enter
+wait "on another model." 20
+# Delegating asks first under the configured permissions.
+wait "default: SUBTASK: list the items" 15
+type "1"
+# Then the route card: the model asked for against the role's route, not
+# against [ai.subagents].
+wait "instead of its route" 15
+expect "qwen3-coder-asked"
+expect "qwen3-coder-routed"
+expect "Remember for role"
+snapshot card
+type "3"
+wait-gone "instead of its route" 10
+wait "The subagent is back: 3 items, checked on qwen3-coder-asked" 30
+wait-gone "[■]" 15
+mock-llm-asked qwen3-coder-asked
+run "for i in $(seq 50); do grep -q 'model = \"qwen3-coder-asked\"' \"$TERMIDE_CONFIG/config.toml\" && exit 0; sleep 0.2; done; cat \"$TERMIDE_CONFIG/config.toml\" >&2; exit 1"
+snapshot done
+quit
