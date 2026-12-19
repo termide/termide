@@ -145,23 +145,8 @@ impl FileState {
         self.external_change_detected = false;
     }
 
-    /// Clear external change flag.
-    pub fn clear_external_change(&mut self) {
-        self.external_change_detected = false;
-    }
-
-    /// Update title from path.
-    pub fn update_title(&mut self, path: &Path) {
-        self.title = file_io::path_to_title(path);
-    }
-
     /// Set upload state (for remote files).
     pub fn set_uploading(&mut self, uploading: bool) {
         self.uploading = uploading;
-    }
-
-    /// Check if file is currently being uploaded.
-    pub fn is_uploading(&self) -> bool {
-        self.uploading
     }
 }

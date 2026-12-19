@@ -357,25 +357,6 @@ impl SystemMonitor {
         self.stats().memory_percent()
     }
 
-    /// Get RAM info in specified unit: (used, total).
-    fn ram_info(&self, divisor: f64) -> (u64, u64) {
-        self.with_system(|sys| {
-            let used = (sys.used_memory() as f64 / divisor).round() as u64;
-            let total = (sys.total_memory() as f64 / divisor).round() as u64;
-            (used, total)
-        })
-    }
-
-    /// Get RAM info: (used_gb, total_gb).
-    pub fn ram_info_gb(&self) -> (u64, u64) {
-        self.ram_info(BYTES_PER_GB)
-    }
-
-    /// Get RAM info: (used_mb, total_mb).
-    pub fn ram_info_mb(&self) -> (u64, u64) {
-        self.ram_info(BYTES_PER_MB)
-    }
-
     /// Get RAM usage as integer percentage (0-100).
     pub fn ram_usage_percent(&self) -> u8 {
         self.with_system(|sys| {

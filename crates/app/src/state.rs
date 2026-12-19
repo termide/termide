@@ -277,7 +277,7 @@ pub struct AppState {
     pub bg_command_handles: Vec<(termide_file_ops::OperationId, mpsc::Receiver<()>, u32)>,
     /// Commands waiting for their directory's first direnv environment
     pub pending_command_launches: Vec<PendingCommandLaunch>,
-    /// Pending editor download via OperationManager (replaces download_operation for editor opens)
+    /// Pending editor download via OperationManager, for a remote file opened in an editor
     pub pending_editor_download: Option<PendingEditorDownload>,
     /// Grouped state for an in-flight batch operation (upload/delete/tracking).
     pub batch: BatchOperationState,
@@ -373,8 +373,6 @@ pub struct AppState {
     /// until they are reopened or another project is opened by hand.
     pub reopenable_projects: Vec<PathBuf>,
     /// Unified operation manager for file operations (copy, move, delete, upload, download).
-    /// This is the new centralized system that will eventually replace the individual
-    /// operation handles (local_copy_operation, batch_download_operation, etc.).
     pub operation_manager: Option<OperationManager>,
     /// Active operation ID for pause/resume from progress modal.
     pub active_operation_id: Option<termide_file_ops::OperationId>,

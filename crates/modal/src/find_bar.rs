@@ -221,11 +221,6 @@ impl FindBar {
         }
     }
 
-    /// Whether a click at `(col, row)` lands on any of the bar's controls.
-    pub fn click_hits_bar(&self, col: u16, row: u16) -> bool {
-        self.inner.click_hits(col, row)
-    }
-
     /// Whether [`FindBar::handle_mouse`] would act on `mouse`: a press on the
     /// bar, a drag it owns (also past its edges, extending a selection in its
     /// field) or the release that ends one.

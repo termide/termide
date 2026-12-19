@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 use termide_agent_core::{
@@ -614,6 +613,7 @@ mod tests {
     use super::*;
     use crate::sse::UNFINISHED_STREAM;
     use crate::test_server::{read_request, serve, serve_raw, sse, status};
+    use std::time::Duration;
 
     #[test]
     fn a_message_with_images_goes_as_parts() {

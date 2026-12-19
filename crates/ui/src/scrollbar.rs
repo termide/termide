@@ -158,26 +158,6 @@ impl ScrollBar {
         })
     }
 
-    /// Render a horizontal scrollbar on a single row (e.g. a panel's bottom
-    /// border). Mirrors [`ScrollBar::render`] but along the X axis: `─` track,
-    /// `━` thumb. No-op when all content fits (`total <= visible`).
-    ///
-    /// * `x_start` / `y` — top-left of the bar row.
-    /// * `width` — number of columns the bar spans.
-    /// * `metrics` — first visible column, visible columns and total content
-    ///   width in columns.
-    pub fn render_horizontal(
-        buf: &mut Buffer,
-        x_start: u16,
-        y: u16,
-        width: u16,
-        metrics: ScrollMetrics,
-        theme: &ThemeColors,
-        is_focused: bool,
-    ) {
-        let _ = Self::render_horizontal_tracked(buf, x_start, y, width, metrics, theme, is_focused);
-    }
-
     /// Render a horizontal scrollbar and return where it landed — the
     /// horizontal counterpart of [`ScrollBar::render_tracked`].
     pub fn render_horizontal_tracked(

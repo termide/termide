@@ -118,11 +118,6 @@ impl VimState {
         self.partial_keys.push(ch);
     }
 
-    /// Check if partial keys match a sequence.
-    pub fn partial_keys_match(&self, expected: &[char]) -> bool {
-        self.partial_keys == expected
-    }
-
     /// Store text in the register.
     pub fn yank(&mut self, text: String, linewise: bool) {
         self.register = Some(text);

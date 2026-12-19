@@ -55,12 +55,6 @@ impl Transport {
         }
     }
 
-    /// `read` is the idle limit between two SSE reads: a stalled server fails
-    /// the request.
-    pub(crate) fn set_timeouts(&mut self, connect: Duration, read: Duration) {
-        self.agent = build_agent(connect, read);
-    }
-
     /// The host (and port) of the base URL: `127.0.0.1:10000`,
     /// `openrouter.ai`.
     pub(crate) fn endpoint(&self) -> Option<String> {
@@ -162,12 +156,6 @@ macro_rules! transport_builders {
         #[must_use]
         pub fn with_retry(mut self, retry: RetryPolicy) -> Self {
             self.transport.retry = retry;
-            self
-        }
-
-        #[must_use]
-        pub fn with_timeouts(mut self, connect: Duration, read: Duration) -> Self {
-            self.transport.set_timeouts(connect, read);
             self
         }
     };

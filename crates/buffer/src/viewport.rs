@@ -124,22 +124,6 @@ impl Viewport {
         }
     }
 
-    /// Scroll left by N columns
-    pub fn scroll_left(&mut self, columns: usize) -> bool {
-        if self.left_column > 0 {
-            self.left_column = self.left_column.saturating_sub(columns);
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Scroll right by N columns
-    pub fn scroll_right(&mut self, columns: usize) -> bool {
-        self.left_column += columns;
-        true
-    }
-
     /// Scroll to document start
     pub fn scroll_to_top(&mut self) -> bool {
         if self.top_line != 0 || self.top_visual_row_offset != 0 {

@@ -83,17 +83,14 @@ impl App {
         }
     }
 
-    /// Poll the unified operation manager for events (new file-ops system).
-    /// This handles events from the centralized operation manager which will
-    /// eventually replace the individual operation handles.
+    /// Poll the unified operation manager for events.
     pub(super) fn poll_operation_manager(&mut self) {
         let events = self.state.poll_operations();
         let mut should_refresh_file_managers = false;
 
         for event in events {
             match event {
-                OperationEvent::Started(id) => {
-                    let _ = id;
+                OperationEvent::Started(_) => {
                     self.state.needs_redraw = true;
                 }
                 OperationEvent::Progress(id, progress) => {

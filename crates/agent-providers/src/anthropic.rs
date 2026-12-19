@@ -8,7 +8,6 @@
 
 use std::collections::HashMap;
 use std::sync::PoisonError;
-use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 use termide_agent_core::{
@@ -785,6 +784,7 @@ fn parse_arguments(raw: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
     use termide_agent_core::{
         AssistantMessage, ModelSpec, ToolCall, ToolResultMessage, ToolSpec, UserMessage,
     };

@@ -169,7 +169,6 @@ enum TitleSource {
     Command(String),
 }
 
-/// Build HotkeyTable for the terminal panel from config.
 /// The device of the PTY's other end, such as `/dev/ttys004`, for a program
 /// that opens it by name.
 #[cfg(unix)]

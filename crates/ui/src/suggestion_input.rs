@@ -88,13 +88,6 @@ impl SuggestionInput {
         }
     }
 
-    /// Set maximum visible suggestions in dropdown.
-    pub fn with_max_visible(mut self, max: usize) -> Self {
-        self.max_visible = max;
-        self.viewport.set_visible_height(max);
-        self
-    }
-
     // === State accessors ===
 
     /// Get the current input text.

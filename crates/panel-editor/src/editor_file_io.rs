@@ -244,11 +244,6 @@ impl Editor {
         Some(vfs.metadata(path))
     }
 
-    /// Clear external change detected flag (after successful remote upload)
-    pub fn clear_external_change_detected(&mut self) {
-        self.file_state.external_change_detected = false;
-    }
-
     /// Set upload state for remote files
     pub fn set_uploading(&mut self, uploading: bool) {
         self.file_state.set_uploading(uploading);
