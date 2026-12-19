@@ -11,7 +11,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
+use termide_agent_core::LockExt;
 
 use lsp_types::{
     CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionResponse, CompletionItem,
@@ -48,10 +49,7 @@ pub(crate) fn provider_hub() -> &'static Arc<ProviderHub> {
 impl ProviderHub {
     /// `key` answers as `providers` say from now on; `None` withdraws it.
     pub(crate) fn set(&self, key: &PluginKey, entry: Option<(Arc<Peer>, Providers)>) {
-        let mut map = self
-            .by_plugin
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut map = self.by_plugin.lock_ok();
         match entry {
             Some(entry) if entry.1 != Providers::default() => {
                 map.insert(key.clone(), entry);
@@ -71,8 +69,7 @@ impl ProviderHub {
     ) -> Vec<(PluginKey, Arc<Peer>)> {
         let canonical = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         self.by_plugin
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .lock_ok()
             .iter()
             .filter(|(key, (_, providers))| {
                 (canonical.starts_with(&key.project) || path.starts_with(&key.project))

@@ -6,6 +6,7 @@
 //! an earlier entry and appending starts a new branch without rewriting
 //! anything.
 
+use crate::LockExt;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
@@ -2145,9 +2146,7 @@ impl Session {
                 Some((path, stamp))
             })
             .collect();
-        let mut guard = summary_cache()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = summary_cache().lock_ok();
         let SummaryCache {
             logs: cache,
             indexed,
@@ -2230,9 +2229,7 @@ struct SummaryCache {
 /// list reads its index again.
 #[cfg(test)]
 fn forget_summaries(dir: &Path) {
-    let mut cache = summary_cache()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut cache = summary_cache().lock_ok();
     cache.logs.retain(|path, _| path.parent() != Some(dir));
     cache.indexed.remove(dir);
 }

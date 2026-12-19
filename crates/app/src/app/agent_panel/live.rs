@@ -13,6 +13,7 @@
 //! gets back those still unanswered when it closes.
 
 use std::path::PathBuf;
+use termide_agent_core::LockExt;
 
 use anyhow::Result;
 use crossterm::event::{KeyEvent, MouseEvent};
@@ -41,22 +42,17 @@ pub(in crate::app) fn carry_cards(
     parent: u64,
     rx: std::sync::mpsc::Receiver<termide_agent_core::PermissionEnvelope>,
 ) {
-    CARRIED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .push(Carried {
-            project_root,
-            parent,
-            rx,
-        });
+    CARRIED.lock_ok().push(Carried {
+        project_root,
+        parent,
+        rx,
+    });
 }
 
 /// Hand the cards the carried delegates have asked for to the panels that
 /// delegated them; a run that has ended leaves its channel behind.
 pub(in crate::app) fn route_carried(app: &mut App) {
-    let mut held = CARRIED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut held = CARRIED.lock_ok();
     let mut gone = Vec::new();
     let mut out: Vec<(PathBuf, u64, Vec<Card>)> = Vec::new();
     for (index, carried) in held.iter_mut().enumerate() {

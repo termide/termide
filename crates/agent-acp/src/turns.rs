@@ -2,6 +2,7 @@
 //! between them, and closing the assistant message of each.
 
 use super::*;
+use termide_agent_core::LockExt;
 
 impl Shared {
     /// Start the next queued turn when the session is ready and no turn is
@@ -10,7 +11,7 @@ impl Shared {
         if !self.busy.load(Ordering::Acquire) {
             return;
         }
-        let session_id = match &*self.conn.lock().unwrap_or_else(PoisonError::into_inner) {
+        let session_id = match &*self.conn.lock_ok() {
             Conn::Starting => return,
             Conn::Ready { session_id } => session_id.clone(),
             Conn::Failed(error) => {
@@ -33,7 +34,7 @@ impl Shared {
         };
         // Decided under the queue's lock, which `prompt` and `retry` claim a
         // turn under: a turn seen claimed has its message or retry in place.
-        let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut queue = self.queue.lock_ok();
         if self.retry_pending.swap(false, Ordering::AcqRel) {
             drop(queue);
             let prompt = self.retry_blocks();
@@ -59,17 +60,8 @@ impl Shared {
             // closed, is the agent going on by itself; so is a call it moved
             // to the background, which it takes up again once it ends.
             let late = self.serving_call()
-                || self
-                    .open_message
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .is_some()
-                || !self
-                    .calls
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .open
-                    .is_empty();
+                || self.open_message.lock_ok().is_some()
+                || !self.calls.lock_ok().open.is_empty();
             if late {
                 self.begin_unsolicited();
             }
@@ -126,15 +118,8 @@ impl Shared {
     /// server's that came or went — opens the next turn with a note of it,
     /// kept out of the session log like the plan note.
     pub(crate) fn tools_note(&self) -> Option<String> {
-        let served = self
-            .served_tools
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        let mut told = self
-            .told_tools
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let served = self.served_tools.lock_ok().clone();
+        let mut told = self.told_tools.lock_ok();
         let before = told.as_mut()?;
         let named = |names: Vec<&String>| {
             names
@@ -169,11 +154,7 @@ impl Shared {
             .send(AgentEvent::MessageEnd(Message::User(message.clone())));
         // What this turn took is no longer waiting: the panel's queue strip
         // drops it now, not when the turn ends.
-        let queued = self
-            .queue
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len();
+        let queued = self.queue.lock_ok().len();
         let _ = self.events.send(AgentEvent::QueueUpdate {
             steering: queued,
             follow_up: 0,
@@ -221,11 +202,7 @@ impl Shared {
     /// agent to go on from where it stopped — after the recap of the
     /// conversation, when a restarted agent has not been told it yet.
     pub(crate) fn retry_blocks(&self) -> Vec<Value> {
-        let last = self
-            .last_prompt
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        let last = self.last_prompt.lock_ok().take();
         if let Some(prompt) = last.filter(|_| !self.turn_acted.load(Ordering::Acquire)) {
             return prompt;
         }
@@ -239,26 +216,16 @@ impl Shared {
 
     /// Send a turn's blocks and close the turn when the agent answers.
     pub(crate) fn send_turn(self: &Arc<Self>, session_id: &str, prompt: Vec<Value>) {
-        let unrecorded = self
-            .unrecorded
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        let unrecorded = self.unrecorded.lock_ok().take();
         if let Some(id) = unrecorded {
             let _ = self.events.send(AgentEvent::ExternalSession {
                 agent: self.name.clone(),
                 session_id: id,
             });
         }
-        *self
-            .last_prompt
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(prompt.clone());
+        *self.last_prompt.lock_ok() = Some(prompt.clone());
         self.turn_acted.store(false, Ordering::Release);
-        self.granted_files
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        self.granted_files.lock_ok().clear();
         self.turn_running.store(true, Ordering::Release);
         let result = self.request_classified(
             "session/prompt",
@@ -270,10 +237,7 @@ impl Shared {
         );
         self.turn_running.store(false, Ordering::Release);
         if result.is_ok() {
-            *self
-                .last_prompt
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = None;
+            *self.last_prompt.lock_ok() = None;
         }
         let (stop, error) = match &result {
             Ok(value) => turn_stop(value["stopReason"].as_str()),
@@ -287,11 +251,7 @@ impl Shared {
                 class.kind,
                 FailureKind::RateLimited | FailureKind::QuotaExhausted
             ) {
-                if let Some(at) = *self
-                    .limit_reset
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                {
+                if let Some(at) = *self.limit_reset.lock_ok() {
                     class.resets_at = Some(at);
                 }
             }
@@ -314,16 +274,9 @@ impl Shared {
         self.flush_steered();
         let _ = self.events.send(AgentEvent::TurnEnd);
         if self.cancel.is_cancelled() {
-            self.queue
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clear();
+            self.queue.lock_ok().clear();
         }
-        let queued = self
-            .queue
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len();
+        let queued = self.queue.lock_ok().len();
         let _ = self.events.send(AgentEvent::QueueUpdate {
             steering: queued + self.in_flight(),
             follow_up: 0,
@@ -348,17 +301,10 @@ impl Shared {
         {
             return;
         }
-        *self
-            .last_update
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Instant::now();
+        *self.last_update.lock_ok() = Instant::now();
         self.last_was_text
             .store(kind == "agent_message_chunk", Ordering::Release);
-        if !self.busy.load(Ordering::Acquire)
-            && matches!(
-                *self.conn.lock().unwrap_or_else(PoisonError::into_inner),
-                Conn::Ready { .. }
-            )
+        if !self.busy.load(Ordering::Acquire) && matches!(*self.conn.lock_ok(), Conn::Ready { .. })
         {
             self.begin_unsolicited();
         }
@@ -370,26 +316,22 @@ impl Shared {
     pub(crate) fn background_calls(&self) -> Vec<BackgroundCall> {
         let mut running = self
             .mcp_server
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .lock_ok()
             .as_ref()
             .map(McpServer::running_calls)
             .unwrap_or_default();
         let mut calls = Vec::new();
-        self.background
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .retain(|call| {
-                let Some(at) = running_one(call, &running) else {
-                    return false;
-                };
-                let elapsed = running.remove(at).elapsed;
-                calls.push(BackgroundCall {
-                    call: call.clone(),
-                    elapsed,
-                });
-                true
+        self.background.lock_ok().retain(|call| {
+            let Some(at) = running_one(call, &running) else {
+                return false;
+            };
+            let elapsed = running.remove(at).elapsed;
+            calls.push(BackgroundCall {
+                call: call.clone(),
+                elapsed,
             });
+            true
+        });
         calls.sort_by_key(|call| std::cmp::Reverse(call.elapsed));
         calls
     }
@@ -398,8 +340,7 @@ impl Shared {
     /// closes a call it moved to the background, but the command goes on.
     pub(crate) fn serving_call(&self) -> bool {
         self.mcp_server
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .lock_ok()
             .as_ref()
             .is_some_and(McpServer::is_running)
     }
@@ -416,10 +357,7 @@ impl Shared {
             return;
         }
         self.unsolicited.store(true, Ordering::Release);
-        *self
-            .last_update
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Instant::now();
+        *self.last_update.lock_ok() = Instant::now();
         self.cancel.reset();
         let _ = self.events.send(AgentEvent::AgentStart);
         let this = Arc::clone(self);
@@ -428,18 +366,12 @@ impl Shared {
             if !this.unsolicited.load(Ordering::Acquire) {
                 return;
             }
-            let failed = matches!(
-                *this.conn.lock().unwrap_or_else(PoisonError::into_inner),
-                Conn::Failed(_)
-            );
+            let failed = matches!(*this.conn.lock_ok(), Conn::Failed(_));
             // A call termide still runs for the agent counts as its work:
             // the quiet is counted from its end, which the agent then takes up.
             let serving = this.serving_call();
             if serving {
-                *this
-                    .last_update
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = Instant::now();
+                *this.last_update.lock_ok() = Instant::now();
                 this.last_was_text.store(false, Ordering::Release);
             }
             let quiet = Duration::from_millis(if this.last_was_text.load(Ordering::Acquire) {
@@ -447,24 +379,10 @@ impl Shared {
             } else {
                 this.quiet_ms.load(Ordering::Acquire)
             });
-            let open = !this
-                .calls
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .open
-                .is_empty()
-                || !this
-                    .announced
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .is_empty()
+            let open = !this.calls.lock_ok().open.is_empty()
+                || !this.announced.lock_ok().is_empty()
                 || serving;
-            let silent = this
-                .last_update
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .elapsed()
-                >= quiet;
+            let silent = this.last_update.lock_ok().elapsed() >= quiet;
             if failed || (silent && !open) {
                 this.finish_unsolicited(StopReason::Stop, None);
                 return;
@@ -482,10 +400,7 @@ impl Shared {
         self.close_message(stop, error);
         self.flush_steered();
         if self.cancel.is_cancelled() {
-            self.queue
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clear();
+            self.queue.lock_ok().clear();
         }
         self.report_queue();
         self.kick();
@@ -501,11 +416,7 @@ impl Shared {
 
     /// How many messages wait, as the panel counts them.
     pub(crate) fn waiting(&self) -> usize {
-        let queued = self
-            .queue
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len();
+        let queued = self.queue.lock_ok().len();
         let running = self.busy.load(Ordering::Acquire);
         // While the session is starting, the first message is the run's own;
         // once the agent is gone, every message only waits to be taken back.
@@ -515,25 +426,14 @@ impl Shared {
 
     /// Whether the connection failed: the agent takes nothing more.
     pub(crate) fn failed(&self) -> bool {
-        matches!(
-            *self.conn.lock().unwrap_or_else(PoisonError::into_inner),
-            Conn::Failed(_)
-        )
+        matches!(*self.conn.lock_ok(), Conn::Failed(_))
     }
 
     /// The messages handed to the running turn and not yet logged: they
     /// still show as waiting, so a message typed during a turn stays in
     /// sight until it takes its place in the transcript.
     pub(crate) fn in_flight(&self) -> usize {
-        self.steering_out
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len()
-            + self
-                .steered
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .len()
+        self.steering_out.lock_ok().len() + self.steered.lock_ok().len()
     }
 
     /// Finish the assistant message being streamed, or make one for an
@@ -551,17 +451,8 @@ impl Shared {
         failure: Option<Failure>,
         usage: Usage,
     ) {
-        let text = self
-            .open_message
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        let thought = std::mem::take(
-            &mut *self
-                .open_thought
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
+        let text = self.open_message.lock_ok().take();
+        let thought = std::mem::take(&mut *self.open_thought.lock_ok());
         if text.is_none() && error.is_none() {
             return;
         }
@@ -604,8 +495,7 @@ impl Shared {
     /// agent's name while it has named none.
     pub(crate) fn model_name(&self) -> String {
         self.current_model
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .lock_ok()
             .clone()
             .unwrap_or_else(|| self.name.clone())
     }

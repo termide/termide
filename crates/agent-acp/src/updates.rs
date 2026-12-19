@@ -1,6 +1,7 @@
 //! `session/update` notifications, and the usage the agent reports.
 
 use super::*;
+use termide_agent_core::LockExt;
 
 impl Shared {
     /// One `session/update` into the events the panel understands.
@@ -31,10 +32,7 @@ impl Shared {
             "agent_message_chunk" => {
                 self.steered_on();
                 let text = update["content"]["text"].as_str().unwrap_or("").to_string();
-                let mut open = self
-                    .open_message
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
+                let mut open = self.open_message.lock_ok();
                 if open.is_none() {
                     *open = Some(String::new());
                     let _ = self.events.send(AgentEvent::MessageStart {
@@ -51,24 +49,13 @@ impl Shared {
             "agent_thought_chunk" => {
                 self.steered_on();
                 let text = update["content"]["text"].as_str().unwrap_or("").to_string();
-                if self
-                    .open_message
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .is_none()
-                {
-                    *self
-                        .open_message
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner) = Some(String::new());
+                if self.open_message.lock_ok().is_none() {
+                    *self.open_message.lock_ok() = Some(String::new());
                     let _ = self.events.send(AgentEvent::MessageStart {
                         prompt_tokens: None,
                     });
                 }
-                self.open_thought
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push_str(&text);
+                self.open_thought.lock_ok().push_str(&text);
                 let _ = self
                     .events
                     .send(AgentEvent::MessageUpdate(StreamEvent::ThinkingDelta(text)));
@@ -81,10 +68,7 @@ impl Shared {
                 // shows with its command or path.
                 if !has_arguments(update) && !is_finished(update) {
                     let id = update["toolCallId"].as_str().unwrap_or("").to_string();
-                    self.announced
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .insert(id, update.clone());
+                    self.announced.lock_ok().insert(id, update.clone());
                     return;
                 }
                 self.note_host_call(update);
@@ -96,11 +80,7 @@ impl Shared {
             "tool_call_update" => {
                 let id = update["toolCallId"].as_str().unwrap_or("");
                 if has_arguments(update) || is_finished(update) {
-                    let announced = self
-                        .announced
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .remove(id);
+                    let announced = self.announced.lock_ok().remove(id);
                     if let Some(mut call) = announced {
                         for (key, value) in update.as_object().into_iter().flatten() {
                             if !value.is_null() {
@@ -131,15 +111,11 @@ impl Shared {
                         0 => size,
                         limit => size.min(limit),
                     };
-                    *self.context.lock().unwrap_or_else(PoisonError::into_inner) =
-                        Some((used, size));
+                    *self.context.lock_ok() = Some((used, size));
                 }
                 let limit = &update["_meta"]["_claude/rateLimit"];
                 if limit.is_object() {
-                    *self
-                        .limit_reset
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner) = rejected_until(limit);
+                    *self.limit_reset.lock_ok() = rejected_until(limit);
                 }
             }
             "compaction_update" => self.on_compaction_update(update),
@@ -155,12 +131,7 @@ impl Shared {
                     return;
                 };
                 if self.open_compaction(id) {
-                    if let Some(open) = self
-                        .compaction
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .as_mut()
-                    {
+                    if let Some(open) = self.compaction.lock_ok().as_mut() {
                         open.summary.push_str(text);
                     }
                     let _ = self
@@ -172,10 +143,7 @@ impl Shared {
             }
             "current_model_update" => {
                 if let Some(id) = update["modelId"].as_str() {
-                    *self
-                        .current_model
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner) = Some(id.to_string());
+                    *self.current_model.lock_ok() = Some(id.to_string());
                 }
             }
             "available_commands_update" => {
@@ -200,7 +168,7 @@ impl Shared {
                         })
                     })
                     .collect();
-                *self.commands.lock().unwrap_or_else(PoisonError::into_inner) = commands;
+                *self.commands.lock_ok() = commands;
             }
             // The agent changed its options itself: the model among them.
             "config_option_update" => {

@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
+use termide_agent_core::LockExt;
 
 use serde_json::{json, Value};
 use termide_agent_core::{chars_for_tokens, handoff, recap};
@@ -301,14 +302,7 @@ impl AcpRuntime {
     /// failure yet. The agent's models are known once it is over.
     #[must_use]
     pub fn is_starting(&self) -> bool {
-        matches!(
-            *self
-                .shared
-                .conn
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-            Conn::Starting
-        )
+        matches!(*self.shared.conn.lock_ok(), Conn::Starting)
     }
 
     /// Start the agent named `name` as a service for side requests only
@@ -361,11 +355,7 @@ impl AcpRuntime {
                 shared: Arc::downgrade(&runtime.shared),
             }));
         }
-        *runtime
-            .shared
-            .child
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(child);
+        *runtime.shared.child.lock_ok() = Some(child);
         Ok(runtime)
     }
 
@@ -527,14 +517,7 @@ impl AcpRuntime {
 
 impl Backend for AcpRuntime {
     fn prompt(&self, message: UserMessage) -> Result<(), PromptError> {
-        if matches!(
-            *self
-                .shared
-                .conn
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-            Conn::Failed(_)
-        ) {
+        if matches!(*self.shared.conn.lock_ok(), Conn::Failed(_)) {
             return Err(PromptError::Stopped);
         }
         {
@@ -542,11 +525,7 @@ impl Backend for AcpRuntime {
             // lock, which `kick` decides under: a kick from the handshake
             // finishing in between would otherwise find a claimed turn with
             // nothing to run and end it, stranding the message.
-            let mut queue = self
-                .shared
-                .queue
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+            let mut queue = self.shared.queue.lock_ok();
             if self
                 .shared
                 .busy
@@ -566,23 +545,12 @@ impl Backend for AcpRuntime {
     /// The failed turn goes again (see [`Shared::retry_blocks`]); a dead
     /// agent cannot take it — the panel starts a new one first.
     fn retry(&self) -> Result<(), PromptError> {
-        if matches!(
-            *self
-                .shared
-                .conn
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-            Conn::Failed(_)
-        ) {
+        if matches!(*self.shared.conn.lock_ok(), Conn::Failed(_)) {
             return Err(PromptError::Stopped);
         }
         {
             // Claimed under the queue's lock, as in `prompt`.
-            let _queue = self
-                .shared
-                .queue
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+            let _queue = self.shared.queue.lock_ok();
             if self
                 .shared
                 .busy
@@ -603,11 +571,7 @@ impl Backend for AcpRuntime {
     /// a message into its running turn is handed it at once, else it goes
     /// as the next turn.
     fn steer(&self, message: UserMessage) {
-        self.shared
-            .queue
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(message.clone());
+        self.shared.queue.lock_ok().push(message.clone());
         self.shared.report_queue();
         // The agent working by itself takes no steering: its run ends and
         // the message goes as a turn.
@@ -626,11 +590,7 @@ impl Backend for AcpRuntime {
 
     fn take_queued(&self) -> Vec<UserMessage> {
         let failed = self.shared.failed();
-        let mut queue = self
-            .shared
-            .queue
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut queue = self.shared.queue.lock_ok();
         // While the session is starting, the first message is the run's own
         // prompt, not one waiting; it stays. Once the agent is gone nothing
         // will take it: it goes back with the rest.
@@ -666,24 +626,14 @@ impl Backend for AcpRuntime {
             return;
         }
         self.shared.cancel.cancel();
-        if let Conn::Ready { session_id } = &*self
-            .shared
-            .conn
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-        {
+        if let Conn::Ready { session_id } = &*self.shared.conn.lock_ok() {
             let _ = self
                 .shared
                 .notify("session/cancel", json!({ "sessionId": session_id }));
         }
         // A call the agent moved to the background is no longer its turn's,
         // so its cancel leaves it running: the stop takes it down here.
-        if let Some(server) = &*self
-            .shared
-            .mcp_server
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-        {
+        if let Some(server) = &*self.shared.mcp_server.lock_ok() {
             server.cancel_running();
         }
         // No turn of ours answers the cancel: the agent's own run ends here.
@@ -703,19 +653,14 @@ impl Backend for AcpRuntime {
         let Some(call) = self
             .shared
             .background
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .lock_ok()
             .iter()
             .find(|call| call.id == id)
             .cloned()
         else {
             return false;
         };
-        let server = self
-            .shared
-            .mcp_server
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let server = self.shared.mcp_server.lock_ok();
         let Some(server) = server.as_ref() else {
             return false;
         };
@@ -794,38 +739,19 @@ impl Backend for AcpRuntime {
     }
 
     fn available_models(&self) -> Vec<BackendModel> {
-        self.shared
-            .models
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.shared.models.lock_ok().clone()
     }
 
     fn current_model(&self) -> Option<String> {
-        self.shared
-            .current_model
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.shared.current_model.lock_ok().clone()
     }
 
     fn is_starting(&self) -> bool {
-        matches!(
-            *self
-                .shared
-                .conn
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-            Conn::Starting
-        )
+        matches!(*self.shared.conn.lock_ok(), Conn::Starting)
     }
 
     fn context_usage(&self) -> Option<(u64, u64)> {
-        *self
-            .shared
-            .context
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        *self.shared.context.lock_ok()
     }
 
     /// - `follows_mode`: Claude Code's calls of termide's tools, and its
@@ -859,11 +785,7 @@ impl Backend for AcpRuntime {
     }
 
     fn host_tools_settled(&self) {
-        *self
-            .shared
-            .mcp_settled
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = true;
+        *self.shared.mcp_settled.lock_ok() = true;
         self.shared.mcp_settled_changed.notify_all();
     }
 
@@ -872,23 +794,13 @@ impl Backend for AcpRuntime {
     /// first while it starts the server, so no change falls between the two.
     fn update_host_tools(&self, tools: ToolRegistry) -> Result<(), PromptError> {
         let shared = &self.shared;
-        *shared
-            .served_tools
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = tool_names(&tools);
-        let mut pending = shared
-            .host_tools
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        *shared.served_tools.lock_ok() = tool_names(&tools);
+        let mut pending = shared.host_tools.lock_ok();
         if let Some(host) = pending.as_mut() {
             host.tools = tools;
             return Ok(());
         }
-        match &*shared
-            .mcp_server
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-        {
+        match &*shared.mcp_server.lock_ok() {
             Some(server) => {
                 server.set_tools(tools);
                 Ok(())
@@ -933,16 +845,10 @@ impl Backend for AcpRuntime {
     }
 
     fn config_options(&self) -> Vec<BackendOption> {
-        let model = self
-            .shared
-            .model_option
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let model = self.shared.model_option.lock_ok().clone();
         self.shared
             .options
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .lock_ok()
             .iter()
             .filter(|option| Some(&option.id) != model.as_ref())
             .cloned()
@@ -954,19 +860,11 @@ impl Backend for AcpRuntime {
     }
 
     fn awaits_recap(&self) -> bool {
-        self.shared
-            .untold
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some()
+        self.shared.untold.lock_ok().is_some()
     }
 
     fn agent_commands(&self) -> Vec<AgentCommand> {
-        self.shared
-            .commands
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.shared.commands.lock_ok().clone()
     }
 
     fn into_agent(self: Box<Self>) -> Option<Agent> {
@@ -1006,18 +904,8 @@ impl Drop for AcpRuntime {
         // Closing stdin tells a well-behaved agent to exit; a moment later
         // its session's group goes, what the agent started with it. The
         // agent leads that group (`setsid` in `agent_command`).
-        self.shared
-            .writer
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        if let Some(child) = self
-            .shared
-            .child
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
+        self.shared.writer.lock_ok().take();
+        if let Some(child) = self.shared.child.lock_ok().take() {
             termide_agent_mcp::process::retire(child, termide_agent_mcp::process::GRACE);
         }
     }

@@ -14,8 +14,9 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, Once, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
+use termide_agent_core::LockExt;
 
 use lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString};
 use termide_agent_core::CancelToken;
@@ -74,7 +75,7 @@ fn install() {
     INSTALL.call_once(|| {
         set_lsp_check(Arc::new(|path: &Path, cancel: &CancelToken| {
             // No app has served lately: none would answer.
-            let served = *SERVED.lock().unwrap_or_else(PoisonError::into_inner);
+            let served = *SERVED.lock_ok();
             if served.is_none_or(|at| at.elapsed() > Duration::from_secs(1)) {
                 return None;
             }
@@ -131,13 +132,8 @@ impl App {
     /// Called on every tick.
     pub(in crate::app) fn serve_lsp_check(&mut self) {
         install();
-        *SERVED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
-        let requests: Vec<Request> = port()
-            .1
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .try_iter()
-            .collect();
+        *SERVED.lock_ok() = Some(Instant::now());
+        let requests: Vec<Request> = port().1.lock_ok().try_iter().collect();
         for request in requests {
             match self.begin_lsp_check(request.path, &request.reply) {
                 Some(waiter) => self.lsp_checks.waiting.push(waiter),

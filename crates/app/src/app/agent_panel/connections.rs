@@ -1,7 +1,8 @@
 //! The connection a panel runs on, the connections it can switch to, and
 //! the side models picked on them.
 
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
+use termide_agent_core::RwLockExt;
 
 use anyhow::Result;
 use termide_agent_acp::AcpProvider;
@@ -54,7 +55,7 @@ pub(crate) fn publish_shell(configured: Option<&str>) {
 
 /// Record `settings` as the applied `[ai]` settings for open panels.
 pub(crate) fn publish_ai_settings(settings: &AiSettings) {
-    *APPLIED_AI.write().unwrap_or_else(PoisonError::into_inner) = Some(settings.clone());
+    *APPLIED_AI.write_ok() = Some(settings.clone());
     terminals::agent_terminals().set_limit(settings.max_terminal_sessions);
     peers::set_hop_limit(settings.max_agent_messages);
     // A limit changed in the settings reaches the requests already queued.
@@ -68,8 +69,7 @@ pub(crate) fn publish_ai_settings(settings: &AiSettings) {
 /// The settings applied last, else `built_with`, those a panel was built with.
 pub(super) fn applied_ai_settings(built_with: &AiSettings) -> AiSettings {
     APPLIED_AI
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
+        .read_ok()
         .clone()
         .unwrap_or_else(|| built_with.clone())
 }
@@ -187,7 +187,7 @@ impl ConnectionCatalog for AiConnections {
     }
 
     fn activate(&self, choice: &ConnectionChoice) {
-        *self.active.write().unwrap_or_else(PoisonError::into_inner) = Active {
+        *self.active.write_ok() = Active {
             connection: choice.name.clone(),
             kind: choice.kind.clone(),
             provider: Arc::clone(&choice.provider),

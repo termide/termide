@@ -16,8 +16,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
+use termide_agent_core::LockExt;
 
 use termide_agent_core::Failure;
 
@@ -50,7 +51,7 @@ fn registry() -> &'static Mutex<HashMap<(u64, String), Live>> {
 }
 
 fn lock() -> std::sync::MutexGuard<'static, HashMap<(u64, String), Live>> {
-    registry().lock().unwrap_or_else(PoisonError::into_inner)
+    registry().lock_ok()
 }
 
 /// What the task is, as the panel that handed it over registers it.
@@ -90,7 +91,7 @@ impl Registration {
 
     /// Note what the task did last, for its row.
     pub fn set_status(&self, status: &str) {
-        *self.status.lock().unwrap_or_else(PoisonError::into_inner) = status.to_string();
+        *self.status.lock_ok() = status.to_string();
     }
 }
 
@@ -185,11 +186,7 @@ pub fn background_of(panel: u64) -> Vec<BackgroundTask> {
             call: call.clone(),
             agent: live.agent.clone(),
             task: live.task.clone(),
-            status: live
-                .status
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone(),
+            status: live.status.lock_ok().clone(),
             started: live.started,
             paused: live.control.is_paused(),
         })
@@ -216,7 +213,7 @@ struct Wanted {
 
 fn wanted_lock() -> std::sync::MutexGuard<'static, Vec<Wanted>> {
     static WANTED: Mutex<Vec<Wanted>> = Mutex::new(Vec::new());
-    WANTED.lock().unwrap_or_else(PoisonError::into_inner)
+    WANTED.lock_ok()
 }
 
 /// The tasks panel `panel` handed over that are to be shown in panels of
@@ -326,10 +323,7 @@ pub fn ask_aside(panel: u64) -> usize {
 /// The tasks a run waits on that the user's message asked to move aside.
 fn aside_lock() -> std::sync::MutexGuard<'static, HashSet<(u64, String)>> {
     static ASIDE: OnceLock<Mutex<HashSet<(u64, String)>>> = OnceLock::new();
-    ASIDE
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+    ASIDE.get_or_init(Mutex::default).lock_ok()
 }
 
 /// Whether the task the `start_session` call `call` of panel `panel` waits on was
@@ -351,10 +345,7 @@ pub fn move_to_background(panel: u64, call: &str) {
 /// to go.
 fn withdrawn_lock() -> std::sync::MutexGuard<'static, HashSet<(u64, String)>> {
     static WITHDRAWN: OnceLock<Mutex<HashSet<(u64, String)>>> = OnceLock::new();
-    WITHDRAWN
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+    WITHDRAWN.get_or_init(Mutex::default).lock_ok()
 }
 
 /// Whether the delegating agent stopped the task the `start_session` call `call` of
@@ -404,10 +395,7 @@ pub fn stop_with_run(panel: u64) {
 /// to go: it goes with the panel's next request rather than starting one.
 fn quiet_lock() -> std::sync::MutexGuard<'static, HashSet<(u64, String)>> {
     static QUIET: OnceLock<Mutex<HashSet<(u64, String)>>> = OnceLock::new();
-    QUIET
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+    QUIET.get_or_init(Mutex::default).lock_ok()
 }
 
 /// Whether the answer of the task the `start_session` call `call` of panel `panel`
@@ -495,9 +483,7 @@ fn parked_registry() -> &'static Mutex<HashMap<(u64, String), Parked>> {
 }
 
 fn parked_lock() -> std::sync::MutexGuard<'static, HashMap<(u64, String), Parked>> {
-    parked_registry()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+    parked_registry().lock_ok()
 }
 
 /// Park `task` until `wake_at`: it answers its parent nothing now, and goes
@@ -597,10 +583,7 @@ pub const LOOP_JOB: &str = "loop";
 /// its loop: the panel takes the ask on its next tick.
 fn loops_lock() -> std::sync::MutexGuard<'static, HashMap<u64, (LoopInfo, bool)>> {
     static LOOPS: OnceLock<Mutex<HashMap<u64, (LoopInfo, bool)>>> = OnceLock::new();
-    LOOPS
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+    LOOPS.get_or_init(Mutex::default).lock_ok()
 }
 
 /// The panel's loop as it stands now, `None` once it has none.
@@ -626,10 +609,7 @@ pub fn loop_of(panel: u64) -> Option<LoopInfo> {
 /// The panels with a `/goal` going.
 fn goals_lock() -> std::sync::MutexGuard<'static, std::collections::HashSet<u64>> {
     static GOALS: OnceLock<Mutex<std::collections::HashSet<u64>>> = OnceLock::new();
-    GOALS
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+    GOALS.get_or_init(Mutex::default).lock_ok()
 }
 
 /// Whether the panel has a `/goal` going.

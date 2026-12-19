@@ -4,7 +4,8 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::{mpsc, Arc, PoisonError, RwLock};
+use std::sync::{mpsc, Arc, RwLock};
+use termide_agent_core::RwLockExt;
 
 use termide_agent_core::{
     companion_tools, Hooks, LateTools, McpStatus, Mode, PromptError, Refit, SkillInfo, ToolCall,
@@ -59,7 +60,7 @@ pub(crate) struct ToolsetGuard {
 
 impl Hooks for ToolsetGuard {
     fn before_tool_call(&mut self, call: &ToolCall, _ctx: &ToolContext) -> ToolDecision {
-        let blocked = self.blocked.read().unwrap_or_else(PoisonError::into_inner);
+        let blocked = self.blocked.read_ok();
         let skill = (call.name == "skill")
             .then(|| call.arguments.get("name").and_then(|v| v.as_str()))
             .flatten()
@@ -160,7 +161,7 @@ impl AgentPanel {
 
     /// Refuse what is switched off but still in the model's context.
     pub(crate) fn sync_blocked(&self) {
-        *self.blocked.write().unwrap_or_else(PoisonError::into_inner) = self
+        *self.blocked.write_ok() = self
             .toolset_off
             .difference(&self.context_off)
             .cloned()

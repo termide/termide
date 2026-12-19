@@ -2,6 +2,7 @@
 //! loop, and why a connection closed.
 
 use super::*;
+use termide_agent_core::LockExt;
 
 impl Shared {
     pub(crate) fn request(
@@ -23,21 +24,11 @@ impl Shared {
     ) -> Result<Value, RpcFailure> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel();
-        self.pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(id, tx);
+        self.pending.lock_ok().insert(id, tx);
         let message = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
         if let Err(error) = self.write(&message) {
-            self.pending
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&id);
-            let shut_down = self
-                .writer
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .is_none();
+            self.pending.lock_ok().remove(&id);
+            let shut_down = self.writer.lock_ok().is_none();
             // An agent that exited before reading fails the write with a
             // broken pipe: the same end as a closed connection, whose last
             // stderr line says why.
@@ -51,10 +42,7 @@ impl Shared {
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                self.pending
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .remove(&id);
+                self.pending.lock_ok().remove(&id);
                 return Err(RpcFailure::new(
                     format!("{method}: no reply within {} s", timeout.as_secs()),
                     FailureKind::Transient,
@@ -90,7 +78,7 @@ impl Shared {
     pub(crate) fn write(&self, message: &Value) -> Result<(), String> {
         let mut line = message.to_string();
         line.push('\n');
-        let mut guard = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut guard = self.writer.lock_ok();
         let writer = guard.as_mut().ok_or("the agent was shut down")?;
         writer
             .write_all(line.as_bytes())
@@ -129,11 +117,7 @@ impl Shared {
             ) {
                 (Some(None), None) => {}
                 (Some(Some(id)), None) => {
-                    let steered = self
-                        .steering_out
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .remove(&id);
+                    let steered = self.steering_out.lock_ok().remove(&id);
                     if let Some(steered) = steered {
                         self.steering_answered(steered, &message);
                         continue;
@@ -149,12 +133,7 @@ impl Shared {
                         }),
                         None => Ok(message["result"].clone()),
                     };
-                    if let Some(tx) = self
-                        .pending
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .remove(&id)
-                    {
+                    if let Some(tx) = self.pending.lock_ok().remove(&id) {
                         let _ = tx.send(reply);
                     }
                 }
@@ -182,21 +161,12 @@ impl Shared {
         // they were sent, rather than counting as handed over for good. Done
         // before the pending prompt learns of the end, so the turn's end
         // finds them where it finds the rest of the queue.
-        let mut back =
-            std::mem::take(&mut *self.steered.lock().unwrap_or_else(PoisonError::into_inner));
-        let mut out: Vec<_> = self
-            .steering_out
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .drain()
-            .collect();
+        let mut back = std::mem::take(&mut *self.steered.lock_ok());
+        let mut out: Vec<_> = self.steering_out.lock_ok().drain().collect();
         out.sort_by_key(|(id, _)| *id);
         back.extend(out.into_iter().map(|(_, message)| message));
         if !back.is_empty() {
-            self.queue
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .splice(0..0, back);
+            self.queue.lock_ok().splice(0..0, back);
             self.report_queue();
         }
         // The agent is gone: later prompts are refused, and a pending one
@@ -208,15 +178,12 @@ impl Shared {
         // stream has ended. A generic reason set here meanwhile would be read
         // first by whoever waits for the start.
         {
-            let mut conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut conn = self.conn.lock_ok();
             if matches!(*conn, Conn::Ready { .. }) {
                 *conn = Conn::Failed("the agent exited".into());
             }
         }
-        self.pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        self.pending.lock_ok().clear();
     }
 }
 
@@ -295,18 +262,17 @@ impl StderrTail {
                 log::debug!("acp {agent}: {line}");
                 let line = line.trim();
                 if !line.is_empty() {
-                    tail.state.lock().unwrap_or_else(PoisonError::into_inner).0 =
-                        Some(line.to_string());
+                    tail.state.lock_ok().0 = Some(line.to_string());
                 }
             }
-            tail.state.lock().unwrap_or_else(PoisonError::into_inner).1 = true;
+            tail.state.lock_ok().1 = true;
             tail.ended.notify_all();
         });
     }
 
     /// The last line, once the stream has ended or `grace` has passed.
     fn last(&self, grace: Duration) -> Option<String> {
-        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let state = self.state.lock_ok();
         let (state, _) = self
             .ended
             .wait_timeout_while(state, grace, |(_, ended)| !*ended)

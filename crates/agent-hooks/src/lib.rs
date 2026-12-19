@@ -29,6 +29,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use termide_agent_core::LockExt;
 
 use serde_json::{json, Value};
 use termide_agent_core::permissions::wildcard_match;
@@ -394,9 +395,7 @@ impl Drain {
                 match pipe.read(&mut buf) {
                     Ok(0) | Err(_) => return,
                     Ok(n) => {
-                        let mut kept = sink
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        let mut kept = sink.lock_ok();
                         let room = OUTPUT_CAP.saturating_sub(kept.0.len());
                         kept.0.extend_from_slice(&buf[..n.min(room)]);
                         kept.1 |= n > room;
@@ -418,10 +417,7 @@ impl Drain {
 
     /// What was kept, and whether more came than was kept.
     fn text(&self) -> (String, bool) {
-        let kept = self
-            .text
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let kept = self.text.lock_ok();
         (String::from_utf8_lossy(&kept.0).into_owned(), kept.1)
     }
 }

@@ -7,8 +7,9 @@
 
 use std::collections::HashMap;
 use std::sync::mpsc::{self, SendError, Sender};
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
+use termide_agent_core::LockExt;
 
 use serde_json::json;
 use termide_agent_core::{choice_wanted, ChoiceOutcome, MODEL_OPTION, THOUGHT_LEVEL_OPTION};
@@ -47,7 +48,7 @@ enum Job {
 
 impl Shared {
     fn choices(&self) -> std::sync::MutexGuard<'_, Choices> {
-        self.choices.lock().unwrap_or_else(PoisonError::into_inner)
+        self.choices.lock_ok()
     }
 
     /// Queue a restored session's choices behind whatever was asked before.
@@ -157,8 +158,7 @@ impl Shared {
     /// it states its settings now.
     fn thought_level_option(&self) -> Option<String> {
         self.options
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .lock_ok()
             .iter()
             .find(|option| option.is("thought_level"))
             .map(|option| option.id.clone())
@@ -166,21 +166,9 @@ impl Shared {
 
     /// Whether a restored `id` = `value` is offered and not in effect now.
     fn wanted(&self, id: &str, value: &str) -> bool {
-        let models = self
-            .models
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        let current = self
-            .current_model
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        let options = self
-            .options
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let models = self.models.lock_ok().clone();
+        let current = self.current_model.lock_ok().clone();
+        let options = self.options.lock_ok().clone();
         choice_wanted(id, value, &models, current.as_deref(), &options)
     }
 
@@ -199,12 +187,7 @@ impl Shared {
             .map(|(id, _)| id.clone())
             .collect();
         if ids.iter().any(|id| id == MODEL_OPTION) {
-            if let Some(option) = self
-                .model_option
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone()
-            {
+            if let Some(option) = self.model_option.lock_ok().clone() {
                 ids.push(option);
             }
         }
@@ -224,11 +207,7 @@ impl Shared {
     /// switch the user picked another model over meanwhile is not taken as
     /// the model in effect: the pick, sent next, is.
     fn select_model(&self, model_id: &str, restored: Option<u64>) -> Result<(), String> {
-        let option = self
-            .model_option
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let option = self.model_option.lock_ok().clone();
         match option {
             Some(config_id) => self.set_config_option(&config_id, model_id, restored)?,
             None => {
@@ -245,10 +224,7 @@ impl Shared {
             .iter()
             .any(|id| id == MODEL_OPTION)
         {
-            *self
-                .current_model
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(model_id.to_string());
+            *self.current_model.lock_ok() = Some(model_id.to_string());
         }
         Ok(())
     }
@@ -276,8 +252,7 @@ impl Shared {
             None => {
                 if let Some(option) = self
                     .options
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
+                    .lock_ok()
                     .iter_mut()
                     .find(|option| option.id == id)
                 {

@@ -2,6 +2,7 @@
 //! directory, and permission asked of the user.
 
 use super::*;
+use termide_agent_core::LockExt;
 
 impl Shared {
     /// Answer the agent's requests: permissions through the user, files
@@ -77,7 +78,7 @@ impl Shared {
             let verb = if write { "write" } else { "read" };
             format!("termide's permission settings do not let the agent {verb} {path}")
         };
-        let mut hooks = self.hooks.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut hooks = self.hooks.lock_ok();
         let decision = calls
             .iter()
             .map(|call| hooks.decide(call, &ctx))
@@ -89,8 +90,7 @@ impl Shared {
             Decision::Ask => {
                 let granted = self
                     .granted_files
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
+                    .lock_ok()
                     .get(&grant_key(&self.cwd, path))
                     .is_some_and(|writable| *writable || !write);
                 if granted {
@@ -161,23 +161,13 @@ impl Shared {
         // judged when it runs on termide's server; asking here too would
         // put up a second card for it.
         let id = params["toolCall"]["toolCallId"].as_str().unwrap_or("");
-        if self
-            .host_calls
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains_key(id)
-        {
+        if self.host_calls.lock_ok().contains_key(id) {
             return selected(pick(&["allow_once", "allow_always"]));
         }
         // Codex asks about a call it has already announced by its id alone,
         // with no kind: what the request leaves out is the announced call's.
         let mut tool_call = params["toolCall"].clone();
-        if let Some(announced) = self
-            .announced
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(id)
-        {
+        if let Some(announced) = self.announced.lock_ok().get(id) {
             for (key, value) in announced.as_object().into_iter().flatten() {
                 if tool_call.get(key).is_none_or(Value::is_null) {
                     tool_call[key] = value.clone();
@@ -196,7 +186,7 @@ impl Shared {
         // recorded so it is asked only once. The user is never troubled with
         // anything the built-in agent would have let through silently.
         let (decision, note) = {
-            let mut hooks = self.hooks.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut hooks = self.hooks.lock_ok();
             // A deletion or a move changes the files it names, so a rule or
             // a mode that refuses editing one refuses it too; whatever else
             // it is asked about as itself.
@@ -226,10 +216,7 @@ impl Shared {
         };
         // Kept for the call's result, so the log says who decided it.
         if let Some(note) = note.filter(|_| !id.is_empty()) {
-            self.decided
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(id.to_string(), note);
+            self.decided.lock_ok().insert(id.to_string(), note);
         }
         // The file a let-through read or edit was judged for, so its `fs/`
         // requests are not asked about a second time. Only that one: the
@@ -242,8 +229,7 @@ impl Shared {
                 let write = call.name == "edit";
                 *self
                     .granted_files
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
+                    .lock_ok()
                     .entry(grant_key(&self.cwd, path))
                     .or_insert(write) |= write;
             }

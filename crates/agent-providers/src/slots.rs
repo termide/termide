@@ -10,6 +10,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+use termide_agent_core::LockExt;
 
 use termide_agent_core::{
     AssistantMessage, CancelToken, ModelInfo, Provider, Request, StopReason, StreamEvent,
@@ -76,7 +77,7 @@ impl Slots {
     #[must_use]
     pub fn shared(key: &str, limit: usize) -> Arc<Self> {
         static SHARED: Mutex<Option<HashMap<String, Arc<Slots>>>> = Mutex::new(None);
-        let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut shared = SHARED.lock_ok();
         let slots = shared
             .get_or_insert_with(HashMap::new)
             .entry(key.to_string())
@@ -97,7 +98,7 @@ impl Slots {
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        self.state.lock_ok()
     }
 
     /// Take a slot, waiting for one behind those who asked first. While it

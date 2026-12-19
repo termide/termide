@@ -14,8 +14,9 @@ use std::io::Write;
 use std::io::{BufRead, BufReader};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use termide_agent_core::LockExt;
 
 use serde_json::{json, Value};
 use termide_agent_core::CancelToken;
@@ -76,21 +77,15 @@ impl Cdp {
             message["sessionId"] = json!(session);
         }
         let (tx, rx) = mpsc::channel();
-        self.pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(id, tx);
+        self.pending.lock_ok().insert(id, tx);
         let mut bytes = message.to_string().into_bytes();
         bytes.push(0);
         let written = {
-            let mut writer = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut writer = self.writer.lock_ok();
             writer.write_all(&bytes).and_then(|()| writer.flush())
         };
         if let Err(error) = written {
-            self.pending
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&id);
+            self.pending.lock_ok().remove(&id);
             return Err(format!("cannot write to the browser: {error}"));
         }
 
@@ -98,20 +93,14 @@ impl Cdp {
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                self.pending
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .remove(&id);
+                self.pending.lock_ok().remove(&id);
                 return Err(format!("{method} timed out"));
             }
             match rx.recv_timeout(left.min(CANCEL_POLL)) {
                 Ok(result) => return result,
                 Err(RecvTimeoutError::Timeout) => {
                     if cancel.is_some_and(CancelToken::is_cancelled) {
-                        self.pending
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .remove(&id);
+                        self.pending.lock_ok().remove(&id);
                         return Err("cancelled".into());
                     }
                 }
@@ -143,11 +132,7 @@ fn read_loop(replies: File, pending: Pending, closed: Arc<AtomicBool>) {
         let Some(id) = message.get("id").and_then(Value::as_u64) else {
             continue;
         };
-        let Some(tx) = pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&id)
-        else {
+        let Some(tx) = pending.lock_ok().remove(&id) else {
             continue;
         };
         let result = match message.get("error") {
@@ -161,10 +146,7 @@ fn read_loop(replies: File, pending: Pending, closed: Arc<AtomicBool>) {
     }
     closed.store(true, Ordering::Relaxed);
     // Wake every waiter: dropping the senders disconnects their receivers.
-    pending
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clear();
+    pending.lock_ok().clear();
 }
 
 #[cfg(test)]
@@ -259,7 +241,7 @@ mod tests {
         let cdp = fake_browser();
         let pending = Arc::clone(&cdp.pending);
         let handle = std::thread::spawn(move || {
-            let _guard = pending.lock().unwrap_or_else(PoisonError::into_inner);
+            let _guard = pending.lock_ok();
             panic!("poison the pending map");
         });
         assert!(handle.join().is_err(), "the poisoner must panic");

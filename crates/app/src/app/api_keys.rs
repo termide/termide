@@ -20,8 +20,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
+use termide_agent_core::LockExt;
 
 use termide_agent_core::{
     AssistantMessage, CancelToken, Failure, FailureKind, ModelInfo, Provider, Request, StopReason,
@@ -84,7 +85,7 @@ impl Broker {
     }
 
     fn keys(&self) -> MutexGuard<'_, HashMap<String, SecretText>> {
-        self.keys.lock().unwrap_or_else(PoisonError::into_inner)
+        self.keys.lock_ok()
     }
 
     /// From now on an app answers the asks: calls wait for it rather than
@@ -97,11 +98,7 @@ impl Broker {
     /// answered.
     pub(crate) fn take_asks(&self) -> Vec<Ask> {
         self.attach();
-        self.pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .try_iter()
-            .collect()
+        self.pending.lock_ok().try_iter().collect()
     }
 
     /// Keep `key` as the key of `connection`.
@@ -248,7 +245,7 @@ impl KeyedProvider {
     }
 
     fn built(&self) -> MutexGuard<'_, Built> {
-        self.built.lock().unwrap_or_else(PoisonError::into_inner)
+        self.built.lock_ok()
     }
 
     /// The provider as last built.

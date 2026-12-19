@@ -3,8 +3,8 @@
 //! command scripts.
 
 use std::sync::mpsc::{self, Receiver};
-use std::sync::PoisonError;
 use std::time::{Duration, Instant};
+use termide_agent_core::LockExt;
 
 use termide_agent_core::{
     AgentCommand, CancelToken, CommandScript, Decision, DefinitionProblem, GoalOutcome, Message,
@@ -442,10 +442,7 @@ impl AgentPanel {
                     .as_ref()
                     .and_then(Session::undo_point)
                     .map(str::to_string);
-                store
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .begin_run(leaf);
+                store.lock_ok().begin_run(leaf);
             }
             let message = self.begin_review(message);
             match self.runtime.prompt(message) {

@@ -7,7 +7,7 @@
 //! stream — to warrant its own provider rather than another `Compat` dialect.
 
 use std::collections::HashMap;
-use std::sync::PoisonError;
+use termide_agent_core::LockExt;
 
 use serde_json::{json, Map, Value};
 use termide_agent_core::{
@@ -468,10 +468,7 @@ const OPTIONAL_FIELDS: [&str; 3] = [CACHE_CONTROL, "thinking", "output_config"];
 
 impl AnthropicProvider {
     fn refuses(&self, field: &str) -> bool {
-        self.refused
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(field)
+        self.refused.lock_ok().contains(field)
     }
 }
 

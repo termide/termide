@@ -10,6 +10,7 @@
 //! log, and a permission request from the session is refused.
 
 use super::*;
+use termide_agent_core::LockExt;
 use termide_agent_core::{permission_channel, ModelInfo, PermissionRules, Request};
 
 /// How long a side call's turn may take.
@@ -82,17 +83,10 @@ impl AcpProvider {
     /// failed or exited) on demand, once its handshake is done.
     fn shared(&self) -> Result<Arc<Shared>, String> {
         let shared = {
-            let mut runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner);
-            let failed = runtime.as_ref().is_none_or(|runtime| {
-                matches!(
-                    *runtime
-                        .shared
-                        .conn
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner),
-                    Conn::Failed(_)
-                )
-            });
+            let mut runtime = self.runtime.lock_ok();
+            let failed = runtime
+                .as_ref()
+                .is_none_or(|runtime| matches!(*runtime.shared.conn.lock_ok(), Conn::Failed(_)));
             if failed {
                 *runtime = Some((self.connect)()?);
             }
@@ -100,7 +94,7 @@ impl AcpProvider {
         };
         let deadline = Instant::now() + self.timeout;
         loop {
-            match &*shared.conn.lock().unwrap_or_else(PoisonError::into_inner) {
+            match &*shared.conn.lock_ok() {
                 Conn::Ready { .. } => break,
                 Conn::Failed(error) => return Err(error.clone()),
                 Conn::Starting => {}

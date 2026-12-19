@@ -7,7 +7,8 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
+use termide_agent_core::RwLockExt;
 
 use termide_agent_core::CancelToken;
 
@@ -45,16 +46,13 @@ static CHECK: RwLock<Option<LspCheck>> = RwLock::new(None);
 
 /// Install the check `edit` and `write` run on the file they changed.
 pub fn set_lsp_check(check: LspCheck) {
-    *CHECK.write().unwrap_or_else(PoisonError::into_inner) = Some(check);
+    *CHECK.write_ok() = Some(check);
 }
 
 /// What to append to the result of a change to `path`: the errors the
 /// language server reports, or nothing.
 pub(crate) fn errors_after_change(path: &Path, cancel: &CancelToken) -> Option<String> {
-    let check = CHECK
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()?;
+    let check = CHECK.read_ok().clone()?;
     describe(&check(path, cancel)?)
 }
 

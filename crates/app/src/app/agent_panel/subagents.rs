@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use termide_agent_core::RwLockExt;
 
 use anyhow::Result;
 use termide_agent_core::{
@@ -74,12 +75,7 @@ impl SessionStarter {
             };
             // Off its agent's route only as the user agrees.
             let settings = applied_ai_settings(&runner.settings);
-            let from = super::routing::Delegator::of(
-                &runner
-                    .active
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner),
-            );
+            let from = super::routing::Delegator::of(&runner.active.read_ok());
             let route = match super::routing::agree_route(
                 &settings,
                 &runner.dirs,

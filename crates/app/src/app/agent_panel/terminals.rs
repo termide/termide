@@ -8,8 +8,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::Instant;
+use termide_agent_core::{LockExt, RwLockExt};
 
 use termide_agent_core::terminals::duration;
 use termide_agent_core::{
@@ -125,7 +126,7 @@ impl AgentTerminals {
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Vec<Entry>>> {
-        self.owners.lock().unwrap_or_else(PoisonError::into_inner)
+        self.owners.lock_ok()
     }
 
     /// How many terminals an agent session may have open at once.
@@ -142,15 +143,12 @@ impl AgentTerminals {
             .map(str::to_string)
             .unwrap_or_else(termide_panel_terminal::shell_utils::detect_shell);
         let shell = ShellProgram::new(&program).unwrap_or_else(ShellProgram::bash);
-        *self.shell.write().unwrap_or_else(PoisonError::into_inner) = shell;
+        *self.shell.write_ok() = shell;
     }
 
     /// The shell the agent runs its commands in.
     pub(crate) fn shell(&self) -> ShellProgram {
-        self.shell
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.shell.read_ok().clone()
     }
 
     fn log_path(&self, owner: &str, name: &str) -> PathBuf {

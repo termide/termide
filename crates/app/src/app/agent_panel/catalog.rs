@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use termide_agent_core::RwLockExt;
 
 use anyhow::Result;
 use termide_agent_acp::AcpRuntime;
@@ -300,12 +301,7 @@ impl AgentCatalog for FsCatalog {
             .as_ref()
             .map(|runner| {
                 let settings = super::connections::applied_ai_settings(&runner.settings);
-                let from = super::routing::Delegator::of(
-                    &runner
-                        .active
-                        .read()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner),
-                );
+                let from = super::routing::Delegator::of(&runner.active.read_ok());
                 super::routing::routing(&settings, &self.dirs, &from, &delegates)
             })
             .unwrap_or_default();

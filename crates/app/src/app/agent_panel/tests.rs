@@ -1,5 +1,6 @@
 use super::*;
 use termide_agent_core::test_support::{text_reply, tool_reply, ScriptedProvider};
+use termide_agent_core::{LockExt, RwLockExt};
 use termide_agent_core::{AGENT_FILE, DEFAULT_AGENT_FILE, SEED_TOOLS};
 
 /// What a project brings that runs programs waits for the user: its
@@ -364,7 +365,7 @@ fn only_openrouter_is_asked_to_cache_the_prompt() {
 static APPLIED_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn applied_turn() -> std::sync::MutexGuard<'static, ()> {
-    APPLIED_TURN.lock().unwrap_or_else(PoisonError::into_inner)
+    APPLIED_TURN.lock_ok()
 }
 
 /// Clears the applied settings when dropped, a failed assertion included.
@@ -372,7 +373,7 @@ struct ClearApplied;
 
 impl Drop for ClearApplied {
     fn drop(&mut self) {
-        *APPLIED_AI.write().unwrap_or_else(PoisonError::into_inner) = None;
+        *APPLIED_AI.write_ok() = None;
     }
 }
 

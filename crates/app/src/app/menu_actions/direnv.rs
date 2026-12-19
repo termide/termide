@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use termide_agent_core::LockExt;
 
 /// Variables to set (`Some`) and to unset (`None`).
 pub(in crate::app) type DirenvEnv = HashMap<String, Option<String>>;
@@ -33,7 +34,7 @@ const TTL: std::time::Duration = std::time::Duration::from_secs(60);
 pub(in crate::app) fn lookup(cwd: &Path) -> Lookup {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Mutex, PoisonError};
+    use std::sync::Mutex;
     use std::time::Instant;
 
     #[derive(Default)]
@@ -52,7 +53,7 @@ pub(in crate::app) fn lookup(cwd: &Path) -> Lookup {
         return Lookup::Ready(None);
     }
 
-    let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut cache = CACHE.lock_ok();
     let entry = cache
         .get_or_insert_with(HashMap::new)
         .entry(cwd.to_path_buf())
@@ -82,7 +83,7 @@ pub(in crate::app) fn lookup(cwd: &Path) -> Lookup {
                     None
                 }
             };
-            let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut cache = CACHE.lock_ok();
             let entry = cache
                 .get_or_insert_with(HashMap::new)
                 .entry(cwd)

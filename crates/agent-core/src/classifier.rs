@@ -7,6 +7,7 @@
 //! case. What it is told comes from `system/classify.md`, the seed being a
 //! data file in `assets/`, the way the other service prompts are.
 
+use crate::LockExt;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -412,9 +413,7 @@ impl ChoiceCell {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, ModelChoice> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.0.lock_ok()
     }
 }
 
@@ -445,8 +444,7 @@ impl SpentMeter {
             return;
         }
         self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .lock_ok()
             .entry(model.to_string())
             .or_default()
             .add(usage);
@@ -465,12 +463,7 @@ impl SpentMeter {
     /// [`Self::take`] by model.
     #[must_use]
     pub fn take_by_model(&self) -> BTreeMap<String, Usage> {
-        std::mem::take(
-            &mut *self
-                .0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        )
+        std::mem::take(&mut *self.0.lock_ok())
     }
 }
 

@@ -27,6 +27,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use termide_agent_core::{LockExt, RwLockExt};
 
 use serde_json::{json, Value};
 use termide_agent_core::{
@@ -211,16 +212,8 @@ impl McpServer {
     /// Serve `tools` from now on, and tell the agent the list changed. A call
     /// already running keeps the tool it started with.
     pub fn set_tools(&self, tools: ToolRegistry) {
-        *self
-            .shared
-            .tools
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = tools;
-        *self
-            .shared
-            .generation
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) += 1;
+        *self.shared.tools.write_ok() = tools;
+        *self.shared.generation.lock_ok() += 1;
         self.shared.changed.notify_all();
     }
 
@@ -228,11 +221,7 @@ impl McpServer {
     /// agent reports the call to termide with the reply's text only. Taken
     /// once; with no exact match, the one call of `name` kept, if just one is.
     pub fn take_finished(&self, name: &str, arguments: &Value) -> Option<Finished> {
-        let mut kept = self
-            .shared
-            .details
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut kept = self.shared.details.lock_ok();
         let index = kept
             .iter()
             .position(|(n, args, _)| n == name && args == arguments)
@@ -249,12 +238,7 @@ impl McpServer {
     /// typed meanwhile, and the call goes on here.
     #[must_use]
     pub fn is_running(&self) -> bool {
-        !self
-            .shared
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_empty()
+        !self.shared.running.lock_ok().is_empty()
     }
 
     /// The calls running now, the longest-running first.
@@ -263,8 +247,7 @@ impl McpServer {
         let mut calls: Vec<RunningCall> = self
             .shared
             .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .lock_ok()
             .values()
             .map(|call| RunningCall {
                 id: call.id.clone(),
@@ -279,21 +262,13 @@ impl McpServer {
 
     /// Know each call by the id the agent gave it, from `ids`.
     pub fn set_call_ids(&self, ids: CallIds) {
-        *self
-            .shared
-            .call_ids
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = Some(ids);
+        *self.shared.call_ids.write_ok() = Some(ids);
     }
 
     /// Cancel the call in flight known as `id`, as the user's stop does;
     /// whether one was.
     pub fn cancel_call(&self, id: &str) -> bool {
-        let running = self
-            .shared
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let running = self.shared.running.lock_ok();
         let call = running.values().find(|call| call.id == id);
         if let Some(call) = call {
             call.cancel.cancel();
@@ -303,13 +278,7 @@ impl McpServer {
 
     /// Cancel every call in flight, as the user's stop does.
     pub fn cancel_running(&self) {
-        for call in self
-            .shared
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .values()
-        {
+        for call in self.shared.running.lock_ok().values() {
             call.cancel.cancel();
         }
     }
@@ -319,20 +288,9 @@ impl Drop for McpServer {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::Release);
         // Wake the server streams so they see the flag and close.
-        drop(
-            self.shared
-                .generation
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        );
+        drop(self.shared.generation.lock_ok());
         self.shared.changed.notify_all();
-        for call in self
-            .shared
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .values()
-        {
+        for call in self.shared.running.lock_ok().values() {
             call.cancel.cancel();
         }
         // Wake the accept loop so it sees the flag.
@@ -549,12 +507,7 @@ fn handle(shared: &Shared, message: &Value) -> Option<Value> {
     let Some(id) = message.get("id").cloned() else {
         if method == "notifications/cancelled" {
             let request = message["params"]["requestId"].to_string();
-            if let Some(call) = shared
-                .running
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .get(&request)
-            {
+            if let Some(call) = shared.running.lock_ok().get(&request) {
                 call.cancel.cancel();
             }
         }
@@ -571,8 +524,7 @@ fn handle(shared: &Shared, message: &Value) -> Option<Value> {
         "tools/list" => {
             let tools: Vec<Value> = shared
                 .tools
-                .read()
-                .unwrap_or_else(PoisonError::into_inner)
+                .read_ok()
                 .specs()
                 .into_iter()
                 .map(|spec| {
@@ -675,12 +627,7 @@ fn server_stream(shared: &Shared, mut stream: TcpStream) -> std::io::Result<()> 
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
     )?;
     stream.flush()?;
-    let lock = || {
-        shared
-            .generation
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    };
+    let lock = || shared.generation.lock_ok();
     // A change between the agent's first `tools/list` and this stream would
     // be lost, so a stream opened after any change starts with the
     // notification: one listing too many costs nothing.
@@ -732,8 +679,7 @@ impl termide_agent_core::CallsBeside for CallsBeside {
     fn list(&self) -> Vec<termide_agent_core::RunningCall> {
         let mut calls: Vec<termide_agent_core::RunningCall> = self
             .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .lock_ok()
             .iter()
             .filter(|(key, _)| **key != self.own)
             .map(|(_, call)| termide_agent_core::RunningCall {
@@ -748,7 +694,7 @@ impl termide_agent_core::CallsBeside for CallsBeside {
     }
 
     fn stop(&self, id: &str) -> bool {
-        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        let running = self.running.lock_ok();
         let call = running
             .iter()
             .find(|(key, call)| **key != self.own && call.id == id);
@@ -767,10 +713,7 @@ struct Forget<'a> {
 
 impl Drop for Forget<'_> {
     fn drop(&mut self) {
-        self.running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(self.key);
+        self.running.lock_ok().remove(self.key);
     }
 }
 
@@ -789,16 +732,12 @@ fn call_tool(shared: &Shared, id: &Value, params: &Value, cancel: CancelToken) -
     let key = id.to_string();
     let known = shared
         .call_ids
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
+        .read_ok()
         .as_ref()
         .map(|ids| ids(&call.name, &call.arguments))
         .unwrap_or_default();
     {
-        let mut running = shared
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut running = shared.running.lock_ok();
         // Known by the agent's id, so what follows it — a panel following a
         // delegate, a stop — finds it by its block's.
         if let Some(agents) = known
@@ -834,13 +773,9 @@ fn call_tool(shared: &Shared, id: &Value, params: &Value, cancel: CancelToken) -
         }))),
         ..shared.context.clone()
     };
-    let hooks = || shared.hooks.lock().unwrap_or_else(PoisonError::into_inner);
+    let hooks = || shared.hooks.lock_ok();
     // The set as it stands now: a change while the call runs leaves it be.
-    let tools = shared
-        .tools
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone();
+    let tools = shared.tools.read_ok().clone();
     let judged = judge_tool_call(&tools, &call, hooks().as_mut(), &ctx, &cancel);
     // The after-hook sees the call as it ran, with the arguments the hooks
     // settled on.
@@ -865,10 +800,7 @@ fn call_tool(shared: &Shared, id: &Value, params: &Value, cancel: CancelToken) -
         permission: result.permission.clone(),
     };
     if finished != Finished::default() {
-        let mut kept = shared
-            .details
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut kept = shared.details.lock_ok();
         if kept.len() == KEPT_DETAILS {
             kept.pop_front();
         }

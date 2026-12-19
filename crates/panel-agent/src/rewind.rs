@@ -6,7 +6,7 @@
 //! does.
 
 use std::path::PathBuf;
-use std::sync::PoisonError;
+use termide_agent_core::LockExt;
 
 use crossterm::event::{KeyEvent, KeyModifiers};
 
@@ -78,12 +78,7 @@ impl AgentPanel {
         let checkpoints = self
             .checkpoints
             .as_ref()
-            .map(|store| {
-                store
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .checkpoints()
-            })
+            .map(|store| store.lock_ok().checkpoints())
             .unwrap_or_default();
         let started: Vec<Option<usize>> = checkpoints
             .iter()
@@ -252,7 +247,7 @@ impl AgentPanel {
         let mut events = Vec::new();
         let mut restored = 0usize;
         if let Some(store) = &self.checkpoints {
-            let mut store = store.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut store = store.lock_ok();
             for _ in 0..point.checkpoints {
                 if scope == RewindScope::Conversation {
                     if !store.forget_last() {

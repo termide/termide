@@ -19,8 +19,9 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use termide_agent_core::LockExt;
 
 use serde_json::{json, Value};
 use termide_agent_core::{expand_env, CancelToken, McpServerConfig, McpTarget};
@@ -291,7 +292,7 @@ impl McpClient {
             });
         }
         let client = Self::from_streams(stdout, stdin, Duration::from_secs(config.timeout_secs));
-        *client.child.lock().unwrap_or_else(PoisonError::into_inner) = Some(child);
+        *client.child.lock_ok() = Some(child);
         Ok(client)
     }
 
@@ -313,9 +314,7 @@ impl McpClient {
             read_loop(reader, &reader_pending, &reply_writer, &reader_handler);
             // The server is gone: every waiting request learns it now, and
             // every later one at once rather than at its timeout.
-            let mut pending = reader_pending
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+            let mut pending = reader_pending.lock_ok();
             reader_stopped.store(true, Ordering::Relaxed);
             pending.clear();
         });
@@ -350,7 +349,7 @@ impl McpTransport for McpClient {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel();
         {
-            let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut pending = self.pending.lock_ok();
             if self.stopped.load(Ordering::Relaxed) {
                 return Err(format!("{method}: {STOPPED}"));
             }
@@ -358,18 +357,12 @@ impl McpTransport for McpClient {
         }
         let message = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
         if let Err(error) = self.write(&message) {
-            self.pending
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&id);
+            self.pending.lock_ok().remove(&id);
             return Err(error);
         }
         let outcome = wait(&rx, self.timeout, cancel);
         if let Err(error) = &outcome {
-            self.pending
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&id);
+            self.pending.lock_ok().remove(&id);
             if error.gave_up() {
                 let _ = self.notify("notifications/cancelled", cancelled(id, error));
             }
@@ -382,10 +375,7 @@ impl McpTransport for McpClient {
     }
 
     fn listen(&self, on_message: OnMessage) {
-        *self
-            .on_message
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(on_message);
+        *self.on_message.lock_ok() = Some(on_message);
     }
 
     fn stopped(&self) -> bool {
@@ -398,12 +388,7 @@ impl Drop for McpClient {
     /// group a moment later (see [`crate::process::retire`]).
     fn drop(&mut self) {
         let _ = self.writer.send(None);
-        if let Some(child) = self
-            .child
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
+        if let Some(child) = self.child.lock_ok().take() {
             crate::process::retire(child, crate::process::GRACE);
         }
     }
@@ -503,11 +488,7 @@ fn read_loop(reader: impl Read, pending: &Pending, writer: &Outbox, handler: &Sh
                 } else {
                     Ok(message["result"].clone())
                 };
-                if let Some(tx) = pending
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .remove(&id)
-                {
+                if let Some(tx) = pending.lock_ok().remove(&id) {
                     let _ = tx.send(reply);
                 }
             }
@@ -518,10 +499,7 @@ fn read_loop(reader: impl Read, pending: &Pending, writer: &Outbox, handler: &Sh
             (None, Some(method)) => {
                 let method = method.as_str().unwrap_or("");
                 log::debug!("mcp: notification {method}");
-                let handler = handler
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .clone();
+                let handler = handler.lock_ok().clone();
                 if let Some(handler) = handler {
                     handler(method, &message["params"]);
                 }

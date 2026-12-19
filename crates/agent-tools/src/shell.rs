@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use termide_agent_core::LockExt;
 
 use serde_json::{json, Value};
 use termide_agent_core::{
@@ -806,9 +807,7 @@ fn pump(mut stream: impl Read, sink: &Mutex<Capture>) {
 }
 
 fn lock(output: &Mutex<Capture>) -> std::sync::MutexGuard<'_, Capture> {
-    output
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    output.lock_ok()
 }
 
 #[cfg(test)]

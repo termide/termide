@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError};
 use std::time::SystemTime;
+use termide_agent_core::LockExt;
 
 use regex::Regex;
 use serde_json::Value;
@@ -123,10 +124,7 @@ type Caches = Vec<(PathBuf, Arc<Mutex<Cache>>)>;
 /// The cache of `dir`, made the most recent.
 fn cache(dir: &Path) -> Arc<Mutex<Cache>> {
     static CACHES: OnceLock<Mutex<Caches>> = OnceLock::new();
-    let mut caches = CACHES
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut caches = CACHES.get_or_init(Mutex::default).lock_ok();
     let entry = match caches.iter().position(|(cached, _)| cached == dir) {
         Some(at) => caches.remove(at),
         None => (dir.to_path_buf(), Arc::default()),

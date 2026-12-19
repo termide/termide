@@ -1,5 +1,6 @@
 //! The agent loop: turns, tool execution, steering and follow-up queues.
 
+use crate::LockExt;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -239,9 +240,7 @@ impl QueueHandle {
     fn lock(&self) -> std::sync::MutexGuard<'_, Queues> {
         // A poisoned queue only means a UI thread panicked mid-push; the
         // data is still a valid VecDeque, so keep serving it.
-        self.inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.inner.lock_ok()
     }
 }
 

@@ -1,7 +1,8 @@
 //! The web service the agents share, and the settings it is built from.
 
 use std::path::PathBuf;
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
+use termide_agent_core::LockExt;
 
 use termide_agent_core::AgentDirs;
 use termide_agent_web::{Web, WebConfig};
@@ -12,11 +13,7 @@ static SHARED: std::sync::Mutex<Option<(WebConfig, Arc<Web>)>> = std::sync::Mute
 
 /// The web service the agents share, once an agent panel has created it.
 fn current_web() -> Option<Arc<Web>> {
-    SHARED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .as_ref()
-        .map(|(_, web)| Arc::clone(web))
+    SHARED.lock_ok().as_ref().map(|(_, web)| Arc::clone(web))
 }
 
 /// For the AI menu: whether the agents' browser is shown in a window, `None`
@@ -41,7 +38,7 @@ pub(crate) fn toggle_web_browser() -> Option<bool> {
 /// panel still holding the old one keeps it until it closes.
 pub(super) fn shared_web(settings: &WebSettings, dirs: &AgentDirs) -> Arc<Web> {
     let config = web_config(settings, dirs);
-    let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut shared = SHARED.lock_ok();
     match shared.as_ref() {
         Some((current, web)) if *current == config => Arc::clone(web),
         _ => {

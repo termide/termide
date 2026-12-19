@@ -1,8 +1,6 @@
 //! The providers and CLI-agent backends a connection is built into.
 
 use std::sync::Arc;
-#[cfg(not(test))]
-use std::sync::PoisonError;
 
 use anyhow::Result;
 use termide_agent_acp::{AcpProvider, AcpRuntime};
@@ -137,13 +135,14 @@ fn refresh_adapter(package: &'static str) {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
+    use termide_agent_core::LockExt;
+
     const DELAY: Duration = Duration::from_secs(60);
     const LIMIT: Duration = Duration::from_secs(300);
     static REFRESHED: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
 
     let first = REFRESHED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+        .lock_ok()
         .get_or_insert_with(HashSet::new)
         .insert(package);
     if !first {

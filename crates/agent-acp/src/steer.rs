@@ -1,6 +1,7 @@
 //! Steering a running turn and the queue of prompts behind it.
 
 use super::*;
+use termide_agent_core::LockExt;
 
 impl Shared {
     /// Hand `message`, which waits in the queue, to the turn the agent is
@@ -10,7 +11,7 @@ impl Shared {
     /// the turn's end took from the queue first is left alone.
     pub(crate) fn steer_now(self: &Arc<Self>, message: UserMessage) {
         {
-            let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut queue = self.queue.lock_ok();
             let Some(index) = queue.iter().position(|queued| *queued == message) else {
                 return;
             };
@@ -26,10 +27,7 @@ impl Shared {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let mut prompt = vec![json!({ "type": "text", "text": message.framed_text() })];
         prompt.extend(self.image_blocks(&message));
-        self.steering_out
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(id, message);
+        self.steering_out.lock_ok().insert(id, message);
         let request = json!({
             "jsonrpc": "2.0", "id": id, "method": "_session/steering",
             "params": {
@@ -39,11 +37,7 @@ impl Shared {
             },
         });
         if self.write(&request).is_err() {
-            let message = self
-                .steering_out
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&id);
+            let message = self.steering_out.lock_ok().remove(&id);
             if let Some(message) = message {
                 self.requeue(message);
             }
@@ -57,10 +51,7 @@ impl Shared {
             // `startedNewTurn`: an agent that ignores the idle behaviour
             // asked for began a turn of its own with it.
             Some("injected" | "startedNewTurn") => {
-                self.steered
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(message);
+                self.steered.lock_ok().push(message);
                 self.report_queue();
                 self.flush_steered();
             }
@@ -74,17 +65,11 @@ impl Shared {
     /// Log the messages the running turn took, once it has no call open:
     /// the text streamed before them closes first.
     pub(crate) fn flush_steered(&self) {
-        let open = !self
-            .calls
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .open
-            .is_empty();
+        let open = !self.calls.lock_ok().open.is_empty();
         if open {
             return;
         }
-        let steered =
-            std::mem::take(&mut *self.steered.lock().unwrap_or_else(PoisonError::into_inner));
+        let steered = std::mem::take(&mut *self.steered.lock_ok());
         if steered.is_empty() {
             return;
         }
@@ -104,11 +89,7 @@ impl Shared {
     /// open, it held the message out of the transcript until the turn's
     /// end, logged after the answer it got.
     pub(crate) fn steered_on(&self) {
-        let waiting = !self
-            .steered
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_empty();
+        let waiting = !self.steered.lock_ok().is_empty();
         if !waiting {
             return;
         }
@@ -119,21 +100,14 @@ impl Shared {
     /// Put back a message the running turn did not take, first in line, and
     /// start a turn for it when none is running.
     pub(crate) fn requeue(self: &Arc<Self>, message: UserMessage) {
-        self.queue
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(0, message);
+        self.queue.lock_ok().insert(0, message);
         self.report_queue();
         self.run_queued();
     }
 
     /// Start a turn for what waits in the queue, when no run is on.
     pub(crate) fn run_queued(self: &Arc<Self>) {
-        let waiting = !self
-            .queue
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_empty();
+        let waiting = !self.queue.lock_ok().is_empty();
         if waiting
             && self
                 .busy
@@ -151,11 +125,7 @@ impl Shared {
         if !self.steering.load(Ordering::Acquire) || !self.turn_running.load(Ordering::Acquire) {
             return;
         }
-        let held = self
-            .queue
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let held = self.queue.lock_ok().clone();
         for message in held {
             self.steer_now(message);
         }

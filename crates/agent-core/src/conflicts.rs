@@ -7,9 +7,10 @@
 //! refused, the model told to read it again first. A call from outside a
 //! panel (headless) is neither checked nor noted.
 
+use crate::LockExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, OnceLock};
 
 use crate::agent::{Hooks, ToolDecision};
 use crate::message::{ToolCall, ToolResultMessage};
@@ -88,7 +89,7 @@ impl Hooks for ConflictGuard {
             ctx.cwd.join(path)
         });
         if access == Access::Write {
-            let ledger = ledger().lock().unwrap_or_else(PoisonError::into_inner);
+            let ledger = ledger().lock_ok();
             if let Some(&(writer, at)) = ledger.writes.get(&path) {
                 let seen = ledger.seen.get(&(panel, path.clone())).copied();
                 if writer != panel && seen.is_none_or(|seen| seen < at) {
@@ -113,7 +114,7 @@ impl Hooks for ConflictGuard {
         if result.is_error {
             return result;
         }
-        let mut ledger = ledger().lock().unwrap_or_else(PoisonError::into_inner);
+        let mut ledger = ledger().lock_ok();
         if access == Access::Write {
             ledger.clock += 1;
             let at = ledger.clock;

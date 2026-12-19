@@ -1,7 +1,8 @@
 //! OpenAI-compatible streaming chat completions over blocking HTTP.
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
+use termide_agent_core::LockExt;
 
 use serde_json::{json, Map, Value};
 use termide_agent_core::{
@@ -428,10 +429,7 @@ impl Provider for OpenAiCompatProvider {
 
 impl OpenAiCompatProvider {
     fn refused_fields(&self) -> BTreeSet<&'static str> {
-        self.refused
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.refused.lock_ok().clone()
     }
 }
 
@@ -444,7 +442,7 @@ pub(crate) type Refusals = Arc<Mutex<BTreeSet<&'static str>>>;
 /// long as the process, so an upgraded server is asked again after a restart.
 pub(crate) fn refusals_of(base_url: &str) -> Refusals {
     static SHARED: Mutex<Option<HashMap<String, Refusals>>> = Mutex::new(None);
-    let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut shared = SHARED.lock_ok();
     Arc::clone(
         shared
             .get_or_insert_with(HashMap::new)
@@ -465,7 +463,7 @@ pub(crate) fn learn_refusals(
 ) -> bool {
     let fields = refused_in(failure, body, optional);
     let added = {
-        let mut refused = refused.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut refused = refused.lock_ok();
         fields.iter().filter(|f| refused.insert(**f)).count()
     };
     if added > 0 {

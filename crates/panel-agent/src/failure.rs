@@ -4,8 +4,8 @@
 //! card, or done unasked as `[ai] on_limit` says — at once, or once a card
 //! left unanswered runs out of time.
 
-use std::sync::PoisonError;
 use std::time::Instant;
+use termide_agent_core::LockExt;
 
 use chrono::{Local, TimeZone};
 use termide_agent_core::{now_secs, Failure, FailureKind, LimitPolicy, PromptError, Session};
@@ -424,10 +424,7 @@ impl AgentPanel {
                 .as_ref()
                 .and_then(Session::undo_point)
                 .map(str::to_string);
-            store
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .begin_run(leaf);
+            store.lock_ok().begin_run(leaf);
         }
         match self.runtime.retry() {
             Ok(()) => {

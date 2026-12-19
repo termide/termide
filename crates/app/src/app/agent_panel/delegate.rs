@@ -1,6 +1,7 @@
 //! One delegated run, on the built-in loop or on a CLI agent.
 
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
+use termide_agent_core::RwLockExt;
 
 use anyhow::Result;
 use termide_agent_acp::AcpRuntime;
@@ -63,11 +64,7 @@ impl Subagents {
         let (tools, skills, system_prompt) = self.toolset(name, &definition, asker.is_some());
         let max_turns = definition.spec.max_turns.unwrap_or(SUBAGENT_MAX_TURNS);
 
-        let active = self
-            .active
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let active = self.active.read_ok().clone();
         let settings = applied_ai_settings(&self.settings);
         // The session's connection says who reviews, wherever the task runs.
         let reviewer = reviewer_setup(&settings, &self.dirs, &active.connection);

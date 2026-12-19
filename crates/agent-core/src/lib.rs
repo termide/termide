@@ -55,6 +55,7 @@ pub mod session;
 pub mod shell;
 pub mod spend;
 pub mod suggest;
+pub mod sync;
 pub mod terminals;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
@@ -145,6 +146,7 @@ pub use suggest::{
     format_interval, join_until, parse_interval, split_until, suggestion_channel, CommandSuggester,
     Suggestion, SuggestionEnvelope, SuggestionKind, SuggestionReply,
 };
+pub use sync::{LockExt, RwLockExt};
 pub use terminals::{
     TerminalEntry, TerminalOutput, TerminalRun, TerminalRunEnd, TerminalRunOutcome,
     TerminalScreenText, TerminalSend, TerminalSendEnd, TerminalSendOutcome, TerminalSessions,

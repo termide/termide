@@ -14,8 +14,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+use termide_agent_core::LockExt;
 
 use termide_agent_core::{
     MessageOrigin, OriginKind, Question, QuestionOption, QuestionReply, Session, Tool, ToolContext,
@@ -414,12 +415,7 @@ impl App {
     /// Answer what the agents asked of the panels. Called on every tick.
     pub(in crate::app) fn serve_peers(&mut self) {
         SERVED.store(true, Ordering::Release);
-        let requests: Vec<Request> = port()
-            .1
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .try_iter()
-            .collect();
+        let requests: Vec<Request> = port().1.lock_ok().try_iter().collect();
         for request in requests {
             match request {
                 Request::List {
@@ -906,11 +902,7 @@ pub(super) fn serve_for_test(
     SERVED.store(true, Ordering::Release);
     std::thread::spawn(move || {
         while !stop.is_cancelled() {
-            let request = port()
-                .1
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .recv_timeout(Duration::from_millis(20));
+            let request = port().1.lock_ok().recv_timeout(Duration::from_millis(20));
             match request {
                 Ok(Request::Hops { reply, .. }) => {
                     let _ = reply.send(Ok(hops));

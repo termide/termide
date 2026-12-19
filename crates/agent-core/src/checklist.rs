@@ -8,8 +8,9 @@
 //! the end of the request, never in the transcript, so it outlives a
 //! compaction and leaves the cached prefix alone.
 
+use crate::LockExt;
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -59,7 +60,7 @@ fn lists() -> &'static Mutex<HashMap<String, Vec<ChecklistItem>>> {
 
 /// Keep `items` as session `session`'s list (empty: it has none).
 pub fn remember(session: &str, items: &[ChecklistItem]) {
-    let mut lists = lists().lock().unwrap_or_else(PoisonError::into_inner);
+    let mut lists = lists().lock_ok();
     if items.is_empty() {
         lists.remove(session);
     } else {
@@ -70,12 +71,7 @@ pub fn remember(session: &str, items: &[ChecklistItem]) {
 /// Session `session`'s list as last kept.
 #[must_use]
 pub fn current(session: &str) -> Vec<ChecklistItem> {
-    lists()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(session)
-        .cloned()
-        .unwrap_or_default()
+    lists().lock_ok().get(session).cloned().unwrap_or_default()
 }
 
 /// The list as the model reads it, a line per step:

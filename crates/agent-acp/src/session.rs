@@ -2,20 +2,13 @@
 //! and options.
 
 use super::*;
+use termide_agent_core::LockExt;
 
 impl Shared {
     /// Whether termide's tools are still to be served, or the server of them
     /// runs.
     pub(crate) fn serving(&self) -> bool {
-        self.host_tools
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some()
-            || self
-                .mcp_server
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .is_some()
+        self.host_tools.lock_ok().is_some() || self.mcp_server.lock_ok().is_some()
     }
 
     pub(crate) fn handshake(self: &Arc<Self>, timeout: Duration) {
@@ -50,7 +43,7 @@ impl Shared {
             );
         }
         if self.service {
-            *self.conn.lock().unwrap_or_else(PoisonError::into_inner) = match outcome {
+            *self.conn.lock_ok() = match outcome {
                 Ok(_) => Conn::Ready {
                     session_id: String::new(),
                 },
@@ -69,11 +62,7 @@ impl Shared {
         let params = self.new_session_params(http);
         // Whoever waits for a fork's copy to have its session is let go
         // when this is dropped, at the end of the handshake however it went.
-        let fork = self
-            .fork
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        let fork = self.fork.lock_ok().take();
         let result = outcome.and_then(|init| {
             self.open_session(&init["agentCapabilities"], params, fork.as_ref(), timeout)
         });
@@ -91,7 +80,7 @@ impl Shared {
             Err(error) => Conn::Failed(error),
         };
         let ready = matches!(conn, Conn::Ready { .. });
-        *self.conn.lock().unwrap_or_else(PoisonError::into_inner) = conn;
+        *self.conn.lock_ok() = conn;
         if ready && matches!(self.flavor, AcpFlavor::Codex | AcpFlavor::GeminiCli) {
             self.apply_mode();
         }
@@ -104,11 +93,7 @@ impl Shared {
         windows::key(
             self.flavor,
             &self.name,
-            self.current_model
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .as_deref()
-                .unwrap_or("default"),
+            self.current_model.lock_ok().as_deref().unwrap_or("default"),
         )
     }
 
@@ -116,29 +101,20 @@ impl Shared {
     /// one in this session: reported, else remembered from an earlier run,
     /// else told from the model's name; the user's limit applies.
     pub(crate) fn known_window(&self) -> Option<u64> {
-        let reported = self
-            .context
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .map(|(_, size)| size);
+        let reported = self.context.lock_ok().map(|(_, size)| size);
         let window = reported
             .or_else(|| {
                 let path = self.windows.get()?;
                 windows::remembered(path, &self.window_key())
             })
             .or_else(|| {
-                let model = self
-                    .current_model
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .clone();
+                let model = self.current_model.lock_ok().clone();
                 // The model's label names its context when the id does not
                 // (`default` is "Opus … 1M context" on some accounts).
                 let label = model.as_ref().map(|id| {
                     let name = self
                         .models
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
+                        .lock_ok()
                         .iter()
                         .find(|m| &m.id == id)
                         .map(|m| m.name.clone())
@@ -158,11 +134,7 @@ impl Shared {
     /// is known, else — or when even cut down it would not fit — the
     /// decisions within the same room or [`RECAP_LIMIT`].
     pub(crate) fn take_recap(&self) -> Option<String> {
-        let history = self
-            .untold
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()?;
+        let history = self.untold.lock_ok().take()?;
         let budget = self
             .known_window()
             .map(|window| chars_for_tokens(window / 2));
@@ -192,13 +164,9 @@ impl Shared {
         fork: Option<&ForkSource>,
         timeout: Duration,
     ) -> Result<Value, String> {
-        let history =
-            std::mem::take(&mut *self.history.lock().unwrap_or_else(PoisonError::into_inner));
+        let history = std::mem::take(&mut *self.history.lock_ok());
         // One opened before and never sent a request is gone with its agent.
-        self.unrecorded
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        self.unrecorded.lock_ok().take();
         let resume = self
             .resume
             .as_ref()
@@ -269,12 +237,8 @@ impl Shared {
         }
         let value = self.request("session/new", params, timeout)?;
         if let Some(id) = value["sessionId"].as_str() {
-            *self
-                .unrecorded
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(id.to_string());
-            *self.untold.lock().unwrap_or_else(PoisonError::into_inner) =
-                Some(history).filter(|history| !history.is_empty());
+            *self.unrecorded.lock_ok() = Some(id.to_string());
+            *self.untold.lock_ok() = Some(history).filter(|history| !history.is_empty());
         }
         Ok(value)
     }
@@ -284,18 +248,11 @@ impl Shared {
     /// that lists them once has them. Claude Code lists them again as they
     /// change and does not wait.
     pub(crate) fn wait_for_mcp_servers(&self) {
-        let offered = self
-            .host_tools
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some();
+        let offered = self.host_tools.lock_ok().is_some();
         if !offered {
             return;
         }
-        let settled = self
-            .mcp_settled
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let settled = self.mcp_settled.lock_ok();
         let _ = self
             .mcp_settled_changed
             .wait_timeout_while(settled, MCP_SETTLE, |settled| {
@@ -320,22 +277,13 @@ impl Shared {
         // Held until the server runs: a change of the tools meanwhile waits
         // and then goes to the server. An agent that takes no server drops
         // the tools here, and with them the claim that it runs them.
-        let mut pending = self
-            .host_tools
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut pending = self.host_tools.lock_ok();
         let host = pending.take().filter(|_| serves);
         if let Some(host) = &host {
             let names = tool_names(&host.tools);
-            *self
-                .served_tools
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = names.clone();
+            *self.served_tools.lock_ok() = names.clone();
             if self.flavor == AcpFlavor::ClaudeCode {
-                *self
-                    .told_tools
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = Some(names);
+                *self.told_tools.lock_ok() = Some(names);
             }
         }
         let server = host.and_then(|host| {
@@ -357,8 +305,7 @@ impl Shared {
             let calls = Arc::clone(&self.host_calls);
             server.set_call_ids(Box::new(move |name, arguments| {
                 calls
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
+                    .lock_ok()
                     .iter()
                     .filter(|(_, (known, args))| known == name && args == arguments)
                     .map(|(id, _)| id.clone())
@@ -372,10 +319,7 @@ impl Shared {
                     { "name": "Authorization", "value": format!("Bearer {}", server.token()) }
                 ],
             }]);
-            *self
-                .mcp_server
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(server);
+            *self.mcp_server.lock_ok() = Some(server);
         }
         drop(pending);
         if self.flavor != AcpFlavor::ClaudeCode {
@@ -405,12 +349,9 @@ impl Shared {
     /// One call at a time, each reading the mode once it holds the lock:
     /// switches made in quick succession end with the agent in the last.
     pub(crate) fn apply_mode(&self) {
-        let _applying = self
-            .applying_mode
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let _applying = self.applying_mode.lock_ok();
         let mode = self.mode.get();
-        let session_id = match &*self.conn.lock().unwrap_or_else(PoisonError::into_inner) {
+        let session_id = match &*self.conn.lock_ok() {
             Conn::Ready { session_id } => session_id.clone(),
             _ => return,
         };
@@ -460,11 +401,7 @@ impl Shared {
         if let Some(options) = result["configOptions"].as_array() {
             self.adopt_options(options);
         }
-        let by_option = self
-            .model_option
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some();
+        let by_option = self.model_option.lock_ok().is_some();
         if !by_option && result["models"].is_object() {
             self.adopt_model_list(&result["models"]);
         }
@@ -483,7 +420,7 @@ impl Shared {
     pub(crate) fn adopt_options_keeping(&self, options: &[Value], keep: &[String]) {
         let mut options: Vec<BackendOption> = options.iter().filter_map(option_of).collect();
         if !keep.is_empty() {
-            let old = self.options.lock().unwrap_or_else(PoisonError::into_inner);
+            let old = self.options.lock_ok();
             for option in options.iter_mut().filter(|o| keep.contains(&o.id)) {
                 if let Some(was) = old.iter().find(|was| was.id == option.id) {
                     option.current.clone_from(&was.current);
@@ -494,24 +431,18 @@ impl Shared {
             .iter()
             .find(|option| option.is("model") || option.id == "model");
         if let Some(model) = model {
-            *self
-                .model_option
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(model.id.clone());
-            *self.models.lock().unwrap_or_else(PoisonError::into_inner) = model.values.clone();
+            *self.model_option.lock_ok() = Some(model.id.clone());
+            *self.models.lock_ok() = model.values.clone();
             if !keep.contains(&model.id) {
-                *self
-                    .current_model
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = Some(model.current.clone());
+                *self.current_model.lock_ok() = Some(model.current.clone());
             }
         }
-        *self.options.lock().unwrap_or_else(PoisonError::into_inner) = options;
+        *self.options.lock_ok() = options;
     }
 
     /// The session's id, once it is open.
     pub(crate) fn session_id(&self) -> Result<String, String> {
-        match &*self.conn.lock().unwrap_or_else(PoisonError::into_inner) {
+        match &*self.conn.lock_ok() {
             Conn::Ready { session_id } => Ok(session_id.clone()),
             Conn::Starting => Err("the agent is still starting".to_string()),
             Conn::Failed(error) => Err(error.clone()),
@@ -533,12 +464,9 @@ impl Shared {
             })
             .unwrap_or_default();
         let current = models["currentModelId"].as_str().map(str::to_string);
-        *self.models.lock().unwrap_or_else(PoisonError::into_inner) = list;
+        *self.models.lock_ok() = list;
         if let Some(current) = current {
-            *self
-                .current_model
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(current);
+            *self.current_model.lock_ok() = Some(current);
         }
     }
 }

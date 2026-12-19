@@ -1,24 +1,18 @@
 //! Compactions the agent runs on its own context.
 
 use super::*;
+use termide_agent_core::LockExt;
 
 impl Shared {
     /// Make the compaction `id` the open one, starting it when it is new;
     /// `false` for one that already ended, whose late reports are dropped.
     pub(crate) fn open_compaction(&self, id: &str) -> bool {
-        if self
-            .compaction_ended
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_deref()
-            == Some(id)
-        {
+        if self.compaction_ended.lock_ok().as_deref() == Some(id) {
             return false;
         }
         if self
             .compaction
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .lock_ok()
             .as_ref()
             .is_some_and(|open| open.id == id)
         {
@@ -26,20 +20,13 @@ impl Shared {
         }
         // Text streamed so far is its own message, before the compaction.
         self.close_message(StopReason::ToolUse, None);
-        let tokens_before = self
-            .context
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .map_or(0, |(used, _)| used);
+        let tokens_before = self.context.lock_ok().map_or(0, |(used, _)| used);
         let reason = if self.prompted_compact() {
             CompactionReason::Manual
         } else {
             CompactionReason::Threshold
         };
-        *self
-            .compaction
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(OpenCompaction {
+        *self.compaction.lock_ok() = Some(OpenCompaction {
             id: id.to_string(),
             summary: String::new(),
             tokens_before,
@@ -56,8 +43,7 @@ impl Shared {
     /// Whether the turn running was asked for with the agent's `/compact`.
     pub(crate) fn prompted_compact(&self) -> bool {
         self.last_prompt
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .lock_ok()
             .as_ref()
             .and_then(|blocks| blocks.last())
             .and_then(|block| block["text"].as_str())
@@ -78,12 +64,7 @@ impl Shared {
         // A summary given replaces what came in chunks; `null` or `[]`
         // clears it, and its absence keeps it.
         if let Some(summary) = update.get("summary") {
-            if let Some(open) = self
-                .compaction
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .as_mut()
-            {
+            if let Some(open) = self.compaction.lock_ok().as_mut() {
                 open.summary = blocks_text(summary);
             }
         }
@@ -106,16 +87,10 @@ impl Shared {
         };
         let known = self
             .compaction
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .lock_ok()
             .as_ref()
             .is_some_and(|open| open.id == id)
-            || self
-                .compaction_ended
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .as_deref()
-                == Some(id);
+            || self.compaction_ended.lock_ok().as_deref() == Some(id);
         let fresh = update["sessionUpdate"] == "tool_call" && is_compaction_call(update);
         if !(known || fresh) {
             return false;
@@ -146,18 +121,10 @@ impl Shared {
         error: Option<&str>,
         tokens_before: Option<u64>,
     ) {
-        let Some(open) = self
-            .compaction
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        else {
+        let Some(open) = self.compaction.lock_ok().take() else {
             return;
         };
-        *self
-            .compaction_ended
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(open.id.clone());
+        *self.compaction_ended.lock_ok() = Some(open.id.clone());
         let tokens_before = tokens_before
             .filter(|tokens| *tokens > 0)
             .unwrap_or(open.tokens_before);
@@ -198,10 +165,7 @@ impl Shared {
     /// the turn now would abort the compaction (Claude Code delivers a steer
     /// by interrupting the model call running), so it waits for the end.
     pub(crate) fn compacting(&self) -> bool {
-        self.compaction
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some()
+        self.compaction.lock_ok().is_some()
     }
 }
 

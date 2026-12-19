@@ -36,8 +36,9 @@
 
 use std::io::{BufRead, BufReader, Read};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
+use termide_agent_core::LockExt;
 
 use serde_json::{json, Value};
 use termide_agent_core::{expand_env, CancelToken, McpServerConfig};
@@ -208,7 +209,7 @@ impl Inner {
     /// fails forgets the grant: it will not work again.
     fn bearer(&self) -> Option<String> {
         let auth = self.auth.as_ref()?;
-        let mut grant = auth.grant.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut grant = auth.grant.lock_ok();
         if grant.is_none() {
             *grant = auth.store.get(&self.url);
         }
@@ -230,7 +231,7 @@ impl Inner {
         let Some(auth) = &self.auth else {
             return false;
         };
-        let mut grant = auth.grant.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut grant = auth.grant.lock_ok();
         if grant.is_none() {
             *grant = auth.store.get(&self.url);
         }
@@ -270,7 +271,7 @@ impl Inner {
     /// The token held now, not renewed: for the goodbye of a closing client.
     fn held_bearer(&self) -> Option<String> {
         let auth = self.auth.as_ref()?;
-        let grant = auth.grant.lock().unwrap_or_else(PoisonError::into_inner);
+        let grant = auth.grant.lock_ok();
         grant.as_ref().map(|g| g.access_token.clone())
     }
 
@@ -283,19 +284,11 @@ impl Inner {
         if let Some(token) = bearer {
             call = call.set("Authorization", &format!("Bearer {token}"));
         }
-        let session = self
-            .session
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let session = self.session.lock_ok().clone();
         if !session.is_empty() {
             call = call.set("Mcp-Session-Id", &session);
         }
-        let protocol = self
-            .protocol
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let protocol = self.protocol.lock_ok().clone();
         call.set("MCP-Protocol-Version", &protocol)
     }
 
@@ -358,12 +351,9 @@ impl Inner {
     /// `initialize` again, with no session id, then `initialized`. Nothing
     /// to do when another request already opened one.
     fn reopen(&self, gone: &str, stop: &dyn Fn() -> bool) -> Result<(), String> {
-        let _reopening = self
-            .reopening
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let _reopening = self.reopening.lock_ok();
         {
-            let mut session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut session = self.session.lock_ok();
             if *session != gone {
                 return Ok(());
             }
@@ -371,12 +361,10 @@ impl Inner {
         }
         let params = self
             .init_params
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .lock_ok()
             .clone()
             .ok_or("the session was never opened")?;
-        *self.protocol.lock().unwrap_or_else(PoisonError::into_inner) =
-            crate::client::PROTOCOL_VERSION.to_string();
+        *self.protocol.lock_ok() = crate::client::PROTOCOL_VERSION.to_string();
         log::info!(
             "mcp {}: the server dropped the session; opening a new one",
             self.name
@@ -403,7 +391,7 @@ impl Inner {
     /// Take the protocol version an `initialize` answer agrees to.
     fn agree_protocol(&self, reply: &Value) {
         if let Some(version) = reply["result"]["protocolVersion"].as_str() {
-            *self.protocol.lock().unwrap_or_else(PoisonError::into_inner) = version.to_string();
+            *self.protocol.lock_ok() = version.to_string();
         }
     }
 
@@ -419,11 +407,7 @@ impl Inner {
             .set("Content-Type", "application/json")
             // Either answer is allowed, so both are offered.
             .set("Accept", "application/json, text/event-stream");
-        let sent_session = self
-            .session
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let sent_session = self.session.lock_ok().clone();
         let response = match self
             .decorate(call, bearer)
             .send_string(&message.to_string())
@@ -453,7 +437,7 @@ impl Inner {
         };
         // The header is readable only before the body is consumed.
         if let Some(session) = response.header("Mcp-Session-Id") {
-            *self.session.lock().unwrap_or_else(PoisonError::into_inner) = session.to_string();
+            *self.session.lock_ok() = session.to_string();
         }
         let content_type = response.content_type().to_ascii_lowercase();
         let id = message.get("id").and_then(Value::as_u64);
@@ -509,11 +493,7 @@ impl Inner {
             return;
         }
         log::debug!("mcp {}: notification {method}", self.name);
-        let handler = self
-            .on_message
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let handler = self.on_message.lock_ok().clone();
         if let Some(handler) = handler {
             handler(method, &message["params"]);
         }
@@ -610,10 +590,7 @@ impl McpTransport for HttpClient {
         let inner = &self.inner;
         let id = inner.next_id.fetch_add(1, Ordering::Relaxed);
         if method == "initialize" {
-            *inner
-                .init_params
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(params.clone());
+            *inner.init_params.lock_ok() = Some(params.clone());
         }
         let message = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
         let (tx, rx) = mpsc::channel();
@@ -675,11 +652,7 @@ impl McpTransport for HttpClient {
 
     /// Keep the handler and open the push stream on a thread of its own.
     fn listen(&self, on_message: OnMessage) {
-        *self
-            .inner
-            .on_message
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(on_message);
+        *self.inner.on_message.lock_ok() = Some(on_message);
         let inner = Arc::clone(&self.inner);
         let stop = Arc::clone(&self.stop);
         let spawned = std::thread::Builder::new()
@@ -704,13 +677,7 @@ impl Drop for HttpClient {
     /// meanwhile cuts it short, which the server's own timeout covers.
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if self
-            .inner
-            .session
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_empty()
-        {
+        if self.inner.session.lock_ok().is_empty() {
             return;
         }
         let inner = Arc::clone(&self.inner);

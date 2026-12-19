@@ -2,6 +2,7 @@
 //! session's turns.
 
 use super::*;
+use termide_agent_core::LockExt;
 
 impl Shared {
     /// The session as the reviewer sees it: the log of what the user asked
@@ -33,18 +34,12 @@ impl Shared {
     /// Whether a side request can go now: the session is open and no turn
     /// or side request runs in it.
     pub(crate) fn side_ready(&self) -> Result<(), PromptError> {
-        if self.busy.load(Ordering::Acquire)
-            || !self
-                .side
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .is_empty()
-        {
+        if self.busy.load(Ordering::Acquire) || !self.side.lock_ok().is_empty() {
             return Err(PromptError::Busy);
         }
         // An agent still starting (a reopen, a restart) is busy, not gone:
         // the caller asks again once its session is up.
-        match &*self.conn.lock().unwrap_or_else(PoisonError::into_inner) {
+        match &*self.conn.lock_ok() {
             Conn::Ready { .. } => Ok(()),
             Conn::Starting => Err(PromptError::Busy),
             Conn::Failed(_) => Err(PromptError::Stopped),
@@ -121,20 +116,14 @@ impl Shared {
         timeout: Duration,
     ) -> (Result<String, String>, Usage) {
         self.side
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .lock_ok()
             .insert(session_id.to_string(), String::new());
         let result = self.request(
             "session/prompt",
             json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": text }] }),
             timeout,
         );
-        let answer = self
-            .side
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(session_id)
-            .unwrap_or_default();
+        let answer = self.side.lock_ok().remove(session_id).unwrap_or_default();
         let reply = match result {
             Ok(reply) => reply,
             Err(error) => return (Err(error), Usage::default()),
@@ -151,7 +140,7 @@ impl Shared {
     /// Take `update` of `session` for a side request in flight, when it is
     /// one's: its text is kept, the rest dropped.
     pub(crate) fn side_update(&self, session: Option<&str>, update: &Value) -> bool {
-        let mut side = self.side.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut side = self.side.lock_ok();
         let Some(text) = session.and_then(|session| side.get_mut(session)) else {
             return false;
         };
@@ -163,12 +152,9 @@ impl Shared {
 
     /// Whether `params` come from a side request's session.
     pub(crate) fn is_side_request(&self, params: &Value) -> bool {
-        params["sessionId"].as_str().is_some_and(|session| {
-            self.side
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .contains_key(session)
-        })
+        params["sessionId"]
+            .as_str()
+            .is_some_and(|session| self.side.lock_ok().contains_key(session))
     }
 }
 
@@ -193,13 +179,7 @@ impl Provider for CurrentModel {
         let current = self
             .shared
             .upgrade()
-            .and_then(|shared| {
-                shared
-                    .current_model
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .clone()
-            })
+            .and_then(|shared| shared.current_model.lock_ok().clone())
             .filter(|_| request.model.id.is_empty());
         match current {
             Some(id) => {

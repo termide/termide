@@ -4,8 +4,9 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
+use termide_agent_core::LockExt;
 
 use termide_agent_core::permissions::reaches_this_network;
 use termide_agent_core::CancelToken;
@@ -179,7 +180,7 @@ impl Web {
                 }
                 return;
             }
-            let mut slot = web.slot.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut slot = web.slot.lock_ok();
             let shown = slot
                 .browser
                 .as_ref()
@@ -276,7 +277,7 @@ impl Web {
         work: impl FnOnce(&Browser, Display) -> Result<T, String>,
     ) -> Result<T, String> {
         let chrome = self.chrome.as_ref().ok_or("no browser")?;
-        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut slot = self.slot.lock_ok();
         if cancel.is_cancelled() {
             return Err("cancelled".into());
         }
@@ -306,7 +307,7 @@ impl Web {
     /// that browser closes; what the user solves there stays in the profile
     /// for the headless browser after it.
     fn switch_to_window(&self) {
-        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut slot = self.slot.lock_ok();
         slot.display = Display::Minimized;
         if let Some(browser) = slot.browser.take() {
             browser.close();
@@ -314,7 +315,7 @@ impl Web {
     }
 
     fn cached(&self, url: &str) -> Option<FetchedPage> {
-        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut cache = self.cache.lock_ok();
         cache.retain(|entry| entry.at.elapsed() < CACHE_TTL);
         cache
             .iter()
@@ -323,7 +324,7 @@ impl Web {
     }
 
     pub(crate) fn remember(&self, url: &str, page: &FetchedPage) {
-        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut cache = self.cache.lock_ok();
         cache.retain(|entry| entry.requested != url);
         cache.push_back(CachedPage {
             requested: url.to_string(),

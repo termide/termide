@@ -8,8 +8,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use termide_agent_core::LockExt;
 
 use termide_agent_core::{CancelToken, Tool, ToolContext};
 use termide_agent_tools::{DebugAction, DebugCheck, DebugTool};
@@ -126,12 +127,7 @@ impl App {
     /// come. Called on every tick, after the session was polled.
     pub(in crate::app) fn serve_debug_tool(&mut self) {
         SERVED.store(true, Ordering::Release);
-        let requests: Vec<Request> = port()
-            .1
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .try_iter()
-            .collect();
+        let requests: Vec<Request> = port().1.lock_ok().try_iter().collect();
         for request in requests {
             let Request {
                 project_root,

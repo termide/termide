@@ -2,6 +2,7 @@
 //! the session log of them.
 
 use super::*;
+use termide_agent_core::LockExt;
 
 impl Shared {
     /// Show a call that starts, and hold it for the log.
@@ -10,7 +11,7 @@ impl Shared {
         let _ = self
             .events
             .send(AgentEvent::ToolExecutionStart { call: call.clone() });
-        let mut calls = self.calls.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut calls = self.calls.lock_ok();
         calls.unlogged.push(call.clone());
         calls.open.push(call);
     }
@@ -21,14 +22,11 @@ impl Shared {
     pub(crate) fn update_tool_arguments(&self, id: &str, update: &Value) {
         let input = &update["rawInput"];
         let call = {
-            let mut calls = self.calls.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut calls = self.calls.lock_ok();
             let Some(open) = calls.open.iter_mut().find(|call| call.id == id) else {
                 return;
             };
-            let mut host_calls = self
-                .host_calls
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+            let mut host_calls = self.host_calls.lock_ok();
             let arguments = match host_calls.get_mut(id) {
                 // termide's own tool: the raw input is its arguments, or
                 // carries them when Codex names the server and the tool.
@@ -64,13 +62,7 @@ impl Shared {
 
     /// Log the calls started and not yet logged, as one assistant message.
     pub(crate) fn log_started_calls(&self) {
-        let calls = std::mem::take(
-            &mut self
-                .calls
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .unlogged,
-        );
+        let calls = std::mem::take(&mut self.calls.lock_ok().unlogged);
         if calls.is_empty() {
             return;
         }
@@ -93,7 +85,7 @@ impl Shared {
     /// never shown starting stays out of the log, which has no call for it.
     pub(crate) fn log_tool_result(&self, result: ToolResultMessage) {
         let started = {
-            let mut calls = self.calls.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut calls = self.calls.lock_ok();
             let index = calls
                 .open
                 .iter()
@@ -115,35 +107,23 @@ impl Shared {
     pub(crate) fn close_unfinished_calls(&self) {
         self.close_open_calls("The turn ended before this call finished.");
         // A call decided and never run, a refused one, leaves no result.
-        self.decided
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        self.decided.lock_ok().clear();
     }
 
     /// Give each call still open a result saying `why` it has none.
     pub(crate) fn close_open_calls(&self, why: &str) {
-        let open = std::mem::take(
-            &mut self
-                .calls
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .open,
-        );
+        let open = std::mem::take(&mut self.calls.lock_ok().open);
         if open.is_empty() {
             return;
         }
         // Closed without an answer, they are done with: what was kept for
         // their answer goes too.
-        let mut host_calls = self
-            .host_calls
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut host_calls = self.host_calls.lock_ok();
         for call in &open {
             host_calls.remove(&call.id);
         }
         drop(host_calls);
-        let mut decided = self.decided.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut decided = self.decided.lock_ok();
         for call in &open {
             decided.remove(&call.id);
         }
@@ -161,29 +141,19 @@ impl Shared {
     pub(crate) fn note_host_call(&self, update: &Value) {
         if let Some(host) = host_tool_of(update) {
             let id = update["toolCallId"].as_str().unwrap_or("").to_string();
-            self.host_calls
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(id, host);
+            self.host_calls.lock_ok().insert(id, host);
         }
     }
 
     pub(crate) fn finish_tool_call(&self, update: &Value) {
         let mut call = tool_call_of(update);
-        let host = self
-            .host_calls
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&call.id);
+        let host = self.host_calls.lock_ok().remove(&call.id);
         // termide ran it: the details and pictures its tool gave, which the
         // agent's report leaves out, so its block draws as for the built-in
         // agent.
         let host_finished = host.and_then(|(name, arguments)| {
             call.name = name;
-            let server = self
-                .mcp_server
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+            let server = self.mcp_server.lock_ok();
             let server = server.as_ref()?;
             // Closed while termide still runs it: the agent moved it to the
             // background, and the panel shows it until it ends.
@@ -192,23 +162,16 @@ impl Shared {
                 .iter()
                 .any(|running| running.name == call.name && running.arguments == arguments)
             {
-                self.background
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(ToolCall {
-                        id: call.id.clone(),
-                        name: call.name.clone(),
-                        arguments: arguments.clone(),
-                        extra_content: None,
-                    });
+                self.background.lock_ok().push(ToolCall {
+                    id: call.id.clone(),
+                    name: call.name.clone(),
+                    arguments: arguments.clone(),
+                    extra_content: None,
+                });
             }
             server.take_finished(&call.name, &arguments)
         });
-        let decided = self
-            .decided
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&call.id);
+        let decided = self.decided.lock_ok().remove(&call.id);
         let (host_details, mut images, permission) = match host_finished {
             Some(finished) => (finished.details, finished.images, finished.permission),
             None => (None, Vec::new(), None),

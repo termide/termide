@@ -26,8 +26,9 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use termide_agent_core::LockExt;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -101,7 +102,7 @@ impl TokenStore {
     /// The grant kept for the server at `url`.
     #[must_use]
     pub fn get(&self, url: &str) -> Option<Grant> {
-        let _guard = STORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guard = STORE_LOCK.lock_ok();
         self.read().remove(&resource_key(url))
     }
 
@@ -111,7 +112,7 @@ impl TokenStore {
     ///
     /// When the file cannot be written.
     pub fn put(&self, url: &str, grant: &Grant) -> Result<(), String> {
-        let _guard = STORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guard = STORE_LOCK.lock_ok();
         let mut grants = self.read();
         grants.insert(resource_key(url), grant.clone());
         self.write(&grants)
@@ -123,7 +124,7 @@ impl TokenStore {
     ///
     /// When the file cannot be written.
     pub fn remove(&self, url: &str) -> Result<bool, String> {
-        let _guard = STORE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guard = STORE_LOCK.lock_ok();
         let mut grants = self.read();
         if grants.remove(&resource_key(url)).is_none() {
             return Ok(false);

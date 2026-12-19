@@ -25,8 +25,9 @@ mod tool;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
+use termide_agent_core::LockExt;
 
 use termide_agent_core::{
     LateTools, McpReload, McpServerConfig, McpServerState, McpSignIn, McpStatus, McpTarget, Tool,
@@ -183,7 +184,7 @@ impl Connections {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Entry>> {
-        self.entries.lock().unwrap_or_else(PoisonError::into_inner)
+        self.entries.lock_ok()
     }
 
     /// Start connecting (the first time) and receive every server's tools:
@@ -228,10 +229,7 @@ impl Connections {
                 let _ = tx.send(event);
             }
         }
-        self.subscribers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(tx);
+        self.subscribers.lock_ok().push(tx);
     }
 
     /// The tools of every server connected right now, by server name; a
@@ -251,8 +249,7 @@ impl Connections {
 
     fn broadcast(&self, event: &LateTools) {
         self.subscribers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .lock_ok()
             .retain(|tx| tx.send(event.clone()).is_ok());
     }
 

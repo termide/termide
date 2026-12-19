@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
+use termide_agent_core::LockExt;
 
 use serde_json::{json, Value};
 use termide_agent_core::{
@@ -1361,9 +1362,7 @@ pub(crate) fn tool_hub() -> &'static PluginToolHub {
 
 impl PluginToolHub {
     fn lock(&self) -> std::sync::MutexGuard<'_, HubInner> {
-        self.inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.inner.lock_ok()
     }
 
     /// Send `project`'s plugin tools to `tx`: those there now at once, and

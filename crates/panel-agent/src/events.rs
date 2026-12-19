@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
-use std::sync::PoisonError;
 use std::time::{Duration, Instant};
+use termide_agent_core::LockExt;
 
 use termide_agent_core::{
     AgentEvent, Message, Spender, StopReason, StreamEvent, Timing, ToolCall, ToolResultMessage,
@@ -178,10 +178,7 @@ impl AgentPanel {
                     self.return_queued();
                 }
                 if let Some(store) = &self.checkpoints {
-                    store
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .end_run();
+                    store.lock_ok().end_run();
                 }
                 self.end_review();
                 if self.prompt_stale {

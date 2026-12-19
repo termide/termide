@@ -18,7 +18,6 @@ use termide_panel_agent::{AgentCatalog, AgentPanel, AgentPanelSetup, FoldMode};
 
 #[cfg(test)]
 use {
-    std::sync::PoisonError,
     termide_agent_core::{
         now_secs, permission_channel, AgentEvent, AssistantMessage, Backend, CancelToken, Failure,
         FailureKind, LimitPolicy, Message, MessageOrigin, Mode, ModelChoice, OriginKind, Provider,

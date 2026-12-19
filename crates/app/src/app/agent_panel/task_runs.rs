@@ -2,7 +2,8 @@
 //! background, or parked at a limit.
 
 use std::path::Path;
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
+use termide_agent_core::{LockExt, RwLockExt};
 
 use anyhow::Result;
 use termide_agent_core::{
@@ -51,12 +52,7 @@ impl Subagents {
         if external {
             return refused("an external agent");
         }
-        let kind = self
-            .active
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .kind
-            .clone();
+        let kind = self.active.read_ok().kind.clone();
         if termide_config::is_cli_provider(&kind) {
             return refused("a CLI agent");
         }
@@ -493,10 +489,7 @@ impl Subagents {
                         },
                     )
                     .unwrap_or_else(|error| Err(error).into());
-                let waiter = thread_waiting
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .take();
+                let waiter = thread_waiting.lock_ok().take();
                 if let Some(waiter) = waiter {
                     let _ = waiter.send(outcome);
                     return;
@@ -557,10 +550,7 @@ impl Subagents {
             // stop of the panel's run from here on keeps its answer for the
             // next request rather than dropping it.
             termide_panel_agent::live::move_to_background(parent, task.call);
-            let let_go = waiting
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take();
+            let let_go = waiting.lock_ok().take();
             drop(let_go);
             // It ended just before the call let go: its answer is the call's.
             if let Ok(outcome) = done.try_recv() {

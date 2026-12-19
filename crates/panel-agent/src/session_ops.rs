@@ -3,7 +3,8 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
+use termide_agent_core::LockExt;
 
 use crate::runtime::local_minute;
 use termide_agent_core::{
@@ -603,12 +604,7 @@ impl AgentPanel {
         let files = self
             .checkpoints
             .as_ref()
-            .map(|store| {
-                store
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .last_files()
-            })
+            .map(|store| store.lock_ok().last_files())
             .unwrap_or_default();
         if files.is_empty() {
             self.notice(
@@ -1104,10 +1100,7 @@ impl AgentPanel {
         let Some(store) = self.checkpoints.clone() else {
             return vec![];
         };
-        let undone = store
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .undo_last();
+        let undone = store.lock_ok().undo_last();
         let undone = match undone {
             Ok(undone) => undone,
             Err(error) => {
