@@ -39,7 +39,7 @@ Rust、Python、TypeScript/TSX/JSX、Go、Java、Kotlin、C、C++、Ruby 和 PHP
 
 - **flowchart** / **graph**（以及 `flowchart-elk`）— 分层（Sugiyama 风格）布局，正交折线边、制表符连接点和边标签。
 - **sequenceDiagram** — 参与者方框、生命线、箭头（实线/虚线/开口/叉形箭头）、注释和自消息。
-- **stateDiagram** — 复用 flowchart 引擎（`[*]` 成为开始/结束节点）。
+- **stateDiagram** — 复用 flowchart 引擎（`[*]` 成为开始/结束节点）；复合状态内的状态会画出，但不会被框在其中。
 - **classDiagram**（以及 `classDiagram-v2`）/ **erDiagram** — 带有成员/属性分区的方框。
 - **gantt** — 按区段分组的时间条，采用网格表格布局：上下各有一条日期轴、竖向网格线，以及区段之间的 `┼` 分隔符。
 - **pie**、**journey**、**mindmap**、**timeline**、**gitGraph**、**quadrant**。
