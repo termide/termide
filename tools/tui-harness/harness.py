@@ -527,6 +527,18 @@ class Run:
             f"a request for the model {model!r}",
         )
 
+    def v_mock_llm_not_asked(self, model, timeout=DEFAULT_TIMEOUT):
+        """Hold until the mock model has had no request for `model` in
+        `timeout` seconds: a model a setting should not have sent to."""
+        if not self.mock_llm:
+            raise Failure("mock-llm-not-asked needs mock-llm")
+        line = re.compile(rf"^mock-llm: asked {re.escape(model)} ", re.MULTILINE)
+        end = time.monotonic() + float(timeout)
+        while time.monotonic() < end:
+            if line.search(self.out.joinpath("mock-llm.log").read_text(errors="replace")):
+                raise Failure(f"the model {model!r} was asked, as it must not be")
+            time.sleep(0.2)
+
     def v_mock_acp_got(self, text, timeout=DEFAULT_TIMEOUT):
         """Wait until the ACP stand-in's log holds `text`: a stand-in that
         keeps one (the Claude Code one) writes a line for each session it
@@ -661,7 +673,7 @@ def stop_helper(helper):
 
 
 def wait_for_port(port, timeout=5.0):
-    end = time.monotonic() + timeout
+    end = time.monotonic() + float(timeout)
     while time.monotonic() < end:
         try:
             socket.create_connection(("127.0.0.1", port), 0.2).close()
