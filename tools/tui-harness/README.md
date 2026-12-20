@@ -101,7 +101,9 @@ name alone, and the picked model's name on the Model chip),
 the run not refused, its next step asking that connection's model),
 `agent-switch-connection-after-run` (the Codex stand-in's connection picked
 then: the card asking when, the session going on in Codex once the task is
-over), `agent-failure-other-connection` (a connection whose key the mock
+over), `agent-switch-connection-next-step` (the same pick taken from the next
+step: the step under way finishing, the session restarting in Codex on the
+pause and Codex carrying the task on), `agent-failure-other-connection` (a connection whose key the mock
 model refuses: the failure card's **Another connection…** opening the list,
 `Esc` there keeping the card, the connection picked taking the request),
 `agent-switch-agent-mid-run` (a user's agent picked the same way during the

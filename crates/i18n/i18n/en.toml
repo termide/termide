@@ -974,7 +974,7 @@ agent_pick_connection = "Connection"
 ## Agent card asking when a connection that restarts the session
 ## takes over a run in flight: its choices.
 agent_connection_after_run = "After the current task"
-agent_connection_stop_run = "Stop the task and switch now"
+agent_connection_next_step = "From the next step"
 ## Agent delete confirmation: how an unnamed session is named in it.
 agent_delete_this_session = "this session"
 ## Fork confirmation: how an unnamed session is named in it.

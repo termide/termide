@@ -880,9 +880,10 @@ fn an_agent_picked_on_a_cli_connection_stays_on_its_cli_agent() {
 }
 
 /// An external agent is restarted on any agent switch, which a run in
-/// flight cannot take over: the list opens, and a pick asks when.
+/// flight cannot take over: the list opens, and a pick waits for the run's
+/// end, the agent having no step boundary to take it at.
 #[test]
-fn a_busy_external_agent_opens_the_agent_list_and_asks_when() {
+fn a_busy_external_agent_opens_the_agent_list_and_waits_for_the_run() {
     let mut panel = panel(vec![]);
     assert!(panel.switch_agent("outside"));
     panel.apply(AgentEvent::AgentStart);
@@ -896,13 +897,13 @@ fn a_busy_external_agent_opens_the_agent_list_and_asks_when() {
     // Leaving it restarts the session, which the run cannot take over.
     assert!(!panel.switch_agent("default"));
     assert!(panel.external);
-    let (title, _) = raised(&mut panel, CONNECTION_WHEN_ACTION).expect("asked when");
-    assert_eq!(title, "Switch to default");
+    assert!(raised(&mut panel, CONNECTION_WHEN_ACTION).is_none());
+    assert_eq!(chip(&panel, AGENT_ACTION), "→ default");
 }
 
 /// An external agent picked while the built-in loop runs restarts the
-/// session: the card asks whether it waits for the run's end, marked on
-/// the chip meanwhile, or stops the run and switches at once.
+/// session: the card asks whether it takes over at the run's next step or
+/// waits for the run's end, marked on the chip meanwhile.
 #[test]
 fn an_external_agent_picked_during_a_run_asks_when_and_waits_for_the_end() {
     let mut panel = panel(vec![]);
@@ -914,7 +915,7 @@ fn an_external_agent_picked_during_a_run_asks_when_and_waits_for_the_end() {
     assert_eq!(rows.len(), 2);
     panel.handle_command(PanelCommand::SelectionMade {
         action: CONNECTION_WHEN_ACTION.to_string(),
-        index: 0,
+        index: 1,
     });
     assert!(!panel.external, "the run goes on as it was");
     assert_eq!(chip(&panel, AGENT_ACTION), "→ outside");
@@ -929,7 +930,7 @@ fn an_external_agent_picked_during_a_run_asks_when_and_waits_for_the_end() {
     assert!(!panel.switch_agent("outside"));
     panel.handle_command(PanelCommand::SelectionMade {
         action: CONNECTION_WHEN_ACTION.to_string(),
-        index: 0,
+        index: 1,
     });
     // The run's end makes the switch.
     panel.apply(AgentEvent::AgentEnd);
@@ -937,13 +938,16 @@ fn an_external_agent_picked_during_a_run_asks_when_and_waits_for_the_end() {
     assert!(panel.external);
     assert_eq!(chip(&panel, AGENT_ACTION), "outside");
 
-    // "Stop now" stops the run and switches once it has stopped.
+    // An external agent's run, which cannot pause at a step, is not asked
+    // about: the switch off it waits for the run's end.
     panel.apply(AgentEvent::AgentStart);
     assert!(!panel.switch_agent("default"));
-    panel.handle_command(PanelCommand::SelectionMade {
-        action: CONNECTION_WHEN_ACTION.to_string(),
-        index: 1,
-    });
+    assert!(raised(&mut panel, CONNECTION_WHEN_ACTION).is_none());
+    let said = notices(&panel);
+    assert_eq!(
+        said.last().map(String::as_str),
+        Some("agent: default — after the current task")
+    );
     panel.apply(AgentEvent::AgentEnd);
     panel.tick();
     assert!(!panel.external);

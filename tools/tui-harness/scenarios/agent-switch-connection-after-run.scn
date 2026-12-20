@@ -18,9 +18,10 @@ click "Connection: local" -1
 wait "codex — Codex" 10
 key Enter
 wait "Switch to codex" 10
+expect "From the next step"
 expect "After the current task"
-expect "Stop the task and switch now"
-key Enter
+# From the next step, After the current task: the second.
+key Down Enter
 wait "Connection: → codex"
 expect "connection: codex — after the current task"
 expect "Model: qwen3-coder-30b-a3b"

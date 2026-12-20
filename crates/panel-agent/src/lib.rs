@@ -1055,6 +1055,9 @@ pub struct AgentPanel {
     deferred_agent: Option<String>,
     /// The switch the card asking when to make it is about.
     switch_ask: Option<pickers::RunSwitch>,
+    /// The run was asked to pause to take a waiting switch at its next
+    /// step: once the switch is made on the pause, the run carries on.
+    resume_after_switch: bool,
     /// The connection picker open was raised from a failure card: the pick
     /// tries the failed request again on it.
     retry_after_switch: bool,
@@ -1610,6 +1613,7 @@ impl AgentPanel {
             deferred_connection: None,
             deferred_agent: None,
             switch_ask: None,
+            resume_after_switch: false,
             retry_after_switch: false,
             ask_before_cache_loss: false,
             cache_loss: None,

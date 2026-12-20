@@ -429,7 +429,7 @@ impl Panel for AgentPanel {
             }
             PanelCommand::SelectionMade { action, index } if action == CONNECTION_WHEN_ACTION => {
                 if let Some(switch) = self.switch_ask.take() {
-                    self.defer_switch(switch, index == 1);
+                    self.defer_switch(switch, index == 0);
                 }
                 self.pending_events.push(PanelEvent::NeedsRedraw);
                 CommandResult::Handled(true)

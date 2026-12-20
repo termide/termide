@@ -1169,6 +1169,8 @@ impl AgentPanel {
     pub(crate) fn cancel_pause(&mut self) {
         self.runtime.cancel_pause();
         self.pause_requested = false;
+        // A switch that waited for the pause waits for the run's end.
+        self.resume_after_switch = false;
         crate::live::resume_all(self.panel_id);
     }
 

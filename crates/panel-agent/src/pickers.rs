@@ -37,7 +37,8 @@ pub(crate) enum CacheLoss {
 }
 
 /// A switch that restarts the session, which a run in flight cannot take
-/// over: the card asking when holds it, the run's end makes it.
+/// over: the card asking when holds it, and the run's next step boundary,
+/// reached as a pause, or its end makes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RunSwitch {
     Connection(String),
@@ -544,8 +545,9 @@ impl AgentPanel {
     fn switch_agent_here(&mut self, name: &str, model: SwitchModel) -> bool {
         if name == self.agent {
             // A pick back to the one in use drops a switch waiting for the
-            // run's end.
+            // run's end or its next step.
             self.deferred_agent = None;
+            self.drop_step_switch();
             return true;
         }
         let Some(mut profile) = self.catalog.resolve_without(name, &self.toolset_off) else {
@@ -718,8 +720,9 @@ impl AgentPanel {
     pub(crate) fn switch_connection(&mut self, name: &str) -> bool {
         if name == self.connection {
             // A pick back to the one in use drops a switch waiting for the
-            // run's end.
+            // run's end or its next step.
             self.deferred_connection = None;
+            self.drop_step_switch();
             return true;
         }
         let t = termide_i18n::t();
@@ -864,16 +867,23 @@ impl AgentPanel {
     }
 
     /// Ask when `switch` to `name`, which restarts the session, takes over
-    /// the run in flight: once it is over, or now, stopping it.
+    /// the run in flight: at its next step, which pauses the run for the
+    /// restart and carries it on there, or once it is over. A run that
+    /// cannot pause — an external agent's, which runs its own loop — has
+    /// no step to take it at: the switch waits for its end unasked.
     fn ask_when_to_switch(&mut self, switch: RunSwitch, name: &str) {
+        if !self.runtime.capabilities().can_pause {
+            self.defer_switch(switch, false);
+            return;
+        }
         let t = termide_i18n::t();
         self.switch_ask = Some(switch);
         let title = self.switch_title(name);
         self.pending_events.push(PanelEvent::ShowSelect {
             title,
             options: vec![
+                t.agent_connection_next_step().to_string(),
                 t.agent_connection_after_run().to_string(),
-                t.agent_connection_stop_run().to_string(),
             ],
             on_select: SelectAction::Custom(CONNECTION_WHEN_ACTION.to_string()),
         });
@@ -968,9 +978,11 @@ impl AgentPanel {
         }
     }
 
-    /// Make `switch` once the run in flight is over, stopping it first when
-    /// `stop`; at once when it is already over.
-    pub(crate) fn defer_switch(&mut self, switch: RunSwitch, stop: bool) {
+    /// Make `switch` once the run in flight is over, or, `at_step`, at its
+    /// next step boundary: the run pauses there, the switch restarts the
+    /// session on the pause, which it keeps, and the run carries on on the
+    /// new connection or agent. At once when the run is already over.
+    pub(crate) fn defer_switch(&mut self, switch: RunSwitch, at_step: bool) {
         if !self.is_busy() {
             match switch {
                 RunSwitch::Connection(name) => self.switch_connection(&name),
@@ -978,23 +990,45 @@ impl AgentPanel {
             };
             return;
         }
+        // A pause the user asked for already is theirs: the switch is made
+        // on it, and the run waits for their `/continue` as it would.
+        if at_step && !self.pause_requested && self.request_pause() {
+            self.resume_after_switch = true;
+        }
+        let at_step = at_step && self.pause_requested;
         let t = termide_i18n::t();
         let notice = match switch {
             RunSwitch::Connection(name) => {
-                let notice = t.agent_notice_connection_after_run_fmt(&name);
+                let notice = if at_step {
+                    t.agent_notice_connection_next_step_fmt(&name)
+                } else {
+                    t.agent_notice_connection_after_run_fmt(&name)
+                };
                 self.deferred_connection = Some(name);
                 notice
             }
             RunSwitch::Agent(name) => {
-                let notice = t.agent_notice_agent_after_run_fmt(&name);
+                let notice = if at_step {
+                    t.agent_notice_agent_next_step_fmt(&name)
+                } else {
+                    t.agent_notice_agent_after_run_fmt(&name)
+                };
                 self.deferred_agent = Some(name);
                 notice
             }
         };
-        if stop {
-            self.abort();
-        } else {
-            self.notice(notice, NoticeKind::Info);
+        self.notice(notice, NoticeKind::Info);
+    }
+
+    /// A switch waiting for the run dropped by a pick back: the pause asked
+    /// for it is withdrawn, and the run goes on where it is.
+    fn drop_step_switch(&mut self) {
+        if self.deferred_connection.is_none()
+            && self.deferred_agent.is_none()
+            && std::mem::take(&mut self.resume_after_switch)
+            && self.pause_requested
+        {
+            self.cancel_pause();
         }
     }
 
@@ -1024,6 +1058,13 @@ impl AgentPanel {
         }
         if self.loop_task.is_none() {
             self.loop_task = task;
+        }
+        // The pause asked for to make the switch at a step boundary is
+        // over with it: the run carries on, on the new connection or agent,
+        // or on the old one when the switch was refused. A run that ended
+        // before reaching the pause has nothing to carry on.
+        if std::mem::take(&mut self.resume_after_switch) && self.paused {
+            self.resume();
         }
         true
     }

@@ -20,10 +20,11 @@ wait "outside · Claude Code from outside" 10
 # default, outside: the cursor starts on the first.
 key Down Enter
 wait "Switch to outside" 10
+expect "From the next step"
 expect "After the current task"
-expect "Stop the task and switch now"
 expect-not "finish or stop the current task first"
-key Enter
+# From the next step, After the current task: the second.
+key Down Enter
 wait "Agent: → outside"
 expect "agent: outside — after the current task"
 snapshot waiting

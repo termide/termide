@@ -1511,10 +1511,15 @@ it shares with the loop, so it moves at the same step. Because nothing is
 rebuilt, a paused run and background delegates, which hold the runtime's
 channels, no longer stop the switch. A switch onto or off an external agent
 still rebuilds the runtime, which a run in flight cannot survive: the panel
-asks whether it waits for the run's end or stops the run, keeps the pick as
-`deferred_connection` (the chip's `→`), and the tick takes it once neither the
-run nor a goal or loop judge is under way, carrying the goal or loop over the
-rebuild.
+keeps the pick as `deferred_connection` (the chip's `→`), and the tick takes
+it once neither the run nor a goal or loop judge is under way, carrying the
+goal or loop over the rebuild. A run of the built-in loop is asked whether
+the switch waits for its end or comes at its next step: the latter asks the
+run to pause at its step boundary (`resume_after_switch`), the rebuild keeps
+the pause as it keeps any, and the tick that made the switch resumes it —
+for an external agent, the carry-on prompt. A pause the user had asked for
+already is theirs and is not resumed. An external agent's run cannot pause,
+so a switch off it waits for its end unasked.
 
 Steering: Claude Code's and Codex's adapters announce `_meta.steering.supported`
 and take `_session/steering` (`{sessionId, prompt}`, answered `injected`,

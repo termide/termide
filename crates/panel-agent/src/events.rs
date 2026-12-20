@@ -467,7 +467,10 @@ impl AgentPanel {
         // and the user is not the one it waits for. A run of theirs
         // that hands nothing on (the series is over, say) still does.
         let between_agents = self.agent_hops > 0 && self.run_handed_on;
-        if !goes_on && !between_agents {
+        // Nor does a pause taken only to switch at a step boundary: the
+        // run carries on once the switch is made.
+        let switching = self.paused && self.resume_after_switch;
+        if !goes_on && !between_agents && !switching {
             self.raise_attention(ring);
         }
     }

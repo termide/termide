@@ -1,0 +1,39 @@
+# A Codex connection picked while the mock model's task waits on its
+# permission card, taken from the next step: the step under way goes on —
+# the command allowed runs — then the run pauses at the step's end, the
+# session restarts in Codex on the pause and the task carries on there.
+size 200x36
+config agent-switch-connection-mid-run.toml
+mock-llm
+mock-acp codex agent
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+type "flag critical low-stock items in the reorder report"
+key Enter
+wait "Agent wants to run shell" 20
+click "Connection: local" -1
+wait "codex — Codex" 10
+key Enter
+wait "Switch to codex" 10
+expect "From the next step"
+expect "After the current task"
+expect-not "Stop the task and switch now"
+key Enter
+wait "Connection: → codex"
+expect "connection: codex — from the next step"
+snapshot waiting
+# The step under way is not stopped: the command allowed runs, and the
+# session then goes on in Codex, which is told to carry the task on.
+type "1"
+wait "Connection: codex" 30
+expect "Model: gpt-6.1-sol"
+expect-not "Want me to highlight critical rows"
+# Codex's stand-in carries the task on, asking for its own test run.
+wait "Agent wants to run shell" 20
+snapshot switched
+type "1"
+wait "now returns a fifth column" 30
+quit --force
