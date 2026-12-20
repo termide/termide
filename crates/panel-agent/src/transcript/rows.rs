@@ -1307,6 +1307,16 @@ pub(super) struct Marks {
     stream_head: Option<StreamedHead>,
 }
 
+/// How a block is laid out: its fold and the room and colors it has.
+#[derive(Clone, Copy)]
+struct Look<'a> {
+    collapsed: bool,
+    foldable: bool,
+    width: u16,
+    colors: &'a ThemeColors,
+    is_light: bool,
+}
+
 /// The lines of `item` itself, without the gap [`render_item`] puts above it;
 /// `foldable` decides whether it carries a fold marker. What it marks up goes
 /// to `marks`.
@@ -1319,593 +1329,20 @@ pub(super) fn render_body(
     is_light: bool,
     marks: &mut Marks,
 ) -> Vec<Line<'static>> {
-    let t = termide_i18n::t();
+    let look = Look {
+        collapsed,
+        foldable,
+        width,
+        colors,
+        is_light,
+    };
     let dim = Style::default().fg(colors.disabled);
     match item {
-        Item::User {
-            text, at, command, ..
-        } => {
-            let trimmed = text.trim();
-            let all: Vec<&str> = trimmed.lines().collect();
-            let mark = Style::default()
-                .fg(colors.info)
-                .add_modifier(Modifier::BOLD);
-            let bold = Style::default().add_modifier(Modifier::BOLD);
-            // The plate is a blank line, the text, the time, and a blank line —
-            // all on the faint background, with an even margin around them.
-            let mut plate = vec![Line::default()];
-            if let Some(command) = command {
-                // Headed by the command as typed; what it expanded to — what
-                // the model got — folds to a line count under it.
-                let mut head = Builder::new(width, colors, is_light);
-                head.styled("› ", mark);
-                head.push_style(bold);
-                head.text(command.trim());
-                head.pop_style();
-                head.end_paragraph();
-                plate.extend(head.finish().lines);
-                if collapsed {
-                    plate.push(Line::styled(
-                        format!("  {}", t.agent_more_lines(all.len())),
-                        Style::default().fg(colors.fg),
-                    ));
-                } else {
-                    // Indented under the command, keeping the text's own lines.
-                    let body = wrap_plain(
-                        trimmed,
-                        width.saturating_sub(2),
-                        Style::default().fg(colors.fg),
-                        colors,
-                        is_light,
-                    );
-                    plate.extend(body.into_iter().map(|mut line| {
-                        line.spans.insert(0, Span::raw("  "));
-                        line
-                    }));
-                }
-            } else if collapsed && all.len() > USER_PREVIEW_LINES {
-                // A long paste folds to its first line, a "… N more lines"
-                // marker, then the last few — the ellipsis between first and
-                // last, like every other block. The model still gets the whole
-                // message; this is only the transcript.
-                let (hidden, tail_start) = fold_split(all.len());
-                plate.extend(prompt_rows(
-                    &all[..FOLD_HEAD_LINES].join("\n"),
-                    Span::styled("› ", mark),
-                    width,
-                    bold,
-                    colors,
-                    is_light,
-                ));
-                plate.push(Line::styled(
-                    format!("  {}", t.agent_more_lines(hidden)),
-                    Style::default().fg(colors.fg),
-                ));
-                plate.extend(prompt_rows(
-                    &all[tail_start..].join("\n"),
-                    Span::raw("  "),
-                    width,
-                    bold,
-                    colors,
-                    is_light,
-                ));
-            } else {
-                plate.extend(prompt_rows(
-                    trimmed,
-                    Span::styled("› ", mark),
-                    width,
-                    bold,
-                    colors,
-                    is_light,
-                ));
-            }
-            if !at.is_empty() {
-                push_time_meta(&mut plate, width, at, true, colors.fg, colors);
-            }
-            plate.push(Line::default());
-            fill_bg(&mut plate, width, colors.disabled);
-            // A plain gap above the plate keeps it off the block before it (the
-            // last answer's time), since the user block has no leading rule.
-            // A plain gap below it sets the steps that follow apart too.
-            let mut content = vec![Line::default()];
-            content.append(&mut plate);
-            content.push(Line::default());
-            content
-        }
-        Item::System { text } => {
-            // The system prompt, marked with `#`, dim throughout — it is
-            // reference, not a step. It folds like a tool: collapsed shows the
-            // first few lines and a skipped-line note, behind a `▸`; expanded
-            // shows a `▾` and wraps the whole thing.
-            let prompt = text.trim();
-            let all: Vec<&str> = prompt.lines().collect();
-            // The first line carries the `#` and the fold marker (when foldable);
-            // continuation lines indent to match.
-            let head = |first: bool| -> Vec<Span<'static>> {
-                if !first {
-                    return vec![Span::raw("  ")];
-                }
-                let mut spans = vec![Span::styled("# ", dim)];
-                if foldable {
-                    spans.push(Span::styled(if collapsed { "▸ " } else { "▾ " }, dim));
-                }
-                spans
-            };
-            let mut lines: Vec<Line<'static>> = Vec::new();
-            if foldable && collapsed {
-                let (hidden, tail_start) = fold_split(all.len());
-                for (i, line) in all[..FOLD_HEAD_LINES].iter().enumerate() {
-                    let mut spans = head(i == 0);
-                    spans.push(Span::styled((*line).to_string(), dim));
-                    lines.push(Line::from(spans));
-                }
-                lines.push(Line::styled(
-                    format!("  {}", t.agent_more_lines(hidden)),
-                    dim,
-                ));
-                for line in &all[tail_start..] {
-                    let mut spans = head(false);
-                    spans.push(Span::styled((*line).to_string(), dim));
-                    lines.push(Line::from(spans));
-                }
-            } else {
-                let mut body = wrap_plain(prompt, width.saturating_sub(2), dim, colors, is_light);
-                for (i, line) in body.iter_mut().enumerate() {
-                    for span in head(i == 0).into_iter().rev() {
-                        line.spans.insert(0, span);
-                    }
-                }
-                lines.append(&mut body);
-            }
-            let mut framed = vec![separator(width, colors)];
-            framed.append(&mut lines);
-            framed
-        }
-        Item::Thinking {
-            text,
-            cost,
-            streaming,
-            ..
-        } => {
-            // Reasoning is its own dim block, marked with `@`: the accent while
-            // it streams, like a running tool, then dim like the reasoning.
-            // Folded, a finished block is its first line alone with the turn's
-            // cost at the row's end; unfolded (and always while it streams)
-            // the whole text wraps under the marker.
-            let accent = Style::default().fg(if *streaming {
-                colors.info
-            } else {
-                colors.disabled
-            });
-            let reasoning = without_heading_marks(text.trim());
-            let reasoning = reasoning.as_ref();
-            if reasoning.is_empty() {
-                return Vec::new();
-            }
-            // The `@` glyph and the block's localized action, like a tool's.
-            let mut head = vec![
-                Span::styled("@ ", accent),
-                Span::styled(format!("{} ", t.agent_thinking()), accent),
-            ];
-            if foldable {
-                head.push(Span::styled(if collapsed { "▸ " } else { "▾ " }, dim));
-            }
-            if collapsed {
-                // Still streaming, the headline follows the reasoning: its
-                // latest line, not the first.
-                let line = if *streaming {
-                    reasoning.lines().rev().find(|l| !l.trim().is_empty())
-                } else {
-                    reasoning.lines().next()
-                };
-                head.push(Span::styled(line.unwrap_or("").to_string(), dim));
-                // Folded, the headline stands alone: the prefill and generation
-                // lines are one unfold away.
-                return row_with_meta(head, Vec::new(), true, width);
-            }
-            let indent: usize = head.iter().map(|s| width_of(&s.content)).sum();
-            let mut lines = wrap_plain(
-                reasoning,
-                width.saturating_sub(indent as u16),
-                dim,
-                colors,
-                is_light,
-            );
-            let mut head = Some(head);
-            for line in &mut lines {
-                let prefix = head
-                    .take()
-                    .unwrap_or_else(|| vec![Span::raw(" ".repeat(indent))]);
-                for span in prefix.into_iter().rev() {
-                    line.spans.insert(0, span);
-                }
-            }
-            // The reasoning block shows only the prefill/generation indicators
-            // (no wall-clock time — that belongs to the answer).
-            if let Some(cost) = cost {
-                lines.extend(cost_lines(width, cost, colors));
-            }
-            lines
-        }
-        Item::Assistant {
-            text,
-            streaming,
-            error,
-            at,
-            cost,
-            run_ms,
-        } => {
-            // The answer, marked like the user's message with an accent `›`,
-            // shown in full and trimmed of the stray blank lines models lead
-            // with. While it is still empty the live spinner stands in for it.
-            let mark = Style::default()
-                .fg(colors.info)
-                .add_modifier(Modifier::BOLD);
-            let mut lines: Vec<Line<'static>> = Vec::new();
-            let answer = text.trim();
-            if !answer.is_empty() {
-                // Reserve the marker's width and indent wrapped lines under it,
-                // so the accent `›` never pushes the first line over the edge.
-                // A diagram `marks` says folds is a one-line card. A streaming
-                // answer folds none, and lays out only what came since its
-                // last finished block.
-                let body = if *streaming && marks.diagrams.is_none() {
-                    render_streamed(
-                        &mut marks.stream_head,
-                        answer,
-                        width.saturating_sub(2),
-                        colors,
-                        is_light,
-                        true,
-                    )
-                } else {
-                    render_markdown_with(
-                        answer,
-                        width.saturating_sub(2),
-                        colors,
-                        is_light,
-                        marks.diagrams,
-                        true,
-                    )
-                };
-                marks.folded_diagrams = body.folded_diagrams;
-                // Past the `› ` mark, a wide diagram's content starts four
-                // columns in and has the rest of the width.
-                marks
-                    .wide_diagrams
-                    .extend(body.wide_diagrams.iter().map(|wide| {
-                        let col = wide.lead + 2;
-                        DiagramSpot {
-                            line: lines.len() + wide.line,
-                            rows: wide.rows,
-                            col,
-                            cols: wide.cols,
-                            view: width.saturating_sub(col),
-                            item: 0,
-                            index: wide.index,
-                        }
-                    }));
-                // Past the `› ` mark the answer's links sit two columns in.
-                // Copied, the mark and the indent under it are decoration.
-                marks
-                    .copy
-                    .extend(body.copy.iter().enumerate().map(|(i, row)| {
-                        (
-                            lines.len() + i,
-                            RowCopy {
-                                lead: row.lead + 2,
-                                ..*row
-                            },
-                        )
-                    }));
-                marks
-                    .links
-                    .extend(body.links.into_iter().map(|link| RowLink {
-                        line: lines.len() + link.line,
-                        start: link.start as usize + 2,
-                        end: link.end as usize + 2,
-                        href: link.url,
-                        id: link.id,
-                    }));
-                for (i, mut line) in body.lines.into_iter().enumerate() {
-                    line.spans.insert(
-                        0,
-                        if i == 0 {
-                            Span::styled("› ", mark)
-                        } else {
-                            Span::raw("  ")
-                        },
-                    );
-                    lines.push(line);
-                }
-            }
-            if let Some(error) = error {
-                // Wrap the error under a `✗` marker, indenting continuation
-                // lines, so a long message reflows instead of being clipped.
-                let style = Style::default().fg(colors.error);
-                let mut body = wrap_plain(error, width.saturating_sub(2), style, colors, is_light);
-                for (i, line) in body.iter_mut().enumerate() {
-                    line.spans.insert(
-                        0,
-                        if i == 0 {
-                            Span::styled("✗ ", style)
-                        } else {
-                            Span::raw("  ")
-                        },
-                    );
-                }
-                lines.append(&mut body);
-            }
-            // An empty answer draws nothing at all — a bare turn (reasoning or
-            // tools only) has no final message, and while streaming the live
-            // spinner stands in for it.
-            if lines.is_empty() {
-                return lines;
-            }
-            // The answer carries the wall-clock time and status, like the user's
-            // message; the prefill/generation indicators appear here only when a
-            // turn does not reason (otherwise the reasoning block holds them).
-            if !at.is_empty() {
-                push_time_meta(
-                    &mut lines,
-                    width,
-                    at,
-                    error.is_none(),
-                    colors.disabled,
-                    colors,
-                );
-                if let Some(cost) = cost {
-                    lines.extend(cost_lines(width, cost, colors));
-                }
-            }
-            // The run's total from the request, marked `✻` so it does not read
-            // as one more block's own `🕒`.
-            if let Some(ms) = run_ms {
-                lines.push(right_meta(
-                    width,
-                    // The clock at rest, dimmed apart from the animated one.
-                    vec![Span::styled(format!("{RUN_GLYPH} {}", fmt_dur(*ms)), dim)],
-                ));
-            }
-            lines
-        }
-        Item::Tool {
-            call,
-            result,
-            live,
-            at,
-            duration_ms,
-            waited_ms,
-            waiting,
-        } => {
-            let running = is_live(item);
-            let edit = result
-                .as_ref()
-                .filter(|_| call.name == "edit")
-                .and_then(edit_view);
-            let body = match (&edit, result, live) {
-                (Some(edit), _, _) => edit.hunks.clone(),
-                (None, Some(result), _) => result.plain_text(),
-                (None, None, Some(live)) => live.clone(),
-                (None, None, None) => String::new(),
-            };
-            // Trim the stray blank lines a command's output ends with, so the
-            // padding stays even.
-            let all: Vec<&str> = body.trim().lines().collect();
-            // An edit's line counts stand at its headline's end, kept when a
-            // long path is clipped.
-            let stats: Vec<Span<'static>> = edit
-                .as_ref()
-                .map(|edit| {
-                    let mut spans = Vec::new();
-                    if edit.added > 0 {
-                        spans.push(Span::styled(
-                            format!("+{}", edit.added),
-                            Style::default().fg(colors.success),
-                        ));
-                    }
-                    if edit.removed > 0 {
-                        if !spans.is_empty() {
-                            spans.push(Span::raw(" "));
-                        }
-                        spans.push(Span::styled(
-                            format!("−{}", edit.removed),
-                            Style::default().fg(colors.error),
-                        ));
-                    }
-                    spans
-                })
-                .unwrap_or_default();
-            let marker = foldable.then(|| Span::styled(if collapsed { "▸ " } else { "▾ " }, dim));
-            // The meta of a finished call is how long it took (`🕒`, when
-            // known), never a wall-clock time. A single-row block carries the
-            // `🕒` alone, its prefix's color telling how it ended; a taller one
-            // ends with a meta row that adds the status glyph.
-            let finished = !at.is_empty();
-            let ok = result.as_ref().is_none_or(|r| !r.is_error);
-            let state = tool_state_color(running, ok, colors);
-            // A wait on a permission answer comes first, as the pause it was
-            // (`‖`, marked while the question is up), then the call's own
-            // duration.
-            let mut clock: Vec<Span<'static>> = Vec::new();
-            if let Some(ms) = waited_ms {
-                let style = if *waiting {
-                    Style::default().fg(colors.warning)
-                } else {
-                    dim
-                };
-                clock.push(Span::styled(
-                    format!("{PAUSED_GLYPH} {}", fmt_dur(*ms)),
-                    style,
-                ));
-            }
-            // What a subagent's model calls spent, as the session's totals
-            // show tokens.
-            if let Some(spent) = result.as_ref().and_then(|r| r.spent()) {
-                if !clock.is_empty() {
-                    clock.push(Span::raw(" "));
-                }
-                clock.push(Span::styled(spent_label(&spent), dim));
-            }
-            if let Some(ms) = duration_ms {
-                if !clock.is_empty() {
-                    clock.push(Span::raw(" "));
-                }
-                clock.push(Span::styled(format!("🕒 {}", fmt_dur(*ms)), dim));
-            }
-            let one_row = |head: Vec<Span<'static>>, clip: bool| {
-                row_with_meta(head, clock.clone(), clip, width)
-            };
-            if collapsed {
-                // Folded, a finished call is its headline alone — a shell
-                // call's first command line — and its timing is one unfold
-                // away; a live one keeps the meta, where a wait on a
-                // permission answer ticks.
-                // A shell call's command clips to its first line; any other
-                // call's subject wraps, read in full without unfolding.
-                let meta = if finished { stats } else { clock };
-                // Where the headline's subject starts, for the artifact card.
-                let mut subject_at = 2;
-                let mut lines = match shell_command(call) {
-                    Some(command) => {
-                        let mut head = shell_prefix(call, state);
-                        head.extend(marker);
-                        let first = command.lines().next().unwrap_or("").to_string();
-                        head.push(Span::styled(first, dim));
-                        row_with_meta(head, meta, true, width)
-                    }
-                    None => {
-                        let mut rows = Vec::new();
-                        let lines = wrapped_row_with_meta(
-                            tool_headline(call, marker, width, state, colors),
-                            meta,
-                            width,
-                            &mut rows,
-                        );
-                        subject_at = rows.first().map_or(2, |&(_, start, _)| start);
-                        marks.links.extend(headline_links(call, rows));
-                        lines
-                    }
-                };
-                push_artifact_card(
-                    call,
-                    result.as_ref(),
-                    subject_at,
-                    width,
-                    colors,
-                    &mut lines,
-                    marks,
-                );
-                return lines;
-            }
-            let mut subject_at = 2;
-            let mut lines = match shell_command(call) {
-                Some(command) => command_lines(call, &command, marker, width, state, colors),
-                None => {
-                    let mut rows = Vec::new();
-                    let lines = wrapped_row_with_meta(
-                        tool_headline(call, marker, width, state, colors),
-                        stats,
-                        width,
-                        &mut rows,
-                    );
-                    subject_at = rows.first().map_or(2, |&(_, start, _)| start);
-                    marks.links.extend(headline_links(call, rows));
-                    lines
-                }
-            };
-            push_artifact_card(
-                call,
-                result.as_ref(),
-                subject_at,
-                width,
-                colors,
-                &mut lines,
-                marks,
-            );
-            // An edit's result is a unified diff, painted like the git diff
-            // panel paints one.
-            let kinds = (call.name == "edit").then(|| diff_kinds(&all));
-            let kind = |i: usize| kinds.as_ref().map(|k| k[i]);
-            // A running call shows the newest output, where progress is; a
-            // finished one shows its output from the top.
-            // Another agent's message is read whole, as the user's own is.
-            let peer = is_peer_message(call);
-            let (start, end) = if peer {
-                (0, all.len())
-            } else if running {
-                (all.len().saturating_sub(EXPANDED_OUTPUT_LINES), all.len())
-            } else {
-                (0, all.len().min(EXPANDED_OUTPUT_LINES))
-            };
-            if start > 0 {
-                lines.push(Line::styled(
-                    format!("  {}", t.agent_more_lines_above(start)),
-                    dim,
-                ));
-            }
-            for (i, line) in all.iter().enumerate().take(end).skip(start) {
-                if peer || call.name == "question" || kind(i) == Some(DiffKind::Summary) {
-                    // The answers, a message, and an edit's text outside a
-                    // diff (an error), are prose: a list item hangs under
-                    // its text. Any other output wraps under its indent.
-                    lines.extend(prose_output_lines(line, width, colors));
-                } else {
-                    lines.extend(output_lines(line, kind(i), width, colors));
-                }
-            }
-            if end < all.len() {
-                lines.push(Line::styled(
-                    format!("  {}", t.agent_more_lines(all.len() - end)),
-                    dim,
-                ));
-            }
-            if edit.as_ref().is_some_and(|edit| edit.loose) {
-                lines.extend(prose_output_lines(
-                    t.agent_edit_loose_match(),
-                    width,
-                    colors,
-                ));
-            }
-            // Who let the call run or refused it, unless the rules simply did;
-            // a command the user ran says so, the one thing that sets its
-            // block apart from the agent's.
-            let note = if is_user_command(call) {
-                Some(format!("✓ {}", t.agent_perm_note_user_ran()))
-            } else {
-                result
-                    .as_ref()
-                    .and_then(|r| r.permission.as_deref())
-                    .and_then(permission_text)
-            };
-            if let Some(text) = note {
-                lines.extend(prose_output_lines(&text, width, colors));
-            }
-            if !finished && !clock.is_empty() {
-                // Still running, the wait is all there is to show.
-                if lines.len() == 1 {
-                    let row = lines.pop().unwrap_or_default();
-                    lines = row_with_meta(row.spans, clock.clone(), false, width);
-                } else {
-                    lines.push(right_meta(width, clock.clone()));
-                }
-            }
-            if finished {
-                // A lone headline row takes the clock at its end, as when folded.
-                if lines.len() == 1 {
-                    let row = lines.pop().unwrap_or_default();
-                    lines = one_row(row.spans, false);
-                } else {
-                    let mut meta = clock.clone();
-                    if !meta.is_empty() {
-                        meta.push(Span::raw(" "));
-                    }
-                    meta.push(status_span(ok, colors));
-                    lines.push(right_meta(width, meta));
-                }
-            }
-            lines
-        }
+        Item::User { .. } => user_body(item, &look),
+        Item::System { .. } => system_body(item, &look),
+        Item::Thinking { .. } => thinking_body(item, &look),
+        Item::Assistant { .. } => assistant_body(item, &look, marks),
+        Item::Tool { .. } => tool_body(item, &look, marks),
         Item::Notice { text, kind } => {
             let (glyph, glyph_color, text_color) = match kind {
                 NoticeKind::Info => ("·", colors.info, colors.disabled),
@@ -1966,6 +1403,658 @@ pub(super) fn render_body(
             vec![right_meta(width, spans)]
         }
     }
+}
+
+/// The user's message, on its plate.
+fn user_body(item: &Item, look: &Look) -> Vec<Line<'static>> {
+    let Item::User {
+        text, at, command, ..
+    } = item
+    else {
+        return Vec::new();
+    };
+    let Look {
+        collapsed,
+        width,
+        colors,
+        is_light,
+        ..
+    } = *look;
+    let t = termide_i18n::t();
+    let trimmed = text.trim();
+    let all: Vec<&str> = trimmed.lines().collect();
+    let mark = Style::default()
+        .fg(colors.info)
+        .add_modifier(Modifier::BOLD);
+    let bold = Style::default().add_modifier(Modifier::BOLD);
+    // The plate is a blank line, the text, the time, and a blank line —
+    // all on the faint background, with an even margin around them.
+    let mut plate = vec![Line::default()];
+    if let Some(command) = command {
+        // Headed by the command as typed; what it expanded to — what
+        // the model got — folds to a line count under it.
+        let mut head = Builder::new(width, colors, is_light);
+        head.styled("› ", mark);
+        head.push_style(bold);
+        head.text(command.trim());
+        head.pop_style();
+        head.end_paragraph();
+        plate.extend(head.finish().lines);
+        if collapsed {
+            plate.push(Line::styled(
+                format!("  {}", t.agent_more_lines(all.len())),
+                Style::default().fg(colors.fg),
+            ));
+        } else {
+            // Indented under the command, keeping the text's own lines.
+            let body = wrap_plain(
+                trimmed,
+                width.saturating_sub(2),
+                Style::default().fg(colors.fg),
+                colors,
+                is_light,
+            );
+            plate.extend(body.into_iter().map(|mut line| {
+                line.spans.insert(0, Span::raw("  "));
+                line
+            }));
+        }
+    } else if collapsed && all.len() > USER_PREVIEW_LINES {
+        // A long paste folds to its first line, a "… N more lines"
+        // marker, then the last few — the ellipsis between first and
+        // last, like every other block. The model still gets the whole
+        // message; this is only the transcript.
+        let (hidden, tail_start) = fold_split(all.len());
+        plate.extend(prompt_rows(
+            &all[..FOLD_HEAD_LINES].join("\n"),
+            Span::styled("› ", mark),
+            width,
+            bold,
+            colors,
+            is_light,
+        ));
+        plate.push(Line::styled(
+            format!("  {}", t.agent_more_lines(hidden)),
+            Style::default().fg(colors.fg),
+        ));
+        plate.extend(prompt_rows(
+            &all[tail_start..].join("\n"),
+            Span::raw("  "),
+            width,
+            bold,
+            colors,
+            is_light,
+        ));
+    } else {
+        plate.extend(prompt_rows(
+            trimmed,
+            Span::styled("› ", mark),
+            width,
+            bold,
+            colors,
+            is_light,
+        ));
+    }
+    if !at.is_empty() {
+        push_time_meta(&mut plate, width, at, true, colors.fg, colors);
+    }
+    plate.push(Line::default());
+    fill_bg(&mut plate, width, colors.disabled);
+    // A plain gap above the plate keeps it off the block before it (the
+    // last answer's time), since the user block has no leading rule.
+    // A plain gap below it sets the steps that follow apart too.
+    let mut content = vec![Line::default()];
+    content.append(&mut plate);
+    content.push(Line::default());
+    content
+}
+/// The system prompt, folding like a tool.
+fn system_body(item: &Item, look: &Look) -> Vec<Line<'static>> {
+    let Item::System { text } = item else {
+        return Vec::new();
+    };
+    let Look {
+        collapsed,
+        foldable,
+        width,
+        colors,
+        is_light,
+    } = *look;
+    let t = termide_i18n::t();
+    let dim = Style::default().fg(colors.disabled);
+    let prompt = text.trim();
+    let all: Vec<&str> = prompt.lines().collect();
+    // The first line carries the `#` and the fold marker (when foldable);
+    // continuation lines indent to match.
+    let head = |first: bool| -> Vec<Span<'static>> {
+        if !first {
+            return vec![Span::raw("  ")];
+        }
+        let mut spans = vec![Span::styled("# ", dim)];
+        if foldable {
+            spans.push(Span::styled(if collapsed { "▸ " } else { "▾ " }, dim));
+        }
+        spans
+    };
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    if foldable && collapsed {
+        let (hidden, tail_start) = fold_split(all.len());
+        for (i, line) in all[..FOLD_HEAD_LINES].iter().enumerate() {
+            let mut spans = head(i == 0);
+            spans.push(Span::styled((*line).to_string(), dim));
+            lines.push(Line::from(spans));
+        }
+        lines.push(Line::styled(
+            format!("  {}", t.agent_more_lines(hidden)),
+            dim,
+        ));
+        for line in &all[tail_start..] {
+            let mut spans = head(false);
+            spans.push(Span::styled((*line).to_string(), dim));
+            lines.push(Line::from(spans));
+        }
+    } else {
+        let mut body = wrap_plain(prompt, width.saturating_sub(2), dim, colors, is_light);
+        for (i, line) in body.iter_mut().enumerate() {
+            for span in head(i == 0).into_iter().rev() {
+                line.spans.insert(0, span);
+            }
+        }
+        lines.append(&mut body);
+    }
+    let mut framed = vec![separator(width, colors)];
+    framed.append(&mut lines);
+    framed
+}
+/// A reasoning block.
+fn thinking_body(item: &Item, look: &Look) -> Vec<Line<'static>> {
+    let Item::Thinking {
+        text,
+        cost,
+        streaming,
+        ..
+    } = item
+    else {
+        return Vec::new();
+    };
+    let Look {
+        collapsed,
+        foldable,
+        width,
+        colors,
+        is_light,
+    } = *look;
+    let t = termide_i18n::t();
+    let dim = Style::default().fg(colors.disabled);
+    let accent = Style::default().fg(if *streaming {
+        colors.info
+    } else {
+        colors.disabled
+    });
+    let reasoning = without_heading_marks(text.trim());
+    let reasoning = reasoning.as_ref();
+    if reasoning.is_empty() {
+        return Vec::new();
+    }
+    // The `@` glyph and the block's localized action, like a tool's.
+    let mut head = vec![
+        Span::styled("@ ", accent),
+        Span::styled(format!("{} ", t.agent_thinking()), accent),
+    ];
+    if foldable {
+        head.push(Span::styled(if collapsed { "▸ " } else { "▾ " }, dim));
+    }
+    if collapsed {
+        // Still streaming, the headline follows the reasoning: its
+        // latest line, not the first.
+        let line = if *streaming {
+            reasoning.lines().rev().find(|l| !l.trim().is_empty())
+        } else {
+            reasoning.lines().next()
+        };
+        head.push(Span::styled(line.unwrap_or("").to_string(), dim));
+        // Folded, the headline stands alone: the prefill and generation
+        // lines are one unfold away.
+        return row_with_meta(head, Vec::new(), true, width);
+    }
+    let indent: usize = head.iter().map(|s| width_of(&s.content)).sum();
+    let mut lines = wrap_plain(
+        reasoning,
+        width.saturating_sub(indent as u16),
+        dim,
+        colors,
+        is_light,
+    );
+    let mut head = Some(head);
+    for line in &mut lines {
+        let prefix = head
+            .take()
+            .unwrap_or_else(|| vec![Span::raw(" ".repeat(indent))]);
+        for span in prefix.into_iter().rev() {
+            line.spans.insert(0, span);
+        }
+    }
+    // The reasoning block shows only the prefill/generation indicators
+    // (no wall-clock time — that belongs to the answer).
+    if let Some(cost) = cost {
+        lines.extend(cost_lines(width, cost, colors));
+    }
+    lines
+}
+/// The answer, with its error, time and the run's total.
+fn assistant_body(item: &Item, look: &Look, marks: &mut Marks) -> Vec<Line<'static>> {
+    let Item::Assistant {
+        text,
+        streaming,
+        error,
+        at,
+        cost,
+        run_ms,
+    } = item
+    else {
+        return Vec::new();
+    };
+    let Look {
+        width,
+        colors,
+        is_light,
+        ..
+    } = *look;
+    let dim = Style::default().fg(colors.disabled);
+    let mark = Style::default()
+        .fg(colors.info)
+        .add_modifier(Modifier::BOLD);
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    let answer = text.trim();
+    if !answer.is_empty() {
+        // Reserve the marker's width and indent wrapped lines under it,
+        // so the accent `›` never pushes the first line over the edge.
+        // A diagram `marks` says folds is a one-line card. A streaming
+        // answer folds none, and lays out only what came since its
+        // last finished block.
+        let body = if *streaming && marks.diagrams.is_none() {
+            render_streamed(
+                &mut marks.stream_head,
+                answer,
+                width.saturating_sub(2),
+                colors,
+                is_light,
+                true,
+            )
+        } else {
+            render_markdown_with(
+                answer,
+                width.saturating_sub(2),
+                colors,
+                is_light,
+                marks.diagrams,
+                true,
+            )
+        };
+        marks.folded_diagrams = body.folded_diagrams;
+        // Past the `› ` mark, a wide diagram's content starts four
+        // columns in and has the rest of the width.
+        marks
+            .wide_diagrams
+            .extend(body.wide_diagrams.iter().map(|wide| {
+                let col = wide.lead + 2;
+                DiagramSpot {
+                    line: lines.len() + wide.line,
+                    rows: wide.rows,
+                    col,
+                    cols: wide.cols,
+                    view: width.saturating_sub(col),
+                    item: 0,
+                    index: wide.index,
+                }
+            }));
+        // Past the `› ` mark the answer's links sit two columns in.
+        // Copied, the mark and the indent under it are decoration.
+        marks
+            .copy
+            .extend(body.copy.iter().enumerate().map(|(i, row)| {
+                (
+                    lines.len() + i,
+                    RowCopy {
+                        lead: row.lead + 2,
+                        ..*row
+                    },
+                )
+            }));
+        marks
+            .links
+            .extend(body.links.into_iter().map(|link| RowLink {
+                line: lines.len() + link.line,
+                start: link.start as usize + 2,
+                end: link.end as usize + 2,
+                href: link.url,
+                id: link.id,
+            }));
+        for (i, mut line) in body.lines.into_iter().enumerate() {
+            line.spans.insert(
+                0,
+                if i == 0 {
+                    Span::styled("› ", mark)
+                } else {
+                    Span::raw("  ")
+                },
+            );
+            lines.push(line);
+        }
+    }
+    if let Some(error) = error {
+        // Wrap the error under a `✗` marker, indenting continuation
+        // lines, so a long message reflows instead of being clipped.
+        let style = Style::default().fg(colors.error);
+        let mut body = wrap_plain(error, width.saturating_sub(2), style, colors, is_light);
+        for (i, line) in body.iter_mut().enumerate() {
+            line.spans.insert(
+                0,
+                if i == 0 {
+                    Span::styled("✗ ", style)
+                } else {
+                    Span::raw("  ")
+                },
+            );
+        }
+        lines.append(&mut body);
+    }
+    // An empty answer draws nothing at all — a bare turn (reasoning or
+    // tools only) has no final message, and while streaming the live
+    // spinner stands in for it.
+    if lines.is_empty() {
+        return lines;
+    }
+    // The answer carries the wall-clock time and status, like the user's
+    // message; the prefill/generation indicators appear here only when a
+    // turn does not reason (otherwise the reasoning block holds them).
+    if !at.is_empty() {
+        push_time_meta(
+            &mut lines,
+            width,
+            at,
+            error.is_none(),
+            colors.disabled,
+            colors,
+        );
+        if let Some(cost) = cost {
+            lines.extend(cost_lines(width, cost, colors));
+        }
+    }
+    // The run's total from the request, marked `✻` so it does not read
+    // as one more block's own `🕒`.
+    if let Some(ms) = run_ms {
+        lines.push(right_meta(
+            width,
+            // The clock at rest, dimmed apart from the animated one.
+            vec![Span::styled(format!("{RUN_GLYPH} {}", fmt_dur(*ms)), dim)],
+        ));
+    }
+    lines
+}
+/// A tool call: its headline, output and timing.
+fn tool_body(item: &Item, look: &Look, marks: &mut Marks) -> Vec<Line<'static>> {
+    let Item::Tool {
+        call,
+        result,
+        live,
+        at,
+        duration_ms,
+        waited_ms,
+        waiting,
+    } = item
+    else {
+        return Vec::new();
+    };
+    let Look {
+        collapsed,
+        foldable,
+        width,
+        colors,
+        ..
+    } = *look;
+    let t = termide_i18n::t();
+    let dim = Style::default().fg(colors.disabled);
+    let running = is_live(item);
+    let edit = result
+        .as_ref()
+        .filter(|_| call.name == "edit")
+        .and_then(edit_view);
+    let body = match (&edit, result, live) {
+        (Some(edit), _, _) => edit.hunks.clone(),
+        (None, Some(result), _) => result.plain_text(),
+        (None, None, Some(live)) => live.clone(),
+        (None, None, None) => String::new(),
+    };
+    // Trim the stray blank lines a command's output ends with, so the
+    // padding stays even.
+    let all: Vec<&str> = body.trim().lines().collect();
+    // An edit's line counts stand at its headline's end, kept when a
+    // long path is clipped.
+    let stats = edit
+        .as_ref()
+        .map_or_else(Vec::new, |edit| edit_stats(edit, colors));
+    let marker = foldable.then(|| Span::styled(if collapsed { "▸ " } else { "▾ " }, dim));
+    // The meta of a finished call is how long it took (`🕒`, when
+    // known), never a wall-clock time. A single-row block carries the
+    // `🕒` alone, its prefix's color telling how it ended; a taller one
+    // ends with a meta row that adds the status glyph.
+    let finished = !at.is_empty();
+    let ok = result.as_ref().is_none_or(|r| !r.is_error);
+    let state = tool_state_color(running, ok, colors);
+    let clock = tool_clock(*waited_ms, *waiting, result.as_ref(), *duration_ms, colors);
+    let one_row =
+        |head: Vec<Span<'static>>, clip: bool| row_with_meta(head, clock.clone(), clip, width);
+    if collapsed {
+        // Folded, a finished call is its headline alone — a shell
+        // call's first command line — and its timing is one unfold
+        // away; a live one keeps the meta, where a wait on a
+        // permission answer ticks.
+        // A shell call's command clips to its first line; any other
+        // call's subject wraps, read in full without unfolding.
+        let meta = if finished { stats } else { clock };
+        // Where the headline's subject starts, for the artifact card.
+        let mut subject_at = 2;
+        let mut lines = match shell_command(call) {
+            Some(command) => {
+                let mut head = shell_prefix(call, state);
+                head.extend(marker);
+                let first = command.lines().next().unwrap_or("").to_string();
+                head.push(Span::styled(first, dim));
+                row_with_meta(head, meta, true, width)
+            }
+            None => {
+                let mut rows = Vec::new();
+                let lines = wrapped_row_with_meta(
+                    tool_headline(call, marker, width, state, colors),
+                    meta,
+                    width,
+                    &mut rows,
+                );
+                subject_at = rows.first().map_or(2, |&(_, start, _)| start);
+                marks.links.extend(headline_links(call, rows));
+                lines
+            }
+        };
+        push_artifact_card(
+            call,
+            result.as_ref(),
+            subject_at,
+            width,
+            colors,
+            &mut lines,
+            marks,
+        );
+        return lines;
+    }
+    let mut subject_at = 2;
+    let mut lines = match shell_command(call) {
+        Some(command) => command_lines(call, &command, marker, width, state, colors),
+        None => {
+            let mut rows = Vec::new();
+            let lines = wrapped_row_with_meta(
+                tool_headline(call, marker, width, state, colors),
+                stats,
+                width,
+                &mut rows,
+            );
+            subject_at = rows.first().map_or(2, |&(_, start, _)| start);
+            marks.links.extend(headline_links(call, rows));
+            lines
+        }
+    };
+    push_artifact_card(
+        call,
+        result.as_ref(),
+        subject_at,
+        width,
+        colors,
+        &mut lines,
+        marks,
+    );
+    // An edit's result is a unified diff, painted like the git diff
+    // panel paints one.
+    let kinds = (call.name == "edit").then(|| diff_kinds(&all));
+    let kind = |i: usize| kinds.as_ref().map(|k| k[i]);
+    // A running call shows the newest output, where progress is; a
+    // finished one shows its output from the top.
+    // Another agent's message is read whole, as the user's own is.
+    let peer = is_peer_message(call);
+    let (start, end) = if peer {
+        (0, all.len())
+    } else if running {
+        (all.len().saturating_sub(EXPANDED_OUTPUT_LINES), all.len())
+    } else {
+        (0, all.len().min(EXPANDED_OUTPUT_LINES))
+    };
+    if start > 0 {
+        lines.push(Line::styled(
+            format!("  {}", t.agent_more_lines_above(start)),
+            dim,
+        ));
+    }
+    for (i, line) in all.iter().enumerate().take(end).skip(start) {
+        if peer || call.name == "question" || kind(i) == Some(DiffKind::Summary) {
+            // The answers, a message, and an edit's text outside a
+            // diff (an error), are prose: a list item hangs under
+            // its text. Any other output wraps under its indent.
+            lines.extend(prose_output_lines(line, width, colors));
+        } else {
+            lines.extend(output_lines(line, kind(i), width, colors));
+        }
+    }
+    if end < all.len() {
+        lines.push(Line::styled(
+            format!("  {}", t.agent_more_lines(all.len() - end)),
+            dim,
+        ));
+    }
+    if edit.as_ref().is_some_and(|edit| edit.loose) {
+        lines.extend(prose_output_lines(
+            t.agent_edit_loose_match(),
+            width,
+            colors,
+        ));
+    }
+    // Who let the call run or refused it, unless the rules simply did;
+    // a command the user ran says so, the one thing that sets its
+    // block apart from the agent's.
+    let note = if is_user_command(call) {
+        Some(format!("✓ {}", t.agent_perm_note_user_ran()))
+    } else {
+        result
+            .as_ref()
+            .and_then(|r| r.permission.as_deref())
+            .and_then(permission_text)
+    };
+    if let Some(text) = note {
+        lines.extend(prose_output_lines(&text, width, colors));
+    }
+    if !finished && !clock.is_empty() {
+        // Still running, the wait is all there is to show.
+        if lines.len() == 1 {
+            let row = lines.pop().unwrap_or_default();
+            lines = row_with_meta(row.spans, clock.clone(), false, width);
+        } else {
+            lines.push(right_meta(width, clock.clone()));
+        }
+    }
+    if finished {
+        // A lone headline row takes the clock at its end, as when folded.
+        if lines.len() == 1 {
+            let row = lines.pop().unwrap_or_default();
+            lines = one_row(row.spans, false);
+        } else {
+            let mut meta = clock.clone();
+            if !meta.is_empty() {
+                meta.push(Span::raw(" "));
+            }
+            meta.push(status_span(ok, colors));
+            lines.push(right_meta(width, meta));
+        }
+    }
+    lines
+}
+
+/// An edit's line counts, `+added −removed`, for its headline's end.
+fn edit_stats(edit: &EditView, colors: &ThemeColors) -> Vec<Span<'static>> {
+    let mut spans = Vec::new();
+    if edit.added > 0 {
+        spans.push(Span::styled(
+            format!("+{}", edit.added),
+            Style::default().fg(colors.success),
+        ));
+    }
+    if edit.removed > 0 {
+        if !spans.is_empty() {
+            spans.push(Span::raw(" "));
+        }
+        spans.push(Span::styled(
+            format!("−{}", edit.removed),
+            Style::default().fg(colors.error),
+        ));
+    }
+    spans
+}
+
+/// A call's timing: a wait on a permission answer first, as the pause it
+/// was (`‖`, marked while the question is up), what a subagent's model
+/// calls spent, then the call's own duration.
+fn tool_clock(
+    waited_ms: Option<u32>,
+    waiting: bool,
+    result: Option<&ToolResultMessage>,
+    duration_ms: Option<u32>,
+    colors: &ThemeColors,
+) -> Vec<Span<'static>> {
+    let dim = Style::default().fg(colors.disabled);
+    let mut clock: Vec<Span<'static>> = Vec::new();
+    if let Some(ms) = waited_ms {
+        let style = if waiting {
+            Style::default().fg(colors.warning)
+        } else {
+            dim
+        };
+        clock.push(Span::styled(
+            format!("{PAUSED_GLYPH} {}", fmt_dur(ms)),
+            style,
+        ));
+    }
+    // What a subagent's model calls spent, as the session's totals
+    // show tokens.
+    if let Some(spent) = result.and_then(|r| r.spent()) {
+        if !clock.is_empty() {
+            clock.push(Span::raw(" "));
+        }
+        clock.push(Span::styled(spent_label(&spent), dim));
+    }
+    if let Some(ms) = duration_ms {
+        if !clock.is_empty() {
+            clock.push(Span::raw(" "));
+        }
+        clock.push(Span::styled(format!("🕒 {}", fmt_dur(ms)), dim));
+    }
+    clock
 }
 
 /// The lines of an annotation: `glyph` then `text` wrapped under it, with an
