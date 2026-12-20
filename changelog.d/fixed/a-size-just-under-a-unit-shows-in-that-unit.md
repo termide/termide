@@ -1,1 +1,0 @@
-- **A size just under a unit shows in that unit.** In the operations panel, the resource indicators and the git status, a size that rounds up to the next unit read as `1024.0KB`; it now reads `1.0MB`, as the file manager already showed it.
