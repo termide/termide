@@ -31,4 +31,6 @@ wait "SUBREPORT: 3 items under their" 30
 wait-gone "Delegate of default" 10
 wait "The subagent is back: 3 items, checked on qwen3-coder-subagent" 30
 snapshot done
+# The answer shows while it still streams: quit once the run is over.
+wait-gone "[■]" 15
 quit

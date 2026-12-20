@@ -17,4 +17,6 @@ expect "✓ Flag the critical items"
 expect "▸ Run the tests"
 expect "Reminded: yes."
 snapshot checklist
+# Quit once the run is over, not while its answer still streams.
+wait-gone "[■]" 15
 quit

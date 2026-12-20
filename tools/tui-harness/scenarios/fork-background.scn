@@ -24,4 +24,6 @@ wait-re "^│& Delegating to · default +FORKTASK: count the items" 10
 snapshot running
 wait "The fork is back: saw the request, on qwen3-coder-30b-a3b" 30
 snapshot done
+# The answer shows while it still streams: quit once the run is over.
+wait-gone "[■]" 15
 quit

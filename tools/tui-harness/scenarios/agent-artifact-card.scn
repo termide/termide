@@ -15,4 +15,6 @@ wait "The notes are written." 20
 expect "Open in Markdown ↗"
 expect-not "↗ Markdown"
 snapshot card
+# Quit once the run is over, not while its answer still streams.
+wait-gone "[■]" 15
 quit
