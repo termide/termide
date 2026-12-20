@@ -6,8 +6,8 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use termide_agent_core::{
-    AgentEvent, LockExt, Message, Spender, StopReason, StreamEvent, Timing, ToolCall,
-    ToolResultMessage, ToolUpdate, Usage,
+    AgentEvent, AssistantMessage, CompactionCall, LockExt, Message, Spender, StopReason,
+    StreamEvent, Timing, ToolCall, ToolResultMessage, ToolUpdate, Usage,
 };
 use termide_core::PanelEvent;
 use termide_ui::ChoiceForm;
@@ -70,6 +70,7 @@ impl AgentPanel {
     }
 
     /// Apply one runtime event to the transcript and the session log.
+    /// Apply one runtime event to the transcript and the session log.
     pub(crate) fn apply(&mut self, event: AgentEvent) {
         if matches!(
             event,
@@ -81,33 +82,7 @@ impl AgentPanel {
             self.run_heard = true;
         }
         match event {
-            AgentEvent::AgentStart => {
-                self.pending_events.push(PanelEvent::AgentRun {
-                    panel: self.panel_id,
-                    finished: None,
-                });
-                self.busy = true;
-                // A new request over a pause takes the pause's place, and the
-                // delegates it held go on with the new run.
-                if std::mem::take(&mut self.paused) {
-                    crate::live::resume_all(self.panel_id);
-                }
-                // A resumed run keeps its start, so its clock counts from the
-                // request; anything else (a new prompt over a pause) starts
-                // afresh.
-                self.end_pause();
-                if !std::mem::take(&mut self.resuming) || self.run_start.is_none() {
-                    self.run_start = Some(Instant::now());
-                    self.run_failed = false;
-                    self.run_handed_on = false;
-                }
-                self.last_failure = None;
-                self.run_heard = false;
-                self.run_paused = false;
-                // A pause taken up from the log ends with any run that starts.
-                self.restored = None;
-                self.run_start_due = true;
-            }
+            AgentEvent::AgentStart => self.on_agent_start(),
             AgentEvent::Paused => {
                 // The run's closing line records the pause; the state strip
                 // shows it until `/continue`.
@@ -115,175 +90,14 @@ impl AgentPanel {
                 self.run_paused = true;
                 self.pause_requested = false;
             }
-            AgentEvent::AgentEnd => {
-                self.pending_events.push(PanelEvent::AgentRun {
-                    panel: self.panel_id,
-                    finished: Some(!self.run_failed && self.last_failure.is_none()),
-                });
-                self.busy = false;
-                self.activity = None;
-                // A switch the run did not reach is the next run's from its
-                // start: nothing waits any longer.
-                self.running_model = None;
-                self.running_connection = None;
-                self.running_agent = None;
-                // An external agent's own `/compact` is a run of its own.
-                self.fork_compacted();
-                // A settings change asked for during the run is taken now that
-                // the turn is over: the run kept the endpoint it started on.
-                if self.connection_refresh {
-                    self.refresh_connection();
-                }
-                self.log_run_end();
-                // A failure is acted on unless the user stopped the run.
-                let failure = self
-                    .last_failure
-                    .take()
-                    .filter(|_| self.stop_requested.is_none());
-                // A stop was the user's own doing, so they are there.
-                let long = self
-                    .run_start
-                    .is_some_and(|start| start.elapsed() >= LONG_RUN);
-                let ring = long && self.stop_requested.is_none();
-                if self.run_paused {
-                    // The run waits at a pause: its line ticks the pause's
-                    // length (no time of day), and the run's own clock stays
-                    // for `/continue`.
-                    self.pause_start = Some(Instant::now());
-                    self.transcript.end_run(0, "", !self.run_failed, true);
-                } else if let Some(start) = self.run_start.take() {
-                    self.transcript.end_run(
-                        millis(start.elapsed()),
-                        &now_hms(),
-                        !self.run_failed,
-                        false,
-                    );
-                }
-                // A run that ended on its own before reaching the pause asked
-                // for — its turn finished with nothing left to do — leaves no
-                // pause to continue from: the delegates held for it go on.
-                if !self.run_paused {
-                    crate::live::resume_all(self.panel_id);
-                }
-                self.pause_requested = false;
-                if self.external && self.stop_requested.is_some() && !self.run_heard {
-                    self.restart_due = true;
-                }
-                self.stop_requested = None;
-                self.set_queued(self.runtime.queue_lens());
-                // An external agent that died takes nothing more, and its
-                // restart drops what waited for it.
-                if self.runtime.has_stopped() {
-                    self.return_queued();
-                }
-                if let Some(store) = &self.checkpoints {
-                    store.lock_ok().end_run();
-                }
-                self.end_review();
-                if self.prompt_stale {
-                    self.sync_system_prompt();
-                }
-                // A failed request is tried again, waited on or asked about;
-                // one that went through ends the tries.
-                let held = match failure {
-                    Some(failure) => {
-                        self.retry_ready = true;
-                        self.on_run_failed(failure)
-                    }
-                    None => {
-                        if !self.run_failed {
-                            self.retry_attempts = 0;
-                            self.restarted = false;
-                            self.retry_ready = false;
-                            // The request went: no failure waits on the user,
-                            // and the log is told so — otherwise a session
-                            // reopened later asks about a limit that has long
-                            // been answered, on another connection even.
-                            self.sync_retry();
-                        }
-                        false
-                    }
-                };
-                // A delegated task this session carried on is over: its answer
-                // goes back to the panel that delegated it, which is what the
-                // `start_session` call was made for. A run that stops at a pause, or on
-                // a failure that is retried, waited on or asked about, is not
-                // over: the answer is owed at its real end.
-                if !self.run_paused && !held {
-                    self.report_carried_back();
-                }
-                self.offer_plan();
-                // A loop schedules its next iteration once the run ends, unless
-                // it was paused (then it waits for `/continue`), a card is up
-                // or a failed request waits to be tried again. A loop with a
-                // stop condition has the judge check it first.
-                if !self.paused && self.pending.is_none() && self.retry_wait.is_none() {
-                    match self.loop_task.as_mut() {
-                        Some(task) if task.until.is_some() => {
-                            task.judge_at = Some(Instant::now());
-                        }
-                        Some(_) => self.schedule_loop_run(),
-                        None => {}
-                    }
-                }
-                // A goal judges the finished work turn next, unless it was
-                // paused or a card is up; a turn that errored stops the goal
-                // rather than looping on the failure — unless the failed
-                // request is still in hand, waited on or asked about.
-                if self.goal_task.is_some() && self.goal_errored && !held {
-                    self.goal_task = None;
-                    self.notice(
-                        termide_i18n::t().agent_notice_goal_stopped_failed(),
-                        NoticeKind::Warn,
-                    );
-                } else if !self.paused
-                    && self.pending.is_none()
-                    && self.retry_wait.is_none()
-                    && !self.goal_errored
-                {
-                    if let Some(task) = self.goal_task.as_mut() {
-                        task.judge_at = Some(Instant::now());
-                        // A work turn of the goal (not the run it was set
-                        // during) counts toward the idle-turn check.
-                        if task.first_turn.is_none() {
-                            task.idle_turns = if task.used_tools {
-                                0
-                            } else {
-                                task.idle_turns + 1
-                            };
-                        }
-                    }
-                }
-                // A goal or loop that carries on by itself waits for no one:
-                // only its end (or a pause, a card, a failure) calls the user.
-                let goes_on = self
-                    .goal_task
-                    .as_ref()
-                    .is_some_and(|t| t.judge_at.is_some())
-                    || self
-                        .loop_task
-                        .as_ref()
-                        .is_some_and(|t| t.next_at.is_some() || t.judge_at.is_some());
-                // Nor does a run another agent's message started that passed
-                // the turn on to an agent: the exchange goes on between them,
-                // and the user is not the one it waits for. A run of theirs
-                // that hands nothing on (the series is over, say) still does.
-                let between_agents = self.agent_hops > 0 && self.run_handed_on;
-                if !goes_on && !between_agents {
-                    self.raise_attention(ring);
-                }
-            }
+            AgentEvent::AgentEnd => self.on_agent_end(),
             AgentEvent::TurnStart => {}
             AgentEvent::TurnEnd => self.log_context_fill(),
             // The agent took a failed reply out of its context to try the
             // request again: the log records it, so a reopened session
             // replays the same context. The reply stays on show.
             AgentEvent::ReplyDropped => {
-                if let Some(session) = &mut self.session {
-                    if let Err(error) = session.append_reply_dropped() {
-                        log::warn!("agent session write failed: {error}");
-                    }
-                }
+                self.write_log(|session| session.append_reply_dropped());
             }
             AgentEvent::MessageStart { prompt_tokens } => {
                 // The reasoning and answer blocks are created lazily on their
@@ -341,128 +155,8 @@ impl AgentPanel {
                 NoticeKind::Warn,
             ),
             AgentEvent::MessageUpdate(_) => {}
-            AgentEvent::MessageEnd(message) => {
-                // How long the message took, logged with it so a reopened
-                // session shows the same figures.
-                let timing = match &message {
-                    Message::User(user) => {
-                        // A command the user ran while the agent worked was
-                        // steered in, and shows as the shell call block it
-                        // would have shown had the agent been idle. Another
-                        // agent's message is a step, not the user's plate.
-                        self.transcript
-                            .push(transcript::user_item(user, now_hms(), None));
-                        None
-                    }
-                    // An external agent's calls show as they run; the
-                    // message of them, sent once one has run, is for the log
-                    // alone, and must not close what streams meanwhile.
-                    Message::Assistant(assistant)
-                        if self.external && assistant.tool_calls().next().is_some() =>
-                    {
-                        None
-                    }
-                    Message::Assistant(assistant) => {
-                        // An external agent's usage is what its whole turn
-                        // spent, not how full its context is: that comes
-                        // with its `usage_update`.
-                        if assistant.usage.total() > 0
-                            && assistant.provider != termide_agent_core::ACP_PROVIDER
-                        {
-                            self.context_tokens = assistant.usage.total();
-                        }
-                        // What the cache served is counted apart from what is
-                        // billed in full.
-                        self.count_spent(&assistant.usage);
-                        // A call that failed before its first token (no network,
-                        // say) went through no prefill or generation: it has
-                        // no cost to show, only its time and failure. Nor has
-                        // an external agent's message: its first text arrives
-                        // with the message's start and it reports no tokens, so
-                        // prefill, generation and speed would all be made up.
-                        let cost = self
-                            .activity
-                            .as_ref()
-                            .filter(|_| !self.external)
-                            .filter(|a| a.first_token.is_some() || assistant.usage.total() > 0)
-                            .map(|a| a.cost(assistant.usage.input, assistant.usage.output));
-                        let at = now_hms();
-                        let error = assistant.error_message.clone();
-                        // A goal work turn that errored must not be judged and
-                        // retried on the failure; note it for `AgentEnd`.
-                        // A goal still waiting for its first turn did not run.
-                        if error.is_some()
-                            && self
-                                .goal_task
-                                .as_ref()
-                                .is_some_and(|task| task.first_turn.is_none())
-                        {
-                            self.goal_errored = true;
-                        }
-                        if error.is_some()
-                            || matches!(
-                                assistant.stop_reason,
-                                StopReason::Error | StopReason::Aborted
-                            )
-                        {
-                            self.run_failed = true;
-                        }
-                        // What a failure was, for the run's end; a refusal
-                        // carries no error and is no failure to retry.
-                        self.last_failure = assistant.classify_failure();
-                        // The answer always carries the wall-clock time; a
-                        // reasoning block, if any, carries the prefill/generation
-                        // indicators (else the answer does). A tool-only turn
-                        // (reasoning, no answer text) leaves no answer block.
-                        let had_thinking = self.transcript.finish_thinking(&at, cost);
-                        let answer_cost = if had_thinking { None } else { cost };
-                        self.transcript.finish_assistant(
-                            assistant.plain_text(),
-                            transcript::shown_error(assistant),
-                            answer_cost,
-                            at,
-                            had_thinking,
-                        );
-                        cost.map(|cost| Timing::Turn {
-                            prefill_ms: cost.prefill_ms,
-                            gen_ms: cost.gen_ms,
-                        })
-                    }
-                    // The call's end came first and timed it.
-                    Message::ToolResult(result) => self
-                        .transcript
-                        .tool_duration(&result.tool_call_id)
-                        .map(|duration_ms| Timing::Tool {
-                            duration_ms,
-                            waited_ms: self.transcript.tool_wait(&result.tool_call_id),
-                        }),
-                };
-                if let Some(session) = &mut self.session {
-                    if let Err(error) = session.append_timed_message(&message, timing) {
-                        log::warn!("agent session write failed: {error}");
-                    }
-                }
-                self.log_run_start();
-            }
-            AgentEvent::ToolExecutionStart { call } => {
-                if let Some(task) = self.goal_task.as_mut() {
-                    task.used_tools = true;
-                }
-                if hands_on(&call) {
-                    self.run_handed_on = true;
-                }
-                self.set_phase(Phase::Tool);
-                self.tool_starts.insert(call.id.clone(), Instant::now());
-                self.transcript.push(Item::Tool {
-                    call,
-                    result: None,
-                    live: None,
-                    at: String::new(),
-                    duration_ms: None,
-                    waited_ms: None,
-                    waiting: false,
-                });
-            }
+            AgentEvent::MessageEnd(message) => self.on_message_end(message),
+            AgentEvent::ToolExecutionStart { call } => self.on_tool_start(call),
             AgentEvent::ToolCallUpdate { call: fuller } => {
                 self.transcript.with_tool(&fuller.id.clone(), |item| {
                     if let Item::Tool { call, .. } = item {
@@ -480,49 +174,7 @@ impl AgentPanel {
                     }
                 });
             }
-            AgentEvent::ToolExecutionEnd { result } => {
-                // A subagent's tokens join the session's totals, as its log
-                // tells them when that is more than the result says, so they
-                // agree with the breakdown; its context was its own, so the
-                // context fill stays as it is.
-                self.count_spent(&termide_agent_core::Spending::of_result(&result));
-                if let Some(path) = changed_file(&result) {
-                    self.pending_events
-                        .push(PanelEvent::FileChangedOnDisk(path));
-                }
-                if let Some(items) = termide_agent_core::checklist::of_result(&result) {
-                    self.set_checklist(items);
-                }
-                let id = result.tool_call_id.clone();
-                let finished = now_hms();
-                // A wait on a permission answer is the call's pause, not its
-                // run time.
-                self.end_permission_wait();
-                // A card still up stays: the calls of one step run side by
-                // side, so the one that ended may be another than the one
-                // waiting on it. A card no one waits for any more is marked
-                // withdrawn and comes down in `tick`.
-                let waited = self.transcript.tool_wait(&id).unwrap_or(0);
-                let elapsed = self
-                    .tool_starts
-                    .remove(&id)
-                    .map(|start| millis(start.elapsed()).saturating_sub(waited));
-                self.transcript.with_tool(&id, |item| {
-                    if let Item::Tool {
-                        result: slot,
-                        live,
-                        at,
-                        duration_ms,
-                        ..
-                    } = item
-                    {
-                        *slot = Some(result);
-                        *live = None;
-                        *at = finished;
-                        *duration_ms = elapsed;
-                    }
-                });
-            }
+            AgentEvent::ToolExecutionEnd { result } => self.on_tool_end(result),
             AgentEvent::QueueUpdate {
                 steering,
                 follow_up,
@@ -540,28 +192,7 @@ impl AgentPanel {
                 )
             }
             AgentEvent::CompactionUpdate(event) | AgentEvent::GoalJudgeUpdate(event) => {
-                // The summary call and the judge's both show their progress.
-                if let Some(activity) = self
-                    .activity
-                    .as_mut()
-                    .filter(|a| matches!(a.phase, Phase::Compact | Phase::Judge))
-                {
-                    match event {
-                        StreamEvent::TextDelta(delta) | StreamEvent::ThinkingDelta(delta) => {
-                            activity.first_token.get_or_insert_with(Instant::now);
-                            activity.gen_chars += delta.chars().count();
-                        }
-                        StreamEvent::PrefillProgress {
-                            processed,
-                            total,
-                            cached,
-                        } => activity.prefill = Some((processed, total, cached)),
-                        StreamEvent::Queued { .. } | StreamEvent::Admitted => {
-                            activity.note_queue(&event);
-                        }
-                        _ => {}
-                    }
-                }
+                self.on_side_call_progress(event)
             }
             AgentEvent::Compacted {
                 summary,
@@ -569,69 +200,13 @@ impl AgentPanel {
                 tokens_before,
                 tokens_after,
                 call,
-            } => {
-                // An agent that says nothing of the context it compacted, in a
-                // session it has not yet reported on (a fork's copy branched
-                // a moment ago), compacted what the log last stood at.
-                let tokens_before = match tokens_before {
-                    0 => self.context_tokens,
-                    tokens => tokens,
-                };
-                // The next reply's usage would correct the figure only once
-                // the next turn finishes.
-                self.context_tokens = tokens_after;
-                self.end_compaction();
-                self.fork_compacted();
-                // The summary's tokens count with the session's; the log
-                // keeps them with the compaction.
-                self.count_spent(&call.usage);
-                self.notice(compacted_notice(tokens_before, kept), NoticeKind::Info);
-                // An external agent may compact without saying how: the log
-                // then keeps the history whole rather than an empty summary.
-                if let Some(session) = self.session.as_mut().filter(|_| !summary.is_empty()) {
-                    if let Err(error) = session.append_compaction_with(
-                        &summary,
-                        tokens_before,
-                        kept,
-                        Some(tokens_after),
-                        Some(call),
-                    ) {
-                        log::warn!("agent session write failed: {error}");
-                    }
-                }
-                // The conversation is re-read anyway: what is refused can leave
-                // the context almost for free once the run is between turns.
-                if self.toolset_off != self.context_off {
-                    self.context_stale = true;
-                }
-            }
+            } => self.on_compacted(summary, kept, tokens_before, tokens_after, call),
             AgentEvent::CompactionFailed {
                 error,
                 tokens_before,
                 call,
                 reply,
-            } => {
-                self.end_compaction();
-                // A fork's first request goes on the copy left whole.
-                self.fork_compacted();
-                if let Some(call) = &call {
-                    self.count_spent(&call.usage);
-                }
-                self.notice(
-                    termide_i18n::t().agent_notice_compaction_failed_fmt(&error.to_string()),
-                    NoticeKind::Warn,
-                );
-                // A refused summary call goes into the log, so what the
-                // model answered can be looked at afterwards; nothing to
-                // keep when no call was made.
-                if let (Some(call), Some(session)) = (call, &mut self.session) {
-                    if let Err(error) =
-                        session.append_compaction_failed(&error, tokens_before, call, &reply)
-                    {
-                        log::warn!("agent session write failed: {error}");
-                    }
-                }
-            }
+            } => self.on_compaction_failed(&error, tokens_before, call, &reply),
             AgentEvent::Fitted {
                 budget,
                 keep_tail,
@@ -642,13 +217,9 @@ impl AgentPanel {
             } => {
                 self.context_tokens = tokens_after;
                 self.notice(fitted_notice(tokens_before, tokens_after), NoticeKind::Info);
-                if let Some(session) = &mut self.session {
-                    if let Err(error) =
-                        session.append_fitted(budget, keep_tail, steps, tokens_before)
-                    {
-                        log::warn!("agent session write failed: {error}");
-                    }
-                }
+                self.write_log(|session| {
+                    session.append_fitted(budget, keep_tail, steps, tokens_before)
+                });
                 if self.toolset_off != self.context_off {
                     self.context_stale = true;
                 }
@@ -656,11 +227,7 @@ impl AgentPanel {
             AgentEvent::Spent { by, model, usage } => self.log_spent(by, &model, usage),
             AgentEvent::Checklist { items } => self.set_checklist(items),
             AgentEvent::ExternalSession { agent, session_id } => {
-                if let Some(session) = &mut self.session {
-                    if let Err(error) = session.append_external_session(&agent, &session_id) {
-                        log::warn!("agent session write failed: {error}");
-                    }
-                }
+                self.write_log(|session| session.append_external_session(&agent, &session_id));
             }
             // The judge's answer goes into the log whatever came of it, so a
             // goal that ended, went on or paused can be told apart afterwards.
@@ -687,28 +254,7 @@ impl AgentPanel {
                     self.on_goal_judge_failed(&error);
                 }
             }
-            AgentEvent::Handoff { brief } => match brief {
-                Ok(text) => {
-                    // Offer the brief, with what to do with it; the text is kept
-                    // on the card until the choice is made.
-                    let t = termide_i18n::t();
-                    let form = ChoiceForm::new(
-                        t.agent_handoff_ready_title(),
-                        vec![
-                            t.agent_handoff_save().to_string(),
-                            t.agent_handoff_new_session().to_string(),
-                        ],
-                    )
-                    .with_detail(text.clone())
-                    .with_cancel(t.agent_handoff_dismiss());
-                    self.pending = Some(Pending::Handoff { form, brief: text });
-                    self.raise_attention(true);
-                }
-                Err(error) => self.notice(
-                    termide_i18n::t().agent_notice_handoff_failed_fmt(&error.to_string()),
-                    NoticeKind::Warn,
-                ),
-            },
+            AgentEvent::Handoff { brief } => self.on_handoff(brief),
             AgentEvent::ThinkingLoop { report, retrying } => {
                 let t = termide_i18n::t();
                 if retrying {
@@ -717,22 +263,13 @@ impl AgentPanel {
                         NoticeKind::Warn,
                     );
                 } else {
-                    // A goal must not judge and resend a turn that looped
-                    // twice: the user decides what comes next, and is called.
-                    if self.goal_task.take().is_some() {
-                        self.end_judging();
-                        self.notice(t.agent_notice_goal_stopped(), NoticeKind::Info);
-                    }
                     let thoughts = report
                         .thoughts
                         .iter()
                         .map(|thought| format!("• {thought}"))
                         .collect::<Vec<_>>()
                         .join("\n");
-                    self.notice(
-                        t.agent_notice_thinking_loop_stopped_fmt(&thoughts),
-                        NoticeKind::Warn,
-                    );
+                    self.stop_for_user(&t.agent_notice_thinking_loop_stopped_fmt(&thoughts));
                 }
             }
             AgentEvent::EmptyCutOff { retrying } => {
@@ -740,12 +277,7 @@ impl AgentPanel {
                 if retrying {
                     self.notice(t.agent_notice_empty_cut_off_retry(), NoticeKind::Warn);
                 } else {
-                    // As after a second loop: the user decides what comes next.
-                    if self.goal_task.take().is_some() {
-                        self.end_judging();
-                        self.notice(t.agent_notice_goal_stopped(), NoticeKind::Info);
-                    }
-                    self.notice(t.agent_notice_empty_cut_off_stopped(), NoticeKind::Warn);
+                    self.stop_for_user(t.agent_notice_empty_cut_off_stopped());
                 }
             }
             AgentEvent::ModelAdopted { .. } => self.running_model = None,
@@ -764,13 +296,516 @@ impl AgentPanel {
                 if retrying {
                     self.notice(t.agent_notice_reasoning_budget_retry(), NoticeKind::Warn);
                 } else {
-                    if self.goal_task.take().is_some() {
-                        self.end_judging();
-                        self.notice(t.agent_notice_goal_stopped(), NoticeKind::Info);
-                    }
-                    self.notice(t.agent_notice_reasoning_budget_stopped(), NoticeKind::Warn);
+                    self.stop_for_user(t.agent_notice_reasoning_budget_stopped());
                 }
             }
+        }
+    }
+
+    /// Write to the session log, if there is one; a failed write is logged
+    /// and the panel goes on.
+    fn write_log<T, E: std::fmt::Display>(
+        &mut self,
+        write: impl FnOnce(&mut termide_agent_core::Session) -> Result<T, E>,
+    ) {
+        if let Some(session) = &mut self.session {
+            if let Err(error) = write(session) {
+                log::warn!("agent session write failed: {error}");
+            }
+        }
+    }
+
+    /// The run gave up on something the user must look at (a second
+    /// thinking loop, an empty reply, a spent reasoning budget): a goal stops
+    /// rather than judging and resending the turn, and `warning` says why.
+    fn stop_for_user(&mut self, warning: &str) {
+        if self.goal_task.take().is_some() {
+            self.end_judging();
+            self.notice(
+                termide_i18n::t().agent_notice_goal_stopped(),
+                NoticeKind::Info,
+            );
+        }
+        self.notice(warning, NoticeKind::Warn);
+    }
+
+    fn on_agent_start(&mut self) {
+        self.pending_events.push(PanelEvent::AgentRun {
+            panel: self.panel_id,
+            finished: None,
+        });
+        self.busy = true;
+        // A new request over a pause takes the pause's place, and the
+        // delegates it held go on with the new run.
+        if std::mem::take(&mut self.paused) {
+            crate::live::resume_all(self.panel_id);
+        }
+        // A resumed run keeps its start, so its clock counts from the
+        // request; anything else (a new prompt over a pause) starts
+        // afresh.
+        self.end_pause();
+        if !std::mem::take(&mut self.resuming) || self.run_start.is_none() {
+            self.run_start = Some(Instant::now());
+            self.run_failed = false;
+            self.run_handed_on = false;
+        }
+        self.last_failure = None;
+        self.run_heard = false;
+        self.run_paused = false;
+        // A pause taken up from the log ends with any run that starts.
+        self.restored = None;
+        self.run_start_due = true;
+    }
+
+    fn on_agent_end(&mut self) {
+        self.pending_events.push(PanelEvent::AgentRun {
+            panel: self.panel_id,
+            finished: Some(!self.run_failed && self.last_failure.is_none()),
+        });
+        self.busy = false;
+        self.activity = None;
+        // A switch the run did not reach is the next run's from its
+        // start: nothing waits any longer.
+        self.running_model = None;
+        self.running_connection = None;
+        self.running_agent = None;
+        // An external agent's own `/compact` is a run of its own.
+        self.fork_compacted();
+        // A settings change asked for during the run is taken now that
+        // the turn is over: the run kept the endpoint it started on.
+        if self.connection_refresh {
+            self.refresh_connection();
+        }
+        self.log_run_end();
+        // A failure is acted on unless the user stopped the run.
+        let failure = self
+            .last_failure
+            .take()
+            .filter(|_| self.stop_requested.is_none());
+        // A stop was the user's own doing, so they are there.
+        let long = self
+            .run_start
+            .is_some_and(|start| start.elapsed() >= LONG_RUN);
+        let ring = long && self.stop_requested.is_none();
+        if self.run_paused {
+            // The run waits at a pause: its line ticks the pause's
+            // length (no time of day), and the run's own clock stays
+            // for `/continue`.
+            self.pause_start = Some(Instant::now());
+            self.transcript.end_run(0, "", !self.run_failed, true);
+        } else if let Some(start) = self.run_start.take() {
+            self.transcript
+                .end_run(millis(start.elapsed()), &now_hms(), !self.run_failed, false);
+        }
+        // A run that ended on its own before reaching the pause asked
+        // for — its turn finished with nothing left to do — leaves no
+        // pause to continue from: the delegates held for it go on.
+        if !self.run_paused {
+            crate::live::resume_all(self.panel_id);
+        }
+        self.pause_requested = false;
+        if self.external && self.stop_requested.is_some() && !self.run_heard {
+            self.restart_due = true;
+        }
+        self.stop_requested = None;
+        self.set_queued(self.runtime.queue_lens());
+        // An external agent that died takes nothing more, and its
+        // restart drops what waited for it.
+        if self.runtime.has_stopped() {
+            self.return_queued();
+        }
+        if let Some(store) = &self.checkpoints {
+            store.lock_ok().end_run();
+        }
+        self.end_review();
+        if self.prompt_stale {
+            self.sync_system_prompt();
+        }
+        // A failed request is tried again, waited on or asked about;
+        // one that went through ends the tries.
+        let held = match failure {
+            Some(failure) => {
+                self.retry_ready = true;
+                self.on_run_failed(failure)
+            }
+            None => {
+                if !self.run_failed {
+                    self.retry_attempts = 0;
+                    self.restarted = false;
+                    self.retry_ready = false;
+                    // The request went: no failure waits on the user,
+                    // and the log is told so — otherwise a session
+                    // reopened later asks about a limit that has long
+                    // been answered, on another connection even.
+                    self.sync_retry();
+                }
+                false
+            }
+        };
+        // A delegated task this session carried on is over: its answer
+        // goes back to the panel that delegated it, which is what the
+        // `start_session` call was made for. A run that stops at a pause, or on
+        // a failure that is retried, waited on or asked about, is not
+        // over: the answer is owed at its real end.
+        if !self.run_paused && !held {
+            self.report_carried_back();
+        }
+        self.offer_plan();
+        self.schedule_after_run(held);
+        // A goal or loop that carries on by itself waits for no one:
+        // only its end (or a pause, a card, a failure) calls the user.
+        let goes_on = self
+            .goal_task
+            .as_ref()
+            .is_some_and(|t| t.judge_at.is_some())
+            || self
+                .loop_task
+                .as_ref()
+                .is_some_and(|t| t.next_at.is_some() || t.judge_at.is_some());
+        // Nor does a run another agent's message started that passed
+        // the turn on to an agent: the exchange goes on between them,
+        // and the user is not the one it waits for. A run of theirs
+        // that hands nothing on (the series is over, say) still does.
+        let between_agents = self.agent_hops > 0 && self.run_handed_on;
+        if !goes_on && !between_agents {
+            self.raise_attention(ring);
+        }
+    }
+
+    /// After a run: a loop's next iteration or a goal's judgment is set
+    /// going, unless the run waits on the user or a failed request; `held`
+    /// says a failure is still in hand.
+    fn schedule_after_run(&mut self, held: bool) {
+        // A loop schedules its next iteration once the run ends, unless
+        // it was paused (then it waits for `/continue`), a card is up
+        // or a failed request waits to be tried again. A loop with a
+        // stop condition has the judge check it first.
+        if !self.paused && self.pending.is_none() && self.retry_wait.is_none() {
+            match self.loop_task.as_mut() {
+                Some(task) if task.until.is_some() => {
+                    task.judge_at = Some(Instant::now());
+                }
+                Some(_) => self.schedule_loop_run(),
+                None => {}
+            }
+        }
+        // A goal judges the finished work turn next, unless it was
+        // paused or a card is up; a turn that errored stops the goal
+        // rather than looping on the failure — unless the failed
+        // request is still in hand, waited on or asked about.
+        if self.goal_task.is_some() && self.goal_errored && !held {
+            self.goal_task = None;
+            self.notice(
+                termide_i18n::t().agent_notice_goal_stopped_failed(),
+                NoticeKind::Warn,
+            );
+        } else if !self.paused
+            && self.pending.is_none()
+            && self.retry_wait.is_none()
+            && !self.goal_errored
+        {
+            if let Some(task) = self.goal_task.as_mut() {
+                task.judge_at = Some(Instant::now());
+                // A work turn of the goal (not the run it was set
+                // during) counts toward the idle-turn check.
+                if task.first_turn.is_none() {
+                    task.idle_turns = if task.used_tools {
+                        0
+                    } else {
+                        task.idle_turns + 1
+                    };
+                }
+            }
+        }
+    }
+
+    fn on_message_end(&mut self, message: Message) {
+        // How long the message took, logged with it so a reopened
+        // session shows the same figures.
+        let timing = match &message {
+            Message::User(user) => {
+                // A command the user ran while the agent worked was
+                // steered in, and shows as the shell call block it
+                // would have shown had the agent been idle. Another
+                // agent's message is a step, not the user's plate.
+                self.transcript
+                    .push(transcript::user_item(user, now_hms(), None));
+                None
+            }
+            // An external agent's calls show as they run; the
+            // message of them, sent once one has run, is for the log
+            // alone, and must not close what streams meanwhile.
+            Message::Assistant(assistant)
+                if self.external && assistant.tool_calls().next().is_some() =>
+            {
+                None
+            }
+            Message::Assistant(assistant) => self.finish_assistant_message(assistant),
+            // The call's end came first and timed it.
+            Message::ToolResult(result) => {
+                self.transcript
+                    .tool_duration(&result.tool_call_id)
+                    .map(|duration_ms| Timing::Tool {
+                        duration_ms,
+                        waited_ms: self.transcript.tool_wait(&result.tool_call_id),
+                    })
+            }
+        };
+        self.write_log(|session| session.append_timed_message(&message, timing));
+        self.log_run_start();
+    }
+
+    /// Close the streamed blocks of a finished model message and note what
+    /// it cost and how it ended; the timing goes into the log with it.
+    fn finish_assistant_message(&mut self, assistant: &AssistantMessage) -> Option<Timing> {
+        // An external agent's usage is what its whole turn
+        // spent, not how full its context is: that comes
+        // with its `usage_update`.
+        if assistant.usage.total() > 0 && assistant.provider != termide_agent_core::ACP_PROVIDER {
+            self.context_tokens = assistant.usage.total();
+        }
+        // What the cache served is counted apart from what is
+        // billed in full.
+        self.count_spent(&assistant.usage);
+        // A call that failed before its first token (no network,
+        // say) went through no prefill or generation: it has
+        // no cost to show, only its time and failure. Nor has
+        // an external agent's message: its first text arrives
+        // with the message's start and it reports no tokens, so
+        // prefill, generation and speed would all be made up.
+        let cost = self
+            .activity
+            .as_ref()
+            .filter(|_| !self.external)
+            .filter(|a| a.first_token.is_some() || assistant.usage.total() > 0)
+            .map(|a| a.cost(assistant.usage.input, assistant.usage.output));
+        let at = now_hms();
+        let error = assistant.error_message.clone();
+        // A goal work turn that errored must not be judged and
+        // retried on the failure; note it for `AgentEnd`.
+        // A goal still waiting for its first turn did not run.
+        if error.is_some()
+            && self
+                .goal_task
+                .as_ref()
+                .is_some_and(|task| task.first_turn.is_none())
+        {
+            self.goal_errored = true;
+        }
+        if error.is_some()
+            || matches!(
+                assistant.stop_reason,
+                StopReason::Error | StopReason::Aborted
+            )
+        {
+            self.run_failed = true;
+        }
+        // What a failure was, for the run's end; a refusal
+        // carries no error and is no failure to retry.
+        self.last_failure = assistant.classify_failure();
+        // The answer always carries the wall-clock time; a
+        // reasoning block, if any, carries the prefill/generation
+        // indicators (else the answer does). A tool-only turn
+        // (reasoning, no answer text) leaves no answer block.
+        let had_thinking = self.transcript.finish_thinking(&at, cost);
+        let answer_cost = if had_thinking { None } else { cost };
+        self.transcript.finish_assistant(
+            assistant.plain_text(),
+            transcript::shown_error(assistant),
+            answer_cost,
+            at,
+            had_thinking,
+        );
+        cost.map(|cost| Timing::Turn {
+            prefill_ms: cost.prefill_ms,
+            gen_ms: cost.gen_ms,
+        })
+    }
+
+    fn on_tool_start(&mut self, call: ToolCall) {
+        if let Some(task) = self.goal_task.as_mut() {
+            task.used_tools = true;
+        }
+        if hands_on(&call) {
+            self.run_handed_on = true;
+        }
+        self.set_phase(Phase::Tool);
+        self.tool_starts.insert(call.id.clone(), Instant::now());
+        self.transcript.push(Item::Tool {
+            call,
+            result: None,
+            live: None,
+            at: String::new(),
+            duration_ms: None,
+            waited_ms: None,
+            waiting: false,
+        });
+    }
+
+    fn on_tool_end(&mut self, result: ToolResultMessage) {
+        // A subagent's tokens join the session's totals, as its log
+        // tells them when that is more than the result says, so they
+        // agree with the breakdown; its context was its own, so the
+        // context fill stays as it is.
+        self.count_spent(&termide_agent_core::Spending::of_result(&result));
+        if let Some(path) = changed_file(&result) {
+            self.pending_events
+                .push(PanelEvent::FileChangedOnDisk(path));
+        }
+        if let Some(items) = termide_agent_core::checklist::of_result(&result) {
+            self.set_checklist(items);
+        }
+        let id = result.tool_call_id.clone();
+        let finished = now_hms();
+        // A wait on a permission answer is the call's pause, not its
+        // run time.
+        self.end_permission_wait();
+        // A card still up stays: the calls of one step run side by
+        // side, so the one that ended may be another than the one
+        // waiting on it. A card no one waits for any more is marked
+        // withdrawn and comes down in `tick`.
+        let waited = self.transcript.tool_wait(&id).unwrap_or(0);
+        let elapsed = self
+            .tool_starts
+            .remove(&id)
+            .map(|start| millis(start.elapsed()).saturating_sub(waited));
+        self.transcript.with_tool(&id, |item| {
+            if let Item::Tool {
+                result: slot,
+                live,
+                at,
+                duration_ms,
+                ..
+            } = item
+            {
+                *slot = Some(result);
+                *live = None;
+                *at = finished;
+                *duration_ms = elapsed;
+            }
+        });
+    }
+
+    /// Progress of the summary call or the judge's, shown on their line.
+    fn on_side_call_progress(&mut self, event: StreamEvent) {
+        // The summary call and the judge's both show their progress.
+        if let Some(activity) = self
+            .activity
+            .as_mut()
+            .filter(|a| matches!(a.phase, Phase::Compact | Phase::Judge))
+        {
+            match event {
+                StreamEvent::TextDelta(delta) | StreamEvent::ThinkingDelta(delta) => {
+                    activity.first_token.get_or_insert_with(Instant::now);
+                    activity.gen_chars += delta.chars().count();
+                }
+                StreamEvent::PrefillProgress {
+                    processed,
+                    total,
+                    cached,
+                } => activity.prefill = Some((processed, total, cached)),
+                StreamEvent::Queued { .. } | StreamEvent::Admitted => {
+                    activity.note_queue(&event);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn on_compacted(
+        &mut self,
+        summary: String,
+        kept: usize,
+        tokens_before: u64,
+        tokens_after: u64,
+        call: CompactionCall,
+    ) {
+        // An agent that says nothing of the context it compacted, in a
+        // session it has not yet reported on (a fork's copy branched
+        // a moment ago), compacted what the log last stood at.
+        let tokens_before = match tokens_before {
+            0 => self.context_tokens,
+            tokens => tokens,
+        };
+        // The next reply's usage would correct the figure only once
+        // the next turn finishes.
+        self.context_tokens = tokens_after;
+        self.end_compaction();
+        self.fork_compacted();
+        // The summary's tokens count with the session's; the log
+        // keeps them with the compaction.
+        self.count_spent(&call.usage);
+        self.notice(compacted_notice(tokens_before, kept), NoticeKind::Info);
+        // An external agent may compact without saying how: the log
+        // then keeps the history whole rather than an empty summary.
+        if let Some(session) = self.session.as_mut().filter(|_| !summary.is_empty()) {
+            if let Err(error) = session.append_compaction_with(
+                &summary,
+                tokens_before,
+                kept,
+                Some(tokens_after),
+                Some(call),
+            ) {
+                log::warn!("agent session write failed: {error}");
+            }
+        }
+        // The conversation is re-read anyway: what is refused can leave
+        // the context almost for free once the run is between turns.
+        if self.toolset_off != self.context_off {
+            self.context_stale = true;
+        }
+    }
+
+    fn on_compaction_failed(
+        &mut self,
+        error: &str,
+        tokens_before: u64,
+        call: Option<CompactionCall>,
+        reply: &str,
+    ) {
+        self.end_compaction();
+        // A fork's first request goes on the copy left whole.
+        self.fork_compacted();
+        if let Some(call) = &call {
+            self.count_spent(&call.usage);
+        }
+        self.notice(
+            termide_i18n::t().agent_notice_compaction_failed_fmt(error),
+            NoticeKind::Warn,
+        );
+        // A refused summary call goes into the log, so what the
+        // model answered can be looked at afterwards; nothing to
+        // keep when no call was made.
+        if let (Some(call), Some(session)) = (call, &mut self.session) {
+            if let Err(error) = session.append_compaction_failed(error, tokens_before, call, reply)
+            {
+                log::warn!("agent session write failed: {error}");
+            }
+        }
+    }
+
+    fn on_handoff(&mut self, brief: Result<String, String>) {
+        match brief {
+            Ok(text) => {
+                // Offer the brief, with what to do with it; the text is kept
+                // on the card until the choice is made.
+                let t = termide_i18n::t();
+                let form = ChoiceForm::new(
+                    t.agent_handoff_ready_title(),
+                    vec![
+                        t.agent_handoff_save().to_string(),
+                        t.agent_handoff_new_session().to_string(),
+                    ],
+                )
+                .with_detail(text.clone())
+                .with_cancel(t.agent_handoff_dismiss());
+                self.pending = Some(Pending::Handoff { form, brief: text });
+                self.raise_attention(true);
+            }
+            Err(error) => self.notice(
+                termide_i18n::t().agent_notice_handoff_failed_fmt(&error.to_string()),
+                NoticeKind::Warn,
+            ),
         }
     }
 
