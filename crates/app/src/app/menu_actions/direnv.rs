@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+#[cfg(unix)]
 use termide_agent_core::LockExt;
 
 /// Variables to set (`Some`) and to unset (`None`).
