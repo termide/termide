@@ -44,6 +44,12 @@ pub(super) const SUBAGENTS_MODEL: usize = 15;
 /// The model of the reviewer's connection, in place of its own.
 pub(super) const REVIEWER_MODEL: usize = 16;
 
+/// Whether a connection page field chooses a model, including the models of
+/// a subagent's or reviewer's connection rather than the open connection's.
+pub(super) fn is_model_field(index: usize) -> bool {
+    matches!(index, MODEL | SUBAGENTS_MODEL | REVIEWER_MODEL)
+}
+
 /// The API key dropdown's entries besides the current state, stored as an
 /// empty value.
 pub(super) const API_KEY_ENTER: &str = "\u{0}api-key-enter";
@@ -118,11 +124,11 @@ pub(super) fn connection_fields() -> Vec<FieldDescriptor> {
         },
         FieldDescriptor {
             label: t.settings_agent_subagents_model(),
-            field_type: FieldType::OptionalText,
+            field_type: FieldType::Enum,
         },
         FieldDescriptor {
             label: t.settings_agent_auto_reviewer_model(),
-            field_type: FieldType::OptionalText,
+            field_type: FieldType::Enum,
         },
     ]
 }
@@ -292,6 +298,45 @@ impl SettingsModal {
     fn edited_mut(&mut self) -> Option<&mut Connection> {
         let name = self.open_connection_name()?.to_string();
         self.config.ai.connections.get_mut(&name)
+    }
+
+    /// The side and the global default it falls to when it is unset.
+    fn side_model(&self, index: usize) -> Option<(&SideModel, &SideModel)> {
+        let connection = self.edited()?;
+        match index {
+            SUBAGENTS_MODEL => Some((&connection.subagents, &self.config.ai.subagents)),
+            REVIEWER_MODEL => Some((&connection.reviewer, &self.config.ai.auto_reviewer)),
+            _ => None,
+        }
+    }
+
+    /// The connection whose models a side model field lists. An empty side
+    /// connection means the session's connection, which is the page open.
+    fn side_model_connection(&self, index: usize) -> Option<String> {
+        let (side, default) = self.side_model(index)?;
+        let side = if side.is_unset() { default } else { side };
+        let name = if side.connection.trim().is_empty() {
+            self.open_connection_name()?
+        } else {
+            side.connection.trim()
+        };
+        Some(name.to_string())
+    }
+
+    /// The fetched list belongs to one connection; do not show another
+    /// connection's models in a side model dropdown.
+    fn model_options_for(&self, connection: &str) -> &[(String, String)] {
+        if self.model_options_owner.as_deref() == Some(connection) {
+            &self.model_options
+        } else {
+            &[]
+        }
+    }
+
+    /// The open connection's fetched list, if it is the current one.
+    fn open_model_options(&self) -> &[(String, String)] {
+        self.open_connection_name()
+            .map_or(&[], |name| self.model_options_for(name))
     }
 
     /// The name of connection row `index`: the connections by name.
@@ -473,11 +518,15 @@ impl SettingsModal {
                 } else {
                     // The listed model's label, as its dropdown shows it.
                     let at = self
-                        .model_options
+                        .open_model_options()
                         .iter()
                         .position(|(id, _)| *id == connection.model);
-                    at.and_then(|at| model_option_labels(&self.model_options).into_iter().nth(at))
-                        .unwrap_or_else(|| connection.model.clone())
+                    at.and_then(|at| {
+                        model_option_labels(self.open_model_options())
+                            .into_iter()
+                            .nth(at)
+                    })
+                    .unwrap_or_else(|| connection.model.clone())
                 };
                 self.while_loading(model)
             }
@@ -641,7 +690,21 @@ impl SettingsModal {
                     current,
                 })
             }
-            MODEL => Some(model_enum_options(&connection.model, &self.model_options)),
+            MODEL => {
+                let name = self.open_connection_name()?;
+                Some(model_enum_options(
+                    &connection.model,
+                    self.model_options_for(name),
+                ))
+            }
+            SUBAGENTS_MODEL | REVIEWER_MODEL => {
+                let (side, _) = self.side_model(index)?;
+                let name = self.side_model_connection(index)?;
+                Some(model_enum_options(
+                    &side.model,
+                    self.model_options_for(&name),
+                ))
+            }
             REASONING => Some(self.reasoning_enum_options(&connection.reasoning)),
             API_KEY => Some(self.api_key_options(connection)),
             REVIEWER => {
@@ -692,6 +755,7 @@ impl SettingsModal {
                     point_side(side, value);
                 }
             }
+            SUBAGENTS_MODEL | REVIEWER_MODEL => self.apply_connection_text(index, value),
             API_KEY => self.apply_api_key_choice(value),
             _ => {}
         }
@@ -969,11 +1033,43 @@ impl SettingsModal {
     /// Ask the app for the open connection's models — a CLI agent lists
     /// those of its login over ACP — and show the wait in the model field.
     fn request_models(&mut self) {
-        self.model_fetch_request = self
+        let request = self
             .open_connection_name()
             .map(str::to_string)
             .zip(self.edited().cloned());
+        self.model_options.clear();
+        self.model_options_owner = request.as_ref().map(|(name, _)| name.clone());
+        self.model_fetch_request = request;
         self.models_loading = self.model_fetch_request.is_some();
+    }
+
+    /// Ask for one connection's models, including a side call's connection.
+    fn request_models_for(&mut self, name: String, connection: Connection) {
+        self.model_options.clear();
+        self.model_options_owner = Some(name.clone());
+        self.model_fetch_request = Some((name, connection));
+        self.models_loading = true;
+    }
+
+    /// Make sure a model dropdown has the list of the connection it edits.
+    /// The page normally fetches the open connection on opening; a side model
+    /// can name another one, so fetch that connection when its field opens.
+    pub(super) fn ensure_model_options(&mut self, index: usize) {
+        let name = match index {
+            MODEL => self.open_connection_name().map(str::to_string),
+            SUBAGENTS_MODEL | REVIEWER_MODEL => self.side_model_connection(index),
+            _ => return,
+        };
+        let Some(name) = name else {
+            return;
+        };
+        if self.model_options_owner.as_deref() == Some(name.as_str()) {
+            return;
+        }
+        let Some(connection) = self.config.ai.connections.get(&name).cloned() else {
+            return;
+        };
+        self.request_models_for(name, connection);
     }
 
     /// The connection, by name, whose models the model dropdown waits for,

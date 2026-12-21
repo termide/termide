@@ -165,6 +165,9 @@ impl SettingsModal {
 
     /// Open the dropdown for an enum field, highlighting its current value.
     pub(super) fn open_enum_picker(&mut self, field_index: usize) {
+        if self.field_tab() == SettingsTab::Connection {
+            self.ensure_model_options(field_index);
+        }
         let Some(options) = self.enum_options_for(field_index) else {
             return;
         };

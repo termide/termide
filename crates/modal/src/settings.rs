@@ -354,6 +354,9 @@ pub struct SettingsModal {
     /// arrive (or when the endpoint cannot list them), when the model field
     /// falls back to typing an id. Each is its id and the name it shows.
     pub(super) model_options: Vec<(String, String)>,
+    /// The connection these `model_options` belong to. A side model field can
+    /// list another connection than the page's open one.
+    pub(super) model_options_owner: Option<String>,
     /// Whether the open connection's models are on their way: asked for and
     /// not yet in, while the model field shows a spinner.
     pub(super) models_loading: bool,

@@ -65,6 +65,7 @@ impl SettingsModal {
             save_pending: false,
             confirm: None,
             model_options: Vec::new(),
+            model_options_owner: None,
             models_loading: false,
             reasoning_options: Vec::new(),
             reasoning_check: false,
@@ -78,11 +79,10 @@ impl SettingsModal {
         m
     }
 
-    /// Provide the open connection's model list (fetched off-thread by the
-    /// app), so the model field's dropdown lists them; an empty list ends
-    /// the wait with none (the endpoint or agent could not list them). Each
-    /// model is its id and the name to show for it, the id itself when the
-    /// provider gives none.
+    /// Provide the model list for the connection requested by the app, so the
+    /// model field's dropdown lists them; an empty list ends the wait with
+    /// none (the endpoint or agent could not list them). Each model is its id
+    /// and the name to show for it, the id itself when the provider gives none.
     pub fn set_model_options(&mut self, models: Vec<(String, String)>) {
         self.model_options = models;
         self.models_loading = false;
@@ -95,6 +95,14 @@ impl SettingsModal {
     /// empty list (none offered, or the agent could not be asked) clears
     /// nothing.
     pub fn set_reasoning_options(&mut self, mut levels: Vec<(String, String)>) {
+        // A side model field can fetch another connection's CLI agent. Its
+        // levels must not replace the open connection's reasoning choices.
+        if self
+            .open_connection_name()
+            .is_none_or(|name| self.model_options_owner.as_deref() != Some(name))
+        {
+            return;
+        }
         // An agent's own "default" entry is what the empty value already
         // stands for (Claude Code lists one).
         levels.retain(|(id, _)| id != "default");
@@ -827,8 +835,10 @@ impl SettingsModal {
                 self.apply_optional_number(tab, field_idx, val);
                 self.mark_dirty();
             }
-            // The model field: an enum, but its typed-id escape commits text.
-            FieldType::Enum if tab == SettingsTab::Connection && field_idx == connection::MODEL => {
+            // The model fields: enums, but their typed-id escape commits text.
+            FieldType::Enum
+                if tab == SettingsTab::Connection && connection::is_model_field(field_idx) =>
+            {
                 let text = self.edit_input.text().to_string();
                 self.apply_connection_text(field_idx, &text);
                 self.mark_dirty();
@@ -885,10 +895,9 @@ impl SettingsModal {
         let Some(desc) = fields.get(field_idx) else {
             return;
         };
-        // The model field is an enum but its "type an id" escape edits it
-        // inline like a text field.
+        // Model fields are enums, but their "type an id" escape edits inline.
         let is_model =
-            self.field_tab() == SettingsTab::Connection && field_idx == connection::MODEL;
+            self.field_tab() == SettingsTab::Connection && connection::is_model_field(field_idx);
         match desc.field_type {
             FieldType::Bool => return,
             FieldType::Enum if !is_model && !self.is_api_key_field(field_idx) => return,

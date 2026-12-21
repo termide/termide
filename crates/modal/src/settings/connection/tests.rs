@@ -48,6 +48,17 @@ fn type_text(modal: &mut SettingsModal, text: &str) {
 fn edit(modal: &mut SettingsModal, field: usize, text: &str) {
     focus(modal, ContentRow::Field(field));
     press(modal, KeyCode::Enter);
+    if is_model_field(field) {
+        // Model fields open a dropdown; choose its typed-id escape first.
+        let options = modal.connection_enum_options(field).unwrap();
+        let sentinel = options
+            .values
+            .iter()
+            .position(|value| value == MODEL_TYPE_SENTINEL)
+            .unwrap();
+        modal.enum_picker.as_mut().unwrap().cursor = sentinel;
+        modal.commit_enum_picker();
+    }
     modal.edit_input.set_text("");
     type_text(modal, text);
     press(modal, KeyCode::Enter);
@@ -327,6 +338,77 @@ fn the_model_dropdown_lists_the_fetched_models_of_the_open_connection() {
     modal.apply_connection_enum(PROVIDER, "codex");
     let (_, asked) = modal.take_model_fetch_request().expect("a fetch request");
     assert_eq!(asked.provider, "codex");
+}
+
+#[test]
+fn side_model_fields_offer_the_fetched_model_list() {
+    let mut modal = ai_modal(with_local());
+    modal.open_connection("local".into());
+    modal.set_model_options(vec![
+        ("a".into(), "a".into()),
+        ("qwen".into(), "Qwen 3".into()),
+    ]);
+
+    for field in [SUBAGENTS_MODEL, REVIEWER_MODEL] {
+        focus(&mut modal, ContentRow::Field(field));
+        press(&mut modal, KeyCode::Enter);
+        let picker = modal.enum_picker.as_ref().expect("the model dropdown");
+        assert_eq!(picker.field_index, field);
+        let options = modal.connection_enum_options(field).unwrap();
+        assert_eq!(options.values, ["", "a", "qwen", MODEL_TYPE_SENTINEL]);
+        modal.enum_picker.as_mut().unwrap().cursor = 1;
+        modal.commit_enum_picker();
+        let connection = &modal.config.ai.connections["local"];
+        let model = if field == SUBAGENTS_MODEL {
+            &connection.subagents.model
+        } else {
+            &connection.reviewer.model
+        };
+        assert_eq!(model, "a");
+    }
+}
+
+#[test]
+fn a_side_model_dropdown_fetches_its_own_connection() {
+    let mut config = with_local();
+    config.ai.connections.insert(
+        "cloud".into(),
+        Connection {
+            model: "cloud-default".into(),
+            ..Connection::default()
+        },
+    );
+    config.ai.connections.get_mut("local").unwrap().reviewer = SideModel {
+        connection: "cloud".into(),
+        model: "small".into(),
+    };
+    let mut modal = ai_modal(config);
+    modal.open_connection("local".into());
+    focus(&mut modal, ContentRow::Field(REVIEWER_MODEL));
+    press(&mut modal, KeyCode::Enter);
+
+    // Opening the side model field replaces the open connection's request
+    // with the reviewer's connection, not the other way around.
+    let (name, asked) = modal.take_model_fetch_request().expect("a fetch request");
+    assert_eq!(name, "cloud");
+    assert_eq!(asked.model, "cloud-default");
+    modal.set_model_options(vec![
+        ("cloud-small".into(), "Cloud Small".into()),
+        ("cloud-large".into(), "Cloud Large".into()),
+    ]);
+    let options = modal.connection_enum_options(REVIEWER_MODEL).unwrap();
+    assert!(options.values.iter().any(|value| value == "cloud-small"));
+    assert!(!options.values.iter().any(|value| value == "qwen"));
+    modal.enum_picker.as_mut().unwrap().cursor = options
+        .values
+        .iter()
+        .position(|value| value == "cloud-small")
+        .unwrap();
+    modal.commit_enum_picker();
+    assert_eq!(
+        modal.config.ai.connections["local"].reviewer.model,
+        "cloud-small"
+    );
 }
 
 #[test]
