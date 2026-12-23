@@ -137,6 +137,8 @@ few seconds, with no menu left open; `Alt+\` with one project saying so; the
 palette keeping every keybinding in its column at 80 columns),
 `menu-bar` (`[menu] items` hiding Bookmarks and AI and putting Options
 first, `F9` opening the first menu shown and `→` walking the shown ones),
+`narrow-menu-bar` (at 80 columns the network speed giving way so that CPU,
+RAM and the clock stay on the bar, and `←` reaching the clock),
 `agent-question-sibling` (two tasks handed over side by side, one
 delegate's question staying on screen while the other reports, the answer
 reaching the delegate that asked),

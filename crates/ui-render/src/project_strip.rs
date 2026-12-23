@@ -61,6 +61,11 @@ pub struct ProjectStrip {
 /// A cut name keeps at least this many columns: `…` and one character.
 const MIN_NAME_WIDTH: usize = 2;
 
+/// The only button left keeps at least this many columns of its name, or is
+/// not shown: a scrap such as `…ry` names no project and only crowds the
+/// titles.
+const MIN_LONE_NAME_WIDTH: usize = 6;
+
 /// What precedes the name of a project that waits, as icons precede text
 /// elsewhere.
 fn mark(attention: bool) -> String {
@@ -157,7 +162,11 @@ pub fn fit_project_strip(buttons: &[ProjectButton], start: u16, width: usize) ->
         let overflow_width = overflow.as_ref().map_or(0, |text| 1 + text.width());
         let fitted = width
             .checked_sub(overflow_width)
-            .and_then(|avail| share(buttons, &kept, avail));
+            .and_then(|avail| share(buttons, &kept, avail))
+            .filter(|names| match (kept.as_slice(), names.as_slice()) {
+                (&[only], &[shown]) => shown >= buttons[only].name.width().min(MIN_LONE_NAME_WIDTH),
+                _ => true,
+            });
         if let Some(names) = fitted {
             let mut x = start;
             let mut placed = Vec::with_capacity(kept.len());
@@ -314,6 +323,14 @@ mod tests {
         // "+1" leaves no column for a name cut to the minimum.
         let strip = fit_project_strip(&[current, button("other")], 0, 3);
         assert_eq!(strip, ProjectStrip::default());
+    }
+
+    #[test]
+    fn a_lone_project_is_not_cut_to_a_scrap() {
+        let long = [button("inventory")];
+        assert_eq!(labels(&fit_project_strip(&long, 0, 6)), ["…ntory"]);
+        assert_eq!(fit_project_strip(&long, 0, 5), ProjectStrip::default());
+        assert_eq!(labels(&fit_project_strip(&[button("web")], 0, 3)), ["web"]);
     }
 
     #[test]

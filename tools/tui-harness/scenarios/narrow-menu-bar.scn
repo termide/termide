@@ -1,0 +1,17 @@
+# The menu bar on an 80-column terminal (doc/en/ui.md, System Resource
+# Indicators): the network speed gives way whole, while CPU, RAM and the
+# clock stay on screen, and ← from the first menu, wrapping past the disk
+# indicator, reaches the clock and not a hidden one.
+size 80x24
+start
+wait "README.md"
+expect-row 0 "Projects +CPU [0-9]+% RAM [0-9./]+[A-Z%]* .*[0-9][0-9]:[0-9][0-9]"
+expect-not "kB/s"
+snapshot narrow
+key F9
+wait "Add bookmark..."
+key Left Left
+wait-re "Mo +Tu"
+snapshot clock
+key Esc
+quit

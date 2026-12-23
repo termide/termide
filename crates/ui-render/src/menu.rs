@@ -352,43 +352,100 @@ pub fn clock_text() -> String {
     Local::now().format("%H:%M").to_string()
 }
 
-/// The texts of the indicators on the right of the menu bar.
+/// The texts of the indicators on the right of the menu bar; `None` for one
+/// the bar has no room for, or that this system does not have.
+#[derive(Debug, Clone, Default)]
 struct IndicatorTexts {
-    net_down: String,
-    net_up: String,
-    cpu: String,
-    ram: String,
+    net_down: Option<String>,
+    net_up: Option<String>,
+    cpu: Option<String>,
+    ram: Option<String>,
     battery: Option<String>,
-    clock: String,
+    clock: Option<String>,
 }
 
+/// The widest a percentage indicator gets, so that a load reaching three
+/// digits does not push a neighbour off the bar.
+const PERCENT_RESERVE: usize = "CPU 100% ".len();
+/// The same for the battery, whose icon takes two columns.
+const BATTERY_RESERVE: usize = 2 + "100% ".len();
+
 impl IndicatorTexts {
-    fn of(params: &MenuRenderParams) -> Self {
+    /// The indicators that fit in `room` columns. The clock is kept the
+    /// longest, then CPU, RAM (its percentage where the amounts don't fit),
+    /// the battery and the network.
+    fn fitting(params: &MenuRenderParams, room: usize) -> Self {
         let t = i18n::t();
         let ram_unit = match params.ram_unit {
             RamUnit::Gigabytes => t.size_gigabytes(),
             RamUnit::Megabytes => t.size_megabytes(),
         };
-        Self {
-            net_down: format!("↓{} ", format_net_speed(params.net_down_rate)),
-            net_up: format!("↑{} ", format_net_speed(params.net_up_rate)),
-            cpu: format!("CPU {}% ", params.cpu_usage),
-            ram: format!("RAM {}{} ", params.ram_value, ram_unit),
-            battery: params
-                .battery
-                .map(|b| format!("{}{}% ", battery_icon(b), b.percent)),
-            clock: format!(" {} ", clock_text()),
+        let clock = format!(" {} ", clock_text());
+        let ram = format!("RAM {}{} ", params.ram_value, ram_unit);
+        let net_down = format!("↓{} ", format_net_speed(params.net_down_rate));
+        let net_up = format!("↑{} ", format_net_speed(params.net_up_rate));
+        let battery = params
+            .battery
+            .map(|b| format!("{}{}% ", battery_icon(b), b.percent));
+
+        // Each one is added while there is room; the first that has none
+        // ends it, so which ones show follows the width alone.
+        let mut shown = Self::default();
+        let mut used = clock.width();
+        if used > room {
+            return shown;
         }
+        shown.clock = Some(clock);
+
+        used += PERCENT_RESERVE;
+        if used > room {
+            return shown;
+        }
+        shown.cpu = Some(format!("CPU {}% ", params.cpu_usage));
+
+        if used + ram.width() > room {
+            if used + PERCENT_RESERVE <= room {
+                shown.ram = Some(format!("RAM {}% ", params.ram_percent));
+            }
+            return shown;
+        }
+        used += ram.width();
+        shown.ram = Some(ram);
+
+        if let Some(battery) = battery {
+            used += BATTERY_RESERVE;
+            if used > room {
+                return shown;
+            }
+            shown.battery = Some(battery);
+        }
+
+        used += net_down.width() + net_up.width();
+        if used <= room {
+            shown.net_down = Some(net_down);
+            shown.net_up = Some(net_up);
+        }
+        shown
     }
 
     fn width(&self) -> usize {
-        self.net_down.width()
-            + self.net_up.width()
-            + self.cpu.width()
-            + self.ram.width()
-            + self.battery.as_deref().map_or(0, |s| s.width())
-            + self.clock.width()
+        [
+            &self.net_down,
+            &self.net_up,
+            &self.cpu,
+            &self.ram,
+            &self.battery,
+            &self.clock,
+        ]
+        .into_iter()
+        .map(text_width)
+        .sum()
     }
+}
+
+/// The columns an indicator takes, none for one not shown.
+fn text_width(text: &Option<String>) -> usize {
+    text.as_deref().map_or(0, UnicodeWidthStr::width)
 }
 
 /// Where everything in the menu bar goes. Drawing, clicks and keyboard
@@ -402,16 +459,26 @@ pub struct MenuBarLayout {
     pub projects_marked: bool,
     /// The project buttons that fit.
     pub projects: ProjectStrip,
+    /// The columns of each indicator, empty for one the bar has no room for.
     pub net: std::ops::Range<u16>,
     pub cpu: std::ops::Range<u16>,
     pub ram: std::ops::Range<u16>,
     pub clock: std::ops::Range<u16>,
+    indicators: IndicatorTexts,
 }
 
 impl MenuBarLayout {
     /// The navigation indices in the order Left/Right walk them: the menu
-    /// titles, the project buttons on screen, then the indicators.
+    /// titles, the project buttons on screen, then the indicators shown and
+    /// the disk one of the status bar.
     pub fn nav_order(&self) -> Vec<usize> {
+        let hidden = |index: &usize| match *index {
+            INDICATOR_NET_INDEX => self.net.is_empty(),
+            INDICATOR_CPU_INDEX => self.cpu.is_empty(),
+            INDICATOR_RAM_INDEX => self.ram.is_empty(),
+            INDICATOR_CLOCK_INDEX => self.clock.is_empty(),
+            _ => false,
+        };
         self.menus
             .iter()
             .copied()
@@ -421,7 +488,7 @@ impl MenuBarLayout {
                     .iter()
                     .map(|button| PROJECT_BUTTON_BASE + button.index),
             )
-            .chain(MENU_ITEM_COUNT..MENU_TOTAL_COUNT)
+            .chain((MENU_ITEM_COUNT..MENU_TOTAL_COUNT).filter(|index| !hidden(index)))
             .collect()
     }
 
@@ -446,14 +513,13 @@ impl MenuBarLayout {
 
 /// Lay the menu bar out in `area_width` columns.
 pub fn menu_bar_layout(area_width: u16, params: &MenuRenderParams) -> MenuBarLayout {
-    let indicators = IndicatorTexts::of(params);
-    // The indicators keep their place; the project buttons get what is left
-    // between them and the titles, one column clear of each.
+    // The indicators get what the titles leave, and the project buttons what
+    // is left between the two, one column clear of the indicators.
     let fit = |marked: bool| {
         let titles_end = 1 + MenuLayout::with_mark(marked).total_width;
-        let indicators_start = (area_width as usize)
-            .saturating_sub(indicators.width())
-            .max(titles_end);
+        let indicators =
+            IndicatorTexts::fitting(params, (area_width as usize).saturating_sub(titles_end));
+        let indicators_start = (area_width as usize).saturating_sub(indicators.width());
         // The titles end with a two-column gap: the strip starts there, so
         // two blank columns separate it from the last title.
         let start = titles_end;
@@ -461,6 +527,7 @@ pub fn menu_bar_layout(area_width: u16, params: &MenuRenderParams) -> MenuBarLay
         (
             fit_project_strip(params.projects, start as u16, width),
             indicators_start as u16,
+            indicators,
         )
     };
     let unseen_waiting = |strip: &ProjectStrip| {
@@ -468,17 +535,18 @@ pub fn menu_bar_layout(area_width: u16, params: &MenuRenderParams) -> MenuBarLay
             project.attention && !strip.buttons.iter().any(|button| button.index == index)
         })
     };
-    let (mut projects, mut net_start) = fit(false);
+    let (mut projects, mut net_start, mut indicators) = fit(false);
     let projects_marked = unseen_waiting(&projects);
     if projects_marked {
-        (projects, net_start) = fit(true);
+        (projects, net_start, indicators) = fit(true);
     }
 
-    let net_end = net_start + (indicators.net_down.width() + indicators.net_up.width()) as u16;
-    let cpu_end = net_end + indicators.cpu.width() as u16;
-    let ram_end = cpu_end + indicators.ram.width() as u16;
-    let clock_start = ram_end + indicators.battery.as_deref().map_or(0, |s| s.width()) as u16;
-    let clock_end = clock_start + indicators.clock.width() as u16;
+    let net_end =
+        net_start + (text_width(&indicators.net_down) + text_width(&indicators.net_up)) as u16;
+    let cpu_end = net_end + text_width(&indicators.cpu) as u16;
+    let ram_end = cpu_end + text_width(&indicators.ram) as u16;
+    let clock_start = ram_end + text_width(&indicators.battery) as u16;
+    let clock_end = clock_start + text_width(&indicators.clock) as u16;
     MenuBarLayout {
         menus: MenuLayout::with_mark(projects_marked).order.clone(),
         projects_marked,
@@ -487,6 +555,7 @@ pub fn menu_bar_layout(area_width: u16, params: &MenuRenderParams) -> MenuBarLay
         cpu: net_end..cpu_end,
         ram: cpu_end..ram_end,
         clock: clock_start..clock_end,
+        indicators,
     }
 }
 
@@ -501,7 +570,7 @@ fn pad(spans: &mut Vec<Span<'_>>, from: usize, to: usize) {
 pub fn render_menu(frame: &mut Frame, area: Rect, params: &MenuRenderParams) {
     let bar = menu_bar_layout(area.width, params);
     PROJECTS_MARKED.store(bar.projects_marked, std::sync::atomic::Ordering::Relaxed);
-    let indicators = IndicatorTexts::of(params);
+    let indicators = bar.indicators;
 
     // Keyboard-selected style, shared by titles, buttons and indicators
     let selected_style = Style::default()
@@ -577,48 +646,50 @@ pub fn render_menu(frame: &mut Frame, area: Rect, params: &MenuRenderParams) {
 
     let net_kbd = is_selected(INDICATOR_NET_INDEX);
     let pick = |selected: bool, style: Style| if selected { selected_style } else { style };
-    spans.push(Span::styled(
-        indicators.net_down,
-        pick(net_kbd, Style::default().fg(params.theme.success)),
-    ));
-    spans.push(Span::styled(
-        indicators.net_up,
-        pick(net_kbd, Style::default().fg(params.theme.warning)),
-    ));
-    spans.push(Span::styled(
-        indicators.cpu,
-        pick(
-            is_selected(INDICATOR_CPU_INDEX),
-            Style::default().fg(resource_color(params.cpu_usage, params.theme)),
-        ),
-    ));
-    spans.push(Span::styled(
-        indicators.ram,
-        pick(
-            is_selected(INDICATOR_RAM_INDEX),
-            Style::default().fg(resource_color(params.ram_percent, params.theme)),
-        ),
-    ));
-
-    // Battery indicator (between RAM and clock) when available
-    if let (Some(text), Some(b)) = (indicators.battery, params.battery) {
-        let color = if b.charging {
+    let battery = params.battery.map_or(params.theme.success, |b| {
+        if b.charging {
             params.theme.success
         } else {
             resource_color(100u8.saturating_sub(b.percent), params.theme)
-        };
-        spans.push(Span::styled(text, Style::default().fg(color)));
-    }
-
-    spans.push(Span::styled(
-        indicators.clock,
-        pick(
-            is_selected(INDICATOR_CLOCK_INDEX),
-            Style::default()
-                .fg(params.theme.fg)
-                .add_modifier(Modifier::BOLD),
+        }
+    });
+    let shown = [
+        (
+            indicators.net_down,
+            pick(net_kbd, Style::default().fg(params.theme.success)),
         ),
-    ));
+        (
+            indicators.net_up,
+            pick(net_kbd, Style::default().fg(params.theme.warning)),
+        ),
+        (
+            indicators.cpu,
+            pick(
+                is_selected(INDICATOR_CPU_INDEX),
+                Style::default().fg(resource_color(params.cpu_usage, params.theme)),
+            ),
+        ),
+        (
+            indicators.ram,
+            pick(
+                is_selected(INDICATOR_RAM_INDEX),
+                Style::default().fg(resource_color(params.ram_percent, params.theme)),
+            ),
+        ),
+        (indicators.battery, Style::default().fg(battery)),
+        (
+            indicators.clock,
+            pick(
+                is_selected(INDICATOR_CLOCK_INDEX),
+                Style::default()
+                    .fg(params.theme.fg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ),
+    ];
+    for (text, style) in shown {
+        spans.extend(text.map(|text| Span::styled(text, style)));
+    }
 
     let menu =
         Paragraph::new(Line::from(spans)).style(Style::default().bg(params.theme.accented_bg));
@@ -786,11 +857,68 @@ mod tests {
         assert!(!wide.projects_marked, "its button shows the bell");
 
         // No room for buttons: the title carries the bell.
-        let narrow_width = (1 + MenuLayout::with_mark(true).total_width) as u16 + 30;
-        let narrow = menu_bar_layout(narrow_width, &params(&theme, &projects));
+        let all = IndicatorTexts::fitting(&params(&theme, &projects), 200).width();
+        let titles = 1 + MenuLayout::with_mark(true).total_width;
+        let narrow = menu_bar_layout((titles + all + 2) as u16, &params(&theme, &projects));
         assert!(narrow.projects.buttons.is_empty());
         assert!(narrow.projects_marked);
         assert_eq!(narrow.nav_order().len(), MENU_TOTAL_COUNT);
+    }
+
+    /// Regression: the indicators ran off the right edge of a narrow bar, the
+    /// clock first.
+    #[test]
+    fn a_narrow_bar_drops_the_least_important_indicators_whole() {
+        use ratatui::{backend::TestBackend, Terminal};
+        let _en = i18n::use_language_on_this_thread("en").unwrap();
+        let theme = Theme::default();
+        let mut params = params(&theme, &[]);
+        params.cpu_usage = 7;
+        params.ram_percent = 45;
+        params.ram_value = "29/64".to_string();
+        params.battery = Some(BatteryInfo {
+            percent: 80,
+            charging: true,
+        });
+        let titles = 1 + MenuLayout::with_mark(false).total_width;
+        let row = |room: usize| {
+            let width = (titles + room) as u16;
+            let mut terminal = Terminal::new(TestBackend::new(width, 1)).unwrap();
+            terminal
+                .draw(|frame| render_menu(frame, frame.area(), &params))
+                .unwrap();
+            let bar = menu_bar_layout(width, &params);
+            assert!(bar.clock.end <= width, "{room}: past the edge");
+            let buffer = terminal.backend().buffer();
+            let text: String = (titles as u16..width)
+                .map(|x| buffer[(x, 0)].symbol().to_string())
+                .collect();
+            (text, bar)
+        };
+        let shows = |room: usize| {
+            let (text, _) = row(room);
+            ["↓", "80%", "RAM 29/64", "RAM 45%", "CPU 7%", ":"].map(|part| text.contains(part))
+        };
+        assert_eq!(shows(60), [true, true, true, false, true, true]);
+        assert_eq!(shows(52), [false, true, true, false, true, true]);
+        assert_eq!(shows(30), [false, false, true, false, true, true]);
+        // 80 columns with the English titles.
+        assert_eq!(shows(27), [false, false, false, true, true, true]);
+        assert_eq!(shows(20), [false, false, false, false, true, true]);
+        assert_eq!(shows(10), [false, false, false, false, false, true]);
+        assert_eq!(shows(3), [false; 6]);
+
+        // One not shown is neither walked to nor clicked.
+        let (_, bar) = row(20);
+        assert!(bar.net.is_empty() && bar.ram.is_empty());
+        assert_eq!(
+            bar.nav_order()[MENU_ITEM_COUNT..],
+            [
+                INDICATOR_CPU_INDEX,
+                INDICATOR_CLOCK_INDEX,
+                INDICATOR_DISK_INDEX
+            ]
+        );
     }
 
     #[test]
