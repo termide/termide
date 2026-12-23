@@ -518,7 +518,7 @@ fn a_fresh_banner_offers_recent_sessions_to_open() {
     // The heading counts the sessions offered.
     assert!(all.contains(&format!("{sessions} (1)")), "{all}");
     // Each session is dated to the minute of its last change, local time.
-    let stamp = crate::runtime::local_minute(panel.recent_sessions[0].modified);
+    let stamp = crate::runtime::local_minute(panel.recent.shown()[0].modified);
     assert_eq!(stamp.len(), "YYYY-MM-DD HH:MM".len(), "{stamp}");
     assert_eq!(&stamp[13..14], ":", "{stamp}");
     assert!(all.contains(&format!("{stamp}  first task")), "{all}");
@@ -560,11 +560,11 @@ fn a_fresh_banner_offers_recent_sessions_to_open() {
     panel.handle_mouse(click, Rect::new(0, 0, 80, 24));
     assert_ne!(panel.session_path().unwrap(), first_path);
     assert!(panel.chat_focus);
-    assert_eq!(panel.recent_selected, 0);
+    assert_eq!(panel.recent.selected(), 0);
     // A click on the session shown selected opens it in place of the fresh
     // one, however long after the first.
     render_text(&mut panel, 80, 24);
-    panel.session_clicks.reset();
+    panel.recent.forget_clicks();
     panel.handle_mouse(click, Rect::new(0, 0, 80, 24));
     assert_eq!(panel.session_path().unwrap(), first_path);
     assert!(matches!(
@@ -572,7 +572,7 @@ fn a_fresh_banner_offers_recent_sessions_to_open() {
         Item::User { text, .. } if text == "first task"
     ));
     // With a conversation on screen, the banner and its list are gone.
-    assert!(panel.recent_sessions.is_empty());
+    assert!(panel.recent.shown().is_empty());
 }
 
 #[test]
@@ -585,7 +585,7 @@ fn the_banner_sessions_land_from_a_worker_on_a_tick() {
         ..setup(vec![])
     });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while fresh.recent_sessions.len() < 2 {
+    while fresh.recent.shown().len() < 2 {
         assert!(
             std::time::Instant::now() < deadline,
             "the list never landed"
@@ -595,7 +595,7 @@ fn the_banner_sessions_land_from_a_worker_on_a_tick() {
         }
     }
     // Landed, a tick has nothing new.
-    assert_eq!(fresh.recent_sessions.len(), 2);
+    assert_eq!(fresh.recent.shown().len(), 2);
     assert!(fresh.tick().is_empty());
     assert!(fresh.busy().is_none());
     panel.settle_recent_sessions();
@@ -635,7 +635,7 @@ fn a_click_selects_a_banner_session_and_a_double_click_opens_it() {
     };
     panel.handle_mouse(click, area);
     assert_ne!(panel.session_path().unwrap(), first_path);
-    assert_eq!(panel.recent_selected, 1);
+    assert_eq!(panel.recent.selected(), 1);
     // The second click comes before any render has drawn the selection.
     panel.handle_mouse(click, area);
     assert_eq!(panel.session_path().unwrap(), first_path);
@@ -657,7 +657,7 @@ fn tab_walks_the_banner_sessions_and_enter_opens_one() {
         panel.handle_status_action(NEW_SESSION_ACTION);
     }
     panel.settle_recent_sessions();
-    assert_eq!(panel.recent_sessions.len(), 3);
+    assert_eq!(panel.recent.shown().len(), 3);
 
     // Tall enough, all are listed, newest first.
     let all = render_text(&mut panel, 80, 24).join("\n");
@@ -684,7 +684,7 @@ fn tab_walks_the_banner_sessions_and_enter_opens_one() {
     panel.handle_key(chord(KeyCode::Down, KeyModifiers::NONE));
     panel.handle_key(chord(KeyCode::Down, KeyModifiers::NONE));
     panel.handle_key(chord(KeyCode::Down, KeyModifiers::NONE));
-    assert_eq!(panel.recent_selected, 2, "the cursor stops at the end");
+    assert_eq!(panel.recent.selected(), 2, "the cursor stops at the end");
     // The whole banner scrolls to keep the cursor in view.
     let all = render_text(&mut panel, 80, 12).join("\n");
     assert!(all.contains("first task"), "{all}");
@@ -692,7 +692,7 @@ fn tab_walks_the_banner_sessions_and_enter_opens_one() {
     // Back on the first session the banner returns to its top.
     panel.handle_key(chord(KeyCode::Up, KeyModifiers::NONE));
     panel.handle_key(chord(KeyCode::Up, KeyModifiers::NONE));
-    assert_eq!(panel.recent_selected, 0);
+    assert_eq!(panel.recent.selected(), 0);
     assert_eq!(panel.banner_top, 0);
     panel.handle_key(chord(KeyCode::End, KeyModifiers::NONE));
     // Typing while the list has the keyboard hands it back to the prompt,
@@ -710,7 +710,7 @@ fn tab_walks_the_banner_sessions_and_enter_opens_one() {
     // the keyboard to the prompt.
     panel.handle_key(chord(KeyCode::Tab, KeyModifiers::NONE));
     panel.handle_key(chord(KeyCode::Home, KeyModifiers::NONE));
-    assert_eq!(panel.recent_selected, 0);
+    assert_eq!(panel.recent.selected(), 0);
     panel.handle_key(chord(KeyCode::End, KeyModifiers::NONE));
     panel.handle_key(chord(KeyCode::Enter, KeyModifiers::NONE));
     assert_eq!(panel.session_path(), first_path.as_deref());
@@ -747,7 +747,7 @@ fn ctrl_f_searches_the_banner_sessions_in_the_prompt_box() {
     // Typing filters the list by title; the cursor shows from the query and
     // the arrows walk the matches.
     type_text(&mut panel, "login");
-    assert_eq!(panel.recent_sessions.len(), 2);
+    assert_eq!(panel.recent.shown().len(), 2);
     let all = render_text(&mut panel, 80, 24).join("\n");
     assert!(all.contains(" 2/3 "), "{all}");
     assert!(!all.contains("write docs"), "{all}");
@@ -755,8 +755,8 @@ fn ctrl_f_searches_the_banner_sessions_in_the_prompt_box() {
     let buf = render_buf(&mut panel, 80, 24);
     assert!((0..24).any(|y| (0..80).any(|x| buf[(x, y)].bg == colors.fg)));
     panel.handle_key(chord(KeyCode::Down, KeyModifiers::NONE));
-    assert_eq!(panel.recent_selected, 1);
-    let picked = panel.recent_sessions[1].path.clone();
+    assert_eq!(panel.recent.selected(), 1);
+    let picked = panel.recent.shown()[1].path.clone();
     assert!(picked == paths[0] || picked == paths[2]);
 
     // Enter opens it and the search ends; the prompt starts empty, as on any
@@ -777,7 +777,7 @@ fn esc_ends_the_session_search_at_once_with_the_draft_back() {
 
     // Nothing matches: the banner says so and Enter opens nothing.
     type_text(&mut panel, "zzz");
-    assert!(panel.recent_sessions.is_empty());
+    assert!(panel.recent.shown().is_empty());
     let all = render_text(&mut panel, 80, 24).join("\n");
     assert!(all.contains(t.agent_session_search_empty()), "{all}");
     let before = panel.session_path().map(Path::to_path_buf);
@@ -788,7 +788,7 @@ fn esc_ends_the_session_search_at_once_with_the_draft_back() {
     // draft come back.
     panel.handle_key(chord(KeyCode::Esc, KeyModifiers::NONE));
     assert!(!panel.session_search_on());
-    assert_eq!(panel.recent_sessions.len(), 2);
+    assert_eq!(panel.recent.shown().len(), 2);
     assert_eq!(panel.input_text(), "draft");
     let all = render_text(&mut panel, 80, 24).join("\n");
     assert!(!all.contains(t.agent_session_search_title()), "{all}");
@@ -801,7 +801,7 @@ fn esc_ends_the_session_search_at_once_with_the_draft_back() {
     type_text(&mut panel, "b");
     assert!(!panel.chat_focus);
     assert_eq!(panel.input_text(), "b");
-    assert_eq!(panel.recent_sessions.len(), 1);
+    assert_eq!(panel.recent.shown().len(), 1);
     panel.handle_key(chord(KeyCode::Tab, KeyModifiers::NONE));
     panel.handle_key(chord(KeyCode::Esc, KeyModifiers::NONE));
     assert!(!panel.session_search_on());
@@ -826,7 +826,7 @@ fn the_session_query_is_not_a_request() {
         text: "al\nzz".into(),
     });
     assert_eq!(panel.input_text(), "al zz");
-    assert!(panel.recent_sessions.is_empty());
+    assert!(panel.recent.shown().is_empty());
 }
 
 #[test]
@@ -864,8 +864,8 @@ fn f8_in_a_session_search_deletes_the_match_under_the_cursor() {
     assert!(!paths[0].exists());
     // The search goes on, now matching nothing.
     assert!(panel.session_search_on());
-    assert!(panel.recent_sessions.is_empty());
-    assert_eq!(panel.recent_all.len(), 1);
+    assert!(panel.recent.shown().is_empty());
+    assert_eq!(panel.recent.total(), 1);
 }
 
 #[test]
@@ -943,8 +943,8 @@ fn f8_in_the_banner_list_deletes_the_picked_session_not_the_fresh_one() {
     panel.settle_recent_sessions();
     assert!(!first_path.exists());
     assert_eq!(panel.session_path(), Some(fresh.as_path()));
-    assert_eq!(panel.recent_sessions.len(), 1);
-    assert_eq!(panel.recent_selected, 0, "the cursor stays on the list");
+    assert_eq!(panel.recent.shown().len(), 1);
+    assert_eq!(panel.recent.selected(), 0, "the cursor stays on the list");
 
     // Delete does the same; with the list empty the keyboard is back in the
     // prompt.
@@ -955,7 +955,7 @@ fn f8_in_the_banner_list_deletes_the_picked_session_not_the_fresh_one() {
         action: action.clone(),
     });
     panel.settle_recent_sessions();
-    assert!(panel.recent_sessions.is_empty());
+    assert!(panel.recent.shown().is_empty());
     assert!(!panel.chat_focus);
     assert!(fresh.exists(), "the fresh session is untouched");
 }
@@ -991,7 +991,7 @@ fn f2_in_the_banner_list_renames_the_picked_session_not_the_fresh_one() {
     // move it up the list, and the cursor follows it.
     panel.handle_key(chord(KeyCode::Tab, KeyModifiers::NONE));
     panel.handle_key(chord(KeyCode::Down, KeyModifiers::NONE));
-    let picked = panel.recent_sessions[1].path.clone();
+    let picked = panel.recent.shown()[1].path.clone();
     let events = panel.handle_key(chord(KeyCode::F(2), KeyModifiers::NONE));
     let (initial, action) = input(&events);
     assert_eq!(initial, "", "an unnamed session starts empty");
@@ -1000,13 +1000,14 @@ fn f2_in_the_banner_list_renames_the_picked_session_not_the_fresh_one() {
         text: "renamed".to_string(),
     });
     panel.settle_recent_sessions();
-    let renamed = &panel.recent_sessions[panel.recent_selected];
+    let renamed = &panel.recent.shown()[panel.recent.selected()];
     assert_eq!(renamed.path, picked, "the cursor follows the session");
     assert_eq!(renamed.name.as_deref(), Some("renamed"));
-    assert_eq!(panel.recent_sessions.len(), 2);
+    assert_eq!(panel.recent.shown().len(), 2);
     assert!(
         panel
-            .recent_sessions
+            .recent
+            .shown()
             .iter()
             .filter(|s| s.name.is_some())
             .count()
@@ -1026,8 +1027,8 @@ fn f2_in_the_banner_list_renames_the_picked_session_not_the_fresh_one() {
         text: String::new(),
     });
     panel.settle_recent_sessions();
-    assert_eq!(panel.recent_sessions.len(), 2);
-    assert!(panel.recent_sessions.iter().all(|s| s.name.is_none()));
+    assert_eq!(panel.recent.shown().len(), 2);
+    assert!(panel.recent.shown().iter().all(|s| s.name.is_none()));
 }
 
 #[test]
@@ -1043,7 +1044,7 @@ fn clearing_the_name_of_a_listed_session_with_no_messages_discards_it() {
         ..setup(vec![])
     });
     panel.settle_recent_sessions();
-    assert_eq!(panel.recent_sessions.len(), 1);
+    assert_eq!(panel.recent.shown().len(), 1);
     panel.handle_key(chord(KeyCode::Tab, KeyModifiers::NONE));
     assert!(panel.chat_focus);
     let events = panel.handle_key(chord(KeyCode::F(2), KeyModifiers::NONE));
@@ -1059,7 +1060,7 @@ fn clearing_the_name_of_a_listed_session_with_no_messages_discards_it() {
         text: String::new(),
     });
     panel.settle_recent_sessions();
-    assert!(panel.recent_sessions.is_empty());
+    assert!(panel.recent.shown().is_empty());
     assert!(!named.exists(), "an untouched session is not left unlisted");
     assert!(!panel.chat_focus, "the keyboard goes back to the prompt");
 }
@@ -1108,7 +1109,7 @@ fn the_wheel_scrolls_the_whole_banner() {
     // The wheel leaves the list's cursor where it is.
     panel.handle_key(chord(KeyCode::Tab, KeyModifiers::NONE));
     panel.handle_scroll(50, area);
-    assert_eq!(panel.recent_selected, 0);
+    assert_eq!(panel.recent.selected(), 0);
 }
 
 #[test]

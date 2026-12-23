@@ -9,11 +9,10 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use termide_core::PanelEvent;
-use termide_ui::fuzzy::{rank, Query};
 use termide_ui::textarea::TextArea;
 use termide_ui::FieldEdit;
 
-use crate::{single_line, truncate_title, AgentPanel, Paste};
+use crate::{single_line, AgentPanel, Paste};
 
 /// What the prompt box held when the search took it.
 pub(crate) struct SessionSearch {
@@ -26,27 +25,28 @@ pub(crate) struct SessionSearch {
 impl AgentPanel {
     /// Whether the banner's session search holds the prompt box.
     pub(crate) fn session_search_on(&self) -> bool {
-        self.session_search.is_some()
+        self.recent.searching()
     }
 
     /// Start the session search, when the banner lists sessions to search:
     /// the prompt box is set aside and emptied for the query. `false` when
     /// there is nothing to search.
     pub(crate) fn start_session_search(&mut self) -> bool {
-        if self.session_search.is_some() {
+        if self.recent.searching() {
             return true;
         }
-        if !self.banner_shown() || self.recent_all.is_empty() {
+        if !self.banner_shown() || self.recent.total() == 0 {
             return false;
         }
         self.completion = None;
         self.history_pos = None;
-        self.session_search = Some(SessionSearch {
+        let search = SessionSearch {
             draft: self.input_area().clone(),
             pastes: std::mem::take(&mut self.pastes),
             paste_seq: self.paste_seq,
             shell_mode: std::mem::take(&mut self.shell_mode),
-        });
+        };
+        self.recent.start_search(search);
         self.clear_input();
         self.chat_focus = false;
         self.apply_session_filter();
@@ -56,7 +56,7 @@ impl AgentPanel {
     /// End the session search: the full list and the prompt box's own text
     /// come back. Nothing happens while there is no search.
     pub(crate) fn end_session_search(&mut self) {
-        let Some(search) = self.session_search.take() else {
+        let Some(search) = self.recent.end_search() else {
             return;
         };
         *self.input_area_mut() = search.draft;
@@ -64,14 +64,11 @@ impl AgentPanel {
         self.paste_seq = search.paste_seq;
         self.shell_mode = search.shell_mode;
         self.chat_focus = false;
-        let selected = self
-            .recent_sessions
-            .get(self.recent_selected)
-            .map(|summary| summary.path.clone());
+        let selected = self.recent.current().map(|summary| summary.path.clone());
         self.apply_session_filter();
-        self.recent_selected = selected
-            .and_then(|path| self.recent_sessions.iter().position(|s| s.path == path))
-            .unwrap_or(0);
+        if !self.recent.select_path(selected.as_deref()) {
+            self.recent.select(0);
+        }
         self.scroll_recent_selection_into_view();
     }
 
@@ -79,38 +76,17 @@ impl AgentPanel {
     /// match and the banner back at its top.
     pub(crate) fn after_search_edit(&mut self) {
         self.apply_session_filter();
-        self.recent_selected = 0;
+        self.recent.select(0);
         self.banner_top = 0;
-        if self.recent_sessions.is_empty() {
+        if self.recent.shown().is_empty() {
             self.chat_focus = false;
         }
     }
 
-    /// Show the sessions the query matches, best first, with the matched
-    /// positions of each shown title; without a search, all of them. The
-    /// title is matched as the banner shows it, so the highlight lands on
-    /// what is on screen.
+    /// Show the sessions the query matches; without a search, all of them.
     pub(crate) fn apply_session_filter(&mut self) {
-        if self.session_search.is_none() {
-            self.recent_sessions = self.recent_all.clone();
-            self.recent_hits.clear();
-            return;
-        }
-        let mut query = Query::fuzzy(&self.input_area().text());
-        let titles: Vec<String> = self
-            .recent_all
-            .iter()
-            .map(|summary| truncate_title(&summary.display_label()))
-            .collect();
-        let order = rank(titles.iter().map(|title| query.score(title)));
-        self.recent_hits = order
-            .iter()
-            .map(|&index| query.positions(&titles[index]).unwrap_or_default())
-            .collect();
-        self.recent_sessions = order
-            .into_iter()
-            .map(|index| self.recent_all[index].clone())
-            .collect();
+        let query = self.session_search_on().then(|| self.input_area().text());
+        self.recent.filter(query.as_deref());
     }
 
     /// A key while the query has the keyboard. The arrows and the page keys
@@ -125,10 +101,10 @@ impl AgentPanel {
         match key.code {
             KeyCode::Esc => self.end_session_search(),
             KeyCode::Enter if !shift && !alt => {
-                if self.recent_sessions.is_empty() {
+                if self.recent.shown().is_empty() {
                     return vec![];
                 }
-                self.open_recent_session(self.recent_selected);
+                self.open_recent_session(self.recent.selected());
             }
             KeyCode::Tab if self.recent_list_shown() => {
                 self.chat_focus = true;
@@ -188,11 +164,5 @@ impl AgentPanel {
     /// while a search shows its cursor.
     pub(crate) fn recent_list_targeted(&self) -> bool {
         (self.chat_focus || self.session_search_on()) && self.recent_list_shown()
-    }
-
-    /// The matched positions of the shown session at `index`, empty when
-    /// there is no search.
-    pub(crate) fn recent_hit(&self, index: usize) -> &[usize] {
-        self.recent_hits.get(index).map_or(&[], Vec::as_slice)
     }
 }

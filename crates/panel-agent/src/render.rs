@@ -677,15 +677,15 @@ impl AgentPanel {
         // This directory's other sessions, newest first, one click (or
         // Tab, the arrows and Enter) away. The sessions go under the heading
         // rather than beside it, so their titles get the full width.
-        if !self.recent_sessions.is_empty() || searching {
+        if !self.recent.shown().is_empty() || searching {
             if !searching {
                 doc.push((Line::from(""), list_x, list_w, None));
             }
             // How many there are, and while searching how many of them match.
             let count = if searching {
-                format!("{}/{}", self.recent_sessions.len(), self.recent_all.len())
+                format!("{}/{}", self.recent.shown().len(), self.recent.total())
             } else {
-                self.recent_all.len().to_string()
+                self.recent.total().to_string()
             };
             doc.push((
                 Line::styled(format!("{} ({count})", t.agent_banner_sessions()), dim),
@@ -695,7 +695,7 @@ impl AgentPanel {
             ));
         }
         // Until the first list of them lands from its worker.
-        if !searching && self.recent_sessions_loading() {
+        if !searching && self.recent.loading() {
             doc.push((Line::from(""), list_x, list_w, None));
             doc.push((
                 Line::styled(t.busy_listing_sessions().to_string(), dim),
@@ -704,7 +704,7 @@ impl AgentPanel {
                 None,
             ));
         }
-        if searching && self.recent_sessions.is_empty() {
+        if searching && self.recent.shown().is_empty() {
             doc.push((
                 Line::styled(t.agent_session_search_empty().to_string(), dim),
                 list_x,
@@ -716,7 +716,7 @@ impl AgentPanel {
         // A search's matched letters stand out in the title: bold and
         // underlined, over the title's own accent.
         let hit_style = link.add_modifier(Modifier::UNDERLINED);
-        for (index, summary) in self.recent_sessions.iter().enumerate() {
+        for (index, summary) in self.recent.shown().iter().enumerate() {
             // Only the title is in the accent colour; the date before it is
             // dim.
             let mut spans = vec![Span::styled(
@@ -725,7 +725,7 @@ impl AgentPanel {
             )];
             spans.extend(termide_ui::fuzzy::highlight(
                 &truncate_title(&summary.display_label()),
-                self.recent_hit(index),
+                self.recent.hit(index),
                 link,
                 hit_style,
             ));
@@ -747,17 +747,17 @@ impl AgentPanel {
 
         // A notice arriving above the list while it is scrolled moves the
         // view along with it, so the session under the pointer stays put.
-        if self.banner_top > 0 && list_start != self.banner_list_start {
-            self.banner_top = (self.banner_top + list_start).saturating_sub(self.banner_list_start);
+        let list_was = self.recent.place_at(list_start);
+        if self.banner_top > 0 {
+            self.banner_top = (self.banner_top + list_start).saturating_sub(list_was);
         }
-        self.banner_list_start = list_start;
         self.banner_rows = total;
         self.banner_top = self.banner_top.min(total.saturating_sub(height));
 
         // A search shows its cursor while the query has the keyboard too: the
         // arrows move it from there.
         let cursor_shown = (self.chat_focus || searching) && panel_focused;
-        self.recent_cursor_shown = cursor_shown;
+        self.recent.set_cursor_drawn(cursor_shown);
         let top = self.banner_top;
         for screen_row in 0..height.min(total - top) {
             let row = top + screen_row;
@@ -792,7 +792,7 @@ impl AgentPanel {
             }
             // The session under the keyboard cursor is shown inverted, like
             // a selected chat block.
-            if cursor_shown && *hit == Some(BannerHit::Session(self.recent_selected)) {
+            if cursor_shown && *hit == Some(BannerHit::Session(self.recent.selected())) {
                 for x in *x..*x + *w {
                     buf[(x, y)].set_style(Style::default().fg(colors.bg).bg(colors.fg));
                 }
@@ -919,7 +919,7 @@ impl AgentPanel {
         let (label, prompt_style, placeholder) = if self.session_search_on() {
             self.input.set_border_slots(
                 format!(" {} ", t.agent_session_search_title()),
-                format!(" {}/{} ", self.recent_sessions.len(), self.recent_all.len()),
+                format!(" {}/{} ", self.recent.shown().len(), self.recent.total()),
             );
             ("", None, t.agent_session_search_placeholder().to_string())
         } else {

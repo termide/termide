@@ -417,7 +417,7 @@ impl AgentPanel {
     /// nothing once there is a conversation to show instead. They are read
     /// on a worker and land on a later tick.
     pub(crate) fn refresh_recent_sessions(&mut self) {
-        self.recent_selected = 0;
+        self.recent.select(0);
         self.banner_top = 0;
         self.load_recent_sessions(None);
     }
@@ -427,13 +427,10 @@ impl AgentPanel {
     /// back; the cursor stays on the session it was on while that is listed.
     /// A cheap check while nothing changed, for the tick.
     pub(crate) fn follow_open_sessions(&mut self) -> bool {
-        if !self.banner_shown() || Session::open_generation() == self.recent_generation {
+        if !self.banner_shown() || !self.recent.outdated() {
             return false;
         }
-        let selected = self
-            .recent_sessions
-            .get(self.recent_selected)
-            .map(|summary| summary.path.clone());
+        let selected = self.recent.current().map(|summary| summary.path.clone());
         self.load_recent_sessions(selected);
         false
     }
@@ -441,7 +438,7 @@ impl AgentPanel {
     /// Whether the welcome banner is up and lists recent sessions, so `Tab`
     /// can take the keyboard into that list.
     pub(crate) fn recent_list_shown(&self) -> bool {
-        self.banner_shown() && !self.recent_sessions.is_empty()
+        self.banner_shown() && !self.recent.shown().is_empty()
     }
 
     /// The banner's last first row on screen, by the last render's layout.
@@ -452,8 +449,7 @@ impl AgentPanel {
     /// Move the banner list's cursor by `delta` rows, clamped to the list,
     /// and scroll it into view.
     pub(crate) fn move_recent_selection(&mut self, delta: isize) {
-        let last = self.recent_sessions.len().saturating_sub(1);
-        self.recent_selected = self.recent_selected.saturating_add_signed(delta).min(last);
+        self.recent.move_by(delta);
         self.scroll_recent_selection_into_view();
     }
 
@@ -466,8 +462,8 @@ impl AgentPanel {
         if view == 0 {
             return;
         }
-        let row = self.banner_list_start + self.recent_selected;
-        if self.recent_selected == 0 && row < view {
+        let row = self.recent.cursor_row();
+        if self.recent.selected() == 0 && row < view {
             self.banner_top = 0;
         } else if row < self.banner_top {
             self.banner_top = row;
@@ -556,17 +552,16 @@ impl AgentPanel {
 
     /// Open the session the picker offered at `index`.
     pub(crate) fn resume_choice(&mut self, index: usize) -> bool {
-        let Some(summary) = self.session_choices.get(index).cloned() else {
+        let Some(summary) = self.resume.pick(index) else {
             return false;
         };
-        self.session_choices.clear();
         self.open_session(&summary)
     }
 
     /// Open the recent session the welcome banner offered at `index`. The
     /// keyboard goes back to the prompt, so the conversation continues there.
     pub(crate) fn open_recent_session(&mut self, index: usize) -> bool {
-        let Some(summary) = self.recent_sessions.get(index).cloned() else {
+        let Some(summary) = self.recent.shown().get(index).cloned() else {
             return false;
         };
         self.chat_focus = false;
@@ -682,7 +677,7 @@ impl AgentPanel {
     /// Delete while the list has the keyboard); the answer comes back as
     /// `PanelCommand::Confirmed(DELETE_RECENT_ACTION)`.
     pub(crate) fn ask_delete_recent_session(&mut self) -> Vec<PanelEvent> {
-        let Some(summary) = self.recent_sessions.get(self.recent_selected) else {
+        let Some(summary) = self.recent.ask_delete() else {
             return vec![];
         };
         let confirm = termide_i18n::t().agent_delete_confirm_fmt(&truncate_title(&summary.label()));
@@ -692,7 +687,6 @@ impl AgentPanel {
             .and_then(|s| s.to_str())
             .unwrap_or_default();
         let message = format!("{confirm}\n{} · {id}", local_minute(summary.modified));
-        self.recent_to_delete = Some(summary.path.clone());
         vec![PanelEvent::ShowConfirm {
             message,
             on_confirm: ConfirmAction::Custom(DELETE_RECENT_ACTION.to_string()),
@@ -703,7 +697,7 @@ impl AgentPanel {
     /// claimed first, so one another panel opened meanwhile is left alone;
     /// the cursor stays on the row it was on.
     pub(crate) fn perform_delete_recent_session(&mut self) -> Vec<PanelEvent> {
-        let Some(path) = self.recent_to_delete.take() else {
+        let Some(path) = self.recent.take_to_delete() else {
             return vec![];
         };
         let result = Session::open_exclusive(&path).and_then(Session::discard);
@@ -728,10 +722,9 @@ impl AgentPanel {
     /// cursor (F2 while the list has the keyboard); the answer comes back as
     /// `PanelCommand::InputSubmitted(RENAME_RECENT_ACTION)`.
     pub(crate) fn ask_rename_recent_session(&mut self) -> Vec<PanelEvent> {
-        let Some(summary) = self.recent_sessions.get(self.recent_selected) else {
+        let Some(summary) = self.recent.ask_rename() else {
             return vec![];
         };
-        self.recent_to_rename = Some(summary.path.clone());
         vec![PanelEvent::ShowInput {
             prompt: termide_i18n::t().agent_rename_prompt().to_string(),
             initial_value: summary.name.clone().unwrap_or_default(),
@@ -744,7 +737,7 @@ impl AgentPanel {
     /// is a new entry, so the session may move up the list; the cursor follows
     /// it.
     pub(crate) fn perform_rename_recent_session(&mut self, name: &str) -> Vec<PanelEvent> {
-        let Some(path) = self.recent_to_rename.take() else {
+        let Some(path) = self.recent.take_to_rename() else {
             return vec![];
         };
         // A session with no messages is listed only for its name: cleared, it

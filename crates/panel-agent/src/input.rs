@@ -1437,7 +1437,7 @@ impl AgentPanel {
                 KeyCode::Home => self.move_recent_selection(isize::MIN),
                 KeyCode::End => self.move_recent_selection(isize::MAX),
                 KeyCode::Enter => {
-                    self.open_recent_session(self.recent_selected);
+                    self.open_recent_session(self.recent.selected());
                 }
                 code if typed(code) => {
                     self.chat_focus = false;
@@ -1960,17 +1960,12 @@ impl AgentPanel {
                 match banner_hit {
                     Some(BannerHit::Action(action)) => return self.handle_status_action(action),
                     Some(BannerHit::Session(index)) => {
-                        let selected = self.recent_cursor_shown && self.recent_selected == index;
-                        if selected || self.session_clicks.click(index) >= 2 {
-                            self.session_clicks.reset();
+                        if self.recent.click(index) {
                             self.open_recent_session(index);
-                        } else {
-                            self.recent_selected = index;
+                        } else if !self.session_search_on() {
                             // The cursor shows in the list; a search keeps
                             // the keyboard on its query, where it shows too.
-                            if !self.session_search_on() {
-                                self.chat_focus = true;
-                            }
+                            self.chat_focus = true;
                         }
                         return vec![PanelEvent::NeedsRedraw];
                     }

@@ -152,12 +152,9 @@ fn model_switches_are_recorded_and_followed_on_resume() {
     assert_eq!(panel.model.context_window, 64_000);
 
     // Reopening the first session returns to the model it last used.
-    panel.session_choices = panel.session_list();
-    let index = panel
-        .session_choices
-        .iter()
-        .position(|s| s.path == first_path)
-        .unwrap();
+    let listed = panel.session_list();
+    panel.resume.offer(listed.clone());
+    let index = listed.iter().position(|s| s.path == first_path).unwrap();
     panel.resume_choice(index);
     assert_eq!(chip(&panel, MODEL_ACTION), "Big Model");
     assert_eq!(panel.model.id, "big");
@@ -406,12 +403,9 @@ fn switching_agents_changes_prompt_model_and_mode_and_is_saved() {
     assert_eq!(panel.system_prompt, "default prompt");
     assert_eq!(chip(&panel, MODEL_ACTION), "big", "the model stays");
     assert_eq!(chip(&panel, MODE_ACTION), "edit", "the mode stays");
-    panel.session_choices = panel.session_list();
-    let index = panel
-        .session_choices
-        .iter()
-        .position(|s| s.path == first_path)
-        .unwrap();
+    let listed = panel.session_list();
+    panel.resume.offer(listed.clone());
+    let index = listed.iter().position(|s| s.path == first_path).unwrap();
     panel.resume_choice(index);
     assert_eq!(chip(&panel, AGENT_ACTION), "review");
     assert_eq!(panel.system_prompt, "You review diffs.");

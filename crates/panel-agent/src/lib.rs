@@ -22,6 +22,7 @@ mod parked;
 mod peers;
 mod pending;
 mod pickers;
+mod recent;
 mod render;
 mod review;
 mod rewind;
@@ -53,9 +54,8 @@ use termide_agent_core::{
     CompactionPrompts, Decision, Failure, GoalPrompt, HandoffPrompt, Hooks, LateTools, LimitPolicy,
     LoopPrompt, McpReload, McpServerState, Mode, ModeHandle, ModelInfo, ModelSpec,
     PermissionEnvelope, PermissionRules, PersistScope, PlanPrompt, PromptError, PromptTemplate,
-    Provider, QuestionEnvelope, Refusals, ReviewerSetup, Session, SessionSummary, ShellOutput,
-    ShellRunner, SideModels, SkillInfo, SuggestionEnvelope, Tool, ToolRegistry, UserMessage,
-    DEFAULT_AGENT,
+    Provider, QuestionEnvelope, Refusals, ReviewerSetup, Session, ShellOutput, ShellRunner,
+    SideModels, SkillInfo, SuggestionEnvelope, Tool, ToolRegistry, UserMessage, DEFAULT_AGENT,
 };
 use termide_config::Config;
 use termide_core::{
@@ -73,6 +73,7 @@ use crate::fork::Fork;
 use crate::input::MentionSpan;
 use crate::meter::Meter;
 use crate::pending::Pending;
+use crate::recent::{RecentSessions, ResumePicker};
 use crate::runtime::{
     acp_choices, checkpoint_store, preferred_acp_model, session_agent, session_model,
     spawn_model_list, spawn_runtime, start_session, RuntimeConfig, SpawnRequest, Spawned,
@@ -129,7 +130,7 @@ const RESUME_ACTION: &str = "agent_resume";
 pub(crate) enum BannerHit {
     /// Runs the status action, as the matching status-bar chip does.
     Action(&'static str),
-    /// Opens the recent session at this index of `recent_sessions`.
+    /// Opens the recent session at this index of the banner's list.
     Session(usize),
 }
 /// Status chip and context-menu action that opens the model picker.
@@ -930,48 +931,16 @@ pub struct AgentPanel {
     /// The provider's wire-protocol type, recorded on model changes.
     provider_kind: String,
     session_dir: Option<PathBuf>,
-    /// Sessions offered by the last picker, in the order they were shown.
-    session_choices: Vec<SessionSummary>,
-    /// This directory's other non-empty sessions, newest first, that the
-    /// welcome banner of a fresh session offers to open. Read when the panel
-    /// opens or switches session, not per frame; empty otherwise.
-    recent_sessions: Vec<SessionSummary>,
-    /// All the sessions the banner offers; `recent_sessions` is the part of
-    /// them the session search matches, or all of them without a search.
-    recent_all: Vec<SessionSummary>,
-    /// The matched positions of each title in `recent_sessions` while the
-    /// session search is on, parallel to it; empty otherwise.
-    recent_hits: Vec<Vec<usize>>,
-    /// The banner's session search (`Ctrl+F`), holding what the prompt box
-    /// had before the query took it.
-    session_search: Option<session_search::SessionSearch>,
-    /// The recent session the keyboard cursor is on while the chat focus is
-    /// in the banner's list, an index into `recent_sessions`.
-    recent_selected: usize,
-    /// Whether the last render drew the list's cursor: a click opens the
-    /// session only when it lands on the one shown selected.
-    recent_cursor_shown: bool,
-    /// Consecutive clicks on a recent session, so a double click opens it
-    /// even before the first click's selection is drawn.
-    session_clicks: ClickTracker<usize>,
+    /// The sessions the `/resume` picker offers.
+    resume: ResumePicker,
+    /// This directory's other sessions, which the welcome banner of a fresh
+    /// session offers to open.
+    recent: RecentSessions,
     /// First row of the welcome banner on screen: its fields, notices and
     /// list of sessions scroll as one document.
     banner_top: usize,
     /// Rows the banner had at the last render.
     banner_rows: usize,
-    /// The banner's row of its first recent session at the last render.
-    banner_list_start: usize,
-    /// [`Session::open_generation`] when the list was read, to notice
-    /// another panel opening or releasing a session.
-    recent_generation: u64,
-    /// The banner's sessions being read on a worker.
-    recent_listing: Option<session_listing::Listing>,
-    /// The `/resume` picker's sessions being read on a worker.
-    resume_listing: Option<session_listing::Listing>,
-    /// The recent session a pending delete confirmation is about.
-    recent_to_delete: Option<PathBuf>,
-    /// The recent session a pending rename prompt is about.
-    recent_to_rename: Option<PathBuf>,
     cwd: PathBuf,
     agent: String,
     /// The agent's catalog entry (description and icon): the catalog reads
@@ -1560,22 +1529,10 @@ impl AgentPanel {
             checkpoints,
             session,
             session_dir: setup.session_dir,
-            session_choices: Vec::new(),
-            recent_sessions: Vec::new(),
-            recent_all: Vec::new(),
-            recent_hits: Vec::new(),
-            session_search: None,
-            recent_selected: 0,
-            recent_cursor_shown: false,
-            session_clicks: ClickTracker::new(),
+            resume: ResumePicker::default(),
+            recent: RecentSessions::default(),
             banner_top: 0,
             banner_rows: 0,
-            banner_list_start: 0,
-            recent_generation: 0,
-            recent_listing: None,
-            resume_listing: None,
-            recent_to_delete: None,
-            recent_to_rename: None,
             cwd: setup.cwd,
             model,
             running_model: None,
