@@ -1080,3 +1080,48 @@ fn an_external_agent_switched_to_is_asked_for_its_own_model() {
     assert!(!panel.external);
     assert_eq!(panel.model.id, "m");
 }
+
+/// The model an external agent's definition names is asked for again each
+/// time the agent is started: after it died or was stopped early, for a new
+/// session, and when a session it ran is opened later. One the user picked
+/// in the session wins while that session lasts.
+#[test]
+fn an_external_agent_started_again_is_asked_for_its_own_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let picked = Arc::new(Mutex::new(None));
+    let asked = |panel: &mut AgentPanel| {
+        panel.tick();
+        picked.lock().unwrap().take()
+    };
+    let open = |session| {
+        AgentPanel::new(AgentPanelSetup {
+            catalog: Arc::new(NamesModel(Arc::clone(&picked))),
+            session_dir: Some(dir.path().to_path_buf()),
+            session,
+            ..setup(vec![])
+        })
+    };
+    let mut panel = open(None);
+    assert!(panel.switch_agent("outside"));
+    let own = Some("m-slow".to_string());
+    assert_eq!(asked(&mut panel), own);
+
+    assert!(panel.restart_on_session());
+    assert_eq!(asked(&mut panel), own, "after a restart");
+
+    let path = panel.session_path().unwrap().to_path_buf();
+    let mut reopened = open(Some(Session::open(&path).unwrap()));
+    assert!(reopened.external);
+    assert_eq!(asked(&mut reopened), own, "in a session opened later");
+    drop(reopened);
+
+    assert!(panel.switch_session(None));
+    assert_eq!(asked(&mut panel), own, "in a new session");
+
+    panel.select_acp_model("m-fast");
+    assert_eq!(asked(&mut panel).as_deref(), Some("m-fast"));
+    // It starts on that one, so there is nothing to ask for.
+    assert!(panel.restart_on_session());
+    assert_eq!(asked(&mut panel), None);
+    assert_eq!(panel.model.id, "m-fast");
+}

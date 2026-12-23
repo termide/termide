@@ -684,10 +684,12 @@ impl AgentPanel {
 
     /// Run the agent just started by a switch on `id`, the model its
     /// definition or its route names: the start took the session's own. An
-    /// external agent is asked for it once it states its models, and the
-    /// session's log keeps the built-in loop's.
+    /// external agent is asked for it once it states its models. The
+    /// session's log keeps it either way, an external agent's among its
+    /// settings: started again on the session, it is asked for it anew.
     fn start_on_model(&mut self, id: String) {
         if self.external {
+            self.record_agent_option(MODEL_OPTION, &id);
             self.acp = AcpChoices::new(acp_choices(
                 true,
                 Some(id),

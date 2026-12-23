@@ -1,0 +1,1 @@
+- **An external agent started again keeps the model it was switched to with.** The model named in its definition or its route was asked for only at the switch: once the agent was restarted, after it died or was stopped before its first reply, or its session was opened later, it ran on its default one.
