@@ -1476,7 +1476,7 @@ impl AgentPanel {
         // The agent's model over ACP, when it advertised any: clickable to
         // switch, like the built-in loop's Model chip. While the agent starts
         // the chip holds a spinner, its models not known yet.
-        if !self.external || self.acp_has_models || self.runtime.is_starting() {
+        if !self.external || self.acp.has_models() || self.runtime.is_starting() {
             segments.extend([
                 sep(),
                 StatusSegment::clickable(t.agent_chip_model(), SegmentKind::Label, MODEL_ACTION),

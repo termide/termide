@@ -6,6 +6,7 @@
 //! [`Transcript`] from `tick()`, so it never blocks the UI thread. Every
 //! transcript change also goes to the JSONL [`Session`] when one is attached.
 
+mod acp_choices;
 mod events;
 mod export;
 mod failure;
@@ -48,13 +49,13 @@ use crossterm::event::{KeyModifiers, MouseEvent};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use termide_agent_core::{
-    Autorun, Backend, BackendModel, BackendOption, BackendSetup, CancelToken, CheckpointStore,
-    CommandScript, CompactionPolicy, CompactionPrompts, Decision, Failure, GoalPrompt,
-    HandoffPrompt, Hooks, LateTools, LimitPolicy, LoopPrompt, McpReload, McpServerState, Mode,
-    ModeHandle, ModelInfo, ModelSpec, PermissionEnvelope, PermissionRules, PersistScope,
-    PlanPrompt, PromptError, PromptTemplate, Provider, QuestionEnvelope, Refusals, ReviewerSetup,
-    Session, SessionSummary, ShellOutput, ShellRunner, SideModels, SkillInfo, SuggestionEnvelope,
-    Tool, ToolRegistry, UserMessage, DEFAULT_AGENT,
+    Autorun, Backend, BackendSetup, CancelToken, CheckpointStore, CommandScript, CompactionPolicy,
+    CompactionPrompts, Decision, Failure, GoalPrompt, HandoffPrompt, Hooks, LateTools, LimitPolicy,
+    LoopPrompt, McpReload, McpServerState, Mode, ModeHandle, ModelInfo, ModelSpec,
+    PermissionEnvelope, PermissionRules, PersistScope, PlanPrompt, PromptError, PromptTemplate,
+    Provider, QuestionEnvelope, Refusals, ReviewerSetup, Session, SessionSummary, ShellOutput,
+    ShellRunner, SideModels, SkillInfo, SuggestionEnvelope, Tool, ToolRegistry, UserMessage,
+    DEFAULT_AGENT,
 };
 use termide_config::Config;
 use termide_core::{
@@ -67,6 +68,7 @@ use crate::render::PictureMotion;
 use termide_theme::Theme;
 use termide_ui::{ClickTracker, CompletionList, InputBar};
 
+use crate::acp_choices::AcpChoices;
 use crate::fork::Fork;
 use crate::input::MentionSpan;
 use crate::meter::Meter;
@@ -1085,22 +1087,8 @@ pub struct AgentPanel {
     /// names the chip shows (ids only are stored); cleared on a change of
     /// connection.
     model_names: Vec<ModelInfo>,
-    /// The external (ACP) agent's models, filled while its picker is open.
-    acp_models: Vec<BackendModel>,
-    /// Whether the external agent advertised any models (so a Model chip and
-    /// picker are worth showing); latched once known.
-    acp_has_models: bool,
-    /// The external agent's settings to ask for once its own are known: the
-    /// session's picks ([`Session::agent_options`]), else the model the
-    /// configuration pre-selects for it. Taken after the one-shot attempt.
-    pending_acp_choices: Vec<(String, String)>,
-    /// The external agent's settings as it last stated them, its model left
-    /// out: what the Reasoning and Options chips show.
-    acp_options: Vec<BackendOption>,
-    /// The external agent's settings offered by the open Options picker.
-    acp_option_list: Vec<BackendOption>,
-    /// The external agent's setting whose values the open picker offers.
-    acp_option_choice: Option<BackendOption>,
+    /// What the external (ACP) agent lets one choose.
+    acp: AcpChoices,
     /// Background `list_models` call, polled from `tick()`.
     model_fetch: Option<Receiver<Result<Vec<ModelInfo>, String>>>,
     /// A silent `list_models` call started at construction to adopt the active
@@ -1550,12 +1538,12 @@ impl AgentPanel {
         // adopt the active model's real `max_model_len`; the configured window
         // is only a fallback (an external agent has no such endpoint).
         let context_probe = (!external).then(|| spawn_model_list(Arc::clone(&setup.provider)));
-        let pending_acp_choices = acp_choices(
+        let acp = AcpChoices::new(acp_choices(
             external,
             preferred_acp_model(&model),
             &setup.connection_settings.reasoning,
             session.as_ref(),
-        );
+        ));
         setup.catalog.set_mode(mode.get());
         let mut panel = Self {
             runtime,
@@ -1630,12 +1618,7 @@ impl AgentPanel {
             working_mode,
             model_choices: Vec::new(),
             model_names: Vec::new(),
-            acp_models: Vec::new(),
-            acp_has_models: false,
-            pending_acp_choices,
-            acp_options: Vec::new(),
-            acp_option_list: Vec::new(),
-            acp_option_choice: None,
+            acp,
             model_fetch: None,
             context_probe,
             pending_events: Vec::new(),

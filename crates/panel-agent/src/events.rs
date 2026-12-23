@@ -922,27 +922,19 @@ impl AgentPanel {
         // (its adapter starts asynchronously): adopt the current model for the
         // banner and the Model chip, and note whether it offers a choice.
         if self.external {
-            let models_known = !self.runtime.available_models().is_empty();
-            if !self.acp_has_models && models_known {
-                self.acp_has_models = true;
-                changed = true;
+            if !self.runtime.available_models().is_empty() {
+                changed |= self.acp.note_models();
             }
             // The user's picks the agent settled, told before the settings
             // are taken anew so a setting is named as it was picked.
             changed |= self.take_choice_outcomes();
             // The agent's settings may change on their own (a model it falls
             // back to, the efforts a new model offers).
-            let options = self.runtime.config_options();
-            if options != self.acp_options {
-                self.acp_options = options;
-                changed = true;
-            }
+            changed |= self.acp.set_options(self.runtime.config_options());
             // Ask once for the session's settings, now the agent has stated
             // its own.
-            if !self.pending_acp_choices.is_empty()
-                && (models_known || !self.acp_options.is_empty())
-            {
-                self.apply_acp_choices();
+            if let Some(choices) = self.acp.take_due() {
+                self.apply_acp_choices(choices);
                 changed = true;
             }
             if let Some(id) = self.runtime.current_model() {

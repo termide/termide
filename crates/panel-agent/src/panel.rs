@@ -379,20 +379,15 @@ impl Panel for AgentPanel {
             }
             PanelCommand::SelectionMade { action, index }
                 if (action == REASONING_ACTION || action == OPTION_VALUE_ACTION)
-                    && self.acp_option_choice.is_some() =>
+                    && self.acp.offers_values() =>
             {
-                if let Some(option) = self.acp_option_choice.take() {
-                    if let Some(value) = option.values.get(index).map(|v| v.id.clone()) {
-                        self.set_acp_option(&option, &value);
-                    }
+                if let Some((option, value)) = self.acp.pick_value(index) {
+                    self.set_acp_option(&option, &value);
                 }
                 CommandResult::Handled(true)
             }
             PanelCommand::SelectionMade { action, index } if action == OPTIONS_ACTION => {
-                let choice = std::mem::take(&mut self.acp_option_list)
-                    .into_iter()
-                    .nth(index);
-                if let Some(option) = choice {
+                if let Some(option) = self.acp.pick_option(index) {
                     let events = self.acp_option_picker(option);
                     self.pending_events.extend(events);
                 }
@@ -412,9 +407,7 @@ impl Panel for AgentPanel {
             PanelCommand::SelectionMade { action, index }
                 if action == MODEL_ACTION && self.external =>
             {
-                let choice = self.acp_models.get(index).cloned();
-                self.acp_models.clear();
-                if let Some(model) = choice {
+                if let Some(model) = self.acp.pick_model(index) {
                     self.pick(|panel| {
                         panel.select_acp_model(&model.id);
                         true

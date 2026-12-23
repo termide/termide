@@ -153,7 +153,7 @@ impl AgentPanel {
                 format!("{mark}{label}")
             })
             .collect();
-        self.acp_models = models;
+        self.acp.offer_models(models);
         vec![PanelEvent::ShowSelect {
             title: t.agent_change_model().to_string(),
             options,
@@ -205,7 +205,8 @@ impl AgentPanel {
         if !self.external {
             return None;
         }
-        self.acp_options
+        self.acp
+            .options()
             .iter()
             .find(|option| option.is("thought_level"))
     }
@@ -218,7 +219,8 @@ impl AgentPanel {
             return Vec::new();
         }
         let mapped = self.runtime.capabilities().follows_mode;
-        self.acp_options
+        self.acp
+            .options()
             .iter()
             .filter(|option| !option.is("thought_level"))
             .filter(|option| {
@@ -248,7 +250,7 @@ impl AgentPanel {
         } else {
             OPTION_VALUE_ACTION
         };
-        self.acp_option_choice = Some(option);
+        self.acp.offer_values(option);
         vec![PanelEvent::ShowSelect {
             title,
             options,
@@ -270,7 +272,7 @@ impl AgentPanel {
             .iter()
             .map(|option| format!("  {}: {}", option.name, option.current_name()))
             .collect();
-        self.acp_option_list = extra;
+        self.acp.offer_options(extra);
         vec![PanelEvent::ShowSelect {
             title: termide_i18n::t().agent_change_option().to_string(),
             options,
@@ -297,7 +299,7 @@ impl AgentPanel {
     ) {
         match result {
             Ok(()) => {
-                self.acp_options = self.runtime.config_options();
+                self.acp.set_options(self.runtime.config_options());
                 self.record_agent_option(&option.id, value);
                 let name = option
                     .values
@@ -327,7 +329,8 @@ impl AgentPanel {
                 // Named as the agent stated it when picked; the settings
                 // may since have changed with the reply.
                 let option = self
-                    .acp_options
+                    .acp
+                    .options()
                     .iter()
                     .find(|o| o.id == outcome.id)
                     .cloned()
@@ -359,12 +362,9 @@ impl AgentPanel {
     /// agent has it; where the agent's answers are waited for it asks off
     /// the UI thread, and the tick takes the model and the settings once
     /// they change.
-    pub(crate) fn apply_acp_choices(&mut self) {
-        let choices = std::mem::take(&mut self.pending_acp_choices);
-        if !choices.is_empty() {
-            self.runtime.apply_choices(choices);
-        }
-        self.acp_options = self.runtime.config_options();
+    pub(crate) fn apply_acp_choices(&mut self, choices: Vec<(String, String)>) {
+        self.runtime.apply_choices(choices);
+        self.acp.set_options(self.runtime.config_options());
     }
 
     pub(crate) fn model_input(&self) -> PanelEvent {

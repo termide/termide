@@ -12,6 +12,7 @@ use termide_agent_core::{
 use termide_core::{ConfirmAction, InputAction, PanelEvent};
 use termide_ui::ChoiceForm;
 
+use crate::acp_choices::AcpChoices;
 use crate::pending::Pending;
 use crate::runtime::{
     acp_choices, checkpoint_store, preferred_acp_model, session_agent, session_model,
@@ -272,17 +273,12 @@ impl AgentPanel {
         self.seed_meter();
         self.seed_checklist();
         // What the previous agent stated is not this one's.
-        self.acp_has_models = false;
-        self.acp_options.clear();
-        self.acp_models.clear();
-        self.acp_option_list.clear();
-        self.acp_option_choice = None;
-        self.pending_acp_choices = acp_choices(
+        self.acp = AcpChoices::new(acp_choices(
             self.external,
             agent_model.or_else(|| preferred_acp_model(&self.model)),
             &self.connection_settings.reasoning,
             self.session.as_ref(),
-        );
+        ));
         self.refresh_recent_sessions();
         true
     }

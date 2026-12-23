@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use termide_agent_core::test_support::ScriptedProvider;
-use termide_agent_core::{Capabilities, FitStep};
+use termide_agent_core::{BackendModel, BackendOption, Capabilities, FitStep};
 use termide_core::SelectAction;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
