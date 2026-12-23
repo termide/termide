@@ -22,6 +22,7 @@ mod panel;
 mod parked;
 mod peers;
 mod pending;
+mod pending_switch;
 mod pickers;
 mod recent;
 mod render;
@@ -76,6 +77,7 @@ use crate::input::MentionSpan;
 use crate::mcp_servers::McpServers;
 use crate::meter::Meter;
 use crate::pending::Pending;
+use crate::pending_switch::PendingSwitch;
 use crate::recent::{RecentSessions, ResumePicker};
 use crate::runtime::{
     acp_choices, checkpoint_store, preferred_acp_model, session_agent, session_model,
@@ -966,40 +968,9 @@ pub struct AgentPanel {
     /// The model the session goes on with: the one picked last, which a
     /// run in flight takes from its next step.
     model: ModelSpec,
-    /// The model a run in flight still runs on while a model or reasoning
-    /// level picked during it waits for the next step; `None` once the run
-    /// took it up ([`AgentEvent::ModelAdopted`]) or ended.
-    running_model: Option<ModelSpec>,
-    /// The connection a run in flight still runs on while one picked
-    /// during it waits for the next step; `None` once the run moved
-    /// ([`AgentEvent::Reconnected`] of the last pick) or ended.
-    running_connection: Option<String>,
-    /// The number the last connection switch was handed over under.
-    reconnect_seq: u64,
-    /// The agent a run in flight still runs as while one picked during it
-    /// waits for the next step; `None` once the run took it
-    /// ([`AgentEvent::Refitted`]) or ended.
-    running_agent: Option<String>,
-    /// A connection the session restarts on once the run in flight is over:
-    /// one the loop cannot move to where it stands (a CLI agent's, or the
-    /// built-in loop's from one).
-    deferred_connection: Option<String>,
-    /// An agent the session restarts as once the run in flight is over: an
-    /// external one, or the built-in loop's from one.
-    deferred_agent: Option<String>,
-    /// The switch the card asking when to make it is about.
-    switch_ask: Option<pickers::RunSwitch>,
-    /// The run was asked to pause to take a waiting switch at its next
-    /// step: once the switch is made on the pause, the run carries on.
-    resume_after_switch: bool,
-    /// The connection picker open was raised from a failure card: the pick
-    /// tries the failed request again on it.
-    retry_after_switch: bool,
-    /// Set while a pick of the user's is applied: a switch that would lose
-    /// the prompt cache asks first ([`pickers::CacheLoss`]) instead.
-    ask_before_cache_loss: bool,
-    /// The switch the card asking about the cache holds.
-    cache_loss: Option<pickers::CacheLoss>,
+    /// The switches of model, connection and agent not made yet, and what
+    /// they wait for.
+    switch: PendingSwitch,
     /// The model from the configuration: the base every session's model is
     /// built on, since the log records only an id and a context window.
     configured_model: ModelSpec,
@@ -1040,9 +1011,6 @@ pub struct AgentPanel {
     /// That connection as the settings gave it when `provider` was built: a
     /// later change of it is told from the same one by comparing against this.
     connection_settings: termide_config::Connection,
-    /// A change asked for while a run was going on, kept for when it is over:
-    /// a turn is never switched to another endpoint mid-flight.
-    connection_refresh: bool,
     /// The connections the picker last offered, in its order.
     connection_choices: Vec<ConnectionEntry>,
     provider: Arc<dyn Provider>,
@@ -1494,17 +1462,7 @@ impl AgentPanel {
             banner_rows: 0,
             cwd: setup.cwd,
             model,
-            running_model: None,
-            running_connection: None,
-            reconnect_seq: 0,
-            running_agent: None,
-            deferred_connection: None,
-            deferred_agent: None,
-            switch_ask: None,
-            resume_after_switch: false,
-            retry_after_switch: false,
-            ask_before_cache_loss: false,
-            cache_loss: None,
+            switch: PendingSwitch::default(),
             configured_model: setup.model,
             agent,
             agent_entry: None,
@@ -1528,7 +1486,6 @@ impl AgentPanel {
             connections: setup.connections.clone(),
             connection: setup.connection.clone(),
             connection_settings: setup.connection_settings.clone(),
-            connection_refresh: false,
             connection_choices: Vec::new(),
             provider: setup.provider,
             provider_kind: setup.provider_kind,

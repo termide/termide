@@ -1193,7 +1193,7 @@ impl AgentPanel {
         self.runtime.cancel_pause();
         self.pause_requested = false;
         // A switch that waited for the pause waits for the run's end.
-        self.resume_after_switch = false;
+        self.switch.take_resume_run();
         crate::live::resume_all(self.panel_id);
     }
 

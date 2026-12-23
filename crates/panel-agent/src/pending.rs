@@ -1185,7 +1185,7 @@ impl AgentPanel {
             {
                 // The card stays up under the picker: a pick tries the
                 // request again on that connection, a cancel leaves it be.
-                self.retry_after_switch = true;
+                self.switch.set_retry(true);
                 let events = self.connection_picker();
                 self.pending_events.extend(events);
             }

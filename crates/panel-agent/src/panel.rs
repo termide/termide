@@ -109,7 +109,7 @@ impl Panel for AgentPanel {
             SAVE_CHAT_ACTION => self.save_chat(),
             CONNECTION_ACTION => {
                 // Picked from the status bar, a connection only switches.
-                self.retry_after_switch = false;
+                self.switch.set_retry(false);
                 self.connection_picker()
             }
             // An external agent on its own tools: nothing of ours to list.
@@ -421,14 +421,14 @@ impl Panel for AgentPanel {
                 CommandResult::Handled(true)
             }
             PanelCommand::SelectionMade { action, index } if action == CONNECTION_WHEN_ACTION => {
-                if let Some(switch) = self.switch_ask.take() {
+                if let Some(switch) = self.switch.take_asked_when() {
                     self.defer_switch(switch, index == 0);
                 }
                 self.pending_events.push(PanelEvent::NeedsRedraw);
                 CommandResult::Handled(true)
             }
             PanelCommand::SelectionMade { action, index } if action == CONNECTION_ACTION => {
-                let retry = std::mem::take(&mut self.retry_after_switch);
+                let retry = self.switch.take_retry();
                 if let Some(entry) = self.connection_choices.get(index).cloned() {
                     self.pick(|panel| {
                         panel.connection_picked(&entry.name, retry);

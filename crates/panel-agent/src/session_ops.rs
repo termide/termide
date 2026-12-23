@@ -209,9 +209,7 @@ impl AgentPanel {
         }
         self.session = session;
         self.model = model;
-        self.running_model = None;
-        self.running_connection = None;
-        self.running_agent = None;
+        self.switch.run_over();
         self.agent = agent;
         self.system_prompt = system_prompt;
         self.tools = tools;

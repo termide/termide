@@ -279,13 +279,9 @@ impl AgentPanel {
                     self.stop_for_user(t.agent_notice_empty_cut_off_stopped());
                 }
             }
-            AgentEvent::ModelAdopted { .. } => self.running_model = None,
+            AgentEvent::ModelAdopted { .. } => self.switch.model_taken(),
             AgentEvent::Refitted { id } => self.refitted(id),
-            AgentEvent::Reconnected { id } => {
-                if id == self.reconnect_seq {
-                    self.running_connection = None;
-                }
-            }
+            AgentEvent::Reconnected { id } => self.switch.connection_taken(id),
             AgentEvent::MalformedToolCall => self.notice(
                 termide_i18n::t().agent_notice_malformed_call_retry(),
                 NoticeKind::Warn,
@@ -363,16 +359,12 @@ impl AgentPanel {
         });
         self.busy = false;
         self.activity = None;
-        // A switch the run did not reach is the next run's from its
-        // start: nothing waits any longer.
-        self.running_model = None;
-        self.running_connection = None;
-        self.running_agent = None;
+        self.switch.run_over();
         // An external agent's own `/compact` is a run of its own.
         self.fork.compacted();
         // A settings change asked for during the run is taken now that
         // the turn is over: the run kept the endpoint it started on.
-        if self.connection_refresh {
+        if self.switch.is_refresh_due() {
             self.refresh_connection();
         }
         self.log_run_end();
@@ -468,7 +460,7 @@ impl AgentPanel {
         let between_agents = self.agent_hops > 0 && self.run_handed_on;
         // Nor does a pause taken only to switch at a step boundary: the
         // run carries on once the switch is made.
-        let switching = self.paused && self.resume_after_switch;
+        let switching = self.paused && self.switch.resumes_run();
         if !goes_on && !between_agents && !switching {
             self.raise_attention(ring);
         }

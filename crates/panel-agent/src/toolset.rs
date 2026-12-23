@@ -189,7 +189,7 @@ impl AgentPanel {
                 self.system_prompt = system_prompt;
                 self.tools = tools;
                 self.toolset.context_refreshed();
-                self.running_agent = None;
+                self.switch.agent_taken();
                 // The agent has what the refit set aside would bring.
                 if self.toolset.drop_refits() {
                     self.runtime.set_refit(None);
@@ -216,7 +216,7 @@ impl AgentPanel {
         }
         // An agent picked during the run is handed over whatever the
         // session switched off.
-        if !self.toolset.context_lags() && self.running_agent.is_none() {
+        if !self.toolset.context_lags() && self.switch.running_agent().is_none() {
             if self.toolset.has_staged_refit() {
                 self.runtime.set_refit(None);
             }
@@ -232,7 +232,7 @@ impl AgentPanel {
             id,
             system_prompt: self.worker_prompt(&system_prompt),
             tools,
-            now: self.running_agent.is_some(),
+            now: self.switch.running_agent().is_some(),
         }));
     }
 
@@ -244,7 +244,7 @@ impl AgentPanel {
             return;
         };
         // Each refit set aside since an agent was picked carries that agent.
-        self.running_agent = None;
+        self.switch.agent_taken();
         self.system_prompt = system_prompt;
         self.tools = tools;
     }

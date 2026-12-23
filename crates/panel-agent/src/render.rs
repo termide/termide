@@ -409,11 +409,11 @@ impl AgentPanel {
     /// reached the step it switches to it at, or the one the session
     /// restarts as once the run is over.
     fn agent_chip(&self) -> String {
-        if let Some(name) = &self.deferred_agent {
+        if let Some(name) = self.switch.deferred_agent() {
             return format!("{PENDING_MARK}{name}");
         }
-        match &self.running_agent {
-            Some(running) if *running != self.agent => format!("{PENDING_MARK}{}", self.agent),
+        match self.switch.running_agent() {
+            Some(running) if running != self.agent => format!("{PENDING_MARK}{}", self.agent),
             _ => self.agent.clone(),
         }
     }
@@ -422,7 +422,7 @@ impl AgentPanel {
     /// reached the step it switches to it at.
     fn model_chip(&self) -> String {
         let shown = self.model_display();
-        match &self.running_model {
+        match self.switch.running_model() {
             Some(running) if running.id != self.model.id => format!("{PENDING_MARK}{shown}"),
             _ => shown,
         }
@@ -432,7 +432,7 @@ impl AgentPanel {
     /// in flight has not reached the step it switches to it at.
     fn reasoning_chip(&self, levels: &[ThinkingLevel]) -> String {
         let label = Self::thinking_label(self.effective_thinking(levels), levels);
-        let Some(running) = &self.running_model else {
+        let Some(running) = self.switch.running_model() else {
             return label;
         };
         let before = self.provider.thinking_levels(&running.id);
@@ -468,11 +468,11 @@ impl AgentPanel {
     /// protocol only when it has no name; marked `→` while a run in flight
     /// has not reached the step it moves to it at.
     pub(crate) fn connection_chip(&self) -> String {
-        if let Some(name) = &self.deferred_connection {
+        if let Some(name) = self.switch.deferred_connection() {
             format!("{PENDING_MARK}{name}")
         } else if self.connection.is_empty() {
             provider_label(&self.provider_kind).to_string()
-        } else if self.running_connection.is_some() {
+        } else if self.switch.connection_waits() {
             format!("{PENDING_MARK}{}", self.connection)
         } else {
             self.connection.clone()

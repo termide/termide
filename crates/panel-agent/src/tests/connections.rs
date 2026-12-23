@@ -27,7 +27,7 @@ fn an_edited_connection_reaches_the_panels_already_open_on_it() {
         .handle_command(PanelCommand::RefreshAiConnection)
         .needs_redraw());
     assert_eq!(panel.provider.name(), "ep0");
-    assert!(panel.connection_refresh, "kept for the run's end");
+    assert!(panel.switch.is_refresh_due(), "kept for the run's end");
 
     // The run is over: the panel takes an endpoint other than the one it
     // started on, and the settings the connection now names.
@@ -38,7 +38,7 @@ fn an_edited_connection_reaches_the_panels_already_open_on_it() {
         panel.connection_settings.base_url,
         "https://openrouter.ai/api/v1"
     );
-    assert!(!panel.connection_refresh);
+    assert!(!panel.switch.is_refresh_due());
 
     // Asked again with nothing changed, it keeps the endpoint it took.
     let taken = panel.provider.name().to_string();
@@ -826,7 +826,7 @@ fn a_connection_picked_during_a_run_takes_over_from_the_next_step() {
     assert!(!panel.switch_connection("cli"));
     assert_eq!(panel.connection, "cloud");
     assert!(!panel.external);
-    panel.switch_ask = None;
+    panel.switch.take_asked_when();
 
     // The step that takes it up ends the wait.
     panel.apply(AgentEvent::Reconnected { id: 1 });

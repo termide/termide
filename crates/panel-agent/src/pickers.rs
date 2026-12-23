@@ -11,6 +11,7 @@ use termide_core::model_label::model_labels;
 use termide_core::{InputAction, PanelEvent, SelectAction};
 
 use crate::pending::Pending;
+use crate::pending_switch::{CacheLoss, RunSwitch};
 use crate::runtime::spawn_model_list;
 use crate::toolset_state::OfferedLists;
 use crate::{
@@ -18,33 +19,6 @@ use crate::{
     CACHE_LOSS_ACTION, CONNECTION_ACTION, CONNECTION_WHEN_ACTION, MODEL_ACTION, MODEL_INPUT_ACTION,
     MODE_ACTION, OPTIONS_ACTION, OPTION_VALUE_ACTION, PROMPTS_ACTION, REASONING_ACTION,
 };
-
-/// A switch the user picked that loses the prompt cache, held while the
-/// card asks whether to make it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum CacheLoss {
-    Model {
-        id: String,
-        window: Option<u64>,
-    },
-    /// An external agent's model, taken over ACP.
-    AgentModel(String),
-    /// `retry`: picked from a failure card, the request goes again there.
-    Connection {
-        name: String,
-        retry: bool,
-    },
-    Agent(String),
-}
-
-/// A switch that restarts the session, which a run in flight cannot take
-/// over: the card asking when holds it, and the run's next step boundary,
-/// reached as a pause, or its end makes it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum RunSwitch {
-    Connection(String),
-    Agent(String),
-}
 
 /// The model a panel switched to an agent runs.
 pub(crate) enum SwitchModel {
@@ -542,7 +516,7 @@ impl AgentPanel {
         if name == self.agent {
             // A pick back to the one in use drops a switch waiting for the
             // run's end or its next step.
-            self.deferred_agent = None;
+            self.switch.take_deferred_agent();
             self.drop_step_switch();
             return true;
         }
@@ -571,7 +545,7 @@ impl AgentPanel {
                 return false;
             }
             // Whichever agent the run waited to restart on, this one wins.
-            self.deferred_agent = None;
+            self.switch.take_deferred_agent();
             if let Some(session) = &mut self.session {
                 if let Err(error) = session.append_agent_change(name) {
                     log::warn!("agent session write failed: {error}");
@@ -610,7 +584,7 @@ impl AgentPanel {
         if self.hold_for_cache(CacheLoss::Agent(name.into()), name) {
             return false;
         }
-        self.deferred_agent = None;
+        self.switch.take_deferred_agent();
         let mode_after = profile.mode.unwrap_or(self.mode.get());
         let prompt = if mode_after == Mode::Plan {
             self.runtime_config
@@ -682,9 +656,7 @@ impl AgentPanel {
             // takes the refit, which carries the new agent's whatever
             // becomes of the cache; at the run's end the panel hands them
             // over itself.
-            if self.running_agent.is_none() {
-                self.running_agent = Some(self.agent.clone());
-            }
+            self.switch.queue_agent(&self.agent);
             self.agent = name.to_string();
             self.toolset.mark_stale();
             self.restage_refit();
@@ -715,7 +687,7 @@ impl AgentPanel {
         if name == self.connection {
             // A pick back to the one in use drops a switch waiting for the
             // run's end or its next step.
-            self.deferred_connection = None;
+            self.switch.take_deferred_connection();
             self.drop_step_switch();
             return true;
         }
@@ -746,14 +718,14 @@ impl AgentPanel {
         }
         let change = CacheLoss::Connection {
             name: name.to_string(),
-            retry: self.retry_after_switch,
+            retry: self.switch.retries(),
         };
         if self.hold_for_cache(change, name) {
             return false;
         }
         connections.activate(&choice);
         // Whichever connection the run waited to restart on, this one wins.
-        self.deferred_connection = None;
+        self.switch.take_deferred_connection();
         let in_run = in_place && self.runtime.is_busy();
         let left = self.connection.clone();
         self.provider = Arc::clone(&choice.provider);
@@ -763,7 +735,7 @@ impl AgentPanel {
         self.connection = choice.name.clone();
         // What a later settings edit is measured against.
         self.connection_settings = choice.settings.clone();
-        self.connection_refresh = false;
+        self.switch.refreshed();
         // The connection's model replaces the one in use: another endpoint seldom
         // serves the same id.
         let model = ModelSpec {
@@ -871,7 +843,7 @@ impl AgentPanel {
             return;
         }
         let t = termide_i18n::t();
-        self.switch_ask = Some(switch);
+        self.switch.ask_when(switch);
         let title = self.switch_title(name);
         self.pending_events.push(PanelEvent::ShowSelect {
             title,
@@ -898,10 +870,9 @@ impl AgentPanel {
     /// `false` when it goes ahead: no conversation yet, nothing cached, or
     /// not a pick of the user's ([`Self::pick`]).
     fn hold_for_cache(&mut self, change: CacheLoss, name: &str) -> bool {
-        if !self.ask_before_cache_loss || self.is_fresh() {
+        if !self.switch.asks_first() || self.is_fresh() {
             return false;
         }
-        self.ask_before_cache_loss = false;
         let t = termide_i18n::t();
         let title = self.switch_title(name);
         // The card says what switching costs: the conversation sent again
@@ -920,23 +891,23 @@ impl AgentPanel {
             ],
             on_select: SelectAction::Custom(CACHE_LOSS_ACTION.to_string()),
         });
-        self.cache_loss = Some(change);
+        self.switch.hold(change);
         true
     }
 
     /// Make a switch the user picked, asking first where it would lose the
     /// prompt cache.
     pub(crate) fn pick(&mut self, switch: impl FnOnce(&mut Self) -> bool) -> bool {
-        self.ask_before_cache_loss = true;
+        self.switch.set_picking(true);
         let done = switch(self);
-        self.ask_before_cache_loss = false;
+        self.switch.set_picking(false);
         done
     }
 
     /// The card asking about the cache answered: make the switch it held,
     /// or drop it.
     pub(crate) fn cache_loss_answered(&mut self, go: bool) {
-        let Some(change) = self.cache_loss.take() else {
+        let Some(change) = self.switch.take_held() else {
             return;
         };
         if !go {
@@ -959,12 +930,12 @@ impl AgentPanel {
     /// again there.
     pub(crate) fn connection_picked(&mut self, name: &str, retry: bool) {
         // Read by a hold for the cache, which keeps it for the answer.
-        self.retry_after_switch = retry;
+        self.switch.set_retry(retry);
         let switched = self.switch_connection(name);
-        self.retry_after_switch = false;
+        self.switch.set_retry(false);
         if retry
             && switched
-            && self.cache_loss.is_none()
+            && !self.switch.is_held()
             && matches!(self.pending, Some(Pending::Failure { .. }))
         {
             self.pending = None;
@@ -987,41 +958,34 @@ impl AgentPanel {
         // A pause the user asked for already is theirs: the switch is made
         // on it, and the run waits for their `/continue` as it would.
         if at_step && !self.pause_requested && self.request_pause() {
-            self.resume_after_switch = true;
+            self.switch.resume_run_after();
         }
         let at_step = at_step && self.pause_requested;
         let t = termide_i18n::t();
-        let notice = match switch {
+        let notice = match &switch {
             RunSwitch::Connection(name) => {
-                let notice = if at_step {
-                    t.agent_notice_connection_next_step_fmt(&name)
+                if at_step {
+                    t.agent_notice_connection_next_step_fmt(name)
                 } else {
-                    t.agent_notice_connection_after_run_fmt(&name)
-                };
-                self.deferred_connection = Some(name);
-                notice
+                    t.agent_notice_connection_after_run_fmt(name)
+                }
             }
             RunSwitch::Agent(name) => {
-                let notice = if at_step {
-                    t.agent_notice_agent_next_step_fmt(&name)
+                if at_step {
+                    t.agent_notice_agent_next_step_fmt(name)
                 } else {
-                    t.agent_notice_agent_after_run_fmt(&name)
-                };
-                self.deferred_agent = Some(name);
-                notice
+                    t.agent_notice_agent_after_run_fmt(name)
+                }
             }
         };
+        self.switch.defer(switch);
         self.notice(notice, NoticeKind::Info);
     }
 
     /// A switch waiting for the run dropped by a pick back: the pause asked
     /// for it is withdrawn, and the run goes on where it is.
     fn drop_step_switch(&mut self) {
-        if self.deferred_connection.is_none()
-            && self.deferred_agent.is_none()
-            && std::mem::take(&mut self.resume_after_switch)
-            && self.pause_requested
-        {
+        if self.switch.drop_idle_pause() && self.pause_requested {
             self.cancel_pause();
         }
     }
@@ -1031,16 +995,15 @@ impl AgentPanel {
     /// it. A goal or loop carries on on the new connection and agent.
     pub(crate) fn apply_deferred_switches(&mut self) -> bool {
         let judging = self.loop_judging || self.goal_task.as_ref().is_some_and(|t| t.judging);
-        let waiting = self.deferred_connection.is_some() || self.deferred_agent.is_some();
-        if !waiting || self.is_busy() || judging {
+        if !self.switch.has_deferred() || self.is_busy() || judging {
             return false;
         }
         let (goal, task) = (self.goal_task.take(), self.loop_task.take());
         let mut switched = false;
-        if let Some(name) = self.deferred_connection.take() {
+        if let Some(name) = self.switch.take_deferred_connection() {
             switched |= self.switch_connection(&name);
         }
-        if let Some(name) = self.deferred_agent.take() {
+        if let Some(name) = self.switch.take_deferred_agent() {
             switched |= self.switch_agent(&name);
         }
         if switched {
@@ -1057,7 +1020,7 @@ impl AgentPanel {
         // over with it: the run carries on, on the new connection or agent,
         // or on the old one when the switch was refused. A run that ended
         // before reaching the pause has nothing to carry on.
-        if std::mem::take(&mut self.resume_after_switch) && self.paused {
+        if self.switch.take_resume_run() && self.paused {
             self.resume();
         }
         true
@@ -1073,9 +1036,8 @@ impl AgentPanel {
         left: String,
         in_run: bool,
     ) {
-        self.reconnect_seq += 1;
         let reconnect = Reconnect {
-            id: self.reconnect_seq,
+            id: self.switch.next_reconnect(),
             provider: Arc::clone(&choice.provider),
             model,
             side_models: choice.side_models.clone(),
@@ -1086,8 +1048,7 @@ impl AgentPanel {
             return;
         }
         if in_run {
-            let running = self.running_connection.take().unwrap_or(left);
-            self.running_connection = (running != self.connection).then_some(running);
+            self.switch.queue_connection(left, &self.connection);
         }
     }
 
@@ -1109,7 +1070,7 @@ impl AgentPanel {
         // Background tasks hold the runtime as a run does: the rebuild would
         // be refused after the panel took the new settings.
         if self.is_busy() || !crate::live::background_of(self.panel_id).is_empty() {
-            self.connection_refresh = true;
+            self.switch.postpone_refresh();
             return false;
         }
         let name = self.connection.clone();
@@ -1134,7 +1095,7 @@ impl AgentPanel {
         let changed_model =
             model.id != self.model.id || model.context_window != self.model.context_window;
         self.connection_settings = choice.settings.clone();
-        self.connection_refresh = false;
+        self.switch.refreshed();
         if let Some(connections) = self.connections.as_ref() {
             connections.activate(&choice);
         }
@@ -1232,7 +1193,7 @@ impl AgentPanel {
         // session, where the banner shows the new model instead.
         if id_changed && !self.is_fresh() {
             let t = termide_i18n::t();
-            let text = if self.running_model.is_some() {
+            let text = if self.switch.running_model().is_some() {
                 t.agent_notice_model_next_step_fmt(id)
             } else {
                 t.agent_notice_model_fmt(id)
@@ -1368,7 +1329,7 @@ impl AgentPanel {
         let levels = self.thinking_levels();
         let label = Self::thinking_label(self.effective_thinking(&levels), &levels);
         let t = termide_i18n::t();
-        let text = if self.running_model.is_some() {
+        let text = if self.switch.running_model().is_some() {
             t.agent_notice_reasoning_next_step_fmt(&label)
         } else {
             t.agent_notice_reasoning_fmt(&label)
@@ -1383,13 +1344,7 @@ impl AgentPanel {
     /// back to it leaves nothing waiting.
     fn queue_model(&mut self, model: ModelSpec, in_run: bool) {
         if in_run {
-            let running = self
-                .running_model
-                .take()
-                .unwrap_or_else(|| self.model.clone());
-            if running.id != model.id || running.thinking != model.thinking {
-                self.running_model = Some(running);
-            }
+            self.switch.queue_model(&self.model, &model);
         }
         self.model = model;
     }
