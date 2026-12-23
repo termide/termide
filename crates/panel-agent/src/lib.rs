@@ -9,6 +9,7 @@
 mod events;
 mod export;
 mod failure;
+mod fork;
 mod held;
 mod input;
 pub mod live;
@@ -66,6 +67,7 @@ use crate::render::PictureMotion;
 use termide_theme::Theme;
 use termide_ui::{ClickTracker, CompletionList, InputBar};
 
+use crate::fork::Fork;
 use crate::input::MentionSpan;
 use crate::meter::Meter;
 use crate::pending::Pending;
@@ -1362,17 +1364,8 @@ pub struct AgentPanel {
     /// `start_session` whose answer does not come back within the call):
     /// the conversation goes on elsewhere, not with the user.
     run_handed_on: bool,
-    /// The focus `/fork <focus>` asked for, until its confirmation comes.
-    fork_focus: Option<String>,
-    /// A fork's first request, held back while the copy is compacted on its
-    /// focus; see [`AgentPanel::start_fork`].
-    fork_first: Option<UserMessage>,
-    /// The compaction a fork's first request waits for is under way.
-    fork_compacting: bool,
-    /// An external fork's focus, until its agent has started and it is known
-    /// whether its own `/compact` can take it; with the moment the agent was
-    /// first seen started. See [`AgentPanel::settle_fork_focus`].
-    fork_focus_waiting: Option<(String, Option<Instant>)>,
+    /// The fork this panel is about to make, or was opened on.
+    fork: Fork,
     queued: (usize, usize),
     /// What the session spent and how full its context stands.
     meter: Meter,
@@ -1743,10 +1736,7 @@ impl AgentPanel {
             panel_id,
             agent_hops: 0,
             run_handed_on: false,
-            fork_focus: None,
-            fork_first: None,
-            fork_compacting: false,
-            fork_focus_waiting: None,
+            fork: Fork::default(),
             queued: (0, 0),
             meter: Meter::default(),
             checklist: Vec::new(),

@@ -796,7 +796,7 @@ impl AgentPanel {
     /// copy compacted on it once it opens.
     pub(crate) fn ask_fork_session(&mut self, focus: Option<String>) -> Vec<PanelEvent> {
         let t = termide_i18n::t();
-        self.fork_focus = focus;
+        self.fork.ask(focus);
         let Some(path) = self.session_path() else {
             self.notice(t.agent_notice_fork_no_session(), NoticeKind::Info);
             return vec![PanelEvent::NeedsRedraw];
@@ -832,7 +832,7 @@ impl AgentPanel {
     /// one goes on writing its own log, so both keep working.
     pub(crate) fn perform_fork_session(&mut self) -> Vec<PanelEvent> {
         let t = termide_i18n::t();
-        let focus = self.fork_focus.take();
+        let focus = self.fork.take_asked_focus();
         match self.session_path() {
             Some(path) => vec![PanelEvent::ForkAgentSession {
                 session: path.to_path_buf(),
@@ -872,16 +872,19 @@ impl AgentPanel {
     /// does not go out leaves the copy whole, and `first` goes at once.
     pub fn start_fork(&mut self, focus: Option<String>, first: Option<UserMessage>) {
         let focus = focus.filter(|focus| !focus.trim().is_empty());
-        self.fork_first = first;
-        self.fork_compacting = match focus {
+        self.fork.hold(first);
+        match focus {
             Some(focus) if self.external => {
-                self.fork_focus_waiting = Some((focus, None));
+                self.fork.await_agent(focus);
                 self.settle_fork_focus();
-                self.fork_compacting || self.fork_focus_waiting.is_some()
             }
-            Some(focus) => self.compact_now(Some(focus)),
-            None => false,
-        };
+            Some(focus) => {
+                if self.compact_now(Some(focus)) {
+                    self.fork.compacting();
+                }
+            }
+            None => {}
+        }
         self.release_fork_first();
     }
 
@@ -891,48 +894,37 @@ impl AgentPanel {
     /// told the conversation before its first request, which would no longer
     /// be a command then, so it stays whole; so does one whose agent offers
     /// no `/compact` within [`FORK_COMMANDS_GRACE`] of starting — it lists
-    /// its commands a moment after the session opens. Whether anything is
-    /// still to be decided.
-    pub(crate) fn settle_fork_focus(&mut self) -> bool {
-        let Some((focus, ready)) = self.fork_focus_waiting.as_mut() else {
-            return false;
-        };
+    /// its commands a moment after the session opens.
+    pub(crate) fn settle_fork_focus(&mut self) {
         if self.runtime.is_starting() {
-            return true;
+            return;
         }
-        let ready = *ready.get_or_insert_with(std::time::Instant::now);
-        let focus = focus.clone();
+        let Some((focus, started)) = self.fork.agent_started() else {
+            return;
+        };
         if self.runtime.awaits_recap() {
             log::info!("agent fork: a copy opened anew stays whole, not compacted on its focus");
         } else if self.agent_command(COMPACT_COMMAND).is_some() {
             let text = format!("/{COMPACT_COMMAND} {focus}");
             let events = self.send_as(text.clone(), Some(text));
             self.pending_events.extend(events);
-            self.fork_focus_waiting = None;
-            return false;
-        } else if ready.elapsed() < FORK_COMMANDS_GRACE {
-            return true;
+            self.fork.compacting();
+            return;
+        } else if started.elapsed() < FORK_COMMANDS_GRACE {
+            return;
         } else {
             log::info!("agent fork: the agent offers no /{COMPACT_COMMAND}; the copy stays whole");
         }
-        self.fork_focus_waiting = None;
-        self.fork_compacted();
-        false
-    }
-
-    /// A compaction a fork's first request waited for is over, however it
-    /// ended.
-    pub(crate) fn fork_compacted(&mut self) {
-        self.fork_compacting = false;
+        self.fork.stays_whole();
     }
 
     /// Send a fork's first request once nothing it waits for is under way:
     /// whether it went.
     pub(crate) fn release_fork_first(&mut self) -> bool {
-        if self.fork_compacting || self.fork_focus_waiting.is_some() || self.is_busy() {
+        if self.is_busy() {
             return false;
         }
-        let Some(first) = self.fork_first.take() else {
+        let Some(first) = self.fork.release() else {
             return false;
         };
         if let Err(error) = self.deliver(first) {

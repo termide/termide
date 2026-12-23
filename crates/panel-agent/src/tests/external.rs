@@ -838,7 +838,7 @@ fn a_branched_fork_is_compacted_on_its_focus_by_the_agent_before_its_request() {
     panel.tick();
     assert_eq!(*copy.asked.lock().unwrap(), ["/compact the log format"]);
     // The request waits for the compaction's run to end.
-    assert!(panel.fork_first.is_some());
+    assert!(panel.fork.holds_first());
     panel.apply(AgentEvent::AgentEnd);
     panel.tick();
     assert_eq!(

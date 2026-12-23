@@ -325,10 +325,10 @@ fn a_forks_first_request_waits_for_its_compaction() {
     // the copy left whole — but only once the compaction is over.
     panel.start_fork(Some("the log format".into()), Some(fork_request("migrate")));
     assert!(!panel.is_busy());
-    assert!(panel.fork_first.is_some());
+    assert!(panel.fork.holds_first());
     settle(&mut panel);
     let deadline = Instant::now() + Duration::from_secs(5);
-    while panel.fork_first.is_some() || panel.is_busy() {
+    while panel.fork.holds_first() || panel.is_busy() {
         assert!(Instant::now() < deadline, "the request did not go");
         panel.tick();
         std::thread::sleep(Duration::from_millis(5));
@@ -357,7 +357,7 @@ fn a_fork_without_a_focus_starts_at_once() {
     let mut panel = panel(vec![reply("on it")]);
     panel.start_fork(None, Some(fork_request("migrate")));
     assert!(panel.is_busy());
-    assert!(panel.fork_first.is_none());
+    assert!(!panel.fork.holds_first());
     settle(&mut panel);
     // One the user forks by hand starts nothing.
     let mut quiet = self::panel(vec![]);

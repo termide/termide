@@ -371,7 +371,7 @@ impl AgentPanel {
         self.running_connection = None;
         self.running_agent = None;
         // An external agent's own `/compact` is a run of its own.
-        self.fork_compacted();
+        self.fork.compacted();
         // A settings change asked for during the run is taken now that
         // the turn is over: the run kept the endpoint it started on.
         if self.connection_refresh {
@@ -736,7 +736,7 @@ impl AgentPanel {
         // the next turn finishes.
         self.meter.set_context(tokens_after);
         self.end_compaction();
-        self.fork_compacted();
+        self.fork.compacted();
         // The summary's tokens count with the session's; the log
         // keeps them with the compaction.
         self.meter.count(&call.usage);
@@ -770,7 +770,7 @@ impl AgentPanel {
     ) {
         self.end_compaction();
         // A fork's first request goes on the copy left whole.
-        self.fork_compacted();
+        self.fork.compacted();
         if let Some(call) = &call {
             self.meter.count(&call.usage);
         }
