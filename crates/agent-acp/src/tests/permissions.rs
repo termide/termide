@@ -148,10 +148,14 @@ fn a_granted_read_covers_only_the_file_it_was_judged_for() {
         let granted = replies.recv_timeout(wait).unwrap();
         assert_eq!(granted["result"]["content"], "KEY\n", "{granted}");
     }
-    assert!(permissions.try_recv().is_err());
-    // The other location was never judged: it is asked about.
+    // The other location was never judged: it is the next asked about.
     let envelope = permissions.recv_timeout(wait).unwrap();
     assert_eq!(envelope.request.tool, "read");
+    assert!(
+        envelope.request.subject.ends_with("/b"),
+        "{}",
+        envelope.request.subject
+    );
     envelope.reply.send(PermissionAnswer::Deny.into()).unwrap();
     assert!(replies.recv_timeout(wait).unwrap()["error"].is_object());
     // Reading it was granted, not writing it.
@@ -213,10 +217,10 @@ fn search_delete_and_move_requests_follow_the_read_and_edit_rules() {
     // Refused by the rule, without asking.
     assert_eq!(chosen(replies.recv_timeout(wait).unwrap()), "no");
     assert_eq!(chosen(replies.recv_timeout(wait).unwrap()), "no");
-    assert!(permissions.try_recv().is_err());
-    // Nothing refuses this one: the user is asked.
+    // Nothing refuses this one: the user is asked, for the first time.
     let envelope = permissions.recv_timeout(wait).unwrap();
     assert_eq!(envelope.request.tool, "delete");
+    assert_eq!(envelope.request.call.id, "t4");
     envelope
         .reply
         .send(PermissionAnswer::AllowOnce.into())
