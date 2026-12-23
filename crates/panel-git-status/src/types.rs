@@ -1,7 +1,9 @@
 //! Type definitions for Git Status Panel.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+
+use termide_git::DiffStats;
 
 use crate::tree;
 
@@ -83,6 +85,16 @@ impl FileTree {
             })
             .collect();
     }
+}
+
+/// Lines added and deleted per file of both lists, read apart from the lists
+/// so that a long diff does not hold them.
+#[derive(Default)]
+pub(crate) struct LineStats {
+    /// The working copy they were counted in.
+    pub dir: PathBuf,
+    pub unstaged: HashMap<PathBuf, DiffStats>,
+    pub staged: HashMap<PathBuf, DiffStats>,
 }
 
 /// Section of the Git Status panel

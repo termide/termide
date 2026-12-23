@@ -524,6 +524,54 @@ mod tests {
         (dir, panel)
     }
 
+    #[test]
+    fn the_status_line_tells_the_row_under_the_cursor_or_the_whole() {
+        use termide_core::Panel;
+        let (_dir, mut panel) = panel_with_files();
+        let stats = |additions, deletions| termide_git::DiffStats {
+            additions,
+            deletions,
+        };
+        panel.line_stats.dir = panel.work_dir().unwrap();
+        panel.line_stats.unstaged = [("src/lib.rs".into(), stats(12, 3))].into();
+        panel.line_stats.staged = [("README.md".into(), stats(1, 0))].into();
+        let at = |panel: &mut GitStatusPanel, wanted: Selection| -> String {
+            panel.cursor = (0..panel.total_virtual_lines())
+                .find(|&row| {
+                    panel.cursor = row;
+                    panel.get_selection() == Some(wanted)
+                })
+                .expect("the row is listed");
+            panel
+                .status_segments()
+                .iter()
+                .map(|segment| segment.text.as_str())
+                .collect()
+        };
+        assert_eq!(
+            at(&mut panel, Selection::UnstagedFile(0)),
+            " src/lib.rs │ Modified │ +12 −3"
+        );
+        assert_eq!(
+            at(&mut panel, Selection::UnstagedDir(0)),
+            " src │ Files: 1 │ +12 −3"
+        );
+        assert_eq!(
+            at(&mut panel, Selection::StagedFile(0)),
+            " README.md │ Modified │ +1 −0"
+        );
+        assert_eq!(
+            at(&mut panel, Selection::UnstagedHeader),
+            " Unstaged: 1 │ Staged: 1 │ +13 −3"
+        );
+        // Counted in another working copy: not these files' lines.
+        panel.line_stats.dir = "/elsewhere".into();
+        assert_eq!(
+            at(&mut panel, Selection::UnstagedFile(0)),
+            " src/lib.rs │ Modified"
+        );
+    }
+
     fn opened_path(events: &[PanelEvent]) -> Option<&PathBuf> {
         match events {
             [PanelEvent::OpenFile(path)] => Some(path),

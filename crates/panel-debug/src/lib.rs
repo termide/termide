@@ -13,6 +13,7 @@ use ratatui::{
 };
 use termide_core::{
     CommandResult, InputAction, KeyChord, Panel, PanelCommand, PanelEvent, RenderContext,
+    SegmentKind, StatusSegment,
 };
 use termide_debug::dap::{OutputKind, Session, SharedSession, Status, Variable};
 use termide_theme::Theme;
@@ -161,27 +162,12 @@ impl DebugPanel {
     fn draw_status(&self, buf: &mut Buffer, area: Rect, session: Option<&Session>) {
         let t = termide_i18n::t();
         let th = &self.theme;
-        let (text, color) = match session.map(|s| &s.status) {
-            None => (t.debug_no_session().to_string(), th.disabled),
-            Some(Status::Building) => (format!("⚙ {}", t.debug_status_building()), th.warning),
-            Some(Status::Starting) => (format!("… {}", t.debug_status_starting()), th.warning),
-            Some(Status::Running) => (format!("▶ {}", t.debug_status_running()), th.success),
-            Some(Status::Stopped {
-                reason,
-                description,
-            }) => {
-                let why = description.as_deref().unwrap_or(reason);
-                (format!("‖ {}", t.debug_status_stopped_fmt(why)), th.warning)
-            }
-            Some(Status::Exited { code }) => {
-                let code = code.map(|c| c.to_string()).unwrap_or_else(|| "?".into());
-                (
-                    format!("■ {}", t.debug_status_exited_fmt(&code)),
-                    th.disabled,
-                )
-            }
-            Some(Status::Ended) => (format!("■ {}", t.debug_status_ended()), th.disabled),
-            Some(Status::Failed(e)) => (format!("✗ {}", t.debug_status_failed_fmt(e)), th.error),
+        let (text, kind) = status_text(session);
+        let color = match kind {
+            SegmentKind::Warn => th.warning,
+            SegmentKind::Success => th.success,
+            SegmentKind::Error => th.error,
+            _ => th.disabled,
         };
         let label = session.map(|s| s.spec().label.clone()).unwrap_or_default();
         let mut x = area.x;
@@ -431,6 +417,46 @@ impl Panel for DebugPanel {
         termide_i18n::t().debug_panel_title().to_string()
     }
 
+    /// The selected row in full, which the panel cuts at its edge: a
+    /// variable's name, type and value, or a frame's function and place.
+    /// With nothing selected, where the session stands.
+    fn status_segments(&self) -> Vec<StatusSegment> {
+        let value = |text: String| StatusSegment::new(text, SegmentKind::Value);
+        let label = |text: String| StatusSegment::new(text, SegmentKind::Label);
+        match self.focus {
+            Section::Variables => {
+                if let Some(row) = self.var_rows().into_iter().nth(self.var_selected) {
+                    let mut field = vec![value(one_line(&row.name))];
+                    if let Some(name) = row.type_name.filter(|name| !name.is_empty()) {
+                        field.push(label(format!(": {}", one_line(&name))));
+                    }
+                    if !row.value.is_empty() {
+                        field.push(label(" = ".into()));
+                        field.push(value(one_line(&row.value)));
+                    }
+                    return StatusSegment::line([field]);
+                }
+            }
+            Section::Stack => {
+                let index = self.stack_selected;
+                if let Some(frame) = self
+                    .with_session(|s| s.frames.get(index).cloned())
+                    .flatten()
+                {
+                    let place = frame
+                        .path
+                        .map(|path| format!("{}:{}", path.display(), frame.line))
+                        .unwrap_or_default();
+                    return StatusSegment::line([vec![value(frame.name)], vec![label(place)]]);
+                }
+            }
+            Section::Output => {}
+        }
+        let slot = self.session.lock().unwrap_or_else(|e| e.into_inner());
+        let (text, kind) = status_text(slot.as_ref());
+        StatusSegment::line([vec![StatusSegment::new(text, kind)]])
+    }
+
     fn prepare_render(&mut self, theme: &Theme, _config: &std::sync::Arc<termide_config::Config>) {
         self.theme = *theme;
     }
@@ -587,6 +613,48 @@ impl Panel for DebugPanel {
             }
             _ => CommandResult::None,
         }
+    }
+}
+
+/// Where the session stands, with the role its colour follows.
+fn status_text(session: Option<&Session>) -> (String, SegmentKind) {
+    let t = termide_i18n::t();
+    match session.map(|s| &s.status) {
+        None => (t.debug_no_session().to_string(), SegmentKind::Label),
+        Some(Status::Building) => (
+            format!("⚙ {}", t.debug_status_building()),
+            SegmentKind::Warn,
+        ),
+        Some(Status::Starting) => (
+            format!("… {}", t.debug_status_starting()),
+            SegmentKind::Warn,
+        ),
+        Some(Status::Running) => (
+            format!("▶ {}", t.debug_status_running()),
+            SegmentKind::Success,
+        ),
+        Some(Status::Stopped {
+            reason,
+            description,
+        }) => {
+            let why = description.as_deref().unwrap_or(reason);
+            (
+                format!("‖ {}", t.debug_status_stopped_fmt(why)),
+                SegmentKind::Warn,
+            )
+        }
+        Some(Status::Exited { code }) => {
+            let code = code.map(|c| c.to_string()).unwrap_or_else(|| "?".into());
+            (
+                format!("■ {}", t.debug_status_exited_fmt(&code)),
+                SegmentKind::Label,
+            )
+        }
+        Some(Status::Ended) => (format!("■ {}", t.debug_status_ended()), SegmentKind::Label),
+        Some(Status::Failed(e)) => (
+            format!("✗ {}", t.debug_status_failed_fmt(e)),
+            SegmentKind::Error,
+        ),
     }
 }
 

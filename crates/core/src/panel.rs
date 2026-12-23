@@ -353,6 +353,33 @@ impl StatusSegment {
         Self::new(" │ ", SegmentKind::Label)
     }
 
+    /// A field's dim name and its value: `Line: 12`. The label comes
+    /// translated, its colon included.
+    pub fn labelled(label: &str, value: impl Into<String>) -> Vec<Self> {
+        vec![
+            Self::new(format!("{label} "), SegmentKind::Label),
+            Self::new(value, SegmentKind::Value),
+        ]
+    }
+
+    /// A status line of `fields`, the most telling first: a narrow bar cuts
+    /// its end. Empty fields are left out.
+    pub fn line(fields: impl IntoIterator<Item = Vec<Self>>) -> Vec<Self> {
+        let mut line = Vec::new();
+        for field in fields {
+            if field.iter().all(|segment| segment.text.is_empty()) {
+                continue;
+            }
+            line.push(if line.is_empty() {
+                Self::new(" ", SegmentKind::Label)
+            } else {
+                Self::separator()
+            });
+            line.extend(field);
+        }
+        line
+    }
+
     /// The fields a read-only viewer's status line starts with, in the
     /// editor's order: ` View: <mode> │ Edit: no │ `. The labels come
     /// translated: `view` and `edit` the field names, `no` the value. The

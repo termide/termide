@@ -10,6 +10,7 @@ mod props;
 mod refresh;
 mod rendering;
 mod selection;
+mod status_line;
 pub mod tree;
 mod types;
 
@@ -31,7 +32,7 @@ use ratatui::{
 use termide_config::Config;
 use termide_core::{
     CommandResult, HotkeyTable, Panel, PanelCommand, PanelEvent, PanelState, RenderContext,
-    ThemeColors, WidthPreference,
+    StatusSegment, ThemeColors, WidthPreference,
 };
 use termide_git::{self as git, RepoManager, StagedFile, UnstagedFile};
 use termide_modal::ActiveModal;
@@ -161,6 +162,12 @@ pub struct GitStatusPanel {
     /// Whether that follow-up pass shows the loading spinner: only when a
     /// visible refresh asked for it, not when only `MarkStale` did.
     refresh_pending_loud: bool,
+    /// Lines changed per file, as last counted.
+    line_stats: types::LineStats,
+    /// The count under way, one at a time.
+    line_stats_rx: Option<std::sync::mpsc::Receiver<types::LineStats>>,
+    /// The lists changed since that count started: count once more.
+    line_stats_pending: bool,
     /// The git command started from the panel still running, if any.
     git_op: Option<types::GitOp>,
     /// A file's properties being read for their modal.
@@ -263,6 +270,9 @@ impl GitStatusPanel {
             refresh_rx: None,
             refresh_pending: false,
             refresh_pending_loud: false,
+            line_stats: types::LineStats::default(),
+            line_stats_rx: None,
+            line_stats_pending: false,
             git_op: None,
             props: None,
         };
@@ -359,6 +369,10 @@ impl Panel for GitStatusPanel {
                 .trim_end()
                 .to_string()
         }
+    }
+
+    fn status_segments(&self) -> Vec<StatusSegment> {
+        self.status_line()
     }
 
     fn colorize_title(&self, truncated: &str, base_style: Style) -> Line<'static> {
@@ -664,7 +678,7 @@ impl Panel for GitStatusPanel {
         // Async refresh worker — when ready, swap branch/files/etc.
         // into place. Until then the panel keeps showing the
         // `is_loading` placeholder. `refresh()` is fire-and-forget.
-        if self.poll_refresh() {
+        if self.poll_refresh() | self.poll_line_stats() {
             events.push(PanelEvent::NeedsRedraw);
         }
 

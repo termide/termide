@@ -25,6 +25,32 @@ pub enum SymbolKind {
 }
 
 impl SymbolKind {
+    /// The kind in words, for the status bar. Code terms, the same in every
+    /// language.
+    pub fn label(self) -> &'static str {
+        match self {
+            SymbolKind::Function => "function",
+            SymbolKind::Method => "method",
+            SymbolKind::Struct => "struct",
+            SymbolKind::Class => "class",
+            SymbolKind::Trait => "trait",
+            SymbolKind::Enum => "enum",
+            SymbolKind::EnumVariant => "enum variant",
+            SymbolKind::Constant => "constant",
+            SymbolKind::Module => "module",
+            SymbolKind::Impl => "impl",
+            SymbolKind::TypeAlias => "type",
+            SymbolKind::Macro => "macro",
+            SymbolKind::Heading1 => "H1",
+            SymbolKind::Heading2 => "H2",
+            SymbolKind::Heading3 => "H3",
+            SymbolKind::Heading4 => "H4",
+            SymbolKind::Heading5 => "H5",
+            SymbolKind::Heading6 => "H6",
+            SymbolKind::Section => "section",
+        }
+    }
+
     /// Single-character icon for display.
     pub fn icon(self) -> char {
         match self {

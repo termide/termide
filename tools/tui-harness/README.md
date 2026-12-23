@@ -185,7 +185,10 @@ line, the toggle to the source) and `help` (`F1`'s window on the focused
 panel's section, filtered by typing; closing the last panel leaves a file
 manager at the project root) and `i18n-status-bars` (in Russian, the
 editor's status bar, the find bar and the Markdown preview's status bar
-read in the interface language), `agent-checklist` (the `checklist`
+read in the interface language), `status-bar-details` (the row under the
+cursor in the status bar of git status, the git log and the journal, the
+disk at its right end, and a short column that collapses panels to their
+title), `agent-checklist` (the `checklist`
 tool's headline, the list under its rule in the state strip, and the
 reminder of the unfinished list in the next request), `agent-debug-approval`
 (an agent's `debug start` of a project command waiting for the user's

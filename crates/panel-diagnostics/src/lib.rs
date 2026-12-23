@@ -18,7 +18,8 @@ use unicode_width::UnicodeWidthStr;
 
 use termide_buffer::columns;
 use termide_core::{
-    CommandResult, Panel, PanelCommand, PanelEvent, RenderContext, ThemeColors, WidthPreference,
+    CommandResult, Panel, PanelCommand, PanelEvent, RenderContext, SegmentKind, StatusSegment,
+    ThemeColors, WidthPreference,
 };
 use termide_theme::Theme;
 use termide_ui::path_utils::truncate_right;
@@ -39,8 +40,10 @@ pub struct DiagnosticEntry {
     pub display_column: u32,
     /// Diagnostic severity
     pub severity: DiagnosticSeverity,
-    /// Diagnostic message
+    /// First line of the message, as the list shows it
     pub message: String,
+    /// The whole message in one line, as the status bar shows it
+    pub full_message: String,
     /// Source (e.g., "rustc", "clippy")
     pub source: Option<String>,
     /// Error code (if available)
@@ -65,6 +68,11 @@ impl DiagnosticEntry {
             }),
             severity: diag.severity.unwrap_or(DiagnosticSeverity::ERROR),
             message: diag.message.lines().next().unwrap_or("").to_string(),
+            full_message: diag
+                .message
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" "),
             source: diag.source.clone(),
             code,
         }
@@ -398,6 +406,41 @@ impl Panel for DiagnosticsPanel {
         }
     }
 
+    /// The selected diagnostic: its code and its whole message, which the
+    /// list cuts to the first line.
+    fn status_segments(&self) -> Vec<StatusSegment> {
+        let t = termide_i18n::t();
+        let selected = self
+            .cached_filtered_indices
+            .get(self.cursor.selected)
+            .and_then(|&index| self.all_diagnostics.get(index));
+        let Some(entry) = selected else {
+            let total = self.all_diagnostics.len();
+            return StatusSegment::line([if total == 0 {
+                vec![StatusSegment::new(
+                    t.diagnostics_no_items(),
+                    SegmentKind::Value,
+                )]
+            } else {
+                StatusSegment::labelled(t.status_shown(), format!("0/{total}"))
+            }]);
+        };
+        let kind = match entry.severity {
+            DiagnosticSeverity::ERROR => SegmentKind::Error,
+            DiagnosticSeverity::WARNING => SegmentKind::Warn,
+            _ => SegmentKind::Value,
+        };
+        let field = |text: &str, kind| vec![StatusSegment::new(text, kind)];
+        StatusSegment::line([
+            field(entry.code.as_deref().unwrap_or_default(), kind),
+            field(&entry.full_message, SegmentKind::Value),
+            field(
+                entry.source.as_deref().unwrap_or_default(),
+                SegmentKind::Label,
+            ),
+        ])
+    }
+
     fn prepare_render(&mut self, theme: &Theme, config: &std::sync::Arc<termide_config::Config>) {
         self.cached_theme = *theme;
         self.vim_mode = config.general.vim_mode;
@@ -713,6 +756,34 @@ mod tests {
             .filter(|&y| buf[(1, y)].bg == selected)
             .map(|y| (0..area.width).map(|x| buf[(x, y)].symbol()).collect())
             .collect()
+    }
+
+    fn status_text(panel: &DiagnosticsPanel) -> String {
+        panel
+            .status_segments()
+            .iter()
+            .map(|segment| segment.text.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn the_status_line_tells_the_whole_message_under_the_cursor() {
+        let mut panel = DiagnosticsPanel::new(&Theme::default());
+        panel.ensure_filtered_cache();
+        assert_eq!(status_text(&panel), " No diagnostics");
+
+        let mut long = diagnostic(1, DiagnosticSeverity::WARNING, "mismatched\n  types: u8");
+        long.code = Some(lsp_types::NumberOrString::String("E0308".into()));
+        long.source = Some("rustc".into());
+        panel.update_diagnostics(PathBuf::from("/p/a.rs"), &[long], |_| None);
+        panel.ensure_filtered_cache();
+        assert_eq!(status_text(&panel), " E0308 │ mismatched types: u8 │ rustc");
+
+        // The filter hides it: how many there are, not an empty list's words.
+        panel.filter = SeverityFilter::Errors;
+        panel.filter_cache_valid = false;
+        panel.ensure_filtered_cache();
+        assert_eq!(status_text(&panel), " Shown: 0/1");
     }
 
     /// With a severity filter the highlighted row is the one Enter opens,

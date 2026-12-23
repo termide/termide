@@ -1,0 +1,27 @@
+# The status bar tells about the row under the cursor in git status, the git
+# log, the outline and the journal, not the panel's title over again, with
+# the disk at its right end; and a short column collapses panels to their
+# title rather than squeezing them all (doc/en/ui.md, Status Bar).
+config status-bar-details.toml
+project empty
+setup "git init -q -b main && printf 'one\\ntwo\\n' > notes.txt && printf '# One\\n\\n## Deep\\n' > doc.md && git add . && git commit -qm 'Add the notes' && printf 'one\\n2\\n3\\n' > notes.txt"
+start
+wait "doc.md"
+key Alt+G
+wait "notes.txt"
+key Tab Tab Down
+wait-re "notes.txt │ Modified │ \+2 −1 .*\(\d+%\)"
+snapshot git-status
+key Alt+C
+wait "Git Log: project"
+wait-re "[0-9a-f]{7,} │ .* │ .*main.* │ Add the notes"
+snapshot git-log
+key Alt+L
+wait-re "Shown: \d+/\d+ │ Follow new: Yes"
+snapshot journal
+# Six panels in 34 rows: each open one has room for its content.
+key Alt+O
+wait "No symbols"
+sleep 0.3
+snapshot short-column
+quit --force

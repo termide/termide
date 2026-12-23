@@ -19,7 +19,7 @@ use ratatui::{buffer::Buffer, layout::Rect};
 use termide_config::{is_go_end, is_go_home, is_move_down, is_move_up, Config};
 use termide_core::{
     CommandResult, HotkeyTable, Panel, PanelCommand, PanelEvent, PanelState, RenderContext,
-    ThemeColors, WidthPreference,
+    SegmentKind, StatusSegment, ThemeColors, WidthPreference,
 };
 use termide_git::{self as git, CommitInfo, LogSearch, LogStream, RepoManager};
 use termide_modal::{ActiveModal, FindBar};
@@ -301,6 +301,34 @@ impl Panel for GitLogPanel {
             .or(self.branch.as_deref())
             .unwrap_or(t.git_branch_detached());
         t.git_log_title_fmt(&repo_name, branch)
+    }
+
+    /// The selected commit. Its subject, the one part of any length, comes
+    /// last, so a narrow bar cuts it and not the rest.
+    fn status_segments(&self) -> Vec<StatusSegment> {
+        let t = termide_i18n::t();
+        let selected = (self.current_section == Section::Commits)
+            .then(|| self.commits.get(self.cursor.selected))
+            .flatten()
+            .filter(|commit| !commit.hash.is_empty());
+        let Some(commit) = selected else {
+            let count = match self.total_commits {
+                Some(total) => total.to_string(),
+                None if self.log_done => self.loaded_commits.to_string(),
+                None => format!("{}+", self.loaded_commits),
+            };
+            return StatusSegment::line([StatusSegment::labelled(t.status_commits(), count)]);
+        };
+        let field = |text: &str, kind| vec![StatusSegment::new(text, kind)];
+        StatusSegment::line([
+            field(&commit.hash, SegmentKind::Value),
+            field(&commit.author, SegmentKind::Label),
+            field(
+                commit.refs.as_deref().unwrap_or_default(),
+                SegmentKind::Success,
+            ),
+            field(&commit.message, SegmentKind::Value),
+        ])
     }
 
     fn prepare_render(&mut self, theme: &Theme, config: &std::sync::Arc<Config>) {

@@ -421,6 +421,22 @@ Items are filtered by context: e.g. *Split/Merge* is hidden when there is only o
 
 The status bar is designed to display additional information about work in the active panel.
 Depending on the type of active panel, corresponding data is displayed.
+
+In the panels that list things it tells about the row under the cursor what
+the list has no room for:
+
+| Panel | Shown |
+|-------|-------|
+| Diagnostics | the code, the whole message and its source |
+| Git status | the file's full path, what happened to it and its lines, `+12 −3`; for a folder, its files and their lines together |
+| Git log | the hash, the author, the branches and tags, the whole subject |
+| Outline | the symbol's kind, its name with its parents, its line |
+| Debug | the variable's name, type and full value, or the frame's function and place |
+| Journal | how many entries the level filter shows of all, and whether the view follows new ones |
+
+With the cursor on no row, a summary stands there: in git status, how many
+files are unstaged and staged and the lines they change.
+
 The progress of background file operations and the disk space indicator sit
 flush right; on a narrow terminal the panel's own text is cut, ending in `…`,
 so these stay visible.
@@ -445,6 +461,8 @@ background: a window opened before the first reading shows a loading line
 and fills in when it lands.
 
 ### Disk Space Indicator
+
+The disk is the one the panel's directory, file or repository is on; the diagnostics, debug and journal panels show the project's.
 
 The status bar shows disk space information on the right side in the format: `DEVICE used/totalGB (usage%)` with color coding based on usage level:
 

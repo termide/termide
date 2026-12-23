@@ -118,7 +118,23 @@ impl App {
             let cwd = std::path::Path::new(&info.cwd);
             return self.state.system_monitor.get_disk_space_info_cached(cwd);
         }
-        None
+        // The panels that show a file or the project rather than a place of
+        // their own: the disk of that file, repository or project.
+        let path = if let Some(outline) =
+            panel_any.downcast_ref::<termide_panel_outline::OutlinePanel>()
+        {
+            outline.tracked_file().map(std::path::Path::to_path_buf)
+        } else if matches!(
+            panel.name(),
+            "git_log" | "diagnostics" | "debug" | "journal"
+        ) {
+            panel.get_working_directory()
+        } else {
+            return None;
+        };
+        self.state
+            .system_monitor
+            .get_disk_space_info_cached(path.as_deref().unwrap_or(&self.state.project_root))
     }
 
     /// Open CPU, RAM or Network processes modal.

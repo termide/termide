@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use termide_git::{self as git, StagedFile, UnstagedFile};
 
 use crate::tree;
-use crate::types::{FileTree, Selection};
+use crate::types::{FileTree, LineStats, Selection};
 use crate::GitStatusPanel;
 
 /// Snapshot returned by the background refresh worker. All the git
@@ -211,6 +211,8 @@ impl GitStatusPanel {
             self.cursor = self.find_nearest_selectable_line(self.cursor);
         }
 
+        self.count_lines();
+
         self.is_loading = false;
         // Without a pass queued, none was asked for since this one started:
         // what the panel missed while stale is in.
@@ -219,6 +221,57 @@ impl GitStatusPanel {
         }
         self.run_pending_refresh();
         true
+    }
+
+    /// Count the lines changed in the files listed, on a worker: the lists do
+    /// not wait for it.
+    fn count_lines(&mut self) {
+        if self.line_stats_rx.is_some() {
+            self.line_stats_pending = true;
+            return;
+        }
+        let Some(dir) = self.work_dir() else {
+            return;
+        };
+        let staged = !self.staged_files.is_empty();
+        let unstaged = self.unstaged_files.iter().any(|file| !file.untracked);
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.line_stats_rx = Some(rx);
+        std::thread::spawn(move || {
+            let count = |wanted: bool, staged| {
+                if wanted {
+                    git::get_line_stats(&dir, staged)
+                } else {
+                    Default::default()
+                }
+            };
+            let _ = tx.send(LineStats {
+                unstaged: count(unstaged, false),
+                staged: count(staged, true),
+                dir,
+            });
+        });
+    }
+
+    /// Take the lines counted once they are in. Returns whether they are.
+    pub(crate) fn poll_line_stats(&mut self) -> bool {
+        use std::sync::mpsc::TryRecvError;
+        let Some(rx) = self.line_stats_rx.as_ref() else {
+            return false;
+        };
+        let landed = match rx.try_recv() {
+            Err(TryRecvError::Empty) => return false,
+            Ok(stats) => {
+                self.line_stats = stats;
+                true
+            }
+            Err(TryRecvError::Disconnected) => false,
+        };
+        self.line_stats_rx = None;
+        if std::mem::take(&mut self.line_stats_pending) {
+            self.count_lines();
+        }
+        landed
     }
 
     /// If a refresh was requested while a worker was in flight, run the single

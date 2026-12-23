@@ -19,7 +19,7 @@ use ratatui::{
 };
 
 use termide_core::{
-    CommandResult, Panel, PanelCommand, PanelEvent, RenderContext, WidthPreference,
+    CommandResult, Panel, PanelCommand, PanelEvent, RenderContext, StatusSegment, WidthPreference,
 };
 use termide_highlight::LineHighlighter;
 use termide_logger::LogLevel;
@@ -71,6 +71,8 @@ pub struct JournalPanel {
     /// filtered-out entries also advance this counter so we never re-
     /// process them on the next tick.
     last_synced_count: usize,
+    /// Entries among those that pass the level filter, so are in the buffer.
+    shown_count: usize,
     /// Per-level toggle. Levels with `false` are hidden from the
     /// buffer; toggling rebuilds it from scratch.
     level_enabled: [bool; LEVELS.len()],
@@ -98,6 +100,7 @@ impl JournalPanel {
             highlight_cache,
             auto_scroll: true,
             last_synced_count: 0,
+            shown_count: 0,
             level_enabled: [true; LEVELS.len()],
             pill_areas: [Rect::default(); LEVELS.len()],
             cached_theme: *theme,
@@ -113,6 +116,7 @@ impl JournalPanel {
         config.syntax_highlighting = true;
         self.editor = Editor::with_config(config);
         self.last_synced_count = 0;
+        self.shown_count = 0;
         self.highlight_cache.invalidate_all();
         self.auto_scroll = true;
     }
@@ -162,6 +166,7 @@ impl JournalPanel {
 
                 let line = format!("[{}] {} {}\n", entry.timestamp, level_text, entry.message);
                 buffer.append(&line);
+                self.shown_count += 1;
             }
 
             // Invalidate highlight cache for new lines
@@ -238,6 +243,24 @@ impl Panel for JournalPanel {
 
     fn title(&self) -> String {
         termide_i18n::t().panel_journal().to_string()
+    }
+
+    /// How many entries the level filter leaves of all, and whether the view
+    /// follows new ones.
+    fn status_segments(&self) -> Vec<StatusSegment> {
+        let t = termide_i18n::t();
+        let following = if self.auto_scroll {
+            t.ui_yes()
+        } else {
+            t.ui_no()
+        };
+        StatusSegment::line([
+            StatusSegment::labelled(
+                t.status_shown(),
+                format!("{}/{}", self.shown_count, self.last_synced_count),
+            ),
+            StatusSegment::labelled(t.status_following(), following),
+        ])
     }
 
     /// The clipboard commands — routed here before the find bar sees
@@ -435,6 +458,25 @@ mod tests {
         assert_eq!(journal.level_enabled, [true, true, false, true, true]);
         journal.handle_key(press(KeyCode::Char('3'), KeyModifiers::NONE));
         assert_eq!(journal.level_enabled, [true; LEVELS.len()]);
+    }
+
+    #[test]
+    fn the_status_line_counts_the_entries_the_filter_leaves() {
+        let mut journal = JournalPanel {
+            last_synced_count: 5,
+            shown_count: 3,
+            ..Default::default()
+        };
+        let text = |journal: &JournalPanel| -> String {
+            journal
+                .status_segments()
+                .iter()
+                .map(|segment| segment.text.as_str())
+                .collect()
+        };
+        assert_eq!(text(&journal), " Shown: 3/5 │ Follow new: Yes");
+        journal.auto_scroll = false;
+        assert_eq!(text(&journal), " Shown: 3/5 │ Follow new: No");
     }
 
     #[test]

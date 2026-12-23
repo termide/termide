@@ -1,0 +1,9 @@
+# The configuration of status-bar-details: the disk is read at once.
+[general]
+language = "en"
+icon_mode = "unicode"
+# The disk on the right of the status bar is read on this tick.
+resource_monitor_interval = 500
+
+[editor]
+show_blame = false

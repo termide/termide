@@ -18,7 +18,8 @@ use termide_config::{is_go_end, is_go_home, is_move_down, is_move_up};
 use unicode_width::UnicodeWidthStr;
 
 use termide_core::{
-    CommandResult, Panel, PanelCommand, PanelEvent, RenderContext, ThemeColors, WidthPreference,
+    CommandResult, Panel, PanelCommand, PanelEvent, RenderContext, SegmentKind, StatusSegment,
+    ThemeColors, WidthPreference,
 };
 use termide_theme::Theme;
 use termide_ui::{ListCursor, ScrollBar, ScrollMetrics};
@@ -228,6 +229,28 @@ impl OutlinePanel {
     }
 }
 
+/// The name of the symbol at `index` with those of the symbols it is nested
+/// in, outermost first: `Parser › parse`.
+fn qualified_name(symbols: &[SymbolInfo], index: usize) -> String {
+    let symbol = &symbols[index];
+    if let Some(full) = &symbol.full_name {
+        return full.clone();
+    }
+    let mut names = vec![symbol.name.as_str()];
+    let mut depth = symbol.depth;
+    for above in symbols[..index].iter().rev() {
+        if depth == 0 {
+            break;
+        }
+        if above.depth < depth {
+            names.push(&above.name);
+            depth = above.depth;
+        }
+    }
+    names.reverse();
+    names.join(" › ")
+}
+
 /// Compute tree-drawing prefix for a symbol at `index`.
 ///
 /// Returns a string like `"├─ "`, `"│  └─ "`, etc.
@@ -281,6 +304,25 @@ impl Panel for OutlinePanel {
             Some(name) => format!("{} {}", base, name.to_string_lossy()),
             None => base.to_string(),
         }
+    }
+
+    /// The selected symbol: its kind, its name with its parents, its line.
+    fn status_segments(&self) -> Vec<StatusSegment> {
+        let t = termide_i18n::t();
+        let index = self.cursor.selected;
+        let Some(symbol) = self.symbols.get(index) else {
+            return StatusSegment::line([vec![StatusSegment::new(
+                t.outline_no_symbols(),
+                SegmentKind::Value,
+            )]]);
+        };
+        StatusSegment::line([
+            vec![
+                StatusSegment::new(format!("{} ", symbol.kind.label()), SegmentKind::Label),
+                StatusSegment::new(qualified_name(&self.symbols, index), SegmentKind::Value),
+            ],
+            StatusSegment::labelled(t.status_line(), (symbol.line + 1).to_string()),
+        ])
     }
 
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
@@ -593,6 +635,25 @@ mod tests {
 
     fn md() -> Option<PathBuf> {
         Some(PathBuf::from("/p/notes.md"))
+    }
+
+    fn status_text(panel: &OutlinePanel) -> String {
+        panel
+            .status_segments()
+            .iter()
+            .map(|segment| segment.text.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn the_status_line_names_the_symbol_with_its_parents() {
+        let mut outline = OutlinePanel::new(Theme::default());
+        assert_eq!(status_text(&outline), " No symbols");
+        outline.update_content(md(), "# One\n\n## Deep\n\n# Two\n", Some("markdown"));
+        outline.cursor.selected = 1;
+        assert_eq!(status_text(&outline), " H2 One › Deep │ Line: 3");
+        outline.cursor.selected = 2;
+        assert_eq!(status_text(&outline), " H1 Two │ Line: 5");
     }
 
     #[test]

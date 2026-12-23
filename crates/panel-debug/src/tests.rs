@@ -219,3 +219,29 @@ fn closing_the_panel_ends_the_session() {
     drop(DebugPanel::new(Arc::clone(&slot)));
     assert_eq!(slot.lock().unwrap().as_ref().unwrap().status, Status::Ended);
 }
+
+#[test]
+fn the_status_line_tells_the_selected_row_in_full() {
+    let text = |panel: &DebugPanel| -> String {
+        panel
+            .status_segments()
+            .iter()
+            .map(|segment| segment.text.as_str())
+            .collect()
+    };
+    let slot = stopped_session();
+    if let Some(session) = slot.lock().unwrap().as_mut() {
+        session.scopes[0].children.as_mut().unwrap()[0].type_name = Some("i32".into());
+    }
+    let mut panel = DebugPanel::new(slot);
+    panel.var_selected = 1;
+    assert_eq!(text(&panel), " a: i32 = 41");
+    panel.focus = Section::Stack;
+    assert_eq!(text(&panel), " app::main │ /p/src/main.rs:4");
+    panel.focus = Section::Output;
+    assert_eq!(text(&panel), " ‖ Stopped: breakpoint");
+    assert_eq!(
+        text(&DebugPanel::new(SharedSession::default())),
+        " No debug session"
+    );
+}
