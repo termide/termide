@@ -907,8 +907,8 @@ impl AgentPanel {
         let title = self.switch_title(name);
         // The card says what switching costs: the conversation sent again
         // uncached, its size when known.
-        let message = if self.context_tokens > 0 {
-            t.agent_cache_loss_resend_tokens_fmt(&format_tokens(self.context_tokens))
+        let message = if let Some(tokens) = self.meter.known_context() {
+            t.agent_cache_loss_resend_tokens_fmt(&format_tokens(tokens))
         } else {
             t.agent_cache_loss_resend().to_string()
         };

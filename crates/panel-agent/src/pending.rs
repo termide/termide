@@ -985,7 +985,7 @@ impl AgentPanel {
                 log::warn!("agent context not cleared: {error:?}");
             }
             // Known again with the next reply, as after a session switch.
-            self.context_tokens = 0;
+            self.meter.forget_context();
         }
         let request = self
             .runtime_config

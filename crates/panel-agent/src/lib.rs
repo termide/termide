@@ -13,6 +13,7 @@ mod held;
 mod input;
 pub mod live;
 mod mcp;
+mod meter;
 mod pan;
 mod panel;
 mod parked;
@@ -66,6 +67,7 @@ use termide_theme::Theme;
 use termide_ui::{ClickTracker, CompletionList, InputBar};
 
 use crate::input::MentionSpan;
+use crate::meter::Meter;
 use crate::pending::Pending;
 use crate::runtime::{
     acp_choices, checkpoint_store, preferred_acp_model, session_agent, session_model,
@@ -1372,22 +1374,13 @@ pub struct AgentPanel {
     /// first seen started. See [`AgentPanel::settle_fork_focus`].
     fork_focus_waiting: Option<(String, Option<Instant>)>,
     queued: (usize, usize),
-    /// Tokens of the last reported context, for the status chip.
-    context_tokens: u64,
-    /// An external agent's context fill and window as last logged, or read
-    /// from the log on opening it, so it is logged only when it changed and
-    /// a reopened session shows it before the agent reports again.
-    context_logged: Option<(u64, u64)>,
+    /// What the session spent and how full its context stands.
+    meter: Meter,
     /// The agent's checklist as it last reported it, shown in the state
     /// strip; see [`AgentPanel::set_checklist`].
     checklist: Vec<termide_agent_core::ChecklistItem>,
     /// What the agent is doing right now; `None` when idle.
     activity: Option<Activity>,
-    /// Session token totals from `Usage`: input (prefill) and output.
-    session_input: u64,
-    /// Prompt tokens the cache served this session.
-    session_cached: u64,
-    session_output: u64,
     /// When each running tool started, to report how long it took (`🕒`).
     tool_starts: HashMap<String, Instant>,
     /// Throttles the animation redraws requested while busy.
@@ -1755,13 +1748,9 @@ impl AgentPanel {
             fork_compacting: false,
             fork_focus_waiting: None,
             queued: (0, 0),
-            context_tokens: 0,
-            context_logged: None,
+            meter: Meter::default(),
             checklist: Vec::new(),
             activity: None,
-            session_input: 0,
-            session_cached: 0,
-            session_output: 0,
             tool_starts: HashMap::new(),
             last_anim: Instant::now(),
             colors: ThemeColors::default(),
@@ -1784,8 +1773,7 @@ impl AgentPanel {
         panel.notice_definition_problems();
         panel.notice_held_hooks();
         panel.refresh_recent_sessions();
-        panel.seed_spent();
-        panel.seed_context();
+        panel.seed_meter();
         panel.seed_checklist();
         // The other termide's run may be going on right now: none is offered
         // to carry on here until this panel takes the session up.

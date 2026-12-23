@@ -173,7 +173,7 @@ fn ctrl_s_saves_the_chat_and_the_menu_offers_it() {
 #[test]
 fn the_reviewers_tokens_join_the_session_totals() {
     let mut panel = panel(vec![]);
-    panel.context_tokens = 500;
+    panel.meter.set_context(500);
     panel.reviewer.spent.add(&termide_agent_core::Usage {
         input: 300,
         output: 4,
@@ -182,15 +182,8 @@ fn the_reviewers_tokens_join_the_session_totals() {
         ..Default::default()
     });
     panel.tick();
-    assert_eq!(
-        (
-            panel.session_input,
-            panel.session_cached,
-            panel.session_output
-        ),
-        (300, 1000, 4)
-    );
-    assert_eq!(panel.context_tokens, 500);
+    assert_eq!(panel.meter.totals(), (300, 1000, 4));
+    assert_eq!(panel.meter.context(), 500);
     assert!(!panel.take_reviewer_spent());
 }
 
@@ -224,11 +217,7 @@ fn spending_outlives_a_reopen_and_shows_by_whom() {
         },
     );
     panel.tick();
-    let totals = (
-        panel.session_input,
-        panel.session_cached,
-        panel.session_output,
-    );
+    let totals = panel.meter.totals();
     assert_eq!(totals, (1_300, 1_000, 54));
     let path = panel.session.as_ref().unwrap().path().to_path_buf();
     drop(panel);
@@ -238,16 +227,9 @@ fn spending_outlives_a_reopen_and_shows_by_whom() {
         ..setup(vec![])
     });
     assert!(reopened.switch_session(Some(Session::open(&path).unwrap())));
-    assert_eq!(
-        (
-            reopened.session_input,
-            reopened.session_cached,
-            reopened.session_output,
-        ),
-        totals
-    );
+    assert_eq!(reopened.meter.totals(), totals);
     // The context stands where the last call left it, not at nothing.
-    assert_eq!(reopened.context_tokens, 1_050);
+    assert_eq!(reopened.meter.context(), 1_050);
     let Some(PanelEvent::ShowSessionUsage { rows }) = reopened.session_summary().into_iter().next()
     else {
         panic!("the session info shows");
@@ -304,7 +286,7 @@ fn spending_outlives_a_reopen_and_shows_by_whom() {
 fn a_subagents_tokens_join_the_session_totals() {
     use termide_agent_core::{ToolCall, Usage};
     let mut panel = panel(vec![]);
-    panel.context_tokens = 500;
+    panel.meter.set_context(500);
     let call = ToolCall {
         id: "t1".into(),
         name: "start_session".into(),
@@ -321,15 +303,8 @@ fn a_subagents_tokens_join_the_session_totals() {
             ..Default::default()
         }),
     });
-    assert_eq!(
-        (
-            panel.session_input,
-            panel.session_cached,
-            panel.session_output
-        ),
-        (42, 900, 7)
-    );
-    assert_eq!(panel.context_tokens, 500);
+    assert_eq!(panel.meter.totals(), (42, 900, 7));
+    assert_eq!(panel.meter.context(), 500);
 }
 
 /// What cleaning took out of `shell` output is read from the results in the

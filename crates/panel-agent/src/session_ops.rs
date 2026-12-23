@@ -269,8 +269,7 @@ impl AgentPanel {
         self.stop_requested = None;
         // The totals and the context's fill are the session's: what its log
         // says it spent so far and how full it last stood.
-        self.seed_spent();
-        self.seed_context();
+        self.seed_meter();
         self.seed_checklist();
         // What the previous agent stated is not this one's.
         self.acp_has_models = false;
@@ -1042,8 +1041,8 @@ impl AgentPanel {
             // An external agent's fill, when it told it, holds its own part
             // too; the built-in loop's is all the parts above.
             let fill = (self.external
-                && (self.runtime.context_usage().is_some() || self.context_logged.is_some()))
-            .then_some(self.context_tokens);
+                && (self.runtime.context_usage().is_some() || self.meter.logged_fill().is_some()))
+            .then_some(self.meter.context());
             breakdown.extend(crate::spending::context_rows(&load, system, tools, fill));
         }
         let mut rendered = crate::spending::render(breakdown);
@@ -1059,7 +1058,7 @@ impl AgentPanel {
             t.agent_info_context().into(),
             format!(
                 "{} / {}",
-                format_tokens(self.context_tokens),
+                format_tokens(self.meter.context()),
                 format_tokens(self.model.context_window)
             ),
         ));

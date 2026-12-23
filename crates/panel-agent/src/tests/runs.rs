@@ -330,7 +330,7 @@ fn activity_follows_the_events_and_totals_accumulate() {
     assert_eq!(panel.activity.map(|a| a.phase), Some(Phase::Generating));
     panel.apply(AgentEvent::MessageEnd(Message::Assistant(reply("hello"))));
     // reply()'s usage is input 100 / output 20.
-    assert_eq!((panel.session_input, panel.session_output), (100, 20));
+    assert_eq!(panel.meter.totals(), (100, 0, 20));
     panel.apply(AgentEvent::ToolExecutionStart {
         call: termide_agent_core::ToolCall {
             id: "1".into(),
@@ -592,7 +592,7 @@ fn a_compaction_between_runs_shows_its_progress_and_the_new_context() {
             .collect()
     };
     let mut panel = panel(vec![]);
-    panel.context_tokens = 90_000;
+    panel.meter.set_context(90_000);
     panel.apply(AgentEvent::CompactionStart {
         reason: termide_agent_core::CompactionReason::Manual,
         prompt_tokens: 80_000,
@@ -633,7 +633,7 @@ fn a_compaction_between_runs_shows_its_progress_and_the_new_context() {
         tokens_after: 3_000,
         call: summary_call(),
     });
-    assert_eq!(panel.context_tokens, 3_000);
+    assert_eq!(panel.meter.context(), 3_000);
     assert!(panel.activity.is_none());
     assert!(text_of(&panel).is_empty());
 }
@@ -840,7 +840,7 @@ fn a_compaction_that_kept_nothing_says_so_without_a_count_of_zero() {
 #[test]
 fn a_compaction_of_an_untold_size_counts_what_the_context_last_stood_at() {
     let mut panel = AgentPanel::new(setup(vec![reply("ok")]));
-    panel.context_tokens = 12_857;
+    panel.meter.set_context(12_857);
     panel.apply(AgentEvent::Compacted {
         summary: "the gist".into(),
         kept: 0,
@@ -856,7 +856,7 @@ fn a_compaction_of_an_untold_size_counts_what_the_context_last_stood_at() {
                 .as_str()
         )
     );
-    assert_eq!(panel.context_tokens, 700);
+    assert_eq!(panel.meter.context(), 700);
 }
 
 #[test]
@@ -957,7 +957,7 @@ fn a_context_cut_down_without_a_summary_is_logged_for_replay() {
         tokens_before: 247_000,
         tokens_after: 98_000,
     });
-    assert_eq!(panel.context_tokens, 98_000);
+    assert_eq!(panel.meter.context(), 98_000);
     let logged = Session::open(panel.session.as_ref().unwrap().path()).unwrap();
     assert!(logged.branch().iter().any(|e| e.kind
         == EntryKind::Fitted {
@@ -983,7 +983,7 @@ fn an_external_agents_turn_usage_does_not_fill_the_context_bar() {
         ..Default::default()
     };
     panel.apply(AgentEvent::MessageEnd(Message::Assistant(own)));
-    assert_eq!(panel.context_tokens, 1_000);
+    assert_eq!(panel.meter.context(), 1_000);
     // What a whole Claude Code turn spent, over every call and cache read.
     let mut external = reply("external");
     external.provider = ACP_PROVIDER.into();
@@ -995,7 +995,7 @@ fn an_external_agents_turn_usage_does_not_fill_the_context_bar() {
         ..Default::default()
     };
     panel.apply(AgentEvent::MessageEnd(Message::Assistant(external)));
-    assert_eq!(panel.context_tokens, 1_000);
+    assert_eq!(panel.meter.context(), 1_000);
 }
 
 #[test]
@@ -1239,7 +1239,7 @@ fn a_pick_that_loses_the_prompt_cache_asks_first() {
         command: None,
         images: Vec::new(),
     });
-    panel.context_tokens = 12_300;
+    panel.meter.set_context(12_300);
     typed(&mut panel, "big");
     assert_eq!(panel.model.id, "early", "held for the answer");
     let (title, message, buttons) = raised_choice(&mut panel, CACHE_LOSS_ACTION).expect("the card");

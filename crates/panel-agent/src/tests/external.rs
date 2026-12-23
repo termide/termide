@@ -410,7 +410,7 @@ fn an_external_agent_that_follows_the_mode_gets_termides_prompt_tools_and_mode()
     // The context's fill and size come from the agent's report.
     panel.tick();
     assert_eq!(
-        (panel.context_tokens, panel.model.context_window),
+        (panel.meter.context(), panel.model.context_window),
         (975, 1_000_000)
     );
     // Its own loop cannot pause between steps: a run shows stop alone.
@@ -450,8 +450,11 @@ fn token_totals_keep_the_cache_apart_from_what_is_billed_in_full() {
     assert!(texts.iter().any(|t| t.contains("↻919")), "{texts:?}");
     // No cache, no cache figure.
     let mut plain = panel(vec![]);
-    plain.session_input = 12;
-    plain.session_output = 3;
+    plain.meter.count(&termide_agent_core::Usage {
+        input: 12,
+        output: 3,
+        ..Default::default()
+    });
     assert_eq!(plain.token_totals(), "↑12 ↓3");
 }
 

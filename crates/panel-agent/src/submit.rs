@@ -701,7 +701,7 @@ impl AgentPanel {
                     task.judging = true;
                 }
                 self.activity = Some(Activity {
-                    prompt_tokens: (self.context_tokens > 0).then_some(self.context_tokens),
+                    prompt_tokens: self.meter.known_context(),
                     ..Activity::new(Phase::Judge)
                 });
                 self.notice(
@@ -948,7 +948,7 @@ impl AgentPanel {
                 // The call shows a live line like a model message's: the
                 // clock ticks, and the model's progress where it reports it.
                 self.activity = Some(Activity {
-                    prompt_tokens: (self.context_tokens > 0).then_some(self.context_tokens),
+                    prompt_tokens: self.meter.known_context(),
                     ..Activity::new(Phase::Judge)
                 });
                 self.notice(

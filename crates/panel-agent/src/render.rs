@@ -388,7 +388,7 @@ impl AgentPanel {
     /// (uncached input and cache writes), `↻` those the cache served (when
     /// any), `↓` the output.
     pub(crate) fn token_totals(&self) -> String {
-        crate::token_label(self.session_input, self.session_cached, self.session_output)
+        self.meter.label()
     }
 
     /// The model as the banner and the chip show it: a spinner while an
@@ -1499,7 +1499,7 @@ impl AgentPanel {
         }
         // Session token totals, for an external agent too when it reports
         // them.
-        if self.session_input > 0 || self.session_cached > 0 || self.session_output > 0 {
+        if self.meter.has_spent() {
             segments.push(StatusSegment::new(
                 format!("{} ", self.token_totals()),
                 SegmentKind::Value,
@@ -1509,9 +1509,9 @@ impl AgentPanel {
         // the configured fallback would mislead.
         let window_known = !self.external
             || self.runtime.context_usage().is_some()
-            || self.context_logged.is_some();
+            || self.meter.logged_fill().is_some();
         if window_known && self.model.context_window > 0 {
-            let percent = ((self.context_tokens * 100) / self.model.context_window).min(100);
+            let percent = ((self.meter.context() * 100) / self.model.context_window).min(100);
             let kind = if percent >= 80 {
                 SegmentKind::Warn
             } else {
@@ -1520,7 +1520,7 @@ impl AgentPanel {
             segments.push(StatusSegment::new(
                 format!(
                     "{}/{} {} ",
-                    format_tokens(self.context_tokens),
+                    format_tokens(self.meter.context()),
                     format_tokens(self.model.context_window),
                     context_bar(percent)
                 ),

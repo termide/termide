@@ -12,6 +12,7 @@ use termide_agent_core::{
 use termide_core::PanelEvent;
 use termide_ui::ChoiceForm;
 
+use crate::meter::Meter;
 use crate::pending::Pending;
 use crate::runtime::{compacted_notice, fitted_notice};
 use crate::{millis, now_hms, transcript, Activity, AgentPanel, Item, NoticeKind, Phase};
@@ -215,7 +216,7 @@ impl AgentPanel {
                 tokens_after,
                 ..
             } => {
-                self.context_tokens = tokens_after;
+                self.meter.set_context(tokens_after);
                 self.notice(fitted_notice(tokens_before, tokens_after), NoticeKind::Info);
                 self.write_log(|session| {
                     session.append_fitted(budget, keep_tail, steps, tokens_before)
@@ -565,11 +566,11 @@ impl AgentPanel {
         // spent, not how full its context is: that comes
         // with its `usage_update`.
         if assistant.usage.total() > 0 && assistant.provider != termide_agent_core::ACP_PROVIDER {
-            self.context_tokens = assistant.usage.total();
+            self.meter.set_context(assistant.usage.total());
         }
         // What the cache served is counted apart from what is
         // billed in full.
-        self.count_spent(&assistant.usage);
+        self.meter.count(&assistant.usage);
         // A call that failed before its first token (no network,
         // say) went through no prefill or generation: it has
         // no cost to show, only its time and failure. Nor has
@@ -650,7 +651,8 @@ impl AgentPanel {
         // tells them when that is more than the result says, so they
         // agree with the breakdown; its context was its own, so the
         // context fill stays as it is.
-        self.count_spent(&termide_agent_core::Spending::of_result(&result));
+        self.meter
+            .count(&termide_agent_core::Spending::of_result(&result));
         if let Some(path) = changed_file(&result) {
             self.pending_events
                 .push(PanelEvent::FileChangedOnDisk(path));
@@ -727,17 +729,17 @@ impl AgentPanel {
         // session it has not yet reported on (a fork's copy branched
         // a moment ago), compacted what the log last stood at.
         let tokens_before = match tokens_before {
-            0 => self.context_tokens,
+            0 => self.meter.context(),
             tokens => tokens,
         };
         // The next reply's usage would correct the figure only once
         // the next turn finishes.
-        self.context_tokens = tokens_after;
+        self.meter.set_context(tokens_after);
         self.end_compaction();
         self.fork_compacted();
         // The summary's tokens count with the session's; the log
         // keeps them with the compaction.
-        self.count_spent(&call.usage);
+        self.meter.count(&call.usage);
         self.notice(compacted_notice(tokens_before, kept), NoticeKind::Info);
         // An external agent may compact without saying how: the log
         // then keeps the history whole rather than an empty summary.
@@ -770,7 +772,7 @@ impl AgentPanel {
         // A fork's first request goes on the copy left whole.
         self.fork_compacted();
         if let Some(call) = &call {
-            self.count_spent(&call.usage);
+            self.meter.count(&call.usage);
         }
         self.notice(
             termide_i18n::t().agent_notice_compaction_failed_fmt(error),
@@ -951,8 +953,8 @@ impl AgentPanel {
             }
             // The context's fill and size, as the agent reports them.
             if let Some((used, size)) = self.runtime.context_usage() {
-                if (used, size) != (self.context_tokens, self.model.context_window) {
-                    self.context_tokens = used;
+                if (used, size) != (self.meter.context(), self.model.context_window) {
+                    self.meter.set_context(used);
                     self.model.context_window = size;
                     changed = true;
                 }
@@ -1104,20 +1106,12 @@ impl AgentPanel {
         if usage.total() == 0 {
             return;
         }
-        self.count_spent(&usage);
+        self.meter.count(&usage);
         if let Some(session) = &mut self.session {
             if let Err(error) = session.append_spent(by, model, usage) {
                 log::warn!("agent session write failed: {error}");
             }
         }
-    }
-
-    /// Add `usage` to the session's totals: what the cache served apart
-    /// from what is billed in full.
-    pub(crate) fn count_spent(&mut self, usage: &Usage) {
-        self.session_input += usage.uncached();
-        self.session_cached += usage.cache_read;
-        self.session_output += usage.output;
     }
 
     /// Log an external agent's context fill as it stands, when it changed
@@ -1129,10 +1123,9 @@ impl AgentPanel {
         let Some(fill) = self.runtime.context_usage() else {
             return;
         };
-        if self.context_logged == Some(fill) {
+        if !self.meter.note_fill(fill) {
             return;
         }
-        self.context_logged = Some(fill);
         if let Some(session) = &mut self.session {
             if let Err(error) = session.append_context_fill(fill.0, fill.1) {
                 log::warn!("agent session write failed: {error}");
@@ -1168,30 +1161,14 @@ impl AgentPanel {
         }
     }
 
-    /// Start the context's fill at how full the log says it last stood, an
-    /// external agent's window with it; nothing known, at nothing.
-    pub(crate) fn seed_context(&mut self) {
-        let fill = self.session.as_ref().and_then(crate::Session::context_fill);
-        self.context_tokens = fill.map_or(0, |(used, _)| used);
-        self.context_logged = None;
-        if let Some((used, Some(size))) = fill {
-            self.context_logged = Some((used, size));
+    /// Start the session's figures at what its log says of them, an external
+    /// agent's window with its context's fill.
+    pub(crate) fn seed_meter(&mut self) {
+        self.meter = Meter::of(self.session.as_ref());
+        if let Some((_, size)) = self.meter.logged_fill() {
             if size > 0 {
                 self.model.context_window = size;
             }
         }
-    }
-
-    /// Start the session's totals at what its log says it spent, its
-    /// subagents' logs read as the session info reads them.
-    pub(crate) fn seed_spent(&mut self) {
-        let total = self
-            .session
-            .as_ref()
-            .map(|session| session.spending_with_subagents().total())
-            .unwrap_or_default();
-        self.session_input = total.uncached();
-        self.session_cached = total.cache_read;
-        self.session_output = total.output;
     }
 }
