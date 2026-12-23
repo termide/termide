@@ -19,6 +19,7 @@ wait-gone "[■]" 15
 key Shift+Tab Shift+Tab
 type "thanks"
 key Enter
+wait "[■]"
 wait-gone "[■]" 15
 # all → ask → plan: passed through, not worked in.
 key Shift+Tab Shift+Tab
@@ -32,6 +33,9 @@ expect-not "Yes, in ask mode"
 snapshot card
 type "2"
 wait-gone "Plan mode: carry the plan out?" 10
+# The planning run ends before the one that carries the plan out starts.
+wait "Carry out the plan above" 10
+wait "[■]"
 wait-gone "[■]" 15
 expect "Permissions: all"
 snapshot carried
