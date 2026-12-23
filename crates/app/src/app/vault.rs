@@ -673,7 +673,7 @@ impl App {
             } => {
                 let auth = match target {
                     GitTarget::SshKey => {
-                        self.state.git_ssh_passphrase = Some(secret.expose().to_string());
+                        self.state.git_ssh_passphrase = Some(secret.clone());
                         GitAuth::SshPassphrase(secret)
                     }
                     GitTarget::Https { user, .. } => {

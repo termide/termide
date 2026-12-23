@@ -5281,7 +5281,6 @@ dependencies = [
  "termide-watcher",
  "toml_edit",
  "unicode-width",
- "zeroize",
 ]
 
 [[package]]

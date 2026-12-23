@@ -26,7 +26,6 @@ open.workspace = true
 unicode-width.workspace = true
 libc.workspace = true
 signal-hook.workspace = true
-zeroize.workspace = true
 
 # All app-* foundation crates
 termide-app-core.workspace = true

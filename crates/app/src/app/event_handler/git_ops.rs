@@ -58,13 +58,12 @@ impl App {
         // Reuse a passphrase entered earlier this session so repeated ops don't
         // re-prompt; explicit retry credentials take precedence.
         let (secret, username) = match &auth {
-            Some(GitAuth::SshPassphrase(pp)) => (Some(pp.expose().to_string()), None),
+            Some(GitAuth::SshPassphrase(pp)) => (Some(pp.clone()), None),
             Some(GitAuth::Https { user, password }) => {
-                (Some(password.expose().to_string()), Some(user.as_str()))
+                (Some(password.clone()), Some(user.as_str()))
             }
             None => (self.state.git_ssh_passphrase.clone(), None),
         };
-        let secret = secret.map(zeroize::Zeroizing::new);
 
         let cmd = match operation {
             GitOperationType::Push => "push",
@@ -78,7 +77,7 @@ impl App {
         // prompt. Without one, run non-interactively (BatchMode) so a missing
         // passphrase fails cleanly instead of corrupting the TUI.
         let secret_file = match &secret {
-            Some(pp) => match write_askpass_secret(pp) {
+            Some(pp) => match write_askpass_secret(pp.expose()) {
                 Ok(path) => Some(path),
                 Err(e) => {
                     self.show_error_modal(termide_i18n::t().git_askpass_failed_fmt(&e.to_string()));

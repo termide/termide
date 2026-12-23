@@ -1,0 +1,1 @@
+- **The SSH key passphrase does not linger in memory.** The passphrase kept for the session, so that git does not ask for it again, is wiped when git refuses it or termide quits; it stayed behind in freed memory before.

@@ -269,8 +269,9 @@ pub struct AppState {
     /// moves from a remote and partial files of cancelled uploads.
     pub remote_move_deletes: Vec<RemoteDelete>,
     /// SSH key passphrase entered for git network operations, cached in memory
-    /// for the session so repeated push/fetch don't re-prompt. Never persisted.
-    pub git_ssh_passphrase: Option<String>,
+    /// for the session so repeated push/fetch don't re-prompt. Never persisted,
+    /// and wiped from memory when dropped.
+    pub git_ssh_passphrase: Option<termide_core::SecretText>,
     /// Handles for background command operations (.report. commands)
     pub command_operation_handles: Vec<CommandOperationHandle>,
     /// Handles for background commands (.bg.) tracked in Operations panel: (op_id, receiver, pid)
