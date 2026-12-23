@@ -953,3 +953,58 @@ fn an_external_agent_picked_during_a_run_asks_when_and_waits_for_the_end() {
     assert!(!panel.external);
     assert_eq!(chip(&panel, AGENT_ACTION), "default");
 }
+
+/// A catalog whose agents each offer tools, skills and MCP servers of their
+/// own: the built-in `default` and `review` some, and `outside`, an external
+/// agent on termide's tools, others.
+struct OwnOffers;
+
+impl AgentCatalog for OwnOffers {
+    fn list(&self) -> Vec<AgentEntry> {
+        Agents.list()
+    }
+    fn resolve(&self, name: &str) -> Option<AgentProfile> {
+        let mut profile = Agents.resolve(name)?;
+        if name == "outside" {
+            profile.offered = vec!["read".into()];
+            profile.skills = vec!["deploy".into()];
+            profile.backend = Some(Arc::new(|setup: BackendSetup| {
+                let served = Arc::default();
+                Ok(Box::new(External::on_termides_tools(setup, served)) as Box<dyn Backend>)
+            }));
+        } else {
+            profile.offered = vec!["read".into(), "shell".into()];
+            profile.skills = vec!["docs".into()];
+            profile.late_tools = Some(db_server());
+        }
+        Some(profile)
+    }
+}
+
+/// Switching to an external agent and back shows, in the toolset list, what
+/// the agent switched to offers, and no MCP tools of the one left.
+#[test]
+fn switching_to_an_external_agent_and_back_takes_its_own_toolset() {
+    let mut panel = AgentPanel::new(AgentPanelSetup {
+        catalog: Arc::new(OwnOffers),
+        late_tools: Some(db_server()),
+        ..setup(vec![])
+    });
+    panel.tick();
+    let keys = |panel: &AgentPanel| -> Vec<String> {
+        let items = panel.toolset_items();
+        items.into_iter().map(|item| item.key).collect()
+    };
+    let own = ["read", "shell", "skill:docs", "db__query", "db__drop"];
+    assert_eq!(keys(&panel), own);
+
+    assert!(panel.switch_agent("outside"));
+    panel.tick();
+    assert!(panel.external);
+    assert_eq!(keys(&panel), ["read", "skill:deploy"]);
+
+    assert!(panel.switch_agent("default"));
+    panel.tick();
+    assert!(!panel.external);
+    assert_eq!(keys(&panel), own);
+}

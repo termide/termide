@@ -179,11 +179,6 @@ impl Toolset {
         self.leaving.clear();
     }
 
-    /// Hear of MCP tools from `late`, keeping those that came.
-    pub(crate) fn listen(&mut self, late: Option<Receiver<LateTools>>) {
-        self.late = late;
-    }
-
     /// A session that switched `off` off runs on a new worker, which has no
     /// refit set aside. `rebuilt` when its profile was built without `off`;
     /// otherwise the profile stays as it was.

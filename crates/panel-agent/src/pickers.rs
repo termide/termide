@@ -554,7 +554,13 @@ impl AgentPanel {
             self.agent = name.to_string();
             self.system_prompt = profile.system_prompt;
             self.tools = profile.tools;
-            self.toolset.listen(profile.late_tools);
+            // Its own lists too: the rebuild below resolves no profile when
+            // the session switched nothing off since the last one.
+            let offer = OfferedLists {
+                tools: profile.offered,
+                skills: profile.skills,
+            };
+            self.toolset.take_profile(offer, profile.late_tools);
             // The connection's CLI agent wins over the definition's, as
             // when a session opens: a switch on it stays on it.
             self.backend = self.provider_backend.clone().or(profile.backend);
