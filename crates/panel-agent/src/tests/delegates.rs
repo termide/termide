@@ -1097,6 +1097,24 @@ fn pausing_the_panel_holds_its_delegates_and_resumes_them() {
     assert!(!waited.control().is_paused());
 }
 
+/// An agent that takes a request and keeps what is queued to its run: one
+/// answering for real may take the queue before a test looks at it.
+#[derive(Default)]
+struct KeepsQueue(Mutex<Vec<UserMessage>>);
+
+impl Backend for KeepsQueue {
+    termide_agent_core::null_backend!(except prompt, steer, queue_lens);
+    fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
+        Ok(())
+    }
+    fn steer(&self, message: UserMessage) {
+        self.0.lock().unwrap().push(message);
+    }
+    fn queue_lens(&self) -> (usize, usize) {
+        (self.0.lock().unwrap().len(), 0)
+    }
+}
+
 /// Stopping the run stops the work it handed over, held at a pause or not,
 /// and the answer of a background task stopped with it waits for the next
 /// request rather than starting a run.
@@ -1130,6 +1148,7 @@ fn stopping_the_run_stops_its_delegates_and_holds_their_answers() {
     // The next request takes it along.
     panel.busy = false;
     panel.stop_requested = None;
+    panel.runtime = Box::<KeepsQueue>::default();
     panel.send_message(UserMessage::text("go on with the docs"));
     assert!(panel.held_reports.is_empty());
     assert!(
