@@ -21,6 +21,8 @@ use crate::{
 /// Choice modal with horizontal buttons
 #[derive(Debug)]
 pub struct ChoiceModal {
+    /// Screen rect of the modal from the last render, for clicks beside it.
+    pub(crate) last_modal_area: Option<Rect>,
     title: String,
     message: Option<String>,
     buttons: Vec<String>,
@@ -30,9 +32,18 @@ pub struct ChoiceModal {
 }
 
 impl ChoiceModal {
+    /// Start on the button at `index` instead of the first: the safe one, when
+    /// the first deletes something.
+    #[must_use]
+    pub fn starting_on(mut self, index: usize) -> Self {
+        self.selected = index.min(self.buttons.len().saturating_sub(1));
+        self
+    }
+
     /// Create a new choice modal with buttons
     pub fn new(title: impl Into<String>, message: Option<String>, buttons: Vec<String>) -> Self {
         Self {
+            last_modal_area: None,
             title: title.into(),
             message,
             buttons,
@@ -90,6 +101,7 @@ impl Modal for ChoiceModal {
         let modal_width = self.calculate_modal_width(area.width);
         let modal_area = centered_rect_with_size(modal_width, modal_height, area);
 
+        self.last_modal_area = Some(modal_area);
         let inner = render_modal_block(modal_area, buf, &self.title, theme);
 
         if has_message {

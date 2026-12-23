@@ -18,10 +18,10 @@ The application uses interactive modal windows for various operations:
 - **Confirmation Dialogs** - Delete confirmations, unsaved changes, etc.
 
 **Modal Features:**
-- `[X]` close button in modal title bar (clickable with mouse)
 - Keyboard navigation with Tab/Shift+Tab (between modal fields / buttons)
 - Mouse support for all buttons
-- Escape key to close modal; a click outside a selection list, checklist, input prompt, confirmation or info window closes it the same way
+- `Escape` closes a modal, and so does a click outside it. Two kinds stay open on such a click: a form you are filling in (a commit message, a bookmark, a command, "save as", a rename pattern, a filter), and a question an operation is waiting on (a file conflict, a push under way)
+- The key that opened the command palette, the project switcher, the settings or the help closes it again
 - Live preview for search/replace operations
 - State preservation (last entered text saved)
 
@@ -86,7 +86,7 @@ rules may make the agent ask or refuse but never let a call through: every
 | `Tab` / `Shift+Tab` | Cycle focus zones (Sidebar ↔ Content ↔ Buttons) |
 | `Left` / `Right` | Do **not** change the zone: used for editing values (cycle enum, toggle bool), for moving between the keys of a keybinding row, and for collapsing the Keybindings group in the sidebar |
 | `Enter` / `Space` | Activate: in sidebar — enter the section; in content — toggle bool/enum or start editing number/text; on a group header — toggle expand |
-| `Escape` / `Ctrl+S` | Close the modal (everything is already saved); in the buttons row, Escape first drops a pending question |
+| `Escape` / `Ctrl+S` | Close the modal (everything is already saved). `Escape` first leaves what is open inside: a field being edited, a dropdown, a page opened from a list, a question in the buttons row |
 | Mouse wheel | Scroll sidebar / content |
 
 **Fields and indicators:**
@@ -104,7 +104,7 @@ Navigate bindings with `Up/Down`. Each row lists every key the action accepts �
 | `Enter` | Capture a keypress for the slot under the cursor — replaces that key, or adds a new alternative on `[+]` |
 | `Delete` | Remove the key under the cursor |
 | `Shift+Delete` / `Backspace` | Clear every key of the action |
-| `Escape` | Leave the list, or abandon a capture in progress |
+| `Escape` | Close the settings, or abandon a capture in progress |
 
 The focused row ends with a `[+]` button; clicking it, or pressing `Enter` on it, captures a keypress and appends it. Clicking a key selects it, so the next `Enter` or `Delete` acts on what was clicked; a double click on a key captures it. A chord the action already accepts is refused and the reason is shown; a chord another action holds is stored with a warning naming where. While a keypress is being captured the row keeps showing its keys, the one to be overwritten marked in the warning colour.
 

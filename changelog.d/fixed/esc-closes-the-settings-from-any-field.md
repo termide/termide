@@ -1,0 +1,1 @@
+- **`Esc` closes the settings from their fields.** It took two presses there, the first only going back to the list of sections; `Shift+Tab` still does that.

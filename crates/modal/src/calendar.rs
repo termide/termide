@@ -341,6 +341,8 @@ impl Modal for CalendarModal {
             return Ok(None);
         }
 
+        // The caller passes the whole screen; the frame is where it was drawn.
+        let modal_area = self.last_area.unwrap_or(modal_area);
         let x = mouse.column;
         let y = mouse.row;
 

@@ -1,0 +1,1 @@
+- **Cancelling with the mouse leads where `Esc` does.** Clicking Cancel or beside a window returns to the menu or the conflict question it came from, instead of dropping it.

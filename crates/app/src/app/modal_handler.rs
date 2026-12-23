@@ -74,10 +74,20 @@ impl App {
         // Build canonical+raw chord once for the modal handler.
         let chord = termide_core::KeyChord::new(key, &self.normalizer);
 
+        let closes = self
+            .state
+            .active_modal
+            .as_ref()
+            .is_some_and(|modal| closes_what_it_opened(modal, &chord, &self.state.config));
+
         // Get mutable reference to active modal window
         if let Some(modal) = self.state.get_active_modal_mut() {
             // Handle event in corresponding modal window
-            let modal_result = modal.handle_key_erased(chord)?;
+            let modal_result = if closes {
+                Some(ModalResult::Cancelled)
+            } else {
+                modal.handle_key_erased(chord)?
+            };
             // Taken now: the result below may close the modal.
             if let ActiveModal::Settings(settings) = modal {
                 self.settings_save = settings.take_save_request().or(self.settings_save.take());
@@ -94,145 +104,7 @@ impl App {
                     self.finish_help();
                     return Ok(());
                 }
-                let result = conflict_dismissal_as_cancel(modal, result);
-                // Check modal type before taking state references
-                let is_rename_pattern = matches!(modal, ActiveModal::RenamePattern(_));
-
-                // Handle cancellation from RenamePattern - return to ConflictModal
-                if is_rename_pattern && matches!(result, ModalResult::Cancelled) {
-                    // Take operation from pending action and return to ConflictModal
-                    match self.state.take_pending_action() {
-                        // A running worker still waits: asked again, not left.
-                        Some(termide_state::PendingAction::RenameOperationConflict {
-                            conflict,
-                        }) => {
-                            self.ask_worker_conflict(conflict, None);
-                            return Ok(());
-                        }
-                        Some(termide_state::PendingAction::RenameWithPattern {
-                            operation, ..
-                        }) => {
-                            use termide_modal::ConflictModal;
-
-                            if let Some(source) = operation.current_source() {
-                                let final_dest = path_utils::resolve_batch_destination_path(
-                                    source,
-                                    &operation.destination,
-                                    operation.sources.len() == 1,
-                                    operation.destination_is_directory(),
-                                );
-
-                                let remaining_items = operation
-                                    .sources
-                                    .len()
-                                    .saturating_sub(operation.current_index + 1);
-                                let modal =
-                                    ConflictModal::new(source, &final_dest, remaining_items);
-                                self.state.pending_action =
-                                    Some(termide_state::PendingAction::ContinueBatchOperation {
-                                        operation,
-                                    });
-                                self.state.active_modal =
-                                    Some(ActiveModal::Conflict(Box::new(modal)));
-                                return Ok(());
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-
-                // Return to the menu a deletion was started from on cancel
-                if matches!(result, ModalResult::Cancelled) {
-                    use termide_state::PendingAction;
-                    if let Some(action) = self.state.pending_action.take() {
-                        match action {
-                            PendingAction::DeleteBookmark {
-                                group,
-                                is_project,
-                                selected,
-                                ..
-                            }
-                            | PendingAction::AddBookmark {
-                                from_menu: true,
-                                group,
-                                is_project,
-                                selected,
-                            }
-                            | PendingAction::EditBookmark {
-                                group,
-                                is_project,
-                                selected,
-                                ..
-                            } => {
-                                self.state.close_modal();
-                                self.reopen_bookmarks_menu(group, is_project, selected);
-                                return Ok(());
-                            }
-                            PendingAction::DeleteBookmarkGroup {
-                                selected,
-                                is_project,
-                                ..
-                            } => {
-                                self.state.close_modal();
-                                self.reopen_bookmarks_menu(None, is_project, selected);
-                                return Ok(());
-                            }
-                            PendingAction::DeleteProject { from, .. }
-                            | PendingAction::CloseProject { from, .. }
-                            | PendingAction::TransferProject { from, .. }
-                            | PendingAction::RelinkProject { from, .. }
-                            | PendingAction::ConfirmProjectMove { from, .. } => {
-                                self.state.close_modal();
-                                self.return_to_projects(from)?;
-                                return Ok(());
-                            }
-                            PendingAction::RelinkSessions { .. } => {
-                                self.state.close_modal();
-                                self.reopen_ai_menu(termide_state::AiSection::Sessions);
-                                return Ok(());
-                            }
-                            PendingAction::Vault => {
-                                self.state.close_modal();
-                                self.vault_prompt_cancelled();
-                                return Ok(());
-                            }
-                            PendingAction::HostKey { .. } => {
-                                self.state.close_modal();
-                                self.dismiss_host_key(action);
-                                return Ok(());
-                            }
-                            // A refused quit is answered by the refusal. Keeping
-                            // it pending — as before — let a later modal's Enter
-                            // run it: a quit dismissed with Esc came back to end
-                            // the app when an unrelated report modal closed.
-                            PendingAction::QuitApplication => {}
-                            // Opened by its key: back to the panel, no menu.
-                            PendingAction::AddBookmark { .. } => {}
-                            // Settings save as they change; closing is all
-                            // that is left of them.
-                            PendingAction::Settings => {}
-                            // Declined: the edits stay unsaved in the editor.
-                            PendingAction::OverwriteRemoteSave { .. } => {}
-                            // Dismissed: the panel stays on its last listing.
-                            PendingAction::ConnectionLost { .. } => {}
-                            other => self.state.pending_action = Some(other),
-                        }
-                    }
-                }
-
-                self.sync_copy_symlink_flag();
-                self.sync_pack_level();
-                // Read InputModal checkbox before closing (used by stash push)
-                if let Some(termide_modal::ActiveModal::Input(ref modal)) = self.state.active_modal
-                {
-                    self.state.stash.include_untracked = modal.is_checkbox_checked();
-                }
-                self.capture_vault_checkbox();
-                self.remember_destination(&result);
-                self.state.close_modal();
-                if let ModalResult::Confirmed(value) = result {
-                    self.handle_modal_result(value)?;
-                }
+                self.finish_modal(result)?;
             }
         }
         // A button pressed on a checklist leaves it open: handed over now.
@@ -240,6 +112,148 @@ impl App {
         self.flush_settings_save();
         self.try_apply_permissions_live();
         self.fill_usage();
+        Ok(())
+    }
+
+    /// Close the open modal on its `result` and act on it — one path for the
+    /// keyboard and the mouse, so that a click on Cancel or beside the modal
+    /// leads where `Esc` does.
+    fn finish_modal(&mut self, result: ModalResult<termide_modal::ModalOutput>) -> Result<()> {
+        let Some(modal) = self.state.active_modal.as_ref() else {
+            return Ok(());
+        };
+        let result = conflict_dismissal_as_cancel(modal, result);
+        // Check modal type before taking state references
+        let is_rename_pattern = matches!(modal, ActiveModal::RenamePattern(_));
+
+        // Handle cancellation from RenamePattern - return to ConflictModal
+        if is_rename_pattern && matches!(result, ModalResult::Cancelled) {
+            // Take operation from pending action and return to ConflictModal
+            match self.state.take_pending_action() {
+                // A running worker still waits: asked again, not left.
+                Some(termide_state::PendingAction::RenameOperationConflict { conflict }) => {
+                    self.ask_worker_conflict(conflict, None);
+                    return Ok(());
+                }
+                Some(termide_state::PendingAction::RenameWithPattern { operation, .. }) => {
+                    use termide_modal::ConflictModal;
+
+                    if let Some(source) = operation.current_source() {
+                        let final_dest = path_utils::resolve_batch_destination_path(
+                            source,
+                            &operation.destination,
+                            operation.sources.len() == 1,
+                            operation.destination_is_directory(),
+                        );
+
+                        let remaining_items = operation
+                            .sources
+                            .len()
+                            .saturating_sub(operation.current_index + 1);
+                        let modal = ConflictModal::new(source, &final_dest, remaining_items);
+                        self.state.pending_action =
+                            Some(termide_state::PendingAction::ContinueBatchOperation {
+                                operation,
+                            });
+                        self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
+                        return Ok(());
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        // Return to the menu a deletion was started from on cancel
+        if matches!(result, ModalResult::Cancelled) {
+            use termide_state::PendingAction;
+            if let Some(action) = self.state.pending_action.take() {
+                match action {
+                    PendingAction::DeleteBookmark {
+                        group,
+                        is_project,
+                        selected,
+                        ..
+                    }
+                    | PendingAction::AddBookmark {
+                        from_menu: true,
+                        group,
+                        is_project,
+                        selected,
+                    }
+                    | PendingAction::EditBookmark {
+                        group,
+                        is_project,
+                        selected,
+                        ..
+                    } => {
+                        self.state.close_modal();
+                        self.reopen_bookmarks_menu(group, is_project, selected);
+                        return Ok(());
+                    }
+                    PendingAction::DeleteBookmarkGroup {
+                        selected,
+                        is_project,
+                        ..
+                    } => {
+                        self.state.close_modal();
+                        self.reopen_bookmarks_menu(None, is_project, selected);
+                        return Ok(());
+                    }
+                    PendingAction::DeleteProject { from, .. }
+                    | PendingAction::CloseProject { from, .. }
+                    | PendingAction::TransferProject { from, .. }
+                    | PendingAction::RelinkProject { from, .. }
+                    | PendingAction::ConfirmProjectMove { from, .. } => {
+                        self.state.close_modal();
+                        self.return_to_projects(from)?;
+                        return Ok(());
+                    }
+                    PendingAction::RelinkSessions { .. } => {
+                        self.state.close_modal();
+                        self.reopen_ai_menu(termide_state::AiSection::Sessions);
+                        return Ok(());
+                    }
+                    PendingAction::Vault => {
+                        self.state.close_modal();
+                        self.vault_prompt_cancelled();
+                        return Ok(());
+                    }
+                    PendingAction::HostKey { .. } => {
+                        self.state.close_modal();
+                        self.dismiss_host_key(action);
+                        return Ok(());
+                    }
+                    // A refused quit is answered by the refusal. Keeping
+                    // it pending — as before — let a later modal's Enter
+                    // run it: a quit dismissed with Esc came back to end
+                    // the app when an unrelated report modal closed.
+                    PendingAction::QuitApplication => {}
+                    // Opened by its key: back to the panel, no menu.
+                    PendingAction::AddBookmark { .. } => {}
+                    // Settings save as they change; closing is all
+                    // that is left of them.
+                    PendingAction::Settings => {}
+                    // Declined: the edits stay unsaved in the editor.
+                    PendingAction::OverwriteRemoteSave { .. } => {}
+                    // Dismissed: the panel stays on its last listing.
+                    PendingAction::ConnectionLost { .. } => {}
+                    other => self.state.pending_action = Some(other),
+                }
+            }
+        }
+
+        self.sync_copy_symlink_flag();
+        self.sync_pack_level();
+        // Read InputModal checkbox before closing (used by stash push)
+        if let Some(termide_modal::ActiveModal::Input(ref modal)) = self.state.active_modal {
+            self.state.stash.include_untracked = modal.is_checkbox_checked();
+        }
+        self.capture_vault_checkbox();
+        self.remember_destination(&result);
+        self.state.close_modal();
+        if let ModalResult::Confirmed(value) = result {
+            self.handle_modal_result(value)?;
+        }
         Ok(())
     }
 
@@ -320,35 +334,7 @@ impl App {
                     return Ok(());
                 }
 
-                self.sync_copy_symlink_flag();
-                self.sync_pack_level();
-                // Read InputModal checkbox before closing (used by stash push)
-                if let Some(termide_modal::ActiveModal::Input(ref modal)) = self.state.active_modal
-                {
-                    self.state.stash.include_untracked = modal.is_checkbox_checked();
-                }
-                if matches!(result, ModalResult::Cancelled)
-                    && matches!(
-                        self.state.pending_action,
-                        Some(termide_state::PendingAction::Vault)
-                    )
-                {
-                    self.state.pending_action = None;
-                    self.state.close_modal();
-                    self.vault_prompt_cancelled();
-                    return Ok(());
-                }
-                if matches!(result, ModalResult::Cancelled) {
-                    if let Some(action) = self.state.pending_action.take() {
-                        self.state.pending_action = self.dismiss_host_key(action);
-                    }
-                }
-                self.capture_vault_checkbox();
-                self.remember_destination(&result);
-                self.state.close_modal();
-                if let ModalResult::Confirmed(value) = result {
-                    self.handle_modal_result(value)?;
-                }
+                self.finish_modal(result)?;
             }
         }
         // A button pressed on a checklist leaves it open: handed over now.
@@ -616,6 +602,33 @@ fn paste_into_modal(modal: Option<&mut termide_modal::ActiveModal>, text: &str) 
     }
 }
 
+/// Whether `chord` is the key that opened `modal`, which closes it again. The
+/// help window sees to its own. A plain character is left to the modal, whose
+/// filter it is typed into, and so is a key a settings field is taking.
+fn closes_what_it_opened(
+    modal: &ActiveModal,
+    chord: &termide_core::KeyChord,
+    config: &termide_config::Config,
+) -> bool {
+    use crossterm::event::KeyModifiers;
+    let keys = &config.general.keybindings;
+    let binding = match modal {
+        ActiveModal::CommandPalette(_) => &keys.open_command_palette,
+        ActiveModal::Projects(_) => &keys.open_projects,
+        ActiveModal::Settings(settings) if !settings.takes_every_key() => &keys.open_preferences,
+        _ => return false,
+    };
+    let key = &chord.canonical;
+    let typed = matches!(key.code, KeyCode::Char(_))
+        && !key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+    !typed
+        && binding
+            .as_ref()
+            .is_some_and(|binding| binding.matches_canonical(key))
+}
+
 /// A conflict question closed without an answer (Esc, the close button)
 /// stands for Cancel. Left pending, a batch came straight back to the same
 /// question, and a copy worker waiting on the answer waited forever.
@@ -664,6 +677,37 @@ fn dismissed_host_key(
 mod tests {
     use super::{dismissed_host_key, host_key_answer, paste_into_modal, quit_is_confirmed};
     use termide_modal::{ActiveModal, ConfirmModal, ModalPayload};
+
+    #[test]
+    fn the_key_that_opened_a_window_closes_it() {
+        use super::closes_what_it_opened;
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        use termide_config::KeyBinding;
+        let mut config = termide_config::Config::default();
+        config.normalize();
+        let chord = |c, mods| {
+            termide_core::KeyChord::new(
+                KeyEvent::new(KeyCode::Char(c), mods),
+                &termide_core::KeyNormalizer::default(),
+            )
+        };
+        let palette =
+            ActiveModal::CommandPalette(Box::new(termide_modal::CommandPaletteModal::new(vec![])));
+        let projects =
+            ActiveModal::Projects(Box::new(termide_modal::ProjectsModal::new("", vec![])));
+        let ctrl_p = chord('p', KeyModifiers::CONTROL);
+        assert!(closes_what_it_opened(&palette, &ctrl_p, &config));
+        assert!(!closes_what_it_opened(&projects, &ctrl_p, &config));
+        assert!(closes_what_it_opened(
+            &projects,
+            &chord('\\', KeyModifiers::ALT),
+            &config
+        ));
+        // Bound to a plain letter, the key is typed into the filter.
+        config.general.keybindings.open_command_palette = Some(KeyBinding::Single("p".into()));
+        let p = chord('p', KeyModifiers::NONE);
+        assert!(!closes_what_it_opened(&palette, &p, &config));
+    }
 
     #[test]
     fn an_open_modal_swallows_a_paste_it_has_no_field_for() {

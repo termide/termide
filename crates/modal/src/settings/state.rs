@@ -14,6 +14,12 @@ use super::{
 };
 
 impl SettingsModal {
+    /// Whether keys go into a field, a dropdown or a binding being captured,
+    /// rather than to the window.
+    pub fn takes_every_key(&self) -> bool {
+        self.editing || self.enum_picker.is_some() || matches!(self.kb_mode, KbMode::Capturing(_))
+    }
+
     /// Build the modal over the effective `config`. `global_layer` is
     /// defaults + global file; `in_project` tells whether
     /// `<project>/.termide/config.toml` exists, i.e. where changes are

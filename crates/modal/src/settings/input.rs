@@ -301,7 +301,8 @@ impl SettingsModal {
             }
             // A page goes back to the list it was opened from.
             KeyCode::Esc | KeyCode::Backspace if self.page.is_some() => self.close_page(),
-            KeyCode::BackTab | KeyCode::Esc => {
+            KeyCode::Esc => return Ok(Some(ModalResult::Cancelled)),
+            KeyCode::BackTab => {
                 self.focus = FocusArea::Sidebar;
             }
             KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => {
@@ -638,7 +639,8 @@ impl SettingsModal {
                                 self.kb_key_cursor.min(remaining.saturating_sub(1));
                         }
                     }
-                    KeyCode::Esc | KeyCode::BackTab => {
+                    KeyCode::Esc => return Ok(Some(ModalResult::Cancelled)),
+                    KeyCode::BackTab => {
                         self.focus = FocusArea::Sidebar;
                     }
                     KeyCode::Tab => {
@@ -935,6 +937,34 @@ mod keybinding_picker_tests {
         let mut modal = kb_modal();
         press(&mut modal, KeyCode::Delete, KeyModifiers::SHIFT);
         assert!(keys(&modal).is_empty());
+    }
+
+    /// `Esc` closes the window from the list as from the sidebar, without a
+    /// stop there; `Shift+Tab` is the way back to it.
+    #[test]
+    fn escape_closes_the_window_from_a_list_of_fields() {
+        let mut modal = kb_modal();
+        let esc = |modal: &mut SettingsModal| {
+            let chord = termide_core::KeyChord::new(
+                KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+                &termide_core::KeyNormalizer::default(),
+            );
+            matches!(
+                modal.handle_key(chord).unwrap(),
+                Some(ModalResult::Cancelled)
+            )
+        };
+        press(&mut modal, KeyCode::Enter, KeyModifiers::NONE);
+        assert!(modal.takes_every_key(), "a binding is being captured");
+        assert!(!esc(&mut modal), "the capture goes first");
+        assert!(!modal.takes_every_key());
+        assert!(esc(&mut modal), "from the bindings");
+
+        modal.active_tab = SettingsTab::General;
+        modal.focus = FocusArea::Content;
+        assert!(esc(&mut modal), "from the fields");
+        press(&mut modal, KeyCode::BackTab, KeyModifiers::SHIFT);
+        assert_eq!(modal.focus, FocusArea::Sidebar);
     }
 
     /// `Esc` leaves the binding untouched.

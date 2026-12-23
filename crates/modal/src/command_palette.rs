@@ -83,6 +83,8 @@ fn column_text(text: &str, width: usize) -> String {
 /// `entries` list of the command the user confirmed.
 #[derive(Debug)]
 pub struct CommandPaletteModal {
+    /// Screen rect of the modal from the last render, for clicks beside it.
+    pub(crate) last_modal_area: Option<Rect>,
     entries: Vec<CommandEntry>,
     /// The filter field; edits like any other text field.
     filter: TextInputHandler,
@@ -102,6 +104,7 @@ impl CommandPaletteModal {
     pub fn new(entries: Vec<CommandEntry>) -> Self {
         let filtered_indices = (0..entries.len()).collect();
         Self {
+            last_modal_area: None,
             entries,
             filter: TextInputHandler::new(),
             filtered_indices,
@@ -194,6 +197,7 @@ impl Modal for CommandPaletteModal {
         let modal_height = 2 + FILTER_ROWS + list_height.max(1);
 
         let modal_area = centered_rect_with_size(modal_width, modal_height, area);
+        self.last_modal_area = Some(modal_area);
         let inner = render_modal_block(
             modal_area,
             buf,

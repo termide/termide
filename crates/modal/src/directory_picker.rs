@@ -36,6 +36,8 @@ const BUTTON_CANCEL: usize = 2;
 /// Directory picker modal window with tree navigation
 #[derive(Debug)]
 pub struct DirectoryPickerModal {
+    /// Screen rect of the modal from the last render, for clicks beside it.
+    pub(crate) last_modal_area: Option<Rect>,
     title: String,
     tree: DirTree,
     button_focused: bool,
@@ -52,10 +54,16 @@ pub struct DirectoryPickerModal {
 const MAX_VISIBLE_ITEMS: usize = 15;
 
 impl DirectoryPickerModal {
+    /// Whether a directory's name is being typed.
+    pub(crate) fn is_editing_name(&self) -> bool {
+        self.tree.is_editing()
+    }
+
     /// Create a new directory picker modal with custom title and confirm button
     pub fn new(initial_dir: PathBuf, title: String, confirm_label: String) -> Self {
         let t = termide_i18n::t();
         Self {
+            last_modal_area: None,
             title,
             tree: DirTree::new(initial_dir, MAX_VISIBLE_ITEMS),
             button_focused: false,
@@ -152,6 +160,7 @@ impl Modal for DirectoryPickerModal {
         let modal_height = 6 + list_height;
 
         let modal_area = centered_rect_with_size(modal_width, modal_height, area);
+        self.last_modal_area = Some(modal_area);
         let inner = render_modal_block(modal_area, buf, &self.title, theme);
 
         // Path line: an error if there is one, else the path the edited

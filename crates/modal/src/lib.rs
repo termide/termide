@@ -230,12 +230,60 @@ impl ActiveModal {
         Ok(dispatch_modal_erased!(self, handle_key, chord))
     }
 
+    /// The frame a click beside which closes the modal, as `Esc` does; `None`
+    /// for one such a click leaves open.
+    ///
+    /// The rule: a click beside a modal closes it unless that would lose work
+    /// — a form being filled in, an operation waiting for the answer. Every
+    /// kind is named here, so that a new one has to choose.
+    fn dismissing_frame(&self) -> Option<Rect> {
+        match self {
+            ActiveModal::Choice(m) => m.last_modal_area,
+            ActiveModal::Projects(m) => m.last_modal_area,
+            ActiveModal::DirectorySwitcher(m) => m.last_modal_area,
+            ActiveModal::CommandPalette(m) => m.last_modal_area,
+            ActiveModal::InfoAction(m) if !m.is_operation_in_progress() => m.last_modal_area,
+            ActiveModal::DirectoryPicker(m) if !m.is_editing_name() => m.last_modal_area,
+            ActiveModal::Dialog(m) if !m.has_input() => m.last_modal_area,
+            // Busy, or a text being typed.
+            ActiveModal::InfoAction(_)
+            | ActiveModal::DirectoryPicker(_)
+            | ActiveModal::Dialog(_) => None,
+            // Dismissing it cancels the whole copy or move.
+            ActiveModal::Conflict(_) => None,
+            // Forms: a stray click would throw away what was filled in.
+            ActiveModal::Commit(_)
+            | ActiveModal::RenamePattern(_)
+            | ActiveModal::EditableSelect(_)
+            | ActiveModal::SaveAs(_)
+            | ActiveModal::BookmarkAdd(_)
+            | ActiveModal::CommandConfig(_)
+            | ActiveModal::CommandParams(_)
+            | ActiveModal::DbFilter(_)
+            | ActiveModal::DbRowEdit(_) => None,
+            // These close on such a click in their own `handle_mouse`: a
+            // drag, an open dropdown or a checklist's choice comes first.
+            ActiveModal::Confirm(_)
+            | ActiveModal::Input(_)
+            | ActiveModal::Select(_)
+            | ActiveModal::Checklist(_)
+            | ActiveModal::Info(_)
+            | ActiveModal::Calendar(_)
+            | ActiveModal::Settings(_)
+            | ActiveModal::Usage(_)
+            | ActiveModal::Help(_) => None,
+        }
+    }
+
     /// Handle mouse event, returning its [`ModalOutput`].
     pub fn handle_mouse_erased(
         &mut self,
         mouse: crossterm::event::MouseEvent,
         modal_area: Rect,
     ) -> Result<Option<ModalResult<ModalOutput>>> {
+        if is_click_outside(&mouse, self.dismissing_frame()) {
+            return Ok(Some(ModalResult::Cancelled));
+        }
         Ok(dispatch_modal_erased!(
             self,
             handle_mouse,
@@ -357,6 +405,74 @@ mod outside_click_tests {
         for (name, (beside, on)) in results {
             assert!(beside, "{name}: a click beside it dismisses it");
             assert!(!on, "{name}: a click on it does not");
+        }
+    }
+
+    /// Whether a click in the corner of the screen closes `modal`, drawn in
+    /// its middle, through the entry point the app uses.
+    fn closes_beside(mut modal: ActiveModal) -> bool {
+        let screen = Rect::new(0, 0, 120, 40);
+        let mut buf = Buffer::empty(screen);
+        modal.render(screen, &mut buf, &Theme::default());
+        matches!(
+            modal.handle_mouse_erased(press(0, 0), screen).unwrap(),
+            Some(ModalResult::Cancelled)
+        )
+    }
+
+    #[test]
+    fn a_click_beside_closes_lists_and_questions_but_no_form_or_running_work() {
+        use std::path::Path;
+        let info = |running: bool| {
+            let mut modal =
+                InfoActionModal::new("File", vec![], vec![ActionButton::new("Push", "push")]);
+            modal.set_operation_in_progress(running.then(|| "push".to_string()));
+            ActiveModal::InfoAction(Box::new(modal))
+        };
+        let dialog = |input: bool| {
+            ActiveModal::Dialog(Box::new(DialogModal::new(dialog::DialogSpec {
+                title: "Plugin".into(),
+                input: input.then(dialog::DialogInput::default),
+                buttons: vec!["OK".into()],
+                ..dialog::DialogSpec::default()
+            })))
+        };
+        let closing = [
+            ActiveModal::Choice(Box::new(ChoiceModal::new(
+                "Close",
+                None,
+                vec!["Save".into()],
+            ))),
+            ActiveModal::Projects(Box::new(ProjectsModal::new("Projects", vec![]))),
+            ActiveModal::DirectorySwitcher(Box::new(DirectorySwitcherModal::new("Go", vec![]))),
+            ActiveModal::CommandPalette(Box::new(CommandPaletteModal::new(vec![]))),
+            ActiveModal::DirectoryPicker(Box::new(DirectoryPickerModal::new(
+                env!("CARGO_MANIFEST_DIR").into(),
+                "Pick".into(),
+                "OK".into(),
+            ))),
+            info(false),
+            dialog(false),
+        ];
+        for modal in closing {
+            let name = format!("{modal:?}");
+            assert!(closes_beside(modal), "{name}");
+        }
+        let staying = [
+            ActiveModal::Conflict(Box::new(ConflictModal::new(
+                Path::new("/a/x"),
+                Path::new("/b/x"),
+                0,
+            ))),
+            ActiveModal::Commit(Box::new(CommitModal::new(1, "r".into(), "main".into()))),
+            ActiveModal::SaveAs(Box::new(SaveAsModal::new("Save", "a.txt"))),
+            ActiveModal::BookmarkAdd(Box::new(BookmarkAddModal::new(None, vec![]))),
+            info(true),
+            dialog(true),
+        ];
+        for modal in staying {
+            let name = format!("{modal:?}");
+            assert!(!closes_beside(modal), "{name}");
         }
     }
 }

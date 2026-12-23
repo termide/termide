@@ -92,6 +92,8 @@ enum Part {
 
 #[derive(Debug)]
 pub struct DialogModal {
+    /// Screen rect of the modal from the last render, for clicks beside it.
+    pub(crate) last_modal_area: Option<Rect>,
     spec: DialogSpec,
     field: TextArea,
     checked: Vec<bool>,
@@ -107,6 +109,11 @@ pub struct DialogModal {
 }
 
 impl DialogModal {
+    /// Whether the dialog has a field to type in.
+    pub(crate) fn has_input(&self) -> bool {
+        self.spec.input.is_some()
+    }
+
     pub fn new(mut spec: DialogSpec) -> Self {
         if spec.buttons.is_empty() {
             spec.buttons.push("OK".to_string());
@@ -117,6 +124,7 @@ impl DialogModal {
         let field = TextArea::with_text(spec.input.as_ref().map_or("", |i| i.text.as_str()));
         let checked = spec.items.iter().map(|item| item.checked).collect();
         let mut modal = Self {
+            last_modal_area: None,
             spec,
             field,
             checked,
@@ -386,6 +394,7 @@ impl Modal for DialogModal {
     fn render(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
         let (width, height) = self.size(area);
         let modal = centered_rect_with_size(width, height, area);
+        self.last_modal_area = Some(modal);
         let inner = render_modal_block(modal, buf, &self.spec.title, theme);
         let inner = Rect {
             x: inner.x + 1,

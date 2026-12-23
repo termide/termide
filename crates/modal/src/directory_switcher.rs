@@ -38,6 +38,8 @@ pub struct DirectoryItem {
 /// Directory switcher modal window
 #[derive(Debug)]
 pub struct DirectorySwitcherModal {
+    /// Screen rect of the modal from the last render, for clicks beside it.
+    pub(crate) last_modal_area: Option<Rect>,
     title: String,
     items: Vec<DirectoryItem>,
     cursor: ListCursor,
@@ -51,6 +53,7 @@ impl DirectorySwitcherModal {
     /// Create a new directory switcher modal
     pub fn new(title: impl Into<String>, items: Vec<DirectoryItem>) -> Self {
         Self {
+            last_modal_area: None,
             title: title.into(),
             items,
             cursor: ListCursor::default(),
@@ -136,6 +139,7 @@ impl Modal for DirectorySwitcherModal {
 
         let modal_area = centered_rect_with_size(modal_width, modal_height, area);
 
+        self.last_modal_area = Some(modal_area);
         let inner = render_modal_block(modal_area, buf, &self.title, theme);
 
         // Build list items (1 line per directory)

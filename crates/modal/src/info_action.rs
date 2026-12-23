@@ -135,6 +135,8 @@ enum FocusArea {
 /// Information modal window with action buttons
 #[derive(Debug)]
 pub struct InfoActionModal {
+    /// Screen rect of the modal from the last render, for clicks beside it.
+    pub(crate) last_modal_area: Option<Rect>,
     title: String,
     lines: Vec<(String, String)>,
     buttons: Vec<ActionButton>,
@@ -159,6 +161,7 @@ impl InfoActionModal {
         buttons: Vec<ActionButton>,
     ) -> Self {
         Self {
+            last_modal_area: None,
             title: title.into(),
             lines,
             buttons,
@@ -427,6 +430,7 @@ impl Modal for InfoActionModal {
 
         let modal_area = centered_rect_with_size(modal_width, modal_height, area);
 
+        self.last_modal_area = Some(modal_area);
         let inner = render_modal_block(modal_area, buf, &self.title, theme);
 
         let mut constraints = vec![

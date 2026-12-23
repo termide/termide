@@ -25,7 +25,7 @@ wait "LSP enabled"
 snapshot lsp-page
 key Tab Enter
 wait "LSP enabled             [✓]"
-key Esc Esc
+key Esc
 wait-gone "LSP enabled"
 # rust-analyzer builds the workspace, so it starts once trusted.
 wait "Start the language server?" 30
@@ -40,7 +40,7 @@ key Down Down Down Down
 wait "LSP enabled"
 key Tab Enter
 wait "LSP enabled             [ ]"
-key Esc Esc
+key Esc
 wait-gone "LSP enabled"
 wait-gone "[unused_imports]" 30
 snapshot lsp-off
@@ -50,7 +50,7 @@ key Alt+P
 wait "Icon mode"
 key Tab Down Down Left
 wait "< emoji >"
-key Esc Esc
+key Esc
 wait-gone "Icon mode"
 wait "[≡] 📁"
 snapshot emoji
@@ -58,7 +58,7 @@ key Alt+P
 wait "Icon mode"
 key Tab Down Down Right
 wait "< unicode >"
-key Esc Esc
+key Esc
 wait-gone "Icon mode"
 wait-gone "📁"
 
@@ -71,5 +71,5 @@ key Tab Enter
 type "live.log"
 key Enter
 file-contains live.log "continued from"
-key Esc Esc
+key Esc
 quit --force

@@ -21,7 +21,7 @@ expect "+ Add Server"
 expect-not "› new"
 
 # Debug: a debugger's page, its Reset button, and Back.
-key Esc Down
+key Shift+Tab Down
 wait "Debuggers"
 click "• gdb-dap"
 wait "Debug › gdb-dap"
@@ -34,7 +34,7 @@ wait-gone "Debug › gdb-dap"
 expect "• gdb-dap"
 
 # AI: a connection's page, Backspace back to the list.
-key Esc Down Down Down
+key Shift+Tab Down Down Down
 wait "+ Add connection"
 click "local"
 wait "AI › local"
@@ -43,7 +43,7 @@ snapshot connection-page
 key Backspace
 wait-gone "AI › local"
 expect "+ Add connection"
-# Content to the sidebar, then the window closes.
-key Esc Esc
+# Off a page, Esc closes the window.
+key Esc
 wait-gone "+ Add connection"
 quit --force

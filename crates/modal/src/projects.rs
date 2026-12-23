@@ -120,6 +120,8 @@ enum Row {
 /// Projects selection modal window
 #[derive(Debug)]
 pub struct ProjectsModal {
+    /// Screen rect of the modal from the last render, for clicks beside it.
+    pub(crate) last_modal_area: Option<Rect>,
     title: String,
     items: Vec<ProjectItem>,
     /// Position of the selected project among `filtered_indices`.
@@ -143,6 +145,7 @@ impl ProjectsModal {
     pub fn new(title: impl Into<String>, items: Vec<ProjectItem>) -> Self {
         let filtered_indices = (0..items.len()).collect();
         Self {
+            last_modal_area: None,
             title: title.into(),
             items,
             cursor: 0,
@@ -308,6 +311,7 @@ impl Modal for ProjectsModal {
 
         let modal_area = centered_rect_with_size(modal_width, modal_height, area);
 
+        self.last_modal_area = Some(modal_area);
         let inner = render_modal_block(modal_area, buf, &self.title, theme);
 
         // --- Filter input row (row 0 is blank padding) ---

@@ -1,0 +1,1 @@
+- **A click beside a window closes it, as `Esc` does.** The command palette, the project and directory switchers, the directory picker, the choice and file info windows now follow the rule lists and confirmations already did. A form being filled in stays open, and so does a question an operation is waiting on.
