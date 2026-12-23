@@ -1,0 +1,1 @@
+- **An open search no longer slows a terminal with a long history.** Every frame went through all the matches in the history and redrew the panel even when nothing had changed; now only the matches in view are looked at, and an unchanged frame is reused.

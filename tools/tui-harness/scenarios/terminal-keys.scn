@@ -2,7 +2,7 @@
 # a word in the shell, Ctrl+F pages a full-screen program, Esc reaches the
 # shell instead of asking to close the panel; Shift+Home and Shift+End
 # show either end of the history; Ctrl+F at the prompt still opens the find
-# bar.
+# bar, which finds a line of the history.
 start
 wait "README.md"
 key Alt+T
@@ -49,4 +49,14 @@ wait "1079" 3
 # At the prompt Ctrl+F still opens the find bar.
 key Ctrl+F
 wait "─ Find ─"
+
+# The search scrolls to its match; the shell's output still shows while it
+# is open.
+type "1040"
+wait-re "│1041 +" 3
+expect-not "1079"
+key Tab
+type "echo searched-$((40 + 3))"
+key Enter
+wait "searched-43"
 quit --force

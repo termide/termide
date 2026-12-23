@@ -1,5 +1,6 @@
 use super::*;
 use std::io::Write;
+use termide_core::Searchable;
 
 /// A program that stops reading its input (here the holder, which reads
 /// nothing) must not freeze the UI: typing and pasting far past the PTY
@@ -295,4 +296,48 @@ fn jumping_to_either_end_of_the_history_redraws() {
     assert!(top[0].starts_with("line 0"), "{top:?}");
     shift(&mut term, crossterm::event::KeyCode::End);
     assert_eq!(drawn(&mut term), bottom);
+}
+
+/// A frame looks only at the matches on its rows, and keeps which of them is
+/// the current one.
+#[test]
+fn a_frame_takes_only_the_matches_on_its_rows() {
+    let search = TerminalSearchState {
+        matches: vec![(1, 0, 4), (3, 0, 4), (3, 6, 2), (4, 1, 1), (9, 0, 4)],
+        current_match: Some(2),
+    };
+    let on = search.matches_on(2..5);
+    assert_eq!(on.len(), 2);
+    assert_eq!(on[&3], [(0, 4, false), (6, 8, true)]);
+    assert_eq!(on[&4], [(1, 2, false)]);
+    assert!(search.matches_on(5..9).is_empty());
+}
+
+/// With a search open an unchanged frame is reused, and a step to another
+/// match, a scroll and closing the search each draw a new one.
+#[test]
+fn an_open_search_reuses_an_unchanged_frame() {
+    let Some((mut term, _device)) = after_fifty_lines() else {
+        return; // No PTY available.
+    };
+    // The default theme draws the current match like the others.
+    let theme = termide_theme::Theme {
+        accented_fg: ratatui::style::Color::Red,
+        ..Default::default()
+    };
+    let frame = |term: &mut Terminal| term.get_display_lines(false, &theme).0;
+    term.start_search("line".to_string(), false, false);
+    let first = frame(&mut term);
+    assert!(Arc::ptr_eq(&first, &frame(&mut term)));
+
+    term.search_prev();
+    let stepped = frame(&mut term);
+    assert_ne!(first, stepped, "the current match moved");
+
+    shift(&mut term, crossterm::event::KeyCode::Home);
+    let top = frame(&mut term);
+    assert_ne!(stepped, top, "the view moved");
+
+    term.close_search();
+    assert_ne!(top, frame(&mut term), "the highlight went");
 }

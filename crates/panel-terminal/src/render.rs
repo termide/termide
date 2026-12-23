@@ -121,11 +121,9 @@ impl Terminal {
         // - Cursor position hasn't changed (BS/CR move cursor without dirty flag)
         // - No active selection (selection changes without dirty flag)
         // - We have cached lines
-        let has_search = self.search_state.is_some();
         if !is_dirty
             && self.cached_focus == show_cursor
             && !has_selection
-            && !has_search
             && current_cursor == self.cached_cursor
         {
             if let Some(ref cached) = self.cached_lines {
@@ -259,23 +257,18 @@ impl Terminal {
             }
         };
 
-        // Pre-index search matches by row for O(1) lookup per cell
+        // Pre-index the search matches in view by row for O(1) lookup per cell
         // Maps abs_row -> Vec<(col_start, col_end, is_current_match)>
-        let search_matches_by_row: HashMap<usize, Vec<(usize, usize, bool)>> =
-            if let Some(ref search) = self.search_state {
-                let mut map: HashMap<usize, Vec<(usize, usize, bool)>> = HashMap::new();
-                for (idx, &(abs_row, col_start, match_len)) in search.matches.iter().enumerate() {
-                    let is_current = search.current_match == Some(idx);
-                    map.entry(abs_row).or_default().push((
-                        col_start,
-                        col_start + match_len,
-                        is_current,
-                    ));
-                }
-                map
-            } else {
-                HashMap::new()
-            };
+        let first_row = if scrollback_slice {
+            view_start
+        } else {
+            scrollback_len
+        };
+        let search_matches_by_row = self
+            .search_state
+            .as_ref()
+            .map(|search| search.matches_on(first_row..first_row + visible_rows))
+            .unwrap_or_default();
 
         // Helper to check if cell is in a search match
         // Returns: None = not in match, Some(true) = current match, Some(false) = other match

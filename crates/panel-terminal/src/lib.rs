@@ -38,7 +38,9 @@ use nix::sys::signal::{self, Signal};
 use nix::unistd::Pid;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use ratatui::{buffer::Buffer, layout::Rect, prelude::Widget, style::Style, text::Line};
+use std::collections::HashMap;
 use std::io::Read;
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
@@ -55,9 +57,30 @@ use termide_ui::{ColorPreview, ScrollBar, ScrollMetrics};
 
 /// State for terminal text search across scrollback and visible buffer.
 struct TerminalSearchState {
-    /// Matches: (absolute_row, column_start, match_length)
+    /// Matches: (absolute_row, column_start, match_length), sorted by row.
     matches: Vec<(usize, usize, usize)>,
     current_match: Option<usize>,
+}
+
+impl TerminalSearchState {
+    /// The matches on `rows` (absolute) by row, each as its first column, the
+    /// column after it and whether it is the current one. A frame draws only
+    /// these: a long history can hold hundreds of thousands of others.
+    fn matches_on(&self, rows: Range<usize>) -> HashMap<usize, Vec<(usize, usize, bool)>> {
+        let first = self.matches.partition_point(|m| m.0 < rows.start);
+        let mut by_row: HashMap<usize, Vec<(usize, usize, bool)>> = HashMap::new();
+        for (idx, &(row, start, len)) in self.matches.iter().enumerate().skip(first) {
+            if row >= rows.end {
+                break;
+            }
+            let is_current = self.current_match == Some(idx);
+            by_row
+                .entry(row)
+                .or_default()
+                .push((start, start + len, is_current));
+        }
+        by_row
+    }
 }
 
 type SharedChild = Arc<Mutex<Box<dyn Child + Send + Sync>>>;
