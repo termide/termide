@@ -186,7 +186,7 @@ pub fn render_editor_content<H: LineHighlighter>(
     let search_match_style = Style::default().bg(theme.warning).fg(theme.bg);
 
     let current_match_style = Style::default()
-        .bg(theme.accented_fg)
+        .bg(theme.current_match_bg())
         .fg(theme.bg)
         .add_modifier(Modifier::BOLD);
 

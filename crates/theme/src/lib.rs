@@ -556,6 +556,19 @@ mod tests {
         assert_eq!(unknown.name, "windows-xp");
     }
 
+    /// The search match stood on is told from the others, and readable, in
+    /// every built-in theme, on a 16-color terminal too.
+    #[test]
+    fn the_current_match_stands_out_in_every_builtin_theme() {
+        for entry in BUILTIN_THEMES {
+            let theme = loader::load_theme_from_str(entry.content, entry.name).unwrap();
+            for theme in [theme, theme.adapt_for_ansi16()] {
+                assert_ne!(theme.current_match_bg(), theme.warning, "{}", entry.name);
+                assert_ne!(theme.current_match_bg(), theme.bg, "{}", entry.name);
+            }
+        }
+    }
+
     /// A broken built-in TOML would silently fall back to the default theme,
     /// so every registry entry must parse and carry its own name.
     #[test]

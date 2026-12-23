@@ -320,11 +320,7 @@ fn an_open_search_reuses_an_unchanged_frame() {
     let Some((mut term, _device)) = after_fifty_lines() else {
         return; // No PTY available.
     };
-    // The default theme draws the current match like the others.
-    let theme = termide_theme::Theme {
-        accented_fg: ratatui::style::Color::Red,
-        ..Default::default()
-    };
+    let theme = termide_theme::Theme::default();
     let frame = |term: &mut Terminal| term.get_display_lines(false, &theme).0;
     term.start_search("line".to_string(), false, false);
     let first = frame(&mut term);

@@ -161,6 +161,25 @@ impl Theme {
         }
     }
 
+    /// Background of the search match the user stands on, the others being on
+    /// `warning`: the accent, or, where a theme (or its 16-color form) has the
+    /// two alike, the first of its colors that differs from them and from the
+    /// panel, whose color the text takes.
+    #[must_use]
+    pub fn current_match_bg(&self) -> Color {
+        [
+            self.accented_fg,
+            self.fg,
+            self.error,
+            self.success,
+            self.selected_bg,
+            self.disabled,
+        ]
+        .into_iter()
+        .find(|&color| color != self.warning && color != self.bg)
+        .unwrap_or(self.accented_fg)
+    }
+
     /// Adapt theme colors for ANSI-16 limited palette (Linux TTY/framebuffer).
     ///
     /// Converts all RGB and 256-color values to the nearest ANSI-16 color,

@@ -381,8 +381,7 @@ impl Terminal {
                 // Check if cell is in a search match
                 if let Some(is_current) = is_in_search_match(row_idx, col_idx) {
                     if is_current {
-                        // Current match: accented foreground background
-                        style = Style::default().fg(theme.bg).bg(theme.accented_fg);
+                        style = Style::default().fg(theme.bg).bg(theme.current_match_bg());
                     } else {
                         // Other matches: warning background
                         style = Style::default().fg(theme.bg).bg(theme.warning);
