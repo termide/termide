@@ -171,6 +171,8 @@ pub(crate) struct BookmarkReturn {
     pub group: Option<String>,
     pub is_project: bool,
     pub selected: usize,
+    /// Back to the Bookmarks menu; otherwise to the panel.
+    pub to_menu: bool,
 }
 
 /// What the open `PendingAction::Vault` modal is asking for.
@@ -953,7 +955,7 @@ impl App {
                 if yes {
                     self.move_bookmark_password(url, back.is_project);
                 }
-                if self.state.active_modal.is_none() {
+                if back.to_menu && self.state.active_modal.is_none() {
                     self.reopen_bookmarks_menu(back.group, back.is_project, back.selected);
                 }
             }
@@ -996,7 +998,9 @@ impl App {
             }
             Prompt::NewMaster { .. } | Prompt::RepeatMaster { .. } => {}
             Prompt::MoveBookmarkPassword { back, .. } => {
-                self.reopen_bookmarks_menu(back.group, back.is_project, back.selected)
+                if back.to_menu {
+                    self.reopen_bookmarks_menu(back.group, back.is_project, back.selected);
+                }
             }
         }
     }

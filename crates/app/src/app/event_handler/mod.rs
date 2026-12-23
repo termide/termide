@@ -173,7 +173,7 @@ impl App {
             }
 
             // === Status messages ===
-            PanelEvent::ShowMessage(message) => {
+            PanelEvent::ShowMessage(message) | PanelEvent::Announce(message) => {
                 self.state.set_info(message);
             }
 

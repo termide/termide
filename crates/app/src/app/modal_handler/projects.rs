@@ -130,6 +130,7 @@ impl App {
                         group: result_group.clone(),
                         is_project: result_is_project,
                         selected,
+                        to_menu: true,
                     };
                     if self.offer_bookmark_password_move(&path, back) {
                         return Ok(());
@@ -144,7 +145,11 @@ impl App {
                 }
             }
             // Add bookmark
-            PendingAction::AddBookmark { selected, .. } => {
+            PendingAction::AddBookmark {
+                from_menu,
+                selected,
+                ..
+            } => {
                 use termide_modal::BookmarkAddResult;
                 let result_group = value
                     .get::<BookmarkAddResult>()
@@ -156,16 +161,24 @@ impl App {
                 if let Some(err) = self.handle_add_bookmark_result(value)? {
                     self.show_bookmark_error(&err);
                 } else if let Some(path) = result_path {
+                    if !from_menu {
+                        // No menu comes back to list the new bookmark.
+                        self.state
+                            .set_info(termide_i18n::t().bookmarks_added().to_string());
+                    }
                     let back = super::super::vault::BookmarkReturn {
                         group: result_group.clone(),
                         is_project: result_is_project,
                         selected,
+                        to_menu: from_menu,
                     };
                     if self.offer_bookmark_password_move(&path, back) {
                         return Ok(());
                     }
                 }
-                self.reopen_bookmarks_menu(result_group, result_is_project, selected);
+                if from_menu {
+                    self.reopen_bookmarks_menu(result_group, result_is_project, selected);
+                }
             }
             PendingAction::RenameBookmark {
                 path,

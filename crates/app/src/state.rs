@@ -193,6 +193,10 @@ pub const BUSY_SHOW_AFTER: std::time::Duration = std::time::Duration::from_milli
 /// How long work runs before its indicator shows a clock as well.
 pub const BUSY_CLOCK_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// How long an info message stays in the status bar, over what the panel
+/// shows there.
+const INFO_MESSAGE_TIME: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// The status bar's busy indicator for the work in `running` (each its label
 /// and its start), at `now`: the oldest one past [`BUSY_SHOW_AFTER`], with
 /// its clock past [`BUSY_CLOCK_AFTER`] and how many more run beside it.
@@ -265,6 +269,9 @@ pub struct AppState {
     pub tasks: Vec<Task>,
     /// The busy indicator last drawn, so a tick redraws only when it changes.
     pub busy_shown: Option<String>,
+    /// When the info message in the status bar gives the bar back to the
+    /// panel; `None` without one, and for an error, which waits for a key.
+    pub info_expires: Option<std::time::Instant>,
     /// Remote deletes still running, polled each tick: sources of finished
     /// moves from a remote and partial files of cancelled uploads.
     pub remote_move_deletes: Vec<RemoteDelete>,
@@ -466,6 +473,7 @@ impl AppState {
             git_jobs: Vec::new(),
             tasks: Vec::new(),
             busy_shown: None,
+            info_expires: None,
             remote_move_deletes: Vec::new(),
             git_ssh_passphrase: None,
             command_operation_handles: Vec::new(),
@@ -1037,22 +1045,40 @@ impl AppState {
         self.pending_action.take()
     }
 
-    /// Set error message. Nothing on screen draws the status message, so it
-    /// goes to the journal too, where it can be read.
+    /// Set error message, shown until a key or a click on it; it goes to the
+    /// journal too.
     pub fn set_error(&mut self, message: String) {
         log::warn!("{message}");
         self.ui.status_message = Some((message, true));
+        self.info_expires = None;
     }
 
-    /// Set informational message, written to the journal too.
+    /// Set informational message, shown for [`INFO_MESSAGE_TIME`] or until a
+    /// key; written to the journal too.
     pub fn set_info(&mut self, message: String) {
         log::info!("{message}");
         self.ui.status_message = Some((message, false));
+        self.info_expires = Some(std::time::Instant::now() + INFO_MESSAGE_TIME);
     }
 
     /// Clear status message
     pub fn clear_status(&mut self) {
         self.ui.status_message = None;
+        self.info_expires = None;
+    }
+
+    /// Take down an info message whose time is up, giving the status bar
+    /// back to the panel. One that names what still goes on stays: a git
+    /// operation under way, the project whose menu is open.
+    pub fn expire_info(&mut self, now: std::time::Instant) {
+        if self.info_expires.is_none_or(|at| now < at)
+            || self.ui.git_operation_in_progress
+            || self.ui.menu_open
+        {
+            return;
+        }
+        self.clear_status();
+        self.needs_redraw = true;
     }
 
     /// Emit terminal bell if enabled in config
@@ -1151,7 +1177,7 @@ impl StateManager for AppState {
     }
 
     fn clear_status(&mut self) {
-        self.ui.status_message = None;
+        AppState::clear_status(self);
     }
 
     fn needs_redraw(&self) -> bool {
@@ -1354,6 +1380,30 @@ mod message_queue_tests {
             Some(PendingAction::HostKey { .. })
         ));
         assert!(s.queued_questions.is_empty());
+    }
+
+    /// An info message gives the status bar back once its time is up; an
+    /// error, and one naming a git operation still going, stay.
+    #[test]
+    fn only_an_info_message_whose_time_is_up_expires() {
+        let mut s = state();
+        let now = std::time::Instant::now();
+        let later = now + 2 * super::INFO_MESSAGE_TIME;
+
+        s.set_info("saved".into());
+        s.expire_info(now);
+        assert!(s.ui.status_message.is_some());
+        s.ui.git_operation_in_progress = true;
+        s.expire_info(later);
+        assert!(s.ui.status_message.is_some());
+        s.ui.git_operation_in_progress = false;
+        s.expire_info(later);
+        assert!(s.ui.status_message.is_none());
+
+        s.set_info("saved".into());
+        s.set_error("failed".into());
+        s.expire_info(later);
+        assert!(s.ui.status_message.is_some());
     }
 }
 

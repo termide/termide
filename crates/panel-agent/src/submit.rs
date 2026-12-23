@@ -1314,10 +1314,7 @@ impl AgentPanel {
                 t.agent_cmd_dont_run().to_string(),
             ],
         );
-        self.pending_events.push(PanelEvent::SetStatusMessage {
-            message: title,
-            is_error: false,
-        });
+        self.pending_events.push(PanelEvent::Announce(title));
         self.pending = Some(Pending::Command { script, args, form });
     }
 

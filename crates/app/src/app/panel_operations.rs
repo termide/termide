@@ -590,7 +590,8 @@ impl App {
                 self.auto_save_layout();
 
                 let t = i18n::t();
-                self.state.set_info(t.editor_file_opened(&filename));
+                // The panel itself shows it: the journal is enough.
+                log::info!("{}", t.editor_file_opened(&filename));
                 Ok(())
             }
             Err(e) => {
@@ -629,7 +630,8 @@ impl App {
                 self.auto_save_layout();
 
                 let t = i18n::t();
-                self.state.set_info(t.editor_file_opened(&filename));
+                // The panel itself shows it: the journal is enough.
+                log::info!("{}", t.editor_file_opened(&filename));
                 Ok(())
             }
             Err(e) => {

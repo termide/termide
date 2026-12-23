@@ -411,14 +411,9 @@ impl AgentPanel {
         if was_plan != (mode == Mode::Plan) {
             self.sync_system_prompt();
         }
-        PanelEvent::SetStatusMessage {
-            message: format!(
-                "{}: {}",
-                termide_i18n::t().agent_change_mode(),
-                mode.label()
-            ),
-            is_error: false,
-        }
+        // The mode's chip shows it; a status message would cover the chip.
+        log::info!("agent permission mode: {}", mode.label());
+        PanelEvent::NeedsRedraw
     }
 
     /// Record `mode` in the session log when it is not the mode the log

@@ -163,7 +163,7 @@ impl App {
         if selected == 0 {
             // Add current - open add bookmark modal
             self.state.close_menu();
-            self.handle_add_bookmark()?;
+            self.handle_add_bookmark(true)?;
             return Ok(());
         }
 
@@ -431,8 +431,9 @@ impl App {
         Ok(())
     }
 
-    /// Handle adding a bookmark
-    pub(in crate::app) fn handle_add_bookmark(&mut self) -> Result<()> {
+    /// Handle adding a bookmark. `from_menu`: chosen in the Bookmarks menu,
+    /// to go back to once done.
+    pub(in crate::app) fn handle_add_bookmark(&mut self, from_menu: bool) -> Result<()> {
         use termide_modal::BookmarkAddModal;
 
         let selected = self.state.ui.bookmarks_submenu.selected;
@@ -445,6 +446,7 @@ impl App {
         let modal = BookmarkAddModal::new(current_path, existing_groups);
         self.state.set_pending_action(
             PendingAction::AddBookmark {
+                from_menu,
                 group,
                 is_project,
                 selected,

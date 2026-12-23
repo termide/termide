@@ -153,6 +153,7 @@ impl App {
                                 ..
                             }
                             | PendingAction::AddBookmark {
+                                from_menu: true,
                                 group,
                                 is_project,
                                 selected,
@@ -205,6 +206,8 @@ impl App {
                             // run it: a quit dismissed with Esc came back to end
                             // the app when an unrelated report modal closed.
                             PendingAction::QuitApplication => {}
+                            // Opened by its key: back to the panel, no menu.
+                            PendingAction::AddBookmark { .. } => {}
                             // Settings save as they change; closing is all
                             // that is left of them.
                             PendingAction::Settings => {}

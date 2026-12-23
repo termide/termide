@@ -24,12 +24,12 @@ fn mode_switches_from_the_chip_and_with_shift_tab() {
     let hooks_mode = panel.mode.clone();
     assert_eq!(chip(&panel, MODE_ACTION), "configured");
 
-    // Shift+Tab cycles and reports the new mode in the status line.
+    // Shift+Tab cycles; the chip shows the new mode, with no status message
+    // to cover it.
     let events = panel.handle_key(chord(KeyCode::BackTab, KeyModifiers::SHIFT));
-    assert!(events.iter().any(|e| matches!(
-        e,
-        PanelEvent::SetStatusMessage { message, .. } if message.ends_with("auto")
-    )));
+    assert!(!events
+        .iter()
+        .any(|e| matches!(e, PanelEvent::SetStatusMessage { .. })));
     assert_eq!(chip(&panel, MODE_ACTION), "auto");
     assert_eq!(hooks_mode.get(), Mode::Auto);
 
@@ -48,11 +48,6 @@ fn mode_switches_from_the_chip_and_with_shift_tab() {
     ));
     assert_eq!(chip(&panel, MODE_ACTION), "edit");
     assert_eq!(hooks_mode.get(), Mode::Edit);
-    let events = panel.tick();
-    assert!(events.iter().any(|e| matches!(
-        e,
-        PanelEvent::SetStatusMessage { message, .. } if message.ends_with("edit")
-    )));
 
     // Cycling wraps from all to ask, and a rebuilt agent starts in the
     // chosen mode.

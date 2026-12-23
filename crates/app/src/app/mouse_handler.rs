@@ -670,6 +670,13 @@ impl App {
                         self.state.cache.disk_space.as_ref(),
                     ),
                 );
+                // A message stands where the segments would: a click on it
+                // takes it down, not a segment nobody sees.
+                if self.state.ui.status_message.is_some() && x < width {
+                    self.state.clear_status();
+                    self.state.needs_redraw = true;
+                    return Ok(());
+                }
                 termide_ui_render::segment_hit_areas(&segs, 0, width)
                     .into_iter()
                     .find(|h| (h.start..h.end).contains(&x))

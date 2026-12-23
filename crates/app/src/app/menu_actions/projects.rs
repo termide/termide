@@ -55,6 +55,10 @@ impl App {
                 PendingAction::SwitchProject,
                 ActiveModal::Projects(Box::new(modal)),
             );
+        } else if self.state.ui.status_message.is_none() {
+            // Say why nothing opens, unless the action that led back here
+            // has something to say itself.
+            self.state.set_info(t.projects_no_others().to_string());
         }
 
         Ok(())

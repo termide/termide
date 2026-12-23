@@ -1283,7 +1283,7 @@ impl App {
             let mut all_panel_events = Vec::new();
             let area_height = self.panel_area_height();
             // The panel the user is looking at, if the window has focus: its
-            // requests for attention are already answered.
+            // requests for attention are already answered, and its cards read.
             let watched = self
                 .state
                 .terminal
@@ -1308,7 +1308,11 @@ impl App {
                 let mut events = panel.tick();
                 if watched == Some(position) {
                     events.retain(|event| {
-                        !matches!(event, termide_core::PanelEvent::RequestAttention)
+                        !matches!(
+                            event,
+                            termide_core::PanelEvent::RequestAttention
+                                | termide_core::PanelEvent::Announce(_)
+                        )
                     });
                 }
                 if !events.is_empty() {
@@ -1463,6 +1467,8 @@ impl App {
         // Update system resource monitoring (CPU, RAM)
         // This is fast, always run it
         self.update_system_resources();
+
+        self.state.expire_info(std::time::Instant::now());
 
         // Poll LSP completion responses for active editor
         // This is fast, always run it

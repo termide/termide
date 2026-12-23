@@ -236,7 +236,7 @@ impl App {
             return Ok(true);
         }
         if table.matches("open_bookmark_add", key) {
-            self.handle_add_bookmark()?;
+            self.handle_add_bookmark(false)?;
             return Ok(true);
         }
         if table.matches("open_command_palette", key) {
@@ -458,7 +458,7 @@ impl App {
             "open_agent" => self.handle_open_agent()?,
             "open_diagnostics" => self.handle_open_diagnostics()?,
             "open_git_log" => self.handle_open_git_log()?,
-            "open_bookmark_add" => self.handle_add_bookmark()?,
+            "open_bookmark_add" => self.handle_add_bookmark(false)?,
             "open_command_palette" => self.handle_open_command_palette()?,
             "open_path" => self.open_path_prompt(),
             // Editor keys, offered by the palette from any panel.

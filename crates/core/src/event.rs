@@ -928,6 +928,11 @@ pub enum PanelEvent {
     /// Set status bar message
     SetStatusMessage { message: String, is_error: bool },
 
+    /// Name in the status bar what a card of the panel asks. Raised from
+    /// `tick`; dropped when the user is looking at the panel, where the
+    /// card itself shows it and the bar holds the panel's own chips.
+    Announce(String),
+
     /// Clear status bar message
     ClearStatus,
 

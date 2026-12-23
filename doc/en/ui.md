@@ -421,6 +421,10 @@ The progress of background file operations and the disk space indicator sit
 flush right; on a narrow terminal the panel's own text is cut, ending in `…`,
 so these stay visible.
 
+The outcome of an action — a file saved, items deleted, a bookmark added —
+shows in place of the panel's own text for five seconds, or until you press a
+key or click it. An error stays until then. Both are written to the journal.
+
 Work you started that takes a moment — a commit, a branch switch, staging or
 discarding a change, keeping or rejecting an agent's change, working out a
 debug launch, a content replace in the file manager — runs in the background
@@ -494,7 +498,7 @@ The disk window lists one row per storage pool, with the filesystem type as a se
 | `Shift+F10`       | Open panel action menu (alternative)       |
 | `Alt+\`           | Open the project switcher                  |
 | `Alt+N`           | Start a new project                        |
-| `Alt+B`           | Add bookmark                               |
+| `Alt+B`           | Add bookmark, then back to the panel       |
 | `Ctrl+P`          | Open command palette                       |
 | `Ctrl+G`          | Open a file, directory or URL              |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste in the focused panel |

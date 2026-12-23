@@ -386,8 +386,8 @@ impl StatusBar {
     ) -> Vec<Span<'a>> {
         let theme = params.theme;
 
-        // An error message takes priority over everything; info messages
-        // give way to a panel's own segments.
+        // An error message takes the whole bar; an info message stands in for
+        // the panel's own text, the indicators on the right staying.
         if let Some((message, is_error)) = params.status_message {
             if *is_error {
                 let msg_style = Style::default()
@@ -409,22 +409,24 @@ impl StatusBar {
             )
         };
 
+        let highlight_style = Style::default()
+            .fg(theme.accented_fg)
+            .bg(theme.accented_bg)
+            .add_modifier(Modifier::BOLD);
+
+        if let Some((message, _is_error)) = params.status_message {
+            return finish(vec![Span::styled(
+                format!(" {} ", message),
+                highlight_style,
+            )]);
+        }
+
         // A panel that contributes its own segments shows them.
         if !segments.is_empty() {
             let (left, right) = split_segments(segments);
             let mut right = segment_spans(right, theme);
             right.extend(trailing_spans(params, disk_space));
             return align_right(segment_spans(left, theme), right, total_width, theme);
-        }
-
-        let highlight_style = Style::default()
-            .fg(theme.accented_fg)
-            .bg(theme.accented_bg)
-            .add_modifier(Modifier::BOLD);
-
-        // No panel-specific info - check for info messages (e.g., VFS connection status)
-        if let Some((message, _is_error)) = params.status_message {
-            return vec![Span::styled(format!(" {} ", message), highlight_style)];
         }
 
         // Fall through to disk_space or default handling
@@ -706,6 +708,29 @@ mod tests {
             };
             assert_eq!(text, expected);
         }
+    }
+
+    /// An outcome ("File saved") shows over the panel's own segments, which
+    /// most panels have, and leaves the indicators on the right in place.
+    #[test]
+    fn an_info_message_shows_over_the_segments_beside_the_indicators() {
+        let theme = Theme::default();
+        let message = ("Saved".to_string(), false);
+        let params = StatusBarParams {
+            theme: &theme,
+            busy: None,
+            status_message: Some(&message),
+            background_ops: Some(BackgroundOpsSummary {
+                has_operations: true,
+                status_text: "Copy".into(),
+                is_paused: false,
+            }),
+            disk_selected: false,
+            plugin_status: None,
+        };
+        let segs = vec![StatusSegment::new("Ln 1", SegmentKind::Value)];
+        let spans = StatusBar::get_status_text(&params, "", None, &segs, 20);
+        assert_eq!(line(&spans), " Saved     | ⟳ Copy ");
     }
 
     /// Wide characters take two cells and the row ends at its right edge:

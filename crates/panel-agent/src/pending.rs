@@ -479,10 +479,7 @@ impl AgentPanel {
             if has_subject {
                 form = form.with_detail(permission_detail(request));
             }
-            events.push(PanelEvent::SetStatusMessage {
-                message: status,
-                is_error: false,
-            });
+            events.push(PanelEvent::Announce(status));
             self.pending = Some(Pending::Permission {
                 envelope,
                 form,
@@ -553,10 +550,7 @@ impl AgentPanel {
             }
             let answers = vec![None; envelope.questions.len()];
             let form = question_form(&envelope, 0, &answers);
-            events.push(PanelEvent::SetStatusMessage {
-                message: envelope.questions[0].question.clone(),
-                is_error: false,
-            });
+            events.push(PanelEvent::Announce(envelope.questions[0].question.clone()));
             self.pending = Some(Pending::Question {
                 envelope,
                 answers,
@@ -703,10 +697,7 @@ impl AgentPanel {
                     (form, answers, t.agent_suggest_loop_title())
                 }
             };
-            events.push(PanelEvent::SetStatusMessage {
-                message: title.to_string(),
-                is_error: false,
-            });
+            events.push(PanelEvent::Announce(title.to_string()));
             self.pending = Some(Pending::Suggestion {
                 envelope,
                 form,

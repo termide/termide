@@ -70,10 +70,11 @@ impl ParkedProject {
 /// Queue `event`, raised by a panel of a parked project, for when the project
 /// is current again. A redraw request means nothing off screen — a busy
 /// agent raises one ten times a second — and one directory change per queue
-/// says all that the next does.
+/// says all that the next does. A card's announcement is dropped too: the
+/// project's 🔔 stands for it, and coming back focuses the panel it is in.
 fn queue_parked_event(events: &mut Vec<PanelEvent>, event: PanelEvent) {
     match event {
-        PanelEvent::NeedsRedraw => {}
+        PanelEvent::NeedsRedraw | PanelEvent::Announce(_) => {}
         PanelEvent::WorkingDirectoryChanged
             if events
                 .iter()

@@ -1,0 +1,44 @@
+# What an action answers (doc/en/ui.md, Status Bar): its outcome shows over
+# the panel's own text, and a modal opened by a key goes back to the panel.
+size 80x24
+start
+
+# One project: nothing to switch to, and the status bar says so.
+key 'Alt+\'
+wait "No other projects yet"
+# The panel's own text comes back by itself.
+wait-gone "No other projects yet" 8
+
+# Cancelling a bookmark opened by its key leaves no menu behind.
+key Alt+B
+wait "Add Bookmark"
+key Esc
+wait-gone "Add Bookmark"
+sleep 0.3
+expect-not "Add bookmark..."
+
+# Adding one is confirmed, and no menu opens either.
+key Alt+B
+wait "Add Bookmark"
+click "[ OK ]"
+wait "Bookmark added"
+expect-not "Add bookmark..."
+snapshot bookmark-added
+# The next hotkey works at once.
+key Ctrl+P
+wait "Command palette"
+snapshot palette
+type "new terminal"
+wait-re "terminal.*Alt\\+T"
+key Esc
+wait-gone "Command palette"
+
+# From the menu, adding a bookmark goes back to it.
+key F9
+wait "Add bookmark..."
+key Down Enter
+wait "Add Bookmark"
+key Esc
+wait "Add bookmark..."
+key Esc
+quit

@@ -82,7 +82,8 @@ impl App {
                 self.add_panel(Box::new(editor_panel));
                 self.notify_outline_file_opened();
                 self.auto_save_layout();
-                self.state.set_info(t.editor_file_opened(filename));
+                // The panel itself shows it: the journal is enough.
+                log::info!("{}", t.editor_file_opened(filename));
             }
             Err(e) => {
                 let error_msg = t.status_error_open_file(filename, &format!("{e:#}"));

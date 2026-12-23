@@ -522,7 +522,7 @@ fn permission_prompt_is_answered_in_the_panel() {
         if panel.pending.is_some() {
             assert!(events.iter().any(|e| matches!(
                 e,
-                PanelEvent::SetStatusMessage { message, .. } if message.contains("git push")
+                PanelEvent::Announce(message) if message.contains("git push")
             )));
             // The call waits on the user, so the panel asks for the bell.
             assert!(rings(&events));

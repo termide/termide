@@ -291,6 +291,9 @@ pub enum PendingAction {
     },
     /// Add a bookmark
     AddBookmark {
+        /// Chosen in the Bookmarks menu, which it then goes back to; its key
+        /// and the command palette go back to the panel.
+        from_menu: bool,
         /// Group name to restore nested menu on return
         group: Option<String>,
         is_project: bool,
