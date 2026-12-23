@@ -613,3 +613,75 @@ fn running_a_command_leaves_shell_mode() {
     wait_for_commands(&mut panel, &seen, 1);
     wait_for_bang_idle(&mut panel);
 }
+
+/// A panel on a session log in `dir`, whose hand-run commands go on until the
+/// returned sender is dropped or they are stopped; each tells the receiver
+/// how it ended, `true` when it was stopped.
+fn panel_with_held_command(dir: &Path) -> (AgentPanel, mpsc::Sender<()>, mpsc::Receiver<bool>) {
+    let (hold, held) = mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    let (ended, ends) = mpsc::channel();
+    let ended = Mutex::new(ended);
+    let runner = ShellRunner::new(move |_, cancel| {
+        while !cancel.is_cancelled()
+            && held.lock().unwrap().recv_timeout(Duration::from_millis(5))
+                == Err(mpsc::RecvTimeoutError::Timeout)
+        {}
+        let _ = ended.lock().unwrap().send(cancel.is_cancelled());
+        Ok(ShellOutput {
+            text: "late output".to_string(),
+            failed: false,
+        })
+    });
+    let panel = AgentPanel::new(AgentPanelSetup {
+        shell_run: Some(runner),
+        session_dir: Some(dir.to_path_buf()),
+        ..setup(vec![reply("a")])
+    });
+    (panel, hold, ends)
+}
+
+/// Every way out of a session, `/clear` included, which drops the old one
+/// before it opens the next.
+#[test]
+fn a_hand_run_command_ends_with_the_session_it_was_run_in() {
+    for leave in ["/new", "/clear"] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut panel, hold, ends) = panel_with_held_command(dir.path());
+        type_text(&mut panel, "$make");
+        panel.submit();
+        assert!(panel.shell_job.is_some());
+
+        type_text(&mut panel, leave);
+        panel.submit();
+        drop(hold);
+        let stopped = ends.recv_timeout(Duration::from_secs(5)).unwrap();
+        for _ in 0..20 {
+            panel.tick();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let items = panel.transcript().items();
+        assert!(
+            items.iter().all(|item| user_command(item).is_none()),
+            "{leave}: the output came to the new session: {items:?}"
+        );
+        assert!(stopped, "{leave}: the command ran on");
+        assert!(!panel.cancel_user_command(), "{leave}: Esc still stops it");
+    }
+}
+
+#[test]
+fn a_hand_run_command_outlives_a_rebuild_on_its_own_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, hold, ends) = panel_with_held_command(dir.path());
+    type_text(&mut panel, "$make");
+    panel.submit();
+
+    // As undo, a rewind and another agent or connection do.
+    let session = panel.session.take();
+    assert!(session.is_some());
+    assert!(panel.switch_session(session));
+    drop(hold);
+    assert!(!ends.recv_timeout(Duration::from_secs(5)).unwrap());
+    wait_for_bang_output(&mut panel, "make", "late output");
+}

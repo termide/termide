@@ -1,0 +1,1 @@
+- **A command still running no longer spills into the next agent session.** The output of a slow `$` command or a `/name` command script came to whichever session was open when it ended, and a script's output was even sent to the agent there as a request. Leaving the session now stops the `$` command and drops the script's output.

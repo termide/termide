@@ -253,6 +253,46 @@ fn command_scripts_run_and_a_project_one_asks_first() {
     *COMMANDS.lock().unwrap() = Vec::new();
 }
 
+#[cfg(unix)]
+#[test]
+fn a_command_scripts_output_does_not_reach_the_next_session() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("slow");
+    let done = dir.path().join("done");
+    let go = dir.path().join("go");
+    // It waits for the test, at most five seconds.
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\nn=0\nwhile [ ! -e '{}' ] && [ $n -lt 500 ]; do sleep 0.01; n=$((n+1)); done\necho late\ntouch '{}'\n",
+            go.display(),
+            done.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let script = CommandScript::from_file(&path, true).unwrap();
+    let mut panel = AgentPanel::new(AgentPanelSetup {
+        session_dir: Some(dir.path().join("sessions")),
+        ..setup(vec![reply("a")])
+    });
+    panel.start_command(script, String::new());
+    assert!(panel.switch_session(None));
+
+    std::fs::write(&go, "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done.exists() {
+        assert!(Instant::now() < deadline, "the script never ended");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    for _ in 0..40 {
+        panel.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(users(&panel), Vec::<String>::new());
+}
+
 #[test]
 fn undo_restores_the_files_and_rewinds_the_conversation() {
     let dir = tempfile::tempdir().unwrap();

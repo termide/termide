@@ -67,6 +67,16 @@ impl AgentPanel {
         if self.rebuild_refused() {
             return false;
         }
+        // A caller rebuilding on the same session has taken it out and hands
+        // it back; one after a new session may have dropped the old already.
+        let leaves = match (&session, &self.session) {
+            (None, _) => true,
+            (Some(next), Some(old)) => next.id() != old.id(),
+            (Some(_), None) => false,
+        };
+        if leaves {
+            self.drop_user_commands();
+        }
         // A search in the banner's list ends with the banner it searched,
         // and the prompt box gets its own text back.
         self.end_session_search();

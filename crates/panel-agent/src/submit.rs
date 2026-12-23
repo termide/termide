@@ -604,6 +604,29 @@ impl AgentPanel {
         true
     }
 
+    /// Let go of what the user has running in the session being left: its
+    /// output belongs to that conversation, not to the next one. A hand-run
+    /// command is stopped; a command script ends on its own, unheard.
+    pub(crate) fn drop_user_commands(&mut self) {
+        let t = termide_i18n::t();
+        if let Some(cancel) = self.shell_cancel.take() {
+            cancel.cancel();
+        }
+        let message = if self.shell_job.take().is_some() {
+            t.agent_notice_bang_stopped()
+        } else if self.command_run.is_some() {
+            t.agent_notice_command_dropped()
+        } else {
+            return;
+        };
+        self.command_run = None;
+        // On the status line: the transcript is about to be replaced.
+        self.pending_events.push(PanelEvent::SetStatusMessage {
+            message: message.to_string(),
+            is_error: false,
+        });
+    }
+
     /// Run the next `/loop` iteration: send the loop's prompt as a fresh run,
     /// unless the safety cap has been reached.
     pub(crate) fn loop_step(&mut self) -> Vec<PanelEvent> {
