@@ -1008,3 +1008,75 @@ fn switching_to_an_external_agent_and_back_takes_its_own_toolset() {
     assert!(!panel.external);
     assert_eq!(keys(&panel), own);
 }
+
+/// An agent of the built-in loop that names a model runs on it when it
+/// takes over from an external agent, as from another built-in one, and the
+/// session remembers it.
+#[test]
+fn an_agent_taking_over_from_an_external_one_runs_on_its_own_model() {
+    let dir = tempfile::tempdir().unwrap();
+    for session_dir in [None, Some(dir.path().to_path_buf())] {
+        let logged = session_dir.is_some();
+        let mut panel = AgentPanel::new(AgentPanelSetup {
+            session_dir,
+            ..setup(vec![reply("reviewed")])
+        });
+        assert!(panel.switch_agent("outside"));
+        assert!(panel.switch_agent("review"));
+        assert!(!panel.external);
+        assert_eq!(panel.model.id, "big");
+        if logged {
+            let recorded = panel.session.as_ref().and_then(Session::current_model);
+            assert_eq!(recorded.map(|model| model.id).as_deref(), Some("big"));
+        }
+        // The loop itself runs on it, not only the panel's chip.
+        type_text(&mut panel, "go");
+        panel.handle_key(chord(KeyCode::Enter, KeyModifiers::NONE));
+        settle(&mut panel);
+        let agent = std::mem::replace(&mut panel.runtime, Box::new(Idle)).into_agent();
+        assert_eq!(agent.expect("agent").model().id, "big");
+    }
+}
+
+/// A catalog whose external agent `outside` names the model `m-slow`, which
+/// is not the one it starts on; what it is asked for goes to the field.
+struct NamesModel(Arc<Mutex<Option<String>>>);
+
+impl AgentCatalog for NamesModel {
+    fn list(&self) -> Vec<AgentEntry> {
+        Agents.list()
+    }
+    fn resolve(&self, name: &str) -> Option<AgentProfile> {
+        let mut profile = Agents.resolve(name)?;
+        if name == "outside" {
+            let picked = Arc::clone(&self.0);
+            profile.model = Some("m-slow".into());
+            profile.backend = Some(Arc::new(move |_setup: BackendSetup| {
+                Ok(Box::new(ModelBackend {
+                    picked: Arc::clone(&picked),
+                    starting: Arc::default(),
+                }) as Box<dyn Backend>)
+            }));
+        }
+        Some(profile)
+    }
+}
+
+/// An external agent switched to is asked for the model its definition
+/// names; the built-in loop's own model comes back when it is left.
+#[test]
+fn an_external_agent_switched_to_is_asked_for_its_own_model() {
+    let picked = Arc::new(Mutex::new(None));
+    let mut panel = AgentPanel::new(AgentPanelSetup {
+        catalog: Arc::new(NamesModel(Arc::clone(&picked))),
+        ..setup(vec![])
+    });
+    assert!(panel.switch_agent("outside"));
+    panel.tick();
+    assert_eq!(picked.lock().unwrap().as_deref(), Some("m-slow"));
+    assert_eq!(panel.model.id, "m-slow");
+
+    assert!(panel.switch_agent("default"));
+    assert!(!panel.external);
+    assert_eq!(panel.model.id, "m");
+}

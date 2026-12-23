@@ -10,9 +10,10 @@ use termide_agent_core::{
 use termide_core::model_label::model_labels;
 use termide_core::{InputAction, PanelEvent, SelectAction};
 
+use crate::acp_choices::AcpChoices;
 use crate::pending::Pending;
 use crate::pending_switch::{CacheLoss, RunSwitch};
-use crate::runtime::spawn_model_list;
+use crate::runtime::{acp_choices, spawn_model_list};
 use crate::toolset_state::OfferedLists;
 use crate::{
     format_tokens, provider_label, AgentPanel, ConnectionChoice, NoticeKind, AGENT_ACTION,
@@ -568,10 +569,11 @@ impl AgentPanel {
                 self.rules.mode = mode;
                 self.log_mode(mode);
             }
-            if let Some(id) = profile.model {
-                self.model.id = id;
+            if self.rebuild_keeping_prompt() {
+                if let Some(id) = profile.model {
+                    self.start_on_model(id);
+                }
             }
-            self.rebuild_keeping_prompt();
             if !self.is_fresh() {
                 self.notice(
                     termide_i18n::t().agent_notice_agent_fmt(name),
@@ -678,6 +680,47 @@ impl AgentPanel {
             self.notice(t.agent_notice_agent_fmt(name), NoticeKind::Info);
         }
         true
+    }
+
+    /// Run the agent just started by a switch on `id`, the model its
+    /// definition or its route names: the start took the session's own. An
+    /// external agent is asked for it once it states its models, and the
+    /// session's log keeps the built-in loop's.
+    fn start_on_model(&mut self, id: String) {
+        if self.external {
+            self.acp = AcpChoices::new(acp_choices(
+                true,
+                Some(id),
+                &self.connection_settings.reasoning,
+                self.session.as_ref(),
+            ));
+            return;
+        }
+        if id == self.model.id {
+            return;
+        }
+        let model = ModelSpec {
+            id,
+            ..self.model.clone()
+        };
+        if let Err(error) = self.runtime.set_model(model.clone()) {
+            self.notice(
+                termide_i18n::t()
+                    .agent_notice_cannot_switch_model_fmt(&Self::prompt_error_text(error)),
+                NoticeKind::Warn,
+            );
+            return;
+        }
+        if let Some(session) = &mut self.session {
+            if let Err(error) = session.append_model_change(
+                self.provider_kind.as_str(),
+                &model.id,
+                Some(model.context_window),
+            ) {
+                log::warn!("agent session write failed: {error}");
+            }
+        }
+        self.model = model;
     }
 
     /// Run the session on connection `name`: its endpoint and its
