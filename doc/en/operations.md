@@ -39,7 +39,7 @@ silences it; it is on by default.
 | `↑` / `↓` (or `k` / `j`)       | Move the cursor between operations                |
 | `Home` / `End` (or `g` / `G`)  | Jump to the first / last operation                |
 | `Space`                        | Pause or resume the selected operation            |
-| `Esc` / `Delete` / `Backspace` | Cancel the selected operation (asks to confirm)   |
+| `Esc` / `Delete` / `F8`        | Cancel the selected operation (asks to confirm)   |
 | Mouse wheel                    | Scroll the cards when they do not all fit         |
 
 `k` / `j` and `g` / `G` work with `vim_mode` on only.

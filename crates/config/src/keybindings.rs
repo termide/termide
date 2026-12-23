@@ -810,4 +810,46 @@ mod key_list_tests {
         let added = single.push_key("F10");
         assert_eq!(added.without_key_at(1), Some(single));
     }
+
+    /// A table an older version froze into the file gives way to the new
+    /// defaults; one of its keys alone is the user's choice and stays.
+    #[test]
+    fn frozen_git_defaults_give_way_and_a_chosen_key_stays() {
+        let single = |key: &str| Some(KeyBinding::Single(key.to_string()));
+        let old_revert = Some(KeyBinding::Multiple(vec![
+            "Backspace".to_string(),
+            "Delete".to_string(),
+        ]));
+
+        let mut frozen = GitStatusKeybindings {
+            view: single("F3"),
+            edit: single("F4"),
+            revert: old_revert.clone(),
+            ..Default::default()
+        };
+        frozen.with_defaults();
+        assert_eq!(frozen.revert.unwrap().display_all(), "Delete, F8");
+        let mut chosen = GitStatusKeybindings {
+            revert: old_revert.clone(),
+            ..Default::default()
+        };
+        chosen.with_defaults();
+        chosen.with_defaults();
+        assert_eq!(chosen.revert, old_revert);
+
+        let mut frozen = GitLogKeybindings {
+            info: single("Space"),
+            view_diff: single("D"),
+            ..Default::default()
+        };
+        frozen.with_defaults();
+        assert_eq!(frozen.view_diff, single("F3"));
+        let mut chosen = GitLogKeybindings {
+            view_diff: single("D"),
+            ..Default::default()
+        };
+        chosen.with_defaults();
+        chosen.with_defaults();
+        assert_eq!(chosen.view_diff, single("D"));
+    }
 }

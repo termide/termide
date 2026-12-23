@@ -965,7 +965,7 @@ mod tests {
             Some("diff a.c")
         );
         assert_eq!(
-            sent(&press(&mut panel, KeyCode::Backspace, KeyModifiers::NONE)),
+            sent(&press(&mut panel, KeyCode::Delete, KeyModifiers::NONE)),
             Some("revert a.c")
         );
         assert!(
@@ -992,7 +992,7 @@ mod tests {
         };
         assert_eq!(
             options,
-            &["Open (Enter)", "Diff (F3)", "Revert (Backspace / Delete)"]
+            &["Open (Enter)", "Diff (F3 / V)", "Revert (Delete / F8)"]
         );
         panel.handle_command(PanelCommand::SelectionMade {
             action: ACTIONS_PICK.into(),

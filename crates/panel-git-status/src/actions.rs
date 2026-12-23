@@ -11,7 +11,7 @@ use crate::types::{Button, GitOp, GitOpDone, Section, Selection};
 use crate::GitStatusPanel;
 
 impl GitStatusPanel {
-    /// Initiate revert action with confirmation modal (Backspace/Delete shortcut)
+    /// Initiate revert action with confirmation modal (the `revert` key)
     pub(crate) fn initiate_revert(&mut self) -> Vec<PanelEvent> {
         let t = termide_i18n::t();
 

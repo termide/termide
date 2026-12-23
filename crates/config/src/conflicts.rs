@@ -299,6 +299,8 @@ pub fn enumerate_bindings(config: &Config) -> Vec<(BindingLocation, ParsedKeyBin
         &gd.scroll_half_down,
     );
     push(&mut out, "git_diff", "toggle_stage", &gd.toggle_stage);
+    push(&mut out, "git_diff", "stage", &gd.stage);
+    push(&mut out, "git_diff", "unstage", &gd.unstage);
     push(&mut out, "git_diff", "discard", &gd.discard);
     push(&mut out, "git_diff", "undo_discard", &gd.undo_discard);
     push(&mut out, "git_diff", "select_lines", &gd.select_lines);
@@ -482,7 +484,9 @@ pub fn actions_reachable_only_by_function_key(
         .into_iter()
         .filter_map(|key| {
             let (location, bindings, only_fn) = groups.remove(&key)?;
-            only_fn.then_some((location, bindings))
+            // `Enter` opens the git log's diff too, whatever this binding is.
+            let elsewhere = key == "git_log.view_diff";
+            (only_fn && !elsewhere).then_some((location, bindings))
         })
         .collect()
 }
@@ -638,8 +642,6 @@ mod tests {
             "editor.rename_symbol",
             "editor.toggle_breakpoint",
             "editor.start_debug",
-            "git_status.view",
-            "git_status.edit",
         ] {
             assert!(
                 stuck.iter().any(|s| s == expected),
@@ -653,6 +655,9 @@ mod tests {
             "general.close_panel",
             "general.toggle_stack",
             "editor.save",
+            "git_status.view",
+            "git_status.edit",
+            "git_log.view_diff",
         ] {
             assert!(
                 !stuck.iter().any(|s| s == reachable),

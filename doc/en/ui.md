@@ -241,8 +241,8 @@ branch selector marks branches the same way and only picks whose history to
 show; after a checkout a log that follows HEAD moves to the new branch.
 
 On a changed file, `S` stages it (a directory too) and `U` unstages it, `F3`
-opens it to view and `F4` in the editor, `Space` or `F12` shows its
-properties, and `Backspace` or `Delete` discards its changes after asking.
+or `V` opens it to view and `F4` or `E` in the editor, `Space` or `F12` shows
+its properties, and `Delete` or `F8` discards its changes after asking.
 `Ctrl+R` reloads the status and fetches from the remote. `Ctrl+O` folds every
 folder of both lists, at every depth, when any is open, and opens them all
 when none is; folders a later refresh brings follow suit. These are `stage`,
@@ -270,10 +270,10 @@ The scrollbar spans the whole history from the start. When the log reloads —
 after a commit, a checkout, a rebase — the selected commit stays selected, in
 the same place on screen.
 
-On a commit, `Enter` or `D` opens its diff and `Space` its details; `Ctrl+R`
-reloads the log. All three but `Enter` are `info`, `view_diff` and `refresh`
-under `[git_log.keybindings]`. Checking a branch out is done from the git
-status panel.
+On a commit, `Enter` or `F3` opens its diff and `Space` or `F12` its details;
+`Ctrl+R` reloads the log. All three but `Enter` are `info`, `view_diff` and
+`refresh` under `[git_log.keybindings]`. Checking a branch out is done from the
+git status panel.
 
 `Ctrl+F` (`search` under `[git_log.keybindings]`) opens a find bar at the
 bottom of the log that filters it: as you type, the list keeps only the
@@ -298,24 +298,27 @@ a selection of lines and `Shift+↑↓` extends one, kept within a hunk, `Esc`
 drops it.
 
 - `Space` stages what the cursor stands for; on the staged side it unstages
-  it. A selected line of context changes nothing, and says so.
-- `D` discards it from the working tree, after asking; on the staged side it
-  unstages instead. `U` brings back what the last discard took, while the
-  panel stays open: the file is kept in git's object store first.
+  it. `S` only stages and `U` only unstages, as in git status. A selected line
+  of context changes nothing, and says so.
+- `D`, `Delete` or `F8` discards it from the working tree, after asking; on the
+  staged side it unstages instead. `Ctrl+Z` brings back what the last discard
+  took, while the panel stays open: the file is kept in git's object store
+  first.
 - Untracked, renamed and binary files go whole. Discarding an untracked file
   deletes it, so it always asks.
 
 The panel cuts each patch from a diff git writes at that moment, so carriage
-returns and a missing final newline survive; when the file changed since it
-was drawn, the action is refused and the panel reloads. `Enter` folds a
-file, `E`/`F4` opens it. `Ctrl+O` folds every file when any is open and
-unfolds them all when none is; files a later refresh brings follow suit, and
-a file folded by hand stays folded across refreshes. A commit's or a stash's
-diff only shows changes, and `Space` folds there as `Enter` does. The keys are
-under `[git_diff.keybindings]`: `toggle_stage`, `discard`, `undo_discard`,
-`select_lines`, `prev_hunk`, `next_hunk`, `toggle_collapse`, `toggle_folds`,
-`edit`, `refresh`, `scroll_half_up` and `scroll_half_down`. `F5` or `Ctrl+R`
-reloads the diff, and `Ctrl+U` / `Ctrl+D` scroll half a screen up or down.
+returns and a missing final newline survive; when the file changed since it was
+drawn, the action is refused and the panel reloads. `Enter` folds a file,
+`E`/`F4` opens it. `Ctrl+O` folds every file when any is open and unfolds them
+all when none is; files a later refresh brings follow suit, and a file folded by
+hand stays folded across refreshes. A commit's or a stash's diff only shows
+changes, and `Space` folds there as `Enter` does. The keys are under
+`[git_diff.keybindings]`: `toggle_stage`, `stage`, `unstage`, `discard`,
+`undo_discard`, `select_lines`, `prev_hunk`, `next_hunk`, `toggle_collapse`,
+`toggle_folds`, `edit`, `refresh`, `scroll_half_up` and `scroll_half_down`. `F5`
+or `Ctrl+R` reloads the diff, and `Ctrl+U` / `Ctrl+D` scroll half a screen up or
+down.
 
 The same panel reviews an agent's changes: `/changes` in the agent panel, or
 **Review changes** in its menu, opens it on what the agent changed since you
@@ -327,9 +330,10 @@ the review is after the fact.
 
 - `Space` keeps what the cursor stands for: it leaves the review and stays
   in the file. Staging or committing a change keeps it as well.
-- `D` rejects it: it is undone in the working tree, and the agent hears of
-  it in its next request, in a short note appended to your message. `U`
-  takes the last rejection back, and the agent is not told of it.
+- `D`, `Delete` or `F8` rejects it: it is undone in the working tree, and the
+  agent hears of it in its next request, in a short note appended to your
+  message. `Ctrl+Z` takes the last rejection back, and the agent is not told of
+  it.
 - `A` keeps everything; `X` rejects everything, after asking.
 - A file you edited between requests as well is marked `edited by you too`:
   rejecting in it asks first, since your changes may be in the hunk, and `X`

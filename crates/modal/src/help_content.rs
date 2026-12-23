@@ -746,6 +746,14 @@ impl HelpGenerator {
                 description: t.help_desc_toggle_stage().to_string(),
             },
             HelpEntry {
+                keys: Self::format_keys(&kb.stage),
+                description: t.help_desc_stage_hunk().to_string(),
+            },
+            HelpEntry {
+                keys: Self::format_keys(&kb.unstage),
+                description: t.help_desc_unstage_hunk().to_string(),
+            },
+            HelpEntry {
                 keys: Self::format_keys(&kb.discard),
                 description: t.help_desc_discard_hunk().to_string(),
             },
@@ -1034,7 +1042,7 @@ impl HelpGenerator {
                 description: t.help_desc_copy_name().to_string(),
             },
             HelpEntry {
-                keys: "Ctrl+F".to_string(),
+                keys: "F".to_string(),
                 description: t.help_desc_toggle_filter().to_string(),
             },
         ];
@@ -1055,8 +1063,8 @@ impl HelpGenerator {
             HelpEntry {
                 // Esc swallows the panel-close shortcut when an
                 // operation is selected and routes it to cancel
-                // instead — same effect as Delete/Backspace.
-                keys: "Esc / Delete / Backspace".to_string(),
+                // instead — same effect as Delete/F8.
+                keys: "Esc / Delete / F8".to_string(),
                 description: t.help_desc_cancel_operation().to_string(),
             },
         ];

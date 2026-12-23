@@ -667,7 +667,11 @@ impl Panel for DiagnosticsPanel {
                     }];
                 }
             }
-            KeyCode::Char('f') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            KeyCode::Char('f' | 'F')
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
                 // Toggle filter
                 self.filter = self.filter.next();
                 self.cursor.reset();
@@ -802,6 +806,12 @@ mod tests {
             |_| None,
         );
         // All → Errors.
+        panel.handle_key(KeyChord::identity(crossterm::event::KeyEvent::new(
+            KeyCode::Char('f'),
+            KeyModifiers::NONE,
+        )));
+        assert!(panel.filter == SeverityFilter::Errors);
+        // `Ctrl+F` is a search elsewhere: it leaves the filter alone.
         panel.handle_key(KeyChord::identity(crossterm::event::KeyEvent::new(
             KeyCode::Char('f'),
             KeyModifiers::CONTROL,

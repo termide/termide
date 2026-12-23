@@ -446,12 +446,14 @@ pub(crate) mod tests {
         let mut config = Config::default();
         config.normalize();
         panel.hotkeys = crate::build_git_log_hotkey_table(&config);
-        assert!(opens_diff(panel.handle_key_inner(plain('d'))));
+        let f3 = KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE);
+        assert!(opens_diff(panel.handle_key_inner(f3)));
+        assert!(!opens_diff(panel.handle_key_inner(plain('d'))));
 
         config.git_log.keybindings.view_diff = Some(KeyBinding::Single("X".into()));
         panel.hotkeys = crate::build_git_log_hotkey_table(&config);
         assert!(opens_diff(panel.handle_key_inner(plain('x'))));
-        assert!(!opens_diff(panel.handle_key_inner(plain('d'))));
+        assert!(!opens_diff(panel.handle_key_inner(f3)));
         // Enter opens the diff whatever the binding.
         let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
         assert!(opens_diff(panel.handle_key_inner(enter)));

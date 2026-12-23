@@ -379,9 +379,9 @@ impl Panel for OperationsPanel {
                 }
             }
 
-            // Cancel operation (Delete/Backspace). Like Escape, cancelling
+            // Cancel operation (Delete/F8). Like Escape, cancelling
             // always asks for confirmation first — see `cancel_confirm`.
-            KeyCode::Delete | KeyCode::Backspace => {
+            KeyCode::Delete | KeyCode::F(8) => {
                 if let Some(event) = self.cancel_confirm() {
                     events.push(event);
                 }
@@ -663,7 +663,18 @@ mod tests {
     }
 
     #[test]
-    fn backspace_requests_confirmation() {
-        assert_requests_confirmation(KeyCode::Backspace, 11);
+    fn f8_requests_confirmation() {
+        assert_requests_confirmation(KeyCode::F(8), 11);
+    }
+
+    /// `Backspace` goes back in other panels, so it cancels nothing here.
+    #[test]
+    fn backspace_cancels_nothing() {
+        let mut panel = panel_with_one_op(1);
+        assert!(panel.selected_operation_id().is_some());
+        let events = panel.handle_key(termide_core::KeyChord::identity(
+            crossterm::event::KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE),
+        ));
+        assert!(events.is_empty(), "{events:?}");
     }
 }

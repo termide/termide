@@ -269,6 +269,22 @@ impl GitDiffPanel {
         self.act(target, action)
     }
 
+    /// Stage what the cursor stands for; nothing on the staged side.
+    pub(crate) fn stage_only(&mut self) -> Vec<PanelEvent> {
+        match self.target() {
+            Some(target) if !target.staged => self.act(target, PatchAction::Stage),
+            _ => vec![],
+        }
+    }
+
+    /// Unstage what the cursor stands for; nothing on the working-tree side.
+    pub(crate) fn unstage_only(&mut self) -> Vec<PanelEvent> {
+        match self.target() {
+            Some(target) if target.staged => self.act(target, PatchAction::Unstage),
+            _ => vec![],
+        }
+    }
+
     /// Ask before discarding what the cursor stands for; on the staged side
     /// there is nothing to discard, so it unstages.
     pub(crate) fn ask_discard(&mut self) -> Vec<PanelEvent> {

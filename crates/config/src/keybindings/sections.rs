@@ -240,21 +240,47 @@ pub struct GitStatusKeybindings {
     pub toggle_folds: Option<KeyBinding>,
 }
 
+/// Whether `field` holds exactly `keys`.
+fn holds(field: &Option<KeyBinding>, keys: &[&str]) -> bool {
+    match field {
+        Some(KeyBinding::Single(key)) => keys == [key.as_str()],
+        Some(KeyBinding::Multiple(held)) => held.iter().eq(keys),
+        None => false,
+    }
+}
+
 impl GitStatusKeybindings {
+    /// Drop the defaults an older version froze into the file (see
+    /// `GlobalKeybindings::drop_superseded_defaults`). Only all three
+    /// together mark such a copy: one of them alone is the user's choice.
+    fn drop_superseded_defaults(&mut self) {
+        if holds(&self.view, &["F3"])
+            && holds(&self.edit, &["F4"])
+            && holds(&self.revert, &["Backspace", "Delete"])
+        {
+            self.view = None;
+            self.edit = None;
+            self.revert = None;
+        }
+    }
+
     /// Fill None values with default keybindings
     pub fn with_defaults(&mut self) {
+        self.drop_superseded_defaults();
         set_default!(self.stage, "S");
         set_default!(self.unstage, "U");
-        set_default!(self.view, "F3");
-        set_default!(self.edit, "F4");
+        if self.view.is_none() {
+            self.view = Some(KeyBinding::Multiple(vec!["F3".into(), "V".into()]));
+        }
+        if self.edit.is_none() {
+            self.edit = Some(KeyBinding::Multiple(vec!["F4".into(), "E".into()]));
+        }
         if self.info.is_none() {
             self.info = Some(KeyBinding::Multiple(vec!["Space".into(), "F12".into()]));
         }
         if self.revert.is_none() {
-            self.revert = Some(KeyBinding::Multiple(vec![
-                "Backspace".into(),
-                "Delete".into(),
-            ]));
+            // Not `Backspace`: it goes back elsewhere, and must not lose work.
+            self.revert = Some(KeyBinding::Multiple(vec!["Delete".into(), "F8".into()]));
         }
         set_default!(self.refresh, "Ctrl+R");
         set_default!(self.toggle_folds, "Ctrl+O");
@@ -279,6 +305,10 @@ pub struct GitDiffKeybindings {
     /// Stage the hunk or lines under the cursor, or unstage them on the
     /// staged side
     pub toggle_stage: Option<KeyBinding>,
+    /// Stage the hunk or lines under the cursor, as git status does a file
+    pub stage: Option<KeyBinding>,
+    /// Unstage the hunk or lines under the cursor
+    pub unstage: Option<KeyBinding>,
     /// Discard the hunk or lines under the cursor from the working tree
     pub discard: Option<KeyBinding>,
     /// Bring back what the last discard took
@@ -309,8 +339,16 @@ impl GitDiffKeybindings {
         set_default!(self.scroll_half_up, "Ctrl+U");
         set_default!(self.scroll_half_down, "Ctrl+D");
         set_default!(self.toggle_stage, "Space");
-        set_default!(self.discard, "D");
-        set_default!(self.undo_discard, "U");
+        set_default!(self.stage, "S");
+        set_default!(self.unstage, "U");
+        if self.discard.is_none() {
+            self.discard = Some(KeyBinding::Multiple(vec![
+                "D".into(),
+                "Delete".into(),
+                "F8".into(),
+            ]));
+        }
+        set_default!(self.undo_discard, "Ctrl+Z");
         set_default!(self.select_lines, "V");
         set_default!(self.prev_hunk, "[");
         set_default!(self.next_hunk, "]");
@@ -333,10 +371,22 @@ pub struct GitLogKeybindings {
 }
 
 impl GitLogKeybindings {
+    /// As `GitStatusKeybindings::drop_superseded_defaults`.
+    fn drop_superseded_defaults(&mut self) {
+        if holds(&self.info, &["Space"]) && holds(&self.view_diff, &["D"]) {
+            self.info = None;
+            self.view_diff = None;
+        }
+    }
+
     /// Fill None values with default keybindings
     pub fn with_defaults(&mut self) {
-        set_default!(self.info, "Space");
-        set_default!(self.view_diff, "D");
+        self.drop_superseded_defaults();
+        if self.info.is_none() {
+            self.info = Some(KeyBinding::Multiple(vec!["Space".into(), "F12".into()]));
+        }
+        // `Enter` opens it too, whatever the binding.
+        set_default!(self.view_diff, "F3");
         set_default!(self.refresh, "Ctrl+R");
         set_default!(self.search, "Ctrl+F");
     }

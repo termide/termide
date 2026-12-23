@@ -70,6 +70,10 @@ fn key(panel: &mut GitDiffPanel, c: char) -> Vec<PanelEvent> {
     press(panel, KeyCode::Char(c), KeyModifiers::NONE)
 }
 
+fn undo(panel: &mut GitDiffPanel) {
+    press(panel, KeyCode::Char('z'), KeyModifiers::CONTROL);
+}
+
 fn down(panel: &mut GitDiffPanel, times: usize) {
     for _ in 0..times {
         press(panel, KeyCode::Down, KeyModifiers::NONE);
@@ -104,6 +108,41 @@ fn space_on_a_hunk_header_stages_that_hunk_alone() {
     panel.set_cursor(staged_hunk);
     key(&mut panel, ' ');
     assert_eq!(self::staged(dir.path()), "");
+}
+
+/// `S` and `U` are git status's: each goes one way, and neither undoes the
+/// other's work when pressed twice.
+#[test]
+fn s_stages_and_u_unstages() {
+    let dir = repo();
+    let mut panel = panel(dir.path());
+    panel.set_cursor(1);
+    key(&mut panel, 'u');
+    assert_eq!(staged(dir.path()), "", "nothing to unstage here");
+    key(&mut panel, 's');
+    assert!(staged(dir.path()).contains("+line two"));
+    reload(&mut panel);
+
+    let staged_hunk = panel.file_row(1) + 1;
+    panel.set_cursor(staged_hunk);
+    key(&mut panel, 's');
+    assert!(staged(dir.path()).contains("+line two"), "already staged");
+    key(&mut panel, 'u');
+    assert_eq!(staged(dir.path()), "");
+}
+
+#[test]
+fn delete_and_f8_ask_to_discard_as_d_does() {
+    let dir = repo();
+    for code in [KeyCode::Delete, KeyCode::F(8)] {
+        let mut panel = panel(dir.path());
+        panel.set_cursor(1);
+        let events = press(&mut panel, code, KeyModifiers::NONE);
+        assert!(
+            matches!(events.as_slice(), [PanelEvent::ShowConfirm { .. }]),
+            "{events:?}"
+        );
+    }
 }
 
 #[test]
@@ -169,9 +208,9 @@ fn a_discard_asks_first_and_comes_back_on_undo() {
     let after = std::fs::read_to_string(&file).unwrap();
     assert!(after.contains("line 2\n") && after.contains("line nineteen"));
 
-    key(&mut panel, 'u');
+    undo(&mut panel);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
-    key(&mut panel, 'u');
+    undo(&mut panel);
     assert_eq!(
         panel.status_message.as_deref(),
         Some(termide_i18n::t().git_diff_nothing_to_undo())
@@ -195,7 +234,7 @@ fn an_untracked_file_goes_whole_and_comes_back() {
     confirm(&mut panel, DISCARD_ACTION);
     assert!(!file.exists());
 
-    key(&mut panel, 'u');
+    undo(&mut panel);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "fresh\n");
 
     key(&mut panel, ' ');

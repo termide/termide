@@ -1,12 +1,12 @@
 # Staging part of a file from the diff panel (doc/en/ui.md): a hunk with
-# Space; a discard asks first and the undo key brings it back; then lines
-# of the other hunk; Ctrl+O folds every file and unfolds them.
+# Space, taken out with U and staged again with S; a discard asks first and
+# Ctrl+Z brings it back; then lines of the other hunk; Ctrl+O folds every file and unfolds them.
 project empty
 start
 run "git init -q && seq 1 30 > nums.txt && git add nums.txt && git commit -qm nums"
 run "seq 1 30 | sed 's/^2$/two/; s/^28$/twenty-eight/' > nums.txt"
 key Alt+G
-wait "nums.txt"
+wait "Unstaged (1)"
 # The status panel's [Diff] button: Shift+Tab to the buttons, past Stage
 # all, Revert all and Log.
 key Shift+Tab Right Right Right Enter
@@ -19,6 +19,13 @@ key ] ] Space
 wait "[staged]"
 run "git diff --cached | grep -qx +twenty-eight"
 run "! git diff --cached | grep -q two$"
+# U on the staged side takes it out, S puts it back.
+key End [ u
+wait-gone "[staged]"
+run "git diff --cached --quiet"
+key Home ] ] s
+wait "[staged]"
+run "git diff --cached | grep -qx +twenty-eight"
 
 # d on the first hunk asks, and only then puts line 2 back.
 key Home ]
@@ -30,8 +37,8 @@ wait-gone "Discard the selected changes"
 # The discard runs in the background; the hunk goes once it lands.
 wait-gone "+two"
 run "grep -qx 2 nums.txt"
-# u brings the discarded hunk back.
-key u
+# Ctrl+Z brings the discarded hunk back.
+key Ctrl+Z
 wait "+two"
 run "grep -qx two nums.txt"
 

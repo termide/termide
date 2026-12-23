@@ -108,7 +108,7 @@ fn the_review_shows_the_agents_changes_and_space_keeps_one() {
 }
 
 #[test]
-fn d_rejects_a_hunk_and_u_takes_the_rejection_back() {
+fn d_rejects_a_hunk_and_ctrl_z_takes_the_rejection_back() {
     let (dir, review) = reviewed();
     let mut panel = panel(dir.path());
     key(&mut panel, ']');
@@ -123,7 +123,14 @@ fn d_rejects_a_hunk_and_u_takes_the_rejection_back() {
     reload(&mut panel);
     assert_eq!(panel.diffs[0].hunks.len(), 1);
 
+    // `U` unstages elsewhere; a review has nothing staged.
     key(&mut panel, 'u');
+    assert!(!read_f(dir.path()).contains("agent nineteen"));
+    panel.handle_key(KeyChord::identity(KeyEvent::new(
+        KeyCode::Char('z'),
+        KeyModifiers::CONTROL,
+    )));
+    crate::op::finish(&mut panel);
     assert!(read_f(dir.path()).contains("agent nineteen"));
     // Taken back, the agent is not told of it.
     assert!(review.begin_request().unwrap().is_empty());

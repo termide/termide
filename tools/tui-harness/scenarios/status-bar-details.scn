@@ -8,7 +8,7 @@ setup "git init -q -b main && printf 'one\\ntwo\\n' > notes.txt && printf '# One
 start
 wait "doc.md"
 key Alt+G
-wait "notes.txt"
+wait "Unstaged (1)"
 key Tab Tab Down
 wait-re "notes.txt │ Modified │ \+2 −1 .*\(\d+%\)"
 snapshot git-status

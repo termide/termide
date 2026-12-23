@@ -122,6 +122,8 @@ fn build_git_diff_hotkey_table(config: &Config) -> HotkeyTable {
     t.insert("scroll_half_up", &kb.scroll_half_up);
     t.insert("scroll_half_down", &kb.scroll_half_down);
     t.insert("toggle_stage", &kb.toggle_stage);
+    t.insert("stage", &kb.stage);
+    t.insert("unstage", &kb.unstage);
     t.insert("discard", &kb.discard);
     t.insert("undo_discard", &kb.undo_discard);
     t.insert("select_lines", &kb.select_lines);
@@ -520,6 +522,14 @@ impl Panel for GitDiffPanel {
             if self.hotkeys.matches("select_lines", &key) {
                 self.toggle_selection();
                 return vec![];
+            }
+            // After the older actions, so a letter the user gave one of
+            // them stays theirs.
+            if self.hotkeys.matches("stage", &key) {
+                return self.stage_only();
+            }
+            if self.hotkeys.matches("unstage", &key) {
+                return self.unstage_only();
             }
         }
         if self.hotkeys.matches("prev_hunk", &key) {

@@ -213,7 +213,7 @@ items = ["options", "windows", "commands", "bookmarks"]   # 隐藏 AI
 `[Log]` 在同一仓库和分支上打开 Git 日志。日志自己的分支选择器以同样方式标记分支，
 只用于选择显示哪条历史；检出之后，跟随 HEAD 的日志会切换到新分支。
 
-在已更改的文件上，`S` 暂存它（目录也可以），`U` 取消暂存，`F3` 打开查看，`F4` 在编辑器中打开，`Space` 或 `F12` 显示其属性，`Backspace` 或 `Delete` 在确认后丢弃其更改。`Ctrl+R` 重新读取状态并从远程获取。只要有任一文件夹展开，`Ctrl+O` 就折叠两个列表中所有层级的文件夹；全部折叠时则全部展开，之后刷新带来的新文件夹也随之。它们是 `[git_status.keybindings]` 下的 `stage`、`unstage`、`view`、`edit`、`info`、`revert`、`refresh` 和 `toggle_folds`。全局复制键（`Ctrl+C`）复制光标下文件或文件夹相对于仓库的路径。
+在已更改的文件上，`S` 暂存它（目录也可以），`U` 取消暂存，`F3` 或 `V` 打开查看，`F4` 或 `E` 在编辑器中打开，`Space` 或 `F12` 显示其属性，`Delete` 或 `F8` 在确认后丢弃其更改。`Ctrl+R` 重新读取状态并从远程获取。只要有任一文件夹展开，`Ctrl+O` 就折叠两个列表中所有层级的文件夹；全部折叠时则全部展开，之后刷新带来的新文件夹也随之。它们是 `[git_status.keybindings]` 下的 `stage`、`unstage`、`view`、`edit`、`info`、`revert`、`refresh` 和 `toggle_folds`。全局复制键（`Ctrl+C`）复制光标下文件或文件夹相对于仓库的路径。
 
 **Git 日志**面板根据每个提交的父提交，用制表符伪图形（`● │ ├ ╮ ╯`）绘制提交图，
 每条线各有颜色，便于按颜色追踪分支。如需改回 git 原生的 ASCII `--graph`，请在
@@ -229,7 +229,7 @@ unicode_graph = false
 并在读取过程中保持选中最后一个提交。滚动条从一开始就覆盖整个历史。当日志重新加载时
 ——提交、检出、变基之后——选中的提交保持选中，并停留在屏幕上的同一位置。
 
-在提交上，`Enter` 或 `D` 打开其 diff，`Space` 显示其详情；`Ctrl+R` 重新加载日志。除
+在提交上，`Enter` 或 `F3` 打开其 diff，`Space` 或 `F12` 显示其详情；`Ctrl+R` 重新加载日志。除
 `Enter` 外，这三者是 `[git_log.keybindings]` 下的 `info`、`view_diff` 和 `refresh`。
 检出分支在 git status 面板中进行。
 
@@ -246,9 +246,9 @@ unicode_graph = false
 标题上代表整个文件，在 `@@` 块标题上代表该块，在行上代表该行。`[` 和 `]` 在块之间跳转；
 `V` 开始选择行，`Shift+↑↓` 在块内扩展选择，`Esc` 取消。
 
-- `Space` 暂存光标所代表的内容；在已暂存一侧则取消暂存。选中的上下文行不会改变任何内容，
+- `Space` 暂存光标所代表的内容；在已暂存一侧则取消暂存。`S` 只暂存，`U` 只取消暂存，与 git status 相同。选中的上下文行不会改变任何内容，
   面板会说明这一点。
-- `D` 在确认后从工作区丢弃它；在已暂存一侧则改为取消暂存。`U` 在面板打开期间恢复上次
+- `D`、`Delete` 或 `F8` 在确认后从工作区丢弃它；在已暂存一侧则改为取消暂存。`Ctrl+Z` 在面板打开期间恢复上次
   丢弃的内容：文件会先保存在 git 的对象库中。
 - 未跟踪、重命名和二进制文件只能整体处理。丢弃未跟踪文件会删除它，因此总会先询问。
 
@@ -257,7 +257,7 @@ unicode_graph = false
 只要有任一文件展开，`Ctrl+O` 就折叠所有文件；全部折叠时则全部展开。之后刷新带来的新文件
 也随之，手动折叠的文件在刷新后保持折叠。
 提交或储藏（stash）的 diff 只显示改动，此时 `Space` 与 `Enter` 一样用于折叠。按键位于
-`[git_diff.keybindings]`：`toggle_stage`、`discard`、`undo_discard`、`select_lines`、
+`[git_diff.keybindings]`：`toggle_stage`、`stage`、`unstage`、`discard`、`undo_discard`、`select_lines`、
 `prev_hunk`、`next_hunk`、`toggle_collapse`、`toggle_folds`、`edit`、`refresh`、
 `scroll_half_up` 和 `scroll_half_down`。`F5` 或 `Ctrl+R` 重新读取 diff，`Ctrl+U` / `Ctrl+D` 向上或向下滚动半屏。
 
@@ -268,8 +268,8 @@ unicode_graph = false
 继续工作；审查是事后进行的。
 
 - `Space` 保留光标所代表的内容：它离开审查，留在文件中。暂存或提交某个改动同样会保留它。
-- `D` 拒绝它：它在工作区中被撤销，代理会在下一个请求中得知——以一条附加在你的消息后的
-  简短说明。`U` 收回上一次拒绝，且不会告知代理。
+- `D`、`Delete` 或 `F8` 拒绝它：它在工作区中被撤销，代理会在下一个请求中得知——以一条附加在你的消息后的
+  简短说明。`Ctrl+Z` 收回上一次拒绝，且不会告知代理。
 - `A` 保留全部；`X` 在确认后拒绝全部。
 - 在两次请求之间你也编辑过的文件会标记为 `你也编辑过`：在其中拒绝会先询问，因为
   该块中可能有你的改动，而 `X` 不会动这些文件。

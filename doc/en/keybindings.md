@@ -261,8 +261,6 @@ turned on:
 | Next change | `F7` | `editor` |
 | Previous change | `Shift+F7` | `editor` |
 | Unpack archives | `Alt+F9` | `file_manager` |
-| View file | `F3` | `git_status` |
-| Edit file | `F4` | `git_status` |
 | Clear the filter | `Shift+F3` | `database` |
 
 The agent panel's own `F2`–`F8` are fixed keys and go the same way; other
@@ -549,10 +547,10 @@ Every action each section accepts, with its keys out of the box. Settings → Ke
 |---|---|
 | `stage` | `S` |
 | `unstage` | `U` |
-| `view` | `F3` |
-| `edit` | `F4` |
+| `view` | `F3`, `V` |
+| `edit` | `F4`, `E` |
 | `info` | `Space`, `F12` |
-| `revert` | `Backspace`, `Delete` |
+| `revert` | `Delete`, `F8` |
 | `refresh` | `Ctrl+R` |
 | `toggle_folds` | `Ctrl+O` |
 
@@ -567,8 +565,10 @@ Every action each section accepts, with its keys out of the box. Settings → Ke
 | `scroll_half_up` | `Ctrl+U` |
 | `scroll_half_down` | `Ctrl+D` |
 | `toggle_stage` | `Space` |
-| `discard` | `D` |
-| `undo_discard` | `U` |
+| `stage` | `S` |
+| `unstage` | `U` |
+| `discard` | `D`, `Delete`, `F8` |
+| `undo_discard` | `Ctrl+Z` |
 | `select_lines` | `V` |
 | `prev_hunk` | `[` |
 | `next_hunk` | `]` |
@@ -579,8 +579,8 @@ Every action each section accepts, with its keys out of the box. Settings → Ke
 
 | Action | Default keys |
 |---|---|
-| `info` | `Space` |
-| `view_diff` | `D` |
+| `info` | `Space`, `F12` |
+| `view_diff` | `F3` |
 | `refresh` | `Ctrl+R` |
 | `search` | `Ctrl+F` |
 

@@ -17,6 +17,7 @@ use ratatui::{
     widgets::Widget,
 };
 
+use termide_config::{is_go_end, is_go_home, is_move_down, is_move_up};
 use termide_core::{PanelEvent, ReferenceLocation, RenderContext, ThemeColors, WidthPreference};
 use termide_theme::Theme;
 use termide_ui::ListCursor;
@@ -39,6 +40,8 @@ pub struct ReferencesPanel {
     cursor: ListCursor,
     last_height: usize,
     cached_theme: Theme,
+    /// `general.vim_mode`, as of the last render.
+    vim_mode: bool,
     /// Symbol name shown in panel title
     symbol_name: Option<String>,
 }
@@ -55,6 +58,7 @@ impl ReferencesPanel {
             cursor: ListCursor::default(),
             last_height: 0,
             cached_theme: *theme,
+            vim_mode: false,
             symbol_name,
         }
     }
@@ -111,8 +115,9 @@ impl termide_core::Panel for ReferencesPanel {
         WidthPreference::PreferNarrow
     }
 
-    fn prepare_render(&mut self, theme: &Theme, _config: &Arc<termide_config::Config>) {
+    fn prepare_render(&mut self, theme: &Theme, config: &Arc<termide_config::Config>) {
         self.cached_theme = *theme;
+        self.vim_mode = config.general.vim_mode;
     }
 
     fn render(&mut self, area: Rect, buf: &mut Buffer, ctx: &RenderContext) {
@@ -202,13 +207,25 @@ impl termide_core::Panel for ReferencesPanel {
         // No text input here: every key is a shortcut, matched on the
         // layout-normalized form so it works on a Cyrillic layout too.
         let key = chord.canonical;
+        // Vim-aware navigation (j/k/g/G when vim_mode is enabled)
+        if is_move_up(&key, self.vim_mode) {
+            self.select_prev();
+            return vec![];
+        }
+        if is_move_down(&key, self.vim_mode) {
+            self.select_next();
+            return vec![];
+        }
+        if is_go_home(&key, self.vim_mode) {
+            self.cursor.reset();
+            return vec![];
+        }
+        if is_go_end(&key, self.vim_mode) {
+            self.cursor.selected = self.items.len().saturating_sub(1);
+            self.ensure_visible();
+            return vec![];
+        }
         match (key.code, key.modifiers) {
-            (KeyCode::Down, KeyModifiers::NONE) | (KeyCode::Char('j'), KeyModifiers::NONE) => {
-                self.select_next();
-            }
-            (KeyCode::Up, KeyModifiers::NONE) | (KeyCode::Char('k'), KeyModifiers::NONE) => {
-                self.select_prev();
-            }
             (KeyCode::PageDown, KeyModifiers::NONE) => {
                 let page = self.last_height.saturating_sub(3);
                 for _ in 0..page {
@@ -220,17 +237,6 @@ impl termide_core::Panel for ReferencesPanel {
                 for _ in 0..page {
                     self.select_prev();
                 }
-            }
-            (KeyCode::Home, KeyModifiers::NONE) | (KeyCode::Char('g'), KeyModifiers::NONE) => {
-                self.cursor.reset();
-            }
-            (KeyCode::End, KeyModifiers::NONE) => {
-                self.cursor.selected = self.items.len().saturating_sub(1);
-                self.ensure_visible();
-            }
-            (KeyCode::Char('G'), KeyModifiers::SHIFT) => {
-                self.cursor.selected = self.items.len().saturating_sub(1);
-                self.ensure_visible();
             }
             (KeyCode::Enter, KeyModifiers::NONE) => {
                 return self.open_selected();
@@ -318,5 +324,39 @@ fn short_path(path: &Path) -> String {
         tail.to_string_lossy().to_string()
     } else {
         path.to_string_lossy().to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::KeyEvent;
+    use termide_core::{KeyChord, Panel};
+
+    /// The letters move the cursor in vim mode only, as in the other lists.
+    #[test]
+    fn letters_move_in_vim_mode_only() {
+        let locations = (0..3)
+            .map(|line| ReferenceLocation {
+                path: PathBuf::from("/none/a.rs"),
+                line,
+                column: 0,
+            })
+            .collect();
+        let theme = Theme::default();
+        let mut panel = ReferencesPanel::new(locations, None, &theme);
+        let press = |panel: &mut ReferencesPanel, code| {
+            panel.handle_key(KeyChord::identity(KeyEvent::new(code, KeyModifiers::NONE)));
+            panel.cursor.selected
+        };
+        assert_eq!(press(&mut panel, KeyCode::Char('j')), 0);
+        assert_eq!(press(&mut panel, KeyCode::Down), 1);
+
+        let mut config = termide_config::Config::default();
+        config.general.vim_mode = true;
+        panel.prepare_render(&theme, &Arc::new(config));
+        assert_eq!(press(&mut panel, KeyCode::Char('j')), 2);
+        assert_eq!(press(&mut panel, KeyCode::Char('g')), 0);
+        assert_eq!(press(&mut panel, KeyCode::End), 2);
     }
 }

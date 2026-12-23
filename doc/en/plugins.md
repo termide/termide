@@ -412,8 +412,8 @@ plugin offers on it, and works as the git status panel does: the arrows move
 between rows, `Enter` or a double click runs a row's first action, `Space` (or
 a right click) lists all of them, and the status bar shows them as buttons
 with their keys. An action marked with a `key` takes that git status key, as
-`[git_status.keybindings]` sets it: `view` (`F3`), `edit` (`F4`) or `revert`
-(`Backspace`, `Delete`); the refresh key (`Ctrl+R`) sends the list's `refresh`.
+`[git_status.keybindings]` sets it: `view` (`F3`, `V`), `edit` (`F4`, `E`) or
+`revert` (`Delete`, `F8`); the refresh key (`Ctrl+R`) sends the list's `refresh`.
 A row's `status` colours it as the file manager colours git's states. Rows
 with a `path` go after the others of their group in a tree of folders, named
 by the path's last part, as git status shows changed files: a folder takes its

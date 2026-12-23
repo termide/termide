@@ -228,8 +228,6 @@ F 键行发送的是媒体键,任何 `F<n>` 绑定都无法到达。对大多数
 | 下一处更改 | `F7` | `editor` |
 | 上一处更改 | `Shift+F7` | `editor` |
 | 解压压缩包 | `Alt+F9` | `file_manager` |
-| 查看文件 | `F3` | `git_status` |
-| 编辑文件 | `F4` | `git_status` |
 | 清除过滤 | `Shift+F3` | `database` |
 
 代理面板自身的 `F2`–`F8` 是固定按键,情况相同;可用其他方式代替它们:`F2`
@@ -499,10 +497,10 @@ goto_project_1 = "Shift+F1"
 |---|---|
 | `stage` | `S` |
 | `unstage` | `U` |
-| `view` | `F3` |
-| `edit` | `F4` |
+| `view` | `F3`, `V` |
+| `edit` | `F4`, `E` |
 | `info` | `Space`, `F12` |
-| `revert` | `Backspace`, `Delete` |
+| `revert` | `Delete`, `F8` |
 | `refresh` | `Ctrl+R` |
 | `toggle_folds` | `Ctrl+O` |
 
@@ -517,8 +515,10 @@ goto_project_1 = "Shift+F1"
 | `scroll_half_up` | `Ctrl+U` |
 | `scroll_half_down` | `Ctrl+D` |
 | `toggle_stage` | `Space` |
-| `discard` | `D` |
-| `undo_discard` | `U` |
+| `stage` | `S` |
+| `unstage` | `U` |
+| `discard` | `D`, `Delete`, `F8` |
+| `undo_discard` | `Ctrl+Z` |
 | `select_lines` | `V` |
 | `prev_hunk` | `[` |
 | `next_hunk` | `]` |
@@ -529,8 +529,8 @@ goto_project_1 = "Shift+F1"
 
 | 操作 | 默认按键 |
 |---|---|
-| `info` | `Space` |
-| `view_diff` | `D` |
+| `info` | `Space`, `F12` |
+| `view_diff` | `F3` |
 | `refresh` | `Ctrl+R` |
 | `search` | `Ctrl+F` |
 
