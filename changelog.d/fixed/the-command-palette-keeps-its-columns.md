@@ -1,0 +1,1 @@
+- **The command palette shows every keybinding.** A long command name pushed its category out of the column and its keybinding off the window. The window is now as wide as its columns need, and on a narrow terminal the name is cut instead.

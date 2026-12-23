@@ -15,6 +15,7 @@ use crate::base::{render_modal_block, render_text_input};
 use crate::input_keys::{handle_input_key, InputKeyResult};
 use termide_theme::Theme;
 use termide_ui::fuzzy::{highlight, rank, Query};
+use termide_ui::path_utils::truncate_right;
 use termide_ui::ListCursor;
 
 use crate::{
@@ -31,6 +32,49 @@ pub struct CommandEntry {
     pub category: &'static str,
     /// Configured keybinding string (e.g. "Alt+G"), empty if unbound
     pub keybinding: String,
+}
+
+/// Columns the selection mark takes before a label.
+const PREFIX_W: usize = 2;
+
+/// The least room between a label and the category column.
+const LABEL_GAP: usize = 2;
+
+/// Widths of the right-aligned category and keybinding columns, 0 for one
+/// no entry fills.
+struct Columns {
+    category: usize,
+    keybinding: usize,
+}
+
+impl Columns {
+    fn of<'a>(entries: impl Iterator<Item = &'a CommandEntry>) -> Self {
+        entries.fold(
+            Self {
+                category: 0,
+                keybinding: 0,
+            },
+            |columns, entry| Self {
+                category: columns.category.max(entry.category.width()),
+                keybinding: columns.keybinding.max(entry.keybinding.width()),
+            },
+        )
+    }
+
+    /// What the columns take, each with the two blanks after it.
+    fn width(&self) -> usize {
+        [self.category, self.keybinding]
+            .into_iter()
+            .filter(|&width| width > 0)
+            .map(|width| width + 2)
+            .sum()
+    }
+}
+
+/// `text` flush right in `width` columns, with two blanks after it. Padded
+/// by display width: `format!` counts characters, which wide ones break.
+fn column_text(text: &str, width: usize) -> String {
+    format!("{}{text}  ", " ".repeat(width.saturating_sub(text.width())))
 }
 
 /// Command palette modal with fuzzy filter.
@@ -120,18 +164,17 @@ impl CommandPaletteModal {
         // Title
         let title_width = termide_i18n::t().help_desc_command_palette().width() as u16 + 4;
 
-        // Max entry width: "▶ " + label + "  " + category + "  " + keybinding
-        let max_entry_width = self
-            .entries
-            .iter()
-            .map(|e| 2 + e.label.width() + 2 + e.category.width() + 2 + e.keybinding.width())
-            .max()
-            .unwrap_or(50) as u16;
+        // The widest of each column, as the rows line them up: the longest
+        // label may be another entry's than the longest keybinding.
+        let columns = Columns::of(self.entries.iter());
+        let label_width = self.entries.iter().map(|e| e.label.width()).max();
+        let max_entry_width =
+            label_width.map_or(50, |label| PREFIX_W + label + LABEL_GAP + columns.width()) as u16;
 
         let filter_prefix = crate::base::filter_label().width() as u16;
 
         calculate_modal_width(
-            [title_width, max_entry_width + 2, filter_prefix].into_iter(),
+            [title_width, max_entry_width, filter_prefix].into_iter(),
             screen_width,
             ModalWidthConfig::wide(),
         )
@@ -197,20 +240,11 @@ impl Modal for CommandPaletteModal {
         let mut list_items: Vec<ListItem> = Vec::new();
 
         // Compute fixed column widths across all filtered entries for right-alignment
-        let max_cat_w = self
-            .filtered_indices
-            .iter()
-            .map(|&i| self.entries[i].category.width())
-            .max()
-            .unwrap_or(0);
-        let max_kb_w = self
-            .filtered_indices
-            .iter()
-            .map(|&i| self.entries[i].keybinding.width())
-            .max()
-            .unwrap_or(0);
-        let right_cols_w = if max_cat_w > 0 { max_cat_w + 2 } else { 0 }
-            + if max_kb_w > 0 { max_kb_w + 2 } else { 0 };
+        let columns = Columns::of(self.filtered_indices.iter().map(|&i| &self.entries[i]));
+        // A label too long for a narrow window is cut, so the category and
+        // the keybinding stay in their columns.
+        let label_room =
+            (list_area.width as usize).saturating_sub(PREFIX_W + LABEL_GAP + columns.width());
         let mut query = Query::fuzzy(self.filter.text());
 
         for (pos, &entry_idx) in self
@@ -254,12 +288,8 @@ impl Modal for CommandPaletteModal {
             };
 
             // Build spans with fixed right-aligned columns
-            let prefix_w = prefix.width();
-            let label_w = entry.label.width();
-            let total_width = list_area.width as usize;
-            let gap = total_width
-                .saturating_sub(prefix_w + label_w + right_cols_w)
-                .max(1);
+            let label = truncate_right(&entry.label, label_room);
+            let gap = label_room.saturating_sub(label.width()) + LABEL_GAP;
 
             // A command found by its category or keybinding has no hits in
             // the label.
@@ -268,14 +298,14 @@ impl Modal for CommandPaletteModal {
                 .fg(theme.accented_fg)
                 .add_modifier(Modifier::BOLD | Modifier::UNDERLINED);
             let mut spans = vec![Span::styled(prefix, label_style)];
-            spans.extend(highlight(&entry.label, &positions, label_style, hit_style));
+            spans.extend(highlight(&label, &positions, label_style, hit_style));
             spans.push(Span::styled(" ".repeat(gap), label_style));
-            if max_cat_w > 0 {
-                let cat_text = format!("{:>width$}  ", entry.category, width = max_cat_w);
+            if columns.category > 0 {
+                let cat_text = column_text(entry.category, columns.category);
                 spans.push(Span::styled(cat_text, category_style));
             }
-            if max_kb_w > 0 {
-                let kb_text = format!("{:>width$}  ", entry.keybinding, width = max_kb_w);
+            if columns.keybinding > 0 {
+                let kb_text = column_text(&entry.keybinding, columns.keybinding);
                 spans.push(Span::styled(kb_text, kb_style));
             }
 
@@ -463,6 +493,48 @@ mod tests {
             .map(|(x, y)| buf[(x, y)].clone())
             .expect("the Quit row is drawn");
         assert!(cell.modifier.contains(Modifier::UNDERLINED));
+    }
+
+    /// The longest label without the longest keybinding: its own keybinding
+    /// once ran off the window and its category out of the column.
+    #[test]
+    fn every_row_keeps_its_category_and_keybinding_in_their_columns() {
+        for width in [120, 50] {
+            let mut modal = CommandPaletteModal::new(vec![
+                entry(
+                    "Open new terminal in current directory",
+                    "Terminal",
+                    "Alt+T",
+                ),
+                entry("Toggle Stack", "Layout", "Alt+Backspace"),
+                entry("Quit", "アプリ", "Alt+Q"),
+            ]);
+            let area = Rect::new(0, 0, width, 20);
+            let mut buf = Buffer::empty(area);
+            modal.render(area, &mut buf, &Theme::default());
+            // The column each text ends in.
+            let end = |text: &str| {
+                (0..area.height)
+                    .find_map(|y| {
+                        (0..area.width).find_map(|x| {
+                            let mut at = x;
+                            for ch in text.chars() {
+                                let cell = buf.cell((at, y))?;
+                                if cell.symbol() != ch.to_string() {
+                                    return None;
+                                }
+                                at += cell.symbol().width() as u16;
+                            }
+                            Some(at)
+                        })
+                    })
+                    .unwrap_or_else(|| panic!("{text} is not drawn at {width}"))
+            };
+            assert_eq!(end("Alt+T"), end("Alt+Backspace"));
+            assert_eq!(end("Alt+T"), end("Alt+Q"));
+            assert_eq!(end("Terminal"), end("Layout"));
+            assert_eq!(end("Terminal"), end("アプリ"));
+        }
     }
 
     fn press(modal: &mut CommandPaletteModal, code: KeyCode, modifiers: KeyModifiers) {
