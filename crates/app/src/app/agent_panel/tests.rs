@@ -2003,6 +2003,68 @@ fn a_task_stopped_at_its_step_limit_is_carried_on_by_its_id() {
     assert!(unknown.answer.unwrap_err().contains("no task s9"));
 }
 
+/// A subagent's checklist leaves memory when it stops; carried on, it is
+/// reminded of the list its log holds.
+#[test]
+fn a_task_carried_on_is_reminded_of_its_checklist() {
+    let tmp = tempfile::tempdir().unwrap();
+    let worker = tmp.path().join(".termide/ai/agents/worker");
+    std::fs::create_dir_all(&worker).unwrap();
+    std::fs::write(
+        worker.join(AGENT_FILE),
+        "---\ndescription: Works\nmax_turns: 1\n---\nYou work.\n",
+    )
+    .unwrap();
+    let items = serde_json::json!([
+        { "text": "first half", "status": "done" },
+        { "text": "second half", "status": "pending" },
+    ]);
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        tool_reply(
+            vec![("c1", "checklist", serde_json::json!({ "items": items }))],
+            termide_agent_core::StopReason::ToolUse,
+        ),
+        text_reply("past the limit"),
+        text_reply("all done"),
+    ]));
+    let starter = SessionStarter {
+        runner: Some(subagents_on(tmp.path(), provider.clone())),
+        project_root: tmp.path().to_path_buf(),
+        caller: "lead".into(),
+        external: false,
+    };
+    let ctx = ToolContext::new(tmp.path().to_path_buf());
+    let start = |carry_on: Option<&'static str>, call| {
+        let request = SessionRequest {
+            route: Default::default(),
+            agent: carry_on.is_none().then_some("worker"),
+            prompt: "do both halves",
+            title: None,
+            context: SessionContext::Fresh,
+            focus: None,
+            reply: SessionReply::Wait,
+            show: SessionShow::Background,
+            call,
+            carry_on,
+        };
+        starter.start(&request, &ctx, &CancelToken::new(), &mut |_| {})
+    };
+
+    let log = start(None, "s1").session.expect("the task kept a log");
+    let session = termide_agent_core::Session::open(&log).unwrap();
+    assert_eq!(session.own_checklist().len(), 2);
+    assert!(termide_agent_core::checklist::current(session.id()).is_empty());
+
+    assert!(start(Some("s1"), "s2").answer.is_ok());
+    let requests = provider.seen_requests();
+    let reminded = requests.last().unwrap().iter().any(|message| {
+        matches!(message, Message::User(user)
+            if user.plain_text().contains("Your checklist")
+                && user.plain_text().contains("- [ ] second half"))
+    });
+    assert!(reminded, "{:?}", requests.last());
+}
+
 /// A fork runs on termide's loop, so a session that does not run on it is
 /// not forked out of sight, nor is a fork asked of another agent.
 #[test]

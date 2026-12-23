@@ -703,6 +703,13 @@ fn release(key: &Path) {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        // The process keeps the checklist of a session at work only: whoever
+        // opens this one again takes it from the log. Before the claim goes,
+        // so as not to forget what the next holder keeps; one that held none
+        // was only read, perhaps beside the panel that works on it.
+        if self.lock.is_some() {
+            crate::checklist::remember(self.id(), &[]);
+        }
         // The lease goes first: once the registry lets a panel of this
         // process claim the session again, its lock must be free to take.
         self.lease.take();
@@ -1831,6 +1838,26 @@ impl Session {
             .unwrap_or_default()
     }
 
+    /// The checklist this log's own work last left, for a run carried on out
+    /// of sight: such a run logs no [`EntryKind::Checklist`], only the
+    /// results of its `checklist` calls. A fork's own work begins after what
+    /// it copied: the list of its source is not its own.
+    #[must_use]
+    pub fn own_checklist(&self) -> Vec<ChecklistItem> {
+        self.own_entries()
+            .iter()
+            .rev()
+            .find_map(|entry| match &entry.kind {
+                EntryKind::Checklist { items } => Some(items.clone()),
+                EntryKind::Message {
+                    message: Message::ToolResult(result),
+                    ..
+                } => crate::checklist::of_result(result),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
     /// How full the context stood when the branch was last written to, as
     /// far as the log tells: the latest of an external agent's reported
     /// fill (with the window it reported), the size a compaction left, or
@@ -2477,6 +2504,22 @@ mod lock_tests {
         assert_eq!(session.checklist(), first);
         session.append_checklist(&[]).unwrap();
         assert!(session.checklist().is_empty());
+    }
+
+    /// The process forgets a session's list when its holder closes it, not
+    /// when a reader beside the holder does.
+    #[test]
+    fn a_closed_session_leaves_no_checklist_in_memory() {
+        use crate::checklist::{current, remember, ChecklistStatus};
+        let dir = tempfile::tempdir().unwrap();
+        let session = Session::create_exclusive(dir.path(), Path::new("/work")).unwrap();
+        let id = session.id().to_string();
+        let list = [ChecklistItem::new("step", ChecklistStatus::Pending)];
+        remember(&id, &list);
+        drop(Session::open(session.path()).unwrap());
+        assert_eq!(current(&id), list);
+        drop(session);
+        assert!(current(&id).is_empty());
     }
 
     /// The context's fill reads back from the latest that tells it: an

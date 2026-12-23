@@ -3,7 +3,7 @@
 //! the whole list, as ACP's `plan` updates do; an empty list clears it.
 //!
 //! The list comes from the `checklist` tool or an external agent's plan.
-//! The process keeps each session's current list ([`remember`]), so the
+//! The process keeps each open session's list ([`remember`]), so the
 //! model hears of an unfinished one at each call ([`context_note`]) — at
 //! the end of the request, never in the transcript, so it outlives a
 //! compaction and leaves the cached prefix alone.

@@ -162,6 +162,11 @@ impl Subagents {
             })?),
             None => None,
         };
+        // Its list went from memory when it stopped, and the note that
+        // reminds the agent of it reads it there.
+        if let Some(session) = resumed.as_ref() {
+            termide_agent_core::checklist::remember(session.id(), &session.own_checklist());
+        }
         // A copy of the delegating session — just made, or carried on — runs
         // on that session's model: the conversation it holds is that model's,
         // and what the provider cached of it serves the copy too.
