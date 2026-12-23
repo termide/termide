@@ -190,6 +190,58 @@ impl Translation for RuntimeTranslation {
         )
     }
 
+    fn file_info_items(&self, count: usize) -> String {
+        let element = self.pluralize(count, "element");
+        self.format(
+            "file_info_items",
+            &[("count", &count.to_string()), ("element", element)],
+        )
+    }
+
+    fn diagnostics_filter_fmt(&self, filter: &str, count: usize) -> String {
+        let element = self.pluralize(count, "element");
+        self.format(
+            "diagnostics_filter_fmt",
+            &[
+                ("filter", filter),
+                ("count", &count.to_string()),
+                ("element", element),
+            ],
+        )
+    }
+
+    fn agent_more_lines(&self, count: usize) -> String {
+        let plural = self.pluralize(count, "line");
+        self.format(
+            "agent_more_lines",
+            &[("count", &count.to_string()), ("plural", plural)],
+        )
+    }
+
+    fn agent_more_lines_above(&self, count: usize) -> String {
+        let plural = self.pluralize(count, "line");
+        self.format(
+            "agent_more_lines_above",
+            &[("count", &count.to_string()), ("plural", plural)],
+        )
+    }
+
+    fn status_diagram_copied(&self, lines: usize) -> String {
+        let plural = self.pluralize(lines, "line");
+        self.format(
+            "status_diagram_copied",
+            &[("lines", &lines.to_string()), ("plural", plural)],
+        )
+    }
+
+    fn terminal_command_output_copied(&self, lines: usize) -> String {
+        let plural = self.pluralize(lines, "line");
+        self.format(
+            "terminal_command_output_copied",
+            &[("lines", &lines.to_string()), ("plural", plural)],
+        )
+    }
+
     fn editor_folded_lines(&self, lines: usize) -> String {
         let plural = self.pluralize(lines, "line");
         self.format(
@@ -704,7 +756,33 @@ mod tests {
         assert_eq!(ru.status_item_count(5), "5 элементов");
         assert_eq!(ru.status_item_count(21), "21 элемент");
         let en = RuntimeTranslation::new("en").unwrap();
-        assert_eq!(en.status_item_count(2), "2 elements");
+        assert_eq!(en.status_item_count(2), "2 items");
+        assert_eq!(en.file_info_items(1), "1 item");
+        assert_eq!(ru.file_info_items(1), "1 элемент");
+        assert_eq!(ru.file_info_items(3), "3 элемента");
+        assert_eq!(
+            ru.diagnostics_filter_fmt("все", 2),
+            "Фильтр: все | 2 элемента"
+        );
+    }
+
+    #[test]
+    fn line_counts_are_pluralized() {
+        let ru = RuntimeTranslation::new("ru").unwrap();
+        assert_eq!(ru.agent_more_lines(21), "… ещё 21 строка");
+        assert_eq!(ru.agent_more_lines_above(3), "… ещё 3 строки выше");
+        assert_eq!(
+            ru.terminal_command_output_copied(5),
+            "Вывод команды скопирован (5 строк)"
+        );
+        let en = RuntimeTranslation::new("en").unwrap();
+        assert_eq!(en.agent_more_lines(1), "… 1 more line");
+        assert_eq!(
+            en.status_diagram_copied(1),
+            "Copied diagram to clipboard (1 line)"
+        );
+        let hi = RuntimeTranslation::new("hi").unwrap();
+        assert_eq!(hi.agent_more_lines(2), "… 2 और पंक्तियाँ");
     }
 
     #[test]

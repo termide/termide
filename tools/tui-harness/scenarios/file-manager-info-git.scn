@@ -8,8 +8,8 @@ start
 wait "notes.txt"
 key End F12
 wait "File info 'notes.txt'"
-wait "1 uncommitted changes"
-expect "0 commits to push"
+wait "Uncommitted changes: 1"
+expect "Commits to push: 0"
 expect "Edit"
 snapshot info
 # Edit answers as the git file action: the file opens in the editor.

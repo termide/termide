@@ -78,6 +78,19 @@ pub trait Translation: Send + Sync {
     fn git_commit_title(&self, count: usize, repo: &str, branch: &str) -> String;
     /// "3 items": the source of an operation over several entries.
     fn status_item_count(&self, count: usize) -> String;
+    /// "42 items": how many entries a directory holds itself, subdirectories
+    /// not counted.
+    fn file_info_items(&self, count: usize) -> String;
+    /// The diagnostics panel's header: its filter and how many entries pass it.
+    fn diagnostics_filter_fmt(&self, filter: &str, count: usize) -> String;
+    /// Agent transcript: hidden lines below a folded message/output preview.
+    fn agent_more_lines(&self, count: usize) -> String;
+    /// Agent transcript: hidden lines above a folded tool's tail preview.
+    fn agent_more_lines_above(&self, count: usize) -> String;
+    /// The note after copying a diagram drawn as text.
+    fn status_diagram_copied(&self, lines: usize) -> String;
+    /// The note after copying a command's output.
+    fn terminal_command_output_copied(&self, lines: usize) -> String;
     /// The editor's note after a copy: the text's start and its length.
     fn editor_copied_fmt(&self, preview: &str, count: usize) -> String;
     fn modal_copy_multiple_title(&self, count: usize) -> String;
