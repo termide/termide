@@ -374,6 +374,7 @@ toggle_hex = "Ctrl+L"
 - Column width adjustable with `Alt+=` / `Alt+-`
 - Per-panel height adjustable inside a stacked column with `Alt+Shift+=` / `Alt+Shift+-` (1-row step), by dragging the panel's bottom border with the mouse, or by dragging the panel header up/down within the column
 - `Alt+F11` toggles the "fullscreen current panel" preset (one panel fills the column, others collapse to one row); pressing it again restores the previous heights
+- In a column too short to give each of its panels seven rows, as many as fit stay open, the focused one first, and the others collapse to their title; they open again when they get the focus or the column grows. Heights you set by hand hold until termide is restarted
 - Some panels size themselves to their content instead of taking a share of the column — the Operations panel is one — and keep that height through the fullscreen preset (focusing such a panel leaves the enlarged panel as it is); resizing such a panel by hand gives it an ordinary fixed height until it is closed
 - Can be dragged by the top border to another position (see Mouse Interaction below)
 

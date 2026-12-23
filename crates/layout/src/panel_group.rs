@@ -12,6 +12,11 @@
 //! [`FIT_MAX_SHARE`] of the column) and the free panels share the rest with
 //! their cached proportions. Its own cache entry is ignored until the user
 //! resizes it, which pins the panel to the cache like any other.
+//!
+//! In a column too short to give every free panel [`READABLE_PANEL_HEIGHT`]
+//! rows, only as many as fit stay open, the focused one first; the others
+//! collapse to their title until the column grows or they get the focus.
+//! This is worked out for each frame and never written to the cache.
 
 use termide_core::{HeightMode, Panel, PanelCommand};
 
@@ -19,6 +24,11 @@ use termide_core::{HeightMode, Panel, PanelCommand};
 /// must be visible. Going below this would hide the panel entirely and
 /// conflate it with removal.
 pub const MIN_PANEL_HEIGHT: u16 = 1;
+
+/// The fewest rows worth giving a panel that shows content: its borders and
+/// the five rows git status needs to list a file. In a column too short to give every panel as many,
+/// some collapse to their title instead of all being squeezed.
+pub const READABLE_PANEL_HEIGHT: u16 = 7;
 
 /// The largest part of a column a [`HeightMode::FitContent`] panel may
 /// claim, as a divisor: `1 / FIT_MAX_SHARE`. Beyond that the panel scrolls
@@ -340,12 +350,52 @@ impl PanelGroup {
         }
     }
 
-    /// Compute heights to use for rendering given the available area.
+    /// Compute heights to use for rendering given the available area: the
+    /// user's proportions, with the panels a short column has no room for
+    /// collapsed to their title. Does not mutate state.
+    pub fn effective_split_heights(&self, area_height: u16) -> Vec<u16> {
+        let mut heights = self.proportional_heights(area_height);
+        self.collapse_squeezed(&mut heights, area_height);
+        heights
+    }
+
+    /// Collapse the panels a short column cannot show readably. Fit panels
+    /// and those the user sized by hand keep their rows.
+    fn collapse_squeezed(&self, heights: &mut [u16], area_height: u16) {
+        if self.is_fullscreen() {
+            return;
+        }
+        let fits = self.fit_heights(area_height);
+        let mut open: Vec<usize> = (0..heights.len())
+            .filter(|&i| fits[i].is_none() && !self.is_height_pinned(i))
+            .collect();
+        let count = open.len() as u16;
+        let room: u16 = open.iter().map(|&i| heights[i]).sum();
+        // With room for all, a small panel is one the user made small.
+        if count < 2 || room >= count.saturating_mul(READABLE_PANEL_HEIGHT) {
+            return;
+        }
+        let fitting = room.saturating_sub(count * MIN_PANEL_HEIGHT)
+            / (READABLE_PANEL_HEIGHT - MIN_PANEL_HEIGHT);
+        open.sort_by_key(|&i| (i != self.expanded_index, std::cmp::Reverse(heights[i]), i));
+        let collapsed = open.split_off(usize::from(fitting.max(1)));
+        for &i in &collapsed {
+            heights[i] = MIN_PANEL_HEIGHT;
+        }
+        let left = room.saturating_sub(collapsed.len() as u16 * MIN_PANEL_HEIGHT);
+        let mut shares: Vec<u16> = open.iter().map(|&i| heights[i]).collect();
+        let least = READABLE_PANEL_HEIGHT.min(left / open.len() as u16);
+        redistribute_proportionally(&mut shares, left, least.max(MIN_PANEL_HEIGHT));
+        for (i, share) in open.into_iter().zip(shares) {
+            heights[i] = share;
+        }
+    }
+
+    /// The heights of the free-resize state, however little they leave.
     /// Uses the cache when its length matches the panel count, otherwise
     /// falls back to equal distribution. Always rescales to fit
     /// `area_height` so geometry is stable across terminal resizes.
-    /// Does not mutate state.
-    pub fn effective_split_heights(&self, area_height: u16) -> Vec<u16> {
+    fn proportional_heights(&self, area_height: u16) -> Vec<u16> {
         let n = self.panels.len();
         if n == 0 {
             return Vec::new();
@@ -483,7 +533,7 @@ impl PanelGroup {
             }
         } else {
             // On
-            let stash = self.effective_split_heights(area_height);
+            let stash = self.proportional_heights(area_height);
             self.fullscreen_cache = Some(stash);
             self.apply_fullscreen_preset(area_height);
         }
@@ -910,6 +960,57 @@ mod tests {
         let h = g.effective_split_heights(4);
         assert!(h.iter().all(|&x| x >= MIN_PANEL_HEIGHT), "{h:?}");
         assert_eq!(h.iter().sum::<u16>(), 4);
+    }
+
+    fn stack(n: usize) -> PanelGroup {
+        let mut g = PanelGroup::new(make_panel("p"));
+        for _ in 1..n {
+            g.add_panel(make_panel("p"));
+        }
+        g.set_expanded(0);
+        g
+    }
+
+    #[test]
+    fn a_short_column_collapses_the_panels_it_cannot_show_readably() {
+        let mut g = stack(4);
+        // Seven rows each: all stay open.
+        assert_eq!(g.effective_split_heights(28), vec![7; 4]);
+        // Room for two of them and two titles; the focused one is among them.
+        assert_eq!(g.effective_split_heights(17), vec![8, 7, 1, 1]);
+        g.set_expanded(3);
+        let h = g.effective_split_heights(17);
+        assert_eq!((h[1], h[2], h.iter().sum::<u16>()), (1, 1, 17), "{h:?}");
+        assert!(h[0] >= 7 && h[3] >= 7, "{h:?}");
+        // Room for one, even less than readably.
+        assert_eq!(g.effective_split_heights(6), vec![1, 1, 1, 3]);
+        // The column grown back, so do the panels.
+        assert_eq!(g.effective_split_heights(40), vec![10; 4]);
+    }
+
+    #[test]
+    fn a_column_with_room_keeps_a_panel_made_small() {
+        let mut g = stack(3);
+        g.set_split_heights(vec![20, 3, 17]);
+        assert_eq!(g.effective_split_heights(40), vec![20, 3, 17]);
+    }
+
+    #[test]
+    fn a_height_set_by_hand_holds_in_a_short_column() {
+        let mut g = stack(3);
+        g.resize_panel_divider(0, -4, 21);
+        assert_eq!(g.effective_split_heights(21), vec![3, 11, 7]);
+        let h = g.effective_split_heights(15);
+        assert_eq!(h.iter().sum::<u16>(), 15);
+        assert!(h[0] >= 2, "{h:?}");
+    }
+
+    #[test]
+    fn leaving_fullscreen_brings_back_the_heights_not_the_collapse() {
+        let mut g = stack(3);
+        g.toggle_fullscreen(9);
+        g.toggle_fullscreen(9);
+        assert_eq!(g.effective_split_heights(30), vec![10; 3]);
     }
 
     #[test]
