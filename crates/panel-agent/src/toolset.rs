@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::{mpsc, Arc, RwLock};
+use std::sync::Arc;
 
 use termide_agent_core::{
     companion_tools, Hooks, LateTools, McpStatus, Mode, PromptError, Refit, RwLockExt, SkillInfo,
@@ -12,42 +12,21 @@ use termide_agent_core::{
 };
 use termide_core::{ChecklistGroup, ChecklistItem, ChecklistRefresh, PanelEvent};
 
+use crate::toolset_state::{Blocked, Toolset};
 use crate::{AgentCatalog, AgentPanel, NoticeKind};
-
-/// What the session switched off but the model still has in its context,
-/// shared with the guard that refuses it.
-pub(crate) type Blocked = Arc<RwLock<BTreeSet<String>>>;
 
 /// The checklist of the session's tools, skills and MCP tools.
 pub(crate) const TOOLSET_ACTION: &str = "agent_toolset";
 
-/// How many refits set aside stay known until the agent reports one taken.
-const STAGED_REFITS_KEPT: usize = 4;
-
-/// A refit handed to the agent ([`AgentPanel::restage_refit`]), with what
-/// the panel takes on once the agent reports it taken.
-pub(crate) struct StagedRefit {
-    id: u64,
-    /// What the session had switched off when it was set aside.
-    off: BTreeSet<String>,
-    /// The agent's prompt as its definition gives it, without plan mode.
-    system_prompt: String,
-    tools: ToolRegistry,
-}
-
-/// The skills of `offered` the context holds (`off` names those it was built
-/// without), as the catalog describes them: what an external agent on its
-/// own prompt is told the `skill` tool loads.
-pub(crate) fn served_skills(
-    catalog: &dyn AgentCatalog,
-    offered: &[String],
-    off: &BTreeSet<String>,
-) -> Vec<SkillInfo> {
+/// The skills `toolset` offers that the context holds, as the catalog
+/// describes them: what an external agent on its own prompt is told the
+/// `skill` tool loads.
+pub(crate) fn served_skills(catalog: &dyn AgentCatalog, toolset: &Toolset) -> Vec<SkillInfo> {
     catalog
         .skills()
         .into_iter()
-        .filter(|skill| offered.contains(&skill.name))
-        .filter(|skill| !off.contains(&format!("skill:{}", skill.name)))
+        .filter(|skill| toolset.offered_skills().contains(&skill.name))
+        .filter(|skill| toolset.in_context(&format!("skill:{}", skill.name)))
         .collect()
 }
 
@@ -81,7 +60,7 @@ impl AgentPanel {
     /// servers beside its own and some have come.
     pub(crate) fn has_toolset(&self) -> bool {
         self.runtime.capabilities().runs_host_tools
-            || (self.runtime.capabilities().takes_mcp_tools && !self.mcp_arrived.is_empty())
+            || (self.runtime.capabilities().takes_mcp_tools && !self.toolset.arrived().is_empty())
     }
 
     /// Whether the toolset lists termide's built-in tools and skills, and not
@@ -112,17 +91,13 @@ impl AgentPanel {
     /// has no counterpart of and the MCP servers' beside them, save those
     /// its context was built without.
     pub(crate) fn companions_served(&self) -> crate::ToolRegistry {
-        let skills = served_skills(
-            self.catalog.as_ref(),
-            &self.offered_skills,
-            &self.context_off,
-        );
+        let skills = served_skills(self.catalog.as_ref(), &self.toolset);
         let mut served = companion_tools(&self.tools, &skills);
-        for name in &self.context_off {
+        for name in self.toolset.built_without() {
             served.remove(name);
         }
-        for (_, tool) in &self.mcp_arrived {
-            if !self.context_off.contains(tool.name()) {
+        for (_, tool) in self.toolset.arrived() {
+            if self.toolset.in_context(tool.name()) {
                 served.insert(Arc::clone(tool));
             }
         }
@@ -153,18 +128,9 @@ impl AgentPanel {
             Err(_) => self.prompt_stale = false,
         }
         // A refit set aside must not bring the old prompt back.
-        if !self.staged_refits.is_empty() {
+        if self.toolset.has_staged_refit() {
             self.restage_refit();
         }
-    }
-
-    /// Refuse what is switched off but still in the model's context.
-    pub(crate) fn sync_blocked(&self) {
-        *self.blocked.write_ok() = self
-            .toolset_off
-            .difference(&self.context_off)
-            .cloned()
-            .collect();
     }
 
     /// The agent's prompt, as its definition gives it, and its tools without
@@ -172,13 +138,13 @@ impl AgentPanel {
     fn context_without_off(&self) -> Option<(String, ToolRegistry)> {
         let profile = self
             .catalog
-            .resolve_without(&self.agent, &self.toolset_off)?;
+            .resolve_without(&self.agent, self.toolset.off())?;
         let mut tools = profile.tools;
         // The MCP tools that already arrived stay, save those switched off;
         // the profile's own subscription is not taken, so they do not arrive
         // (and announce themselves) twice.
-        for (_, tool) in &self.mcp_arrived {
-            if !self.toolset_off.contains(tool.name()) {
+        for (_, tool) in self.toolset.arrived() {
+            if !self.toolset.is_off(tool.name()) {
                 tools.insert(Arc::clone(tool));
             }
         }
@@ -206,7 +172,7 @@ impl AgentPanel {
             return;
         }
         if self.is_busy() {
-            self.context_stale = true;
+            self.toolset.mark_stale();
             self.restage_refit();
             return;
         }
@@ -222,16 +188,15 @@ impl AgentPanel {
             Ok(()) => {
                 self.system_prompt = system_prompt;
                 self.tools = tools;
-                self.waiting_tools.clear();
-                self.leaving_tools.clear();
-                self.context_off = self.toolset_off.clone();
-                self.context_stale = false;
+                self.toolset.context_refreshed();
                 self.running_agent = None;
-                self.sync_blocked();
-                self.withdraw_refit();
+                // The agent has what the refit set aside would bring.
+                if self.toolset.drop_refits() {
+                    self.runtime.set_refit(None);
+                }
             }
             Err(PromptError::Busy) => {
-                self.context_stale = true;
+                self.toolset.mark_stale();
                 self.restage_refit();
             }
             // A stopped worker takes no change; the panel keeps showing what
@@ -251,8 +216,8 @@ impl AgentPanel {
         }
         // An agent picked during the run is handed over whatever the
         // session switched off.
-        if self.toolset_off == self.context_off && self.running_agent.is_none() {
-            if !self.staged_refits.is_empty() {
+        if !self.toolset.context_lags() && self.running_agent.is_none() {
+            if self.toolset.has_staged_refit() {
                 self.runtime.set_refit(None);
             }
             return;
@@ -260,59 +225,28 @@ impl AgentPanel {
         let Some((system_prompt, tools)) = self.context_without_off() else {
             return;
         };
-        self.refit_seq += 1;
-        let id = self.refit_seq;
+        let id = self
+            .toolset
+            .stage_refit(system_prompt.clone(), tools.clone());
         self.runtime.set_refit(Some(Refit {
             id,
             system_prompt: self.worker_prompt(&system_prompt),
-            tools: tools.clone(),
+            tools,
             now: self.running_agent.is_some(),
         }));
-        // The agent may have taken an earlier one just before this replaced
-        // it, so the few before stay known until one is reported taken.
-        if self.staged_refits.len() >= STAGED_REFITS_KEPT {
-            self.staged_refits.remove(0);
-        }
-        self.staged_refits.push(StagedRefit {
-            id,
-            off: self.toolset_off.clone(),
-            system_prompt,
-            tools,
-        });
-    }
-
-    /// Withdraw the refit set aside: the agent has what it would bring.
-    fn withdraw_refit(&mut self) {
-        if !self.staged_refits.is_empty() {
-            self.runtime.set_refit(None);
-            self.staged_refits.clear();
-        }
     }
 
     /// The agent took refit `id` ([`AgentEvent::Refitted`]): the panel now
     /// shows what it runs on, and what was switched off with it has left the
     /// context.
     pub(crate) fn refitted(&mut self, id: u64) {
-        let Some(at) = self.staged_refits.iter().position(|staged| staged.id == id) else {
+        let Some((system_prompt, tools)) = self.toolset.refit_taken(id) else {
             return;
         };
-        let staged = self.staged_refits.remove(at);
-        self.staged_refits.retain(|other| other.id > id);
         // Each refit set aside since an agent was picked carries that agent.
         self.running_agent = None;
-        // MCP tools that came or went after it was set aside are still to be
-        // handed over; those it brought or dropped are done.
-        self.waiting_tools
-            .retain(|tool| staged.tools.get(tool.name()).is_none());
-        self.leaving_tools
-            .retain(|name| staged.tools.get(name).is_some());
-        self.system_prompt = staged.system_prompt;
-        self.tools = staged.tools;
-        self.context_off = staged.off;
-        if self.context_off == self.toolset_off {
-            self.context_stale = false;
-        }
-        self.sync_blocked();
+        self.system_prompt = system_prompt;
+        self.tools = tools;
     }
 
     /// The checklist of what the session may use: the built-in tools, the
@@ -325,8 +259,8 @@ impl AgentPanel {
         let t = termide_i18n::t();
         let fresh = self.toolset_fresh();
         let item = |key: String, label: String, group: String| {
-            let off = self.toolset_off.contains(&key);
-            let in_context = !self.context_off.contains(&key);
+            let off = self.toolset.is_off(&key);
+            let in_context = self.toolset.in_context(&key);
             let enabled = fresh || in_context || !self.external;
             let note = if !enabled {
                 t.agent_toolset_note_new_session()
@@ -350,7 +284,8 @@ impl AgentPanel {
         };
         let own = self.toolset_lists_own();
         let mut items: Vec<ChecklistItem> = self
-            .offered_tools
+            .toolset
+            .offered_tools()
             .iter()
             .filter(|_| own)
             // The skill loader goes with the skills, which have their own items.
@@ -363,14 +298,20 @@ impl AgentPanel {
                 )
             })
             .collect();
-        items.extend(self.offered_skills.iter().filter(|_| own).map(|name| {
-            item(
-                format!("skill:{name}"),
-                name.clone(),
-                t.agent_toolset_skills().to_string(),
-            )
-        }));
-        items.extend(self.mcp_arrived.iter().map(|(server, tool)| {
+        items.extend(
+            self.toolset
+                .offered_skills()
+                .iter()
+                .filter(|_| own)
+                .map(|name| {
+                    item(
+                        format!("skill:{name}"),
+                        name.clone(),
+                        t.agent_toolset_skills().to_string(),
+                    )
+                }),
+        );
+        items.extend(self.toolset.arrived().iter().map(|(server, tool)| {
             item(
                 tool.name().to_string(),
                 tool.name().to_string(),
@@ -411,8 +352,8 @@ impl AgentPanel {
     /// is refused until a compaction takes it out.
     pub(crate) fn apply_toolset(&mut self, checked: &[String]) {
         let fresh = self.toolset_fresh();
-        let before = self.toolset_off.clone();
-        let mut off = self.toolset_off.clone();
+        let before = self.toolset.off().clone();
+        let mut off = before.clone();
         for item in self.toolset_items() {
             if !item.enabled {
                 continue;
@@ -423,16 +364,11 @@ impl AgentPanel {
                 off.insert(item.key);
             }
         }
-        if off == self.toolset_off {
+        if off == before {
             return;
         }
-        self.toolset_off = off;
-        if let Some(session) = &mut self.session {
-            let disabled: Vec<String> = self.toolset_off.iter().cloned().collect();
-            if let Err(error) = session.append_toolset(&disabled) {
-                log::warn!("agent session write failed: {error}");
-            }
-        }
+        self.toolset.set_off(off);
+        self.log_toolset();
         if fresh && self.external {
             // An external agent took its tools and its prompt when its
             // session opened, before any request: with nothing asked yet,
@@ -441,25 +377,15 @@ impl AgentPanel {
         } else if fresh {
             self.refresh_context();
         } else {
-            self.sync_blocked();
             self.restage_refit();
         }
         self.announce_toolset(&before);
     }
 
-    /// Take `names` off what the session switched off, the change written
-    /// to the session. They are not in the context yet: they are arriving.
-    fn switch_on<'a>(&mut self, names: impl Iterator<Item = &'a str>) {
-        let mut changed = false;
-        for name in names {
-            changed |= self.toolset_off.remove(name);
-            self.context_off.remove(name);
-        }
-        if !changed {
-            return;
-        }
+    /// Write what is switched off to the session.
+    fn log_toolset(&mut self) {
         if let Some(session) = &mut self.session {
-            let disabled: Vec<String> = self.toolset_off.iter().cloned().collect();
+            let disabled: Vec<String> = self.toolset.off().iter().cloned().collect();
             if let Err(error) = session.append_toolset(&disabled) {
                 log::warn!("agent session write failed: {error}");
             }
@@ -472,9 +398,9 @@ impl AgentPanel {
     /// built-in tools and skills get one line between them in a
     /// conversation, and the banner's `tools` count before it.
     fn announce_toolset(&mut self, before: &BTreeSet<String>) {
-        let changed: BTreeSet<&String> = before.symmetric_difference(&self.toolset_off).collect();
+        let changed: BTreeSet<&String> = before.symmetric_difference(self.toolset.off()).collect();
         let mut servers: Vec<String> = Vec::new();
-        for (server, tool) in &self.mcp_arrived {
+        for (server, tool) in self.toolset.arrived() {
             if changed.contains(&tool.name().to_string()) && !servers.contains(server) {
                 servers.push(server.clone());
             }
@@ -486,7 +412,12 @@ impl AgentPanel {
         if self.banner_shown() {
             return;
         }
-        let is_mcp = |key: &str| self.mcp_arrived.iter().any(|(_, tool)| tool.name() == key);
+        let is_mcp = |key: &str| {
+            self.toolset
+                .arrived()
+                .iter()
+                .any(|(_, tool)| tool.name() == key)
+        };
         let shown = |keys: Vec<&String>| -> String {
             let names: Vec<&str> = keys
                 .into_iter()
@@ -499,12 +430,13 @@ impl AgentPanel {
             }
         };
         let off: Vec<&String> = self
-            .toolset_off
+            .toolset
+            .off()
             .difference(before)
             .filter(|key| !is_mcp(key))
             .collect();
         let on: Vec<&String> = before
-            .difference(&self.toolset_off)
+            .difference(self.toolset.off())
             .filter(|key| !is_mcp(key))
             .collect();
         if off.is_empty() && on.is_empty() {
@@ -516,15 +448,10 @@ impl AgentPanel {
 
     /// `(on, all)` of the tools `server` brought.
     pub(crate) fn mcp_tool_count(&self, server: &str) -> (usize, usize) {
-        let tools: Vec<&str> = self
-            .mcp_arrived
-            .iter()
-            .filter(|(s, _)| s == server)
-            .map(|(_, tool)| tool.name())
-            .collect();
+        let tools: Vec<&str> = self.toolset.brought_by(server).collect();
         let off = tools
             .iter()
-            .filter(|name| self.toolset_off.contains(**name))
+            .filter(|name| self.toolset.is_off(name))
             .count();
         (tools.len() - off, tools.len())
     }
@@ -545,13 +472,12 @@ impl AgentPanel {
     pub(crate) fn mcp_notice(&mut self, server: &str, text: String, kind: NoticeKind) {
         let text = plugin_notice(server, text);
         if self.banner_shown() {
-            if let Some(&index) = self.mcp_lines.get(server) {
+            if let Some(index) = self.mcp.line(server) {
                 if self.transcript.replace_notice(index, text.clone(), kind) {
                     return;
                 }
             }
-            self.mcp_lines
-                .insert(server.to_string(), self.transcript.items().len());
+            self.mcp.set_line(server, self.transcript.items().len());
         }
         self.notice(text, kind);
     }
@@ -570,33 +496,17 @@ impl AgentPanel {
     /// Take in tools that finished connecting and hand them to the worker as
     /// soon as it is between runs. `true` when something was shown.
     pub(crate) fn poll_late_tools(&mut self) -> bool {
-        let mut arrivals = Vec::new();
-        let mut disconnected = false;
-        if let Some(rx) = &self.late_tools {
-            loop {
-                match rx.try_recv() {
-                    Ok(event) => arrivals.push(event),
-                    Err(mpsc::TryRecvError::Empty) => break,
-                    Err(mpsc::TryRecvError::Disconnected) => {
-                        disconnected = true;
-                        break;
-                    }
-                }
-            }
-        }
-        if disconnected {
-            self.late_tools = None;
-        }
+        let arrivals = self.toolset.poll_late();
         let changed = !arrivals.is_empty();
         let t = termide_i18n::t();
         for event in arrivals {
             // Every event but a sign-in under way speaks for all the server's
             // tools: what it had before goes, and a `Ready` brings the new set.
             let replaced = !matches!(event, LateTools::LoginStarted { .. })
-                && self.withdraw_mcp_source(event.source());
+                && self.toolset.withdraw(event.source(), &self.tools);
             match event {
                 LateTools::Ready { source, tools } => {
-                    let asked = self.mcp_reconnecting.remove(&source);
+                    let asked = self.mcp.answered(&source);
                     let text = if asked {
                         t.agent_notice_mcp_reconnected_fmt(&source, tools.len())
                     } else if replaced {
@@ -605,21 +515,12 @@ impl AgentPanel {
                         t.agent_notice_mcp_connected_fmt(&source, tools.len())
                     };
                     // A server ticked on in the list brings its tools on.
-                    if self.mcp_enable.remove(&source) {
-                        self.switch_on(tools.iter().map(|tool| tool.name()));
+                    if self.mcp.take_switch_on(&source)
+                        && self.toolset.switch_on(tools.iter().map(|tool| tool.name()))
+                    {
+                        self.log_toolset();
                     }
-                    // Every one is listed in the checklist; one switched off
-                    // stays out of the registry, and so out of the context.
-                    for tool in tools {
-                        let name = tool.name().to_string();
-                        self.mcp_arrived.push((source.clone(), Arc::clone(&tool)));
-                        if self.toolset_off.contains(&name) {
-                            self.context_off.insert(name);
-                        } else {
-                            self.waiting_tools.push(tool);
-                        }
-                    }
-                    self.sync_blocked();
+                    self.toolset.arrive(&source, tools);
                     // Under the banner the line says where the server stands
                     // now, switched-off tools counted; later it says what
                     // happened.
@@ -631,17 +532,17 @@ impl AgentPanel {
                     self.mcp_notice(&source, text, NoticeKind::Info);
                 }
                 LateTools::Failed { source, error } => {
-                    self.mcp_reconnecting.remove(&source);
+                    self.mcp.answered(&source);
                     let text = t.agent_notice_mcp_error_fmt(&source, &error);
                     self.mcp_notice(&source, text, NoticeKind::Warn);
                 }
                 LateTools::Gone { source } => {
-                    self.mcp_reconnecting.remove(&source);
+                    self.mcp.answered(&source);
                     let text = t.agent_notice_mcp_gone_fmt(&source);
                     self.mcp_notice(&source, text, NoticeKind::Info);
                 }
                 LateTools::NeedsLogin { source } => {
-                    self.mcp_reconnecting.remove(&source);
+                    self.mcp.answered(&source);
                     let text = t.agent_notice_mcp_needs_login_fmt(&source);
                     self.mcp_notice(&source, text, NoticeKind::Warn);
                 }
@@ -654,24 +555,22 @@ impl AgentPanel {
                     launch,
                     fingerprint,
                 } => {
-                    self.mcp_reconnecting.remove(&source);
+                    self.mcp.answered(&source);
                     let text = t.agent_notice_mcp_needs_approval_fmt(&source, &launch);
-                    self.shown_launches.insert(source.clone(), fingerprint);
+                    self.mcp.launch_shown(&source, fingerprint);
                     self.mcp_notice(&source, text, NoticeKind::Warn);
                 }
             }
         }
-        let pending = !self.waiting_tools.is_empty() || !self.leaving_tools.is_empty();
-        if pending && !self.is_busy() {
-            let batch = std::mem::take(&mut self.waiting_tools);
-            let leaving = std::mem::take(&mut self.leaving_tools);
+        if self.toolset.has_handover() && !self.is_busy() {
+            let handover = self.toolset.take_handover();
             let handed = if self.external && self.runtime.capabilities().runs_host_tools {
                 // One on termide's tools is served the whole set anew.
                 let mut served = self.tools.clone();
-                for name in &leaving {
+                for name in &handover.leaving {
                     served.remove(name);
                 }
-                for tool in &batch {
+                for tool in &handover.arriving {
                     served.insert(Arc::clone(tool));
                 }
                 self.runtime.update_host_tools(served)
@@ -681,7 +580,8 @@ impl AgentPanel {
                 // One on its own tools alone takes none of ours.
                 Err(PromptError::Unsupported)
             } else {
-                let (for_worker, leaving_worker) = (batch.clone(), leaving.clone());
+                let (for_worker, leaving_worker) =
+                    (handover.arriving.clone(), handover.leaving.clone());
                 self.runtime.update(Box::new(move |agent| {
                     for name in &leaving_worker {
                         agent.tools_mut().remove(name);
@@ -693,21 +593,18 @@ impl AgentPanel {
             };
             match handed {
                 Ok(()) => {
-                    for name in &leaving {
+                    for name in &handover.leaving {
                         self.tools.remove(name);
                     }
-                    for tool in batch {
+                    for tool in handover.arriving {
                         self.tools.insert(tool);
                     }
                 }
-                Err(_) => {
-                    self.waiting_tools = batch;
-                    self.leaving_tools = leaving;
-                }
+                Err(_) => self.toolset.return_handover(handover),
             }
         }
         // The refit set aside brings the tools as they now stand.
-        if changed && (self.toolset_off != self.context_off || !self.staged_refits.is_empty()) {
+        if changed && (self.toolset.context_lags() || self.toolset.has_staged_refit()) {
             self.restage_refit();
         }
         self.tell_mcp_settled();
@@ -719,10 +616,9 @@ impl AgentPanel {
     /// session with them: it lists them once. A server that connected counts
     /// once its tools are here, not only reported.
     fn tell_mcp_settled(&mut self) {
-        if self.mcp_settled_told
+        if !self.mcp.settling()
             || !self.external
-            || !self.waiting_tools.is_empty()
-            || !self.leaving_tools.is_empty()
+            || self.toolset.has_handover()
             || !self.runtime.capabilities().takes_mcp_tools
         {
             return;
@@ -734,41 +630,14 @@ impl AgentPanel {
             .all(|server| match server.status {
                 McpStatus::Connecting => false,
                 McpStatus::Ready { tools } => {
-                    self.mcp_arrived
-                        .iter()
-                        .filter(|(source, _)| *source == server.name)
-                        .count()
-                        >= tools
+                    self.toolset.brought_by(&server.name).count() >= tools
                 }
                 _ => true,
             });
         if settled {
             self.runtime.host_tools_settled();
-            self.mcp_settled_told = true;
+            self.mcp.told_settled();
         }
-    }
-
-    /// Take `source`'s MCP tools out of the checklist and the queue, and mark
-    /// those the agent already has to leave its registry. `true` when the
-    /// server had any.
-    fn withdraw_mcp_source(&mut self, source: &str) -> bool {
-        let mut names = Vec::new();
-        self.mcp_arrived.retain(|(server, tool)| {
-            if server == source {
-                names.push(tool.name().to_string());
-                return false;
-            }
-            true
-        });
-        self.waiting_tools
-            .retain(|tool| !names.iter().any(|name| name == tool.name()));
-        for name in &names {
-            self.context_off.remove(name);
-            if self.tools.get(name).is_some() && !self.leaving_tools.contains(name) {
-                self.leaving_tools.push(name.clone());
-            }
-        }
-        !names.is_empty()
     }
 }
 

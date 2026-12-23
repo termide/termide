@@ -68,7 +68,7 @@ impl AgentPanel {
         if !name.is_empty() {
             // Only the launch last shown here is approved; one never shown
             // is shown first.
-            let shown = self.shown_launches.get(name).cloned().unwrap_or_default();
+            let shown = self.mcp.shown_launch(name);
             self.trust(name, &shown);
             return;
         }
@@ -84,7 +84,7 @@ impl AgentPanel {
         }
         for server in servers {
             let text = t.agent_notice_mcp_needs_approval_fmt(&server.name, &server.launch);
-            self.shown_launches.insert(server.name, server.fingerprint);
+            self.mcp.launch_shown(&server.name, server.fingerprint);
             self.notice(text, NoticeKind::Warn);
         }
         for hook in hooks {
@@ -99,10 +99,10 @@ impl AgentPanel {
         let t = termide_i18n::t();
         match self.catalog.trust(name, shown) {
             Ok(Trusted::Approved(report)) => {
-                self.shown_launches.remove(name);
+                self.mcp.launch_approved(name);
                 self.notice(t.agent_notice_trusted_fmt(name), NoticeKind::Info);
                 if report.is_some_and(|r| r.started.iter().any(|s| s == name)) {
-                    self.mcp_reconnecting.insert(name.to_string());
+                    self.mcp.reconnecting(name);
                     let (status, kind) = status_text(&McpStatus::Connecting);
                     self.mcp_notice(name, t.agent_notice_mcp_status_fmt(name, &status), kind);
                 }
@@ -135,7 +135,7 @@ impl AgentPanel {
     /// its `fingerprint` for `/trust`.
     fn notice_held_server(&mut self, name: &str, launch: &str, fingerprint: String) {
         let text = termide_i18n::t().agent_notice_mcp_needs_approval_fmt(name, launch);
-        self.shown_launches.insert(name.to_string(), fingerprint);
+        self.mcp.launch_shown(name, fingerprint);
         self.notice(text, NoticeKind::Warn);
     }
 
@@ -143,7 +143,7 @@ impl AgentPanel {
     /// its `fingerprint` for `/trust`.
     fn notice_held_hook(&mut self, name: String, launch: &str, fingerprint: String) {
         let text = termide_i18n::t().agent_notice_hook_needs_approval_fmt(&name, launch);
-        self.shown_launches.insert(name, fingerprint);
+        self.mcp.launch_shown(&name, fingerprint);
         self.notice(text, NoticeKind::Warn);
     }
 
@@ -172,7 +172,9 @@ impl AgentPanel {
         let report = match server {
             None => match self.catalog.mcp_reload() {
                 Some(report) => {
-                    self.mcp_reconnecting.extend(report.started.iter().cloned());
+                    for server in &report.started {
+                        self.mcp.reconnecting(server);
+                    }
                     report
                 }
                 None => return self.notice(t.agent_notice_mcp_none(), NoticeKind::Info),
@@ -180,7 +182,7 @@ impl AgentPanel {
             Some(server) => match self.catalog.mcp_reconnect(server) {
                 Ok(report) => {
                     if report.started.iter().any(|name| name == server) {
-                        self.mcp_reconnecting.insert(server.to_string());
+                        self.mcp.reconnecting(server);
                         let (status, kind) = status_text(&McpStatus::Connecting);
                         let line = t.agent_notice_mcp_status_fmt(server, &status);
                         self.mcp_notice(server, line, kind);
@@ -310,7 +312,7 @@ impl AgentPanel {
         if let Some(switch) = id.strip_prefix(TRUST_SWITCH) {
             let (shown, server) = switch.split_once(':').unwrap_or(("", switch));
             if self.trust(server, shown) {
-                self.mcp_enable.insert(server.to_string());
+                self.mcp.switch_on_arrival(server);
             }
             return;
         }

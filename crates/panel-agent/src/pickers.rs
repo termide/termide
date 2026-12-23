@@ -12,6 +12,7 @@ use termide_core::{InputAction, PanelEvent, SelectAction};
 
 use crate::pending::Pending;
 use crate::runtime::spawn_model_list;
+use crate::toolset_state::OfferedLists;
 use crate::{
     format_tokens, provider_label, AgentPanel, ConnectionChoice, NoticeKind, AGENT_ACTION,
     CACHE_LOSS_ACTION, CONNECTION_ACTION, CONNECTION_WHEN_ACTION, MODEL_ACTION, MODEL_INPUT_ACTION,
@@ -545,7 +546,7 @@ impl AgentPanel {
             self.drop_step_switch();
             return true;
         }
-        let Some(mut profile) = self.catalog.resolve_without(name, &self.toolset_off) else {
+        let Some(mut profile) = self.catalog.resolve_without(name, self.toolset.off()) else {
             self.notice(
                 termide_i18n::t().agent_notice_no_agent_fmt(name),
                 NoticeKind::Warn,
@@ -579,7 +580,7 @@ impl AgentPanel {
             self.agent = name.to_string();
             self.system_prompt = profile.system_prompt;
             self.tools = profile.tools;
-            self.late_tools = profile.late_tools;
+            self.toolset.listen(profile.late_tools);
             // The connection's CLI agent wins over the definition's, as
             // when a session opens: a switch on it stays on it.
             self.backend = self.provider_backend.clone().or(profile.backend);
@@ -657,14 +658,13 @@ impl AgentPanel {
             }
         }
         self.queue_model(model, in_run);
-        self.late_tools = profile.late_tools;
-        self.waiting_tools.clear();
-        self.leaving_tools.clear();
         // The new agent's prompt is built without what the session switched
         // off (the cache is lost anyway), and it offers its own lists.
-        self.mcp_arrived.clear();
-        self.offered_tools = profile.offered;
-        self.offered_skills = profile.skills;
+        let offer = OfferedLists {
+            tools: profile.offered,
+            skills: profile.skills,
+        };
+        self.toolset.take_profile(offer, profile.late_tools);
         if let Some(session) = &mut self.session {
             if let Err(error) = session.append_agent_change(name) {
                 log::warn!("agent session write failed: {error}");
@@ -686,15 +686,14 @@ impl AgentPanel {
                 self.running_agent = Some(self.agent.clone());
             }
             self.agent = name.to_string();
-            self.context_stale = true;
+            self.toolset.mark_stale();
             self.restage_refit();
             self.notice(t.agent_notice_agent_next_step_fmt(name), NoticeKind::Info);
             return true;
         }
         self.system_prompt = profile.system_prompt;
         self.tools = profile.tools;
-        self.context_off = self.toolset_off.clone();
-        self.sync_blocked();
+        self.toolset.context_built();
         self.restage_refit();
         self.agent = name.to_string();
         if !self.is_fresh() {
@@ -1242,7 +1241,7 @@ impl AgentPanel {
         }
         // Another model has no cache of this prompt: what is refused can
         // leave the context for free.
-        if id_changed && self.toolset_off != self.context_off {
+        if id_changed && self.toolset.context_lags() {
             self.refresh_context();
         }
         true

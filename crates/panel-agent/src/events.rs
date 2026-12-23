@@ -221,9 +221,7 @@ impl AgentPanel {
                 self.write_log(|session| {
                     session.append_fitted(budget, keep_tail, steps, tokens_before)
                 });
-                if self.toolset_off != self.context_off {
-                    self.context_stale = true;
-                }
+                self.toolset.cache_lost();
             }
             AgentEvent::Spent { by, model, usage } => self.log_spent(by, &model, usage),
             AgentEvent::Checklist { items } => self.set_checklist(items),
@@ -754,11 +752,8 @@ impl AgentPanel {
                 log::warn!("agent session write failed: {error}");
             }
         }
-        // The conversation is re-read anyway: what is refused can leave
-        // the context almost for free once the run is between turns.
-        if self.toolset_off != self.context_off {
-            self.context_stale = true;
-        }
+        // The conversation is re-read anyway.
+        self.toolset.cache_lost();
     }
 
     fn on_compaction_failed(
@@ -839,7 +834,7 @@ impl AgentPanel {
         if let Some(start) = self.pause_start {
             changed |= self.transcript.set_pause_length(millis(start.elapsed()));
         }
-        if self.context_stale && !self.is_busy() {
+        if self.toolset.is_stale() && !self.is_busy() {
             self.refresh_context();
             changed = true;
         }
@@ -887,7 +882,7 @@ impl AgentPanel {
         // A toolset checklist this panel raised and that still stands open
         // keeps up: what arrived while the user was reading it shows there
         // too, not only in the session.
-        if tools_changed && self.toolset_list_open {
+        if tools_changed && self.toolset.is_list_open() {
             events.push(self.toolset_refresh());
         }
         changed |= self.poll_command();

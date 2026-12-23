@@ -1163,7 +1163,7 @@ fn an_agent_picked_during_a_run_takes_over_from_the_next_step() {
     assert_eq!(chip(&panel, AGENT_ACTION), "→ default");
     panel.apply(AgentEvent::AgentEnd);
     assert_eq!(chip(&panel, AGENT_ACTION), "default");
-    assert!(panel.context_stale);
+    assert!(panel.toolset.is_stale());
 }
 
 #[test]

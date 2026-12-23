@@ -295,15 +295,15 @@ fn switching_off_before_the_first_request_keeps_it_out_of_the_context() {
         session_dir: Some(dir.path().to_path_buf()),
         ..setup(vec![])
     });
-    panel.offered_tools = vec!["read".into(), "shell".into()];
-    panel.offered_skills = vec!["review".into()];
+    panel.toolset.offer_tools(&["read", "shell"]);
+    panel.toolset.offer_skills(&["review"]);
     assert!(panel.is_fresh());
     panel.apply_toolset(&["read".to_string()]);
     let off: BTreeSet<String> = ["shell".to_string(), "skill:review".to_string()].into();
-    assert_eq!(panel.toolset_off, off);
+    assert_eq!(*panel.toolset.off(), off);
     // Rebuilt at once without them: out of the context, nothing to refuse.
-    assert_eq!(panel.context_off, off);
-    assert!(panel.blocked.read().unwrap().is_empty());
+    assert_eq!(*panel.toolset.built_without(), off);
+    assert!(panel.toolset.refused().is_empty());
     // The log keeps the set for a reopened session.
     let path = panel.session_path().unwrap().to_path_buf();
     let session = Session::open(&path).unwrap();
@@ -318,9 +318,9 @@ fn switching_off_before_the_first_request_keeps_it_out_of_the_context() {
         session: Some(session),
         ..setup(vec![])
     });
-    assert_eq!(reopened.toolset_off, off);
-    assert_eq!(reopened.context_off, off);
-    assert!(reopened.blocked.read().unwrap().is_empty());
+    assert_eq!(*reopened.toolset.off(), off);
+    assert_eq!(*reopened.toolset.built_without(), off);
+    assert!(reopened.toolset.refused().is_empty());
 }
 
 #[test]
@@ -330,14 +330,14 @@ fn a_new_session_keeps_what_the_last_switched_off() {
         session_dir: Some(dir.path().to_path_buf()),
         ..setup(vec![])
     });
-    panel.offered_tools = vec!["read".into(), "shell".into()];
+    panel.toolset.offer_tools(&["read", "shell"]);
     panel.apply_toolset(&["read".to_string()]);
     let off: BTreeSet<String> = ["shell".to_string()].into();
     let first = panel.session_path().unwrap().to_path_buf();
     assert!(panel.switch_session(None));
     assert_ne!(panel.session_path().unwrap(), first.as_path());
-    assert_eq!(panel.toolset_off, off);
-    assert_eq!(panel.context_off, off);
+    assert_eq!(*panel.toolset.off(), off);
+    assert_eq!(*panel.toolset.built_without(), off);
     // The new log records it, so a reopen comes back with it.
     let session = Session::open(panel.session_path().unwrap()).unwrap();
     assert_eq!(session.current_toolset(), Some(vec!["shell".to_string()]));
@@ -346,7 +346,7 @@ fn a_new_session_keeps_what_the_last_switched_off() {
 #[test]
 fn switching_off_mid_session_refuses_until_a_compaction_takes_it_out() {
     let mut panel = panel(vec![]);
-    panel.offered_tools = vec!["read".into(), "shell".into()];
+    panel.toolset.offer_tools(&["read", "shell"]);
     panel.transcript.push(Item::User {
         text: "go".into(),
         at: String::new(),
@@ -356,8 +356,8 @@ fn switching_off_mid_session_refuses_until_a_compaction_takes_it_out() {
     assert!(!panel.is_fresh());
     panel.apply_toolset(&["read".to_string()]);
     // Still in the context (the prompt cache stays): refused, not gone.
-    assert!(panel.context_off.is_empty());
-    assert!(panel.blocked.read().unwrap().contains("shell"));
+    assert!(panel.toolset.built_without().is_empty());
+    assert!(panel.toolset.refused().contains("shell"));
     let items = panel.toolset_items();
     let bash = items.iter().find(|i| i.key == "shell").unwrap();
     assert!(
@@ -372,10 +372,10 @@ fn switching_off_mid_session_refuses_until_a_compaction_takes_it_out() {
         tokens_after: 200,
         call: summary_call(),
     });
-    assert!(panel.context_stale);
+    assert!(panel.toolset.is_stale());
     panel.tick();
-    assert!(panel.context_off.contains("shell"));
-    assert!(panel.blocked.read().unwrap().is_empty());
+    assert!(panel.toolset.built_without().contains("shell"));
+    assert!(panel.toolset.refused().is_empty());
     // Out of the context now, it can be switched back on: it returns where
     // the prompt cache is lost anyway, not at once.
     let items = panel.toolset_items();
@@ -384,13 +384,16 @@ fn switching_off_mid_session_refuses_until_a_compaction_takes_it_out() {
         bash.enabled && !bash.checked && bash.note.is_empty(),
         "{bash:?}"
     );
-    let staged = panel.staged_refits.len();
+    let staged = panel.toolset.staged_refits();
     panel.apply_toolset(&["read".to_string(), "shell".to_string()]);
-    assert!(panel.toolset_off.is_empty());
-    assert!(panel.context_off.contains("shell"), "the cache is kept");
-    assert!(panel.blocked.read().unwrap().is_empty());
+    assert!(panel.toolset.off().is_empty());
     assert!(
-        panel.staged_refits.len() > staged,
+        panel.toolset.built_without().contains("shell"),
+        "the cache is kept"
+    );
+    assert!(panel.toolset.refused().is_empty());
+    assert!(
+        panel.toolset.staged_refits() > staged,
         "set aside for the agent"
     );
     let items = panel.toolset_items();
@@ -410,22 +413,22 @@ fn switching_off_mid_session_refuses_until_a_compaction_takes_it_out() {
         call: summary_call(),
     });
     panel.tick();
-    assert!(panel.context_off.is_empty());
+    assert!(panel.toolset.built_without().is_empty());
 }
 
 #[test]
 fn an_external_agent_keeps_what_left_its_context_out() {
     let mut panel = panel(vec![]);
     panel.external = true;
-    panel.offered_tools = vec!["read".into(), "shell".into()];
+    panel.toolset.offer_tools(&["read", "shell"]);
     panel.transcript.push(Item::User {
         text: "go".into(),
         at: String::new(),
         command: None,
         images: Vec::new(),
     });
-    panel.toolset_off.insert("shell".into());
-    panel.context_off.insert("shell".into());
+    panel.toolset.switch_off(&["shell"]);
+    panel.toolset.context_built();
     let items = panel.toolset_items();
     let bash = items.iter().find(|i| i.key == "shell").unwrap();
     assert!(!bash.enabled, "{bash:?}");
@@ -435,7 +438,7 @@ fn an_external_agent_keeps_what_left_its_context_out() {
     );
     panel.apply_toolset(&["read".to_string(), "shell".to_string()]);
     assert!(
-        panel.toolset_off.contains("shell"),
+        panel.toolset.off().contains("shell"),
         "a locked item keeps its state"
     );
 }
@@ -443,7 +446,7 @@ fn an_external_agent_keeps_what_left_its_context_out() {
 #[test]
 fn what_is_switched_off_leaves_the_context_with_the_compaction_of_a_run() {
     let mut panel = panel(vec![]);
-    panel.offered_tools = vec!["read".into(), "shell".into()];
+    panel.toolset.offer_tools(&["read", "shell"]);
     panel.transcript.push(Item::User {
         text: "go".into(),
         at: String::new(),
@@ -453,17 +456,17 @@ fn what_is_switched_off_leaves_the_context_with_the_compaction_of_a_run() {
     // Switched off: refused at once, and set aside for where the cache is
     // lost anyway, which may come in the middle of a run.
     panel.apply_toolset(&["read".to_string()]);
-    assert!(panel.context_off.is_empty());
-    assert_eq!(panel.staged_refits.len(), 1);
-    let first = panel.refit_seq;
+    assert!(panel.toolset.built_without().is_empty());
+    assert_eq!(panel.toolset.staged_refits(), 1);
+    let first = panel.toolset.last_refit();
     // Switched off further before the agent took it: it is set aside anew.
-    panel.offered_skills = vec!["review".into()];
+    panel.toolset.offer_skills(&["review"]);
     panel.apply_toolset(&["read".to_string()]);
-    let second = panel.refit_seq;
+    let second = panel.toolset.last_refit();
     assert!(second > first);
     // An id the panel never handed over changes nothing.
     panel.apply(AgentEvent::Refitted { id: second + 1 });
-    assert!(panel.context_off.is_empty());
+    assert!(panel.toolset.built_without().is_empty());
     // The agent took the first one as it compacted, before the second
     // replaced it: what that one left out is out of the context, the rest
     // is still refused and waits for the next one.
@@ -475,15 +478,15 @@ fn what_is_switched_off_leaves_the_context_with_the_compaction_of_a_run() {
         call: summary_call(),
     });
     panel.apply(AgentEvent::Refitted { id: first });
-    assert_eq!(panel.context_off, ["shell".to_string()].into());
-    assert!(panel.context_stale, "the rest waits for the run's end");
-    assert!(panel.blocked.read().unwrap().contains("skill:review"));
+    assert_eq!(*panel.toolset.built_without(), ["shell".to_string()].into());
+    assert!(panel.toolset.is_stale(), "the rest waits for the run's end");
+    assert!(panel.toolset.refused().contains("skill:review"));
     // Then the second: everything switched off is out, nothing waits.
     panel.apply(AgentEvent::Refitted { id: second });
-    assert_eq!(panel.context_off, panel.toolset_off);
-    assert!(!panel.context_stale);
-    assert!(panel.blocked.read().unwrap().is_empty());
-    assert!(panel.staged_refits.is_empty());
+    assert_eq!(panel.toolset.built_without(), panel.toolset.off());
+    assert!(!panel.toolset.is_stale());
+    assert!(panel.toolset.refused().is_empty());
+    assert!(panel.toolset.staged_refits() == 0);
 }
 
 #[test]

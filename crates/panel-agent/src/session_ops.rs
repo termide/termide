@@ -3,7 +3,6 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::Arc;
 
 use crate::runtime::local_minute;
 use termide_agent_core::{
@@ -19,6 +18,7 @@ use crate::runtime::{
     spawn_runtime, start_session, SpawnRequest, Spawned,
 };
 use crate::toolset::served_skills;
+use crate::toolset_state::OfferedLists;
 use crate::unfinished::Restored;
 use crate::{
     format_tokens, shorten_path, truncate_title, AgentPanel, Item, NoticeKind, COMPACT_COMMAND,
@@ -88,7 +88,7 @@ impl AgentPanel {
         // A new session starts with the tools the one left had switched off,
         // as it keeps the permissions; a resumed one has its own set.
         let inherited = if session.is_none() {
-            self.toolset_off.clone()
+            self.toolset.off().clone()
         } else {
             BTreeSet::new()
         };
@@ -120,26 +120,25 @@ impl AgentPanel {
         let (toolset_off, resolved) = session_agent(
             self.catalog.as_ref(),
             &agent,
-            &self.context_off,
+            self.toolset.built_without(),
             &inherited,
             session.as_ref(),
         );
         // The model the agent's definition names, which an external agent is
         // asked for.
         let mut agent_model = None;
+        let rebuilt = resolved.is_some();
         if let Some((name, profile)) = resolved {
             agent_model = profile.model.clone();
             agent = name;
             system_prompt = profile.system_prompt;
             tools = profile.tools;
-            self.late_tools = profile.late_tools;
             self.backend = self.provider_backend.clone().or(profile.backend);
-            self.waiting_tools.clear();
-            self.leaving_tools.clear();
-            self.mcp_arrived.clear();
-            self.offered_tools = profile.offered;
-            self.offered_skills = profile.skills;
-            self.context_off = toolset_off.clone();
+            let offer = OfferedLists {
+                tools: profile.offered,
+                skills: profile.skills,
+            };
+            self.toolset.take_profile(offer, profile.late_tools);
             if let Some(mode) = profile.mode {
                 self.rules.mode = mode;
             }
@@ -154,9 +153,7 @@ impl AgentPanel {
         if let Some(mode) = session.as_ref().and_then(Session::working_mode) {
             self.working_mode = mode;
         }
-        self.toolset_off = toolset_off;
-        self.sync_blocked();
-        let blocked = Arc::clone(&self.blocked);
+        self.toolset.enter_session(toolset_off, rebuilt);
         let Spawned {
             runtime,
             permission_rx,
@@ -180,12 +177,8 @@ impl AgentPanel {
                 checkpoints: self.checkpoints.clone(),
                 fold: self.fold,
                 session: session.as_ref(),
-                blocked: &blocked,
-                skills: served_skills(
-                    self.catalog.as_ref(),
-                    &self.offered_skills,
-                    &self.context_off,
-                ),
+                blocked: self.toolset.blocked(),
+                skills: served_skills(self.catalog.as_ref(), &self.toolset),
                 panel: self.panel_id,
                 fork: None,
             },
@@ -193,14 +186,12 @@ impl AgentPanel {
         // Dropping the old runtime cancels it and asks its worker to stop.
         self.runtime = runtime;
         self.external = external;
-        self.mcp_settled_told = false;
         self.permission_rx = permission_rx;
         self.question_rx = question_rx;
         self.suggestion_rx = suggestion_rx;
         self.pending = None;
         self.transcript = transcript;
-        // The lines the servers had point into the transcript just replaced.
-        self.mcp_lines.clear();
+        self.mcp.runtime_replaced();
         // Leaving the current session: if it was never used, delete it so an
         // empty session does not clutter the list or the disk. On a
         // same-session rebuild (switch agent, undo) the caller has already
@@ -221,8 +212,6 @@ impl AgentPanel {
         self.running_model = None;
         self.running_connection = None;
         self.running_agent = None;
-        // A new worker has no refit set aside.
-        self.staged_refits.clear();
         self.agent = agent;
         self.system_prompt = system_prompt;
         self.tools = tools;

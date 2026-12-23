@@ -15,6 +15,7 @@ mod held;
 mod input;
 pub mod live;
 mod mcp;
+mod mcp_servers;
 mod meter;
 mod pan;
 mod panel;
@@ -36,6 +37,7 @@ mod spending;
 mod strip;
 mod submit;
 mod toolset;
+mod toolset_state;
 mod transcript;
 mod unfinished;
 mod watch;
@@ -43,7 +45,7 @@ mod watch;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyModifiers, MouseEvent};
@@ -55,7 +57,7 @@ use termide_agent_core::{
     LoopPrompt, McpReload, McpServerState, Mode, ModeHandle, ModelInfo, ModelSpec,
     PermissionEnvelope, PermissionRules, PersistScope, PlanPrompt, PromptError, PromptTemplate,
     Provider, QuestionEnvelope, Refusals, ReviewerSetup, Session, ShellOutput, ShellRunner,
-    SideModels, SkillInfo, SuggestionEnvelope, Tool, ToolRegistry, UserMessage, DEFAULT_AGENT,
+    SideModels, SkillInfo, SuggestionEnvelope, ToolRegistry, UserMessage, DEFAULT_AGENT,
 };
 use termide_config::Config;
 use termide_core::{
@@ -71,6 +73,7 @@ use termide_ui::{ClickTracker, CompletionList, InputBar};
 use crate::acp_choices::AcpChoices;
 use crate::fork::Fork;
 use crate::input::MentionSpan;
+use crate::mcp_servers::McpServers;
 use crate::meter::Meter;
 use crate::pending::Pending;
 use crate::recent::{RecentSessions, ResumePicker};
@@ -79,7 +82,8 @@ use crate::runtime::{
     spawn_model_list, spawn_runtime, start_session, RuntimeConfig, SpawnRequest, Spawned,
 };
 use crate::session_ops::discard_if_empty;
-use crate::toolset::{served_skills, Blocked, TOOLSET_ACTION};
+use crate::toolset::{served_skills, TOOLSET_ACTION};
+use crate::toolset_state::{OfferedLists, Toolset};
 
 pub use failure::clock;
 pub use peers::PeerState;
@@ -954,51 +958,11 @@ pub struct AgentPanel {
     prompt_choices: Vec<PromptTemplate>,
     /// The list of messages to rewind to, while it is open above the input.
     rewind_picker: Option<rewind::RewindPicker>,
-    /// Tools still connecting, and those that arrived while a run was in
-    /// flight and wait for the worker to be free.
-    late_tools: Option<Receiver<LateTools>>,
-    waiting_tools: Vec<Arc<dyn Tool>>,
-    /// MCP tools whose server replaced or withdrew them, by name, still to
-    /// leave the worker's registry once it is between runs.
-    leaving_tools: Vec<String>,
-    /// Under the banner, the transcript item that is each MCP server's line.
-    mcp_lines: std::collections::HashMap<String, usize>,
-    /// Servers asked to connect again, so their next set reads "reconnected"
-    /// rather than "changed".
-    mcp_reconnecting: BTreeSet<String>,
-    /// Servers approved by a tick in the toolset list: their tools come on
-    /// when they arrive, whatever the session had switched off.
-    mcp_enable: BTreeSet<String>,
-    /// The fingerprint of the launch last shown for each server or hook
-    /// that waits for approval: `/trust <name>` approves that one and no
-    /// other.
-    shown_launches: std::collections::HashMap<String, String>,
-    /// Whether this panel is the one whose toolset checklist stands open.
-    /// Only then does a tick ask the app to refresh it: with two agent panels
-    /// open, the other one has nothing to say about this one's list. It is
-    /// set when the panel raises the list and cleared when the list comes back
-    /// — every way of closing it, `Enter`, `Esc` and a heading button alike,
-    /// comes back as `PanelCommand::ChecklistDone`.
-    toolset_list_open: bool,
-    /// Whether the external agent was told termide's MCP servers have all
-    /// answered; once per runtime.
-    mcp_settled_told: bool,
-    /// What the session switched off: tool names and `skill:<name>`.
-    toolset_off: BTreeSet<String>,
-    /// What the running profile (its prompt and registry) was built without.
-    /// Switched off but not in it means still in the model's context, so
-    /// refused rather than gone.
-    context_off: BTreeSet<String>,
-    /// `toolset_off` less `context_off`: what the guard refuses.
-    blocked: Blocked,
-    /// A compaction invalidated the prompt cache: the next moment between
-    /// runs rebuilds the context without what is refused.
-    context_stale: bool,
-    /// Every tool and skill the agent offers, for the checklist.
-    offered_tools: Vec<String>,
-    offered_skills: Vec<String>,
-    /// Every MCP tool that arrived, with its server, switched off or not.
-    mcp_arrived: Vec<(String, Arc<dyn Tool>)>,
+    /// The tools and skills the model is offered, and what of them the
+    /// session switched off.
+    toolset: Toolset,
+    /// What was asked of the MCP servers and shown of them.
+    mcp: McpServers,
     /// The model the session goes on with: the one picked last, which a
     /// run in flight takes from its next step.
     model: ModelSpec,
@@ -1006,11 +970,6 @@ pub struct AgentPanel {
     /// level picked during it waits for the next step; `None` once the run
     /// took it up ([`AgentEvent::ModelAdopted`]) or ended.
     running_model: Option<ModelSpec>,
-    /// The refits handed to the agent and not yet reported taken, oldest
-    /// first; see [`AgentPanel::restage_refit`].
-    staged_refits: Vec<toolset::StagedRefit>,
-    /// The number the last refit was handed over under.
-    refit_seq: u64,
     /// The connection a run in flight still runs on while one picked
     /// during it waits for the next step; `None` once the run moved
     /// ([`AgentEvent::Reconnected`] of the last pick) or ended.
@@ -1418,13 +1377,9 @@ impl AgentPanel {
             &BTreeSet::new(),
             session.as_ref(),
         );
-        // What the running profile was built without: the session's set when
-        // it was rebuilt for it, nothing when the set-up one runs.
-        let context_off = if resolved.is_some() {
-            toolset_off.clone()
-        } else {
-            BTreeSet::new()
-        };
+        // The running profile was built without the session's set when it was
+        // rebuilt for it, with everything when the set-up one runs.
+        let rebuilt = resolved.is_some();
         let mut offered = None;
         if let Some((name, profile)) = resolved {
             agent = name;
@@ -1432,7 +1387,10 @@ impl AgentPanel {
             tools = profile.tools;
             late_tools = profile.late_tools;
             backend = setup.provider_backend.clone().or(profile.backend);
-            offered = Some((profile.offered, profile.skills));
+            offered = Some(OfferedLists {
+                tools: profile.offered,
+                skills: profile.skills,
+            });
             if let Some(mode) = profile.mode {
                 setup.rules.mode = mode;
             }
@@ -1449,16 +1407,17 @@ impl AgentPanel {
             setup.rules.mode = mode;
         }
         // The full lists the checklist offers, the set-up profile's too.
-        let (offered_tools, offered_skills) = offered.unwrap_or_else(|| {
+        let offer = offered.unwrap_or_else(|| {
             setup
                 .catalog
                 .resolve_without(&agent, &BTreeSet::new())
-                .map(|profile| (profile.offered, profile.skills))
+                .map(|profile| OfferedLists {
+                    tools: profile.offered,
+                    skills: profile.skills,
+                })
                 .unwrap_or_default()
         });
-        let blocked: Blocked = Arc::new(RwLock::new(
-            toolset_off.difference(&context_off).cloned().collect(),
-        ));
+        let toolset = Toolset::new(toolset_off, rebuilt, offer, late_tools);
         let runtime_config = RuntimeConfig {
             compaction: setup.compaction,
             compaction_prompts: setup.compaction_prompts,
@@ -1497,8 +1456,8 @@ impl AgentPanel {
                 checkpoints: checkpoints.clone(),
                 fold: setup.fold,
                 session: session.as_ref(),
-                blocked: &blocked,
-                skills: served_skills(setup.catalog.as_ref(), &offered_skills, &context_off),
+                blocked: toolset.blocked(),
+                skills: served_skills(setup.catalog.as_ref(), &toolset),
                 panel: panel_id,
                 fork: setup.fork_from.take(),
             },
@@ -1536,8 +1495,6 @@ impl AgentPanel {
             cwd: setup.cwd,
             model,
             running_model: None,
-            staged_refits: Vec::new(),
-            refit_seq: 0,
             running_connection: None,
             reconnect_seq: 0,
             running_agent: None,
@@ -1555,22 +1512,8 @@ impl AgentPanel {
             agent_choices: Vec::new(),
             prompt_choices: Vec::new(),
             rewind_picker: None,
-            late_tools,
-            waiting_tools: Vec::new(),
-            leaving_tools: Vec::new(),
-            mcp_lines: std::collections::HashMap::new(),
-            mcp_reconnecting: BTreeSet::new(),
-            mcp_enable: BTreeSet::new(),
-            shown_launches: std::collections::HashMap::new(),
-            toolset_list_open: false,
-            mcp_settled_told: false,
-            toolset_off,
-            context_off,
-            blocked,
-            context_stale: false,
-            offered_tools,
-            offered_skills,
-            mcp_arrived: Vec::new(),
+            toolset,
+            mcp: McpServers::default(),
             mode,
             working_mode,
             model_choices: Vec::new(),

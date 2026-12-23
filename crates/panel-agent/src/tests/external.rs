@@ -117,7 +117,7 @@ fn an_external_agent_on_termides_tools_lists_gets_and_refuses_them() {
             late_tools: Some(rx),
             ..setup(vec![])
         });
-        panel.offered_tools = vec!["read".into(), "shell".into()];
+        panel.toolset.offer_tools(&["read", "shell"]);
         // An MCP server of termide's connects after the agent started.
         tx.send(LateTools::Ready {
             source: "db".into(),
@@ -146,7 +146,7 @@ fn an_external_agent_on_termides_tools_lists_gets_and_refuses_them() {
         served.lock().unwrap().iter().any(|n| n == "db__query"),
         "{served:?}"
     );
-    assert!(panel.waiting_tools.is_empty());
+    assert!(!panel.toolset.has_handover());
     assert_eq!(chip(&panel, TOOLSET_ACTION), "3/3");
     let events = panel.handle_status_action(TOOLSET_ACTION);
     let Some(PanelEvent::ShowChecklist { items, .. }) = events.first() else {
@@ -161,9 +161,9 @@ fn an_external_agent_on_termides_tools_lists_gets_and_refuses_them() {
     panel.handle_key(chord(KeyCode::Enter, KeyModifiers::NONE));
     settle(&mut panel);
     panel.apply_toolset(&["read".to_string(), "db__query".to_string()]);
-    assert!(panel.toolset_off.contains("shell"));
-    assert!(panel.context_off.is_empty());
-    assert!(panel.blocked.read().unwrap().contains("shell"));
+    assert!(panel.toolset.off().contains("shell"));
+    assert!(panel.toolset.built_without().is_empty());
+    assert!(panel.toolset.refused().contains("shell"));
     assert_eq!(chip(&panel, TOOLSET_ACTION), "2/3");
     let items = panel.toolset_items();
     let bash = items.iter().find(|i| i.key == "shell").unwrap();
@@ -178,13 +178,10 @@ fn the_tools_chip_counts_only_what_the_list_offers() {
     // A resumed session switched off the tools of an MCP server that has not
     // connected (yet): they are not in the list, so not in the count either.
     let mut panel = AgentPanel::new(setup(vec![]));
-    panel.offered_tools = vec!["read".into(), "shell".into()];
-    panel.toolset_off = ["gone__a", "gone__b", "gone__c"]
-        .into_iter()
-        .map(String::from)
-        .collect();
+    panel.toolset.offer_tools(&["read", "shell"]);
+    panel.toolset.switch_off(&["gone__a", "gone__b", "gone__c"]);
     assert_eq!(chip(&panel, TOOLSET_ACTION), "2/2");
-    panel.toolset_off.insert("shell".into());
+    panel.toolset.switch_off(&["shell"]);
     assert_eq!(chip(&panel, TOOLSET_ACTION), "1/2");
 }
 
@@ -203,7 +200,7 @@ fn an_external_agent_on_its_own_tools_gets_and_lists_the_mcp_servers_alone() {
         late_tools: Some(rx),
         ..setup(vec![])
     });
-    panel.offered_tools = vec!["read".into(), "shell".into()];
+    panel.toolset.offer_tools(&["read", "shell"]);
     // No MCP tools yet: nothing of termide's to show.
     assert!(!panel
         .status_segments()
@@ -234,7 +231,7 @@ fn an_external_agent_on_its_own_tools_gets_and_lists_the_mcp_servers_alone() {
     panel.handle_key(chord(KeyCode::Enter, KeyModifiers::NONE));
     settle(&mut panel);
     panel.apply_toolset(&["db__query".to_string()]);
-    assert!(panel.blocked.read().unwrap().contains("db__drop"));
+    assert!(panel.toolset.refused().contains("db__drop"));
     assert_eq!(chip(&panel, TOOLSET_ACTION), "1/2");
 }
 
@@ -263,9 +260,9 @@ fn switching_off_before_the_first_request_starts_an_external_agent_again_without
     assert!(panel.external);
     assert_eq!(served_names(&served), ["db__query", "read"]);
     let off: BTreeSet<String> = ["db__drop".to_string(), "shell".to_string()].into();
-    assert_eq!(panel.toolset_off, off);
-    assert_eq!(panel.context_off, off);
-    assert!(panel.blocked.read().unwrap().is_empty());
+    assert_eq!(*panel.toolset.off(), off);
+    assert_eq!(*panel.toolset.built_without(), off);
+    assert!(panel.toolset.refused().is_empty());
     assert_eq!(chip(&panel, TOOLSET_ACTION), "2/4");
     assert!(panel.toolset_items().iter().all(|item| item.enabled));
 
@@ -279,7 +276,7 @@ fn switching_off_before_the_first_request_starts_an_external_agent_again_without
         served_names(&served),
         ["db__drop", "db__query", "read", "shell"]
     );
-    assert!(panel.toolset_off.is_empty() && panel.context_off.is_empty());
+    assert!(panel.toolset.off().is_empty() && panel.toolset.built_without().is_empty());
     assert_eq!(chip(&panel, TOOLSET_ACTION), "4/4");
 }
 
@@ -300,12 +297,12 @@ fn an_external_agent_s_new_session_can_switch_on_what_the_last_switched_off() {
     panel.handle_key(chord(KeyCode::Enter, KeyModifiers::NONE));
     settle(&mut panel);
     panel.apply_toolset(&["db__query".to_string()]);
-    assert!(panel.blocked.read().unwrap().contains("db__drop"));
+    assert!(panel.toolset.refused().contains("db__drop"));
 
     assert!(panel.switch_session(None));
     panel.tick();
     assert_eq!(served_names(&served), ["db__query"]);
-    assert!(panel.context_off.contains("db__drop"));
+    assert!(panel.toolset.built_without().contains("db__drop"));
     let items = panel.toolset_items();
     let drop = items.iter().find(|i| i.key == "db__drop").unwrap();
     assert!(drop.enabled && !drop.checked, "{drop:?}");
@@ -314,8 +311,8 @@ fn an_external_agent_s_new_session_can_switch_on_what_the_last_switched_off() {
     panel.tick();
     assert!(panel.external);
     assert_eq!(served_names(&served), ["db__drop", "db__query"]);
-    assert!(panel.toolset_off.is_empty() && panel.context_off.is_empty());
-    assert!(panel.blocked.read().unwrap().is_empty());
+    assert!(panel.toolset.off().is_empty() && panel.toolset.built_without().is_empty());
+    assert!(panel.toolset.refused().is_empty());
     assert_eq!(
         EXTERNAL_START
             .with(|start| start.borrow_mut().take())

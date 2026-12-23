@@ -117,7 +117,7 @@ impl Panel for AgentPanel {
             TOOLSET_ACTION => {
                 let groups = self.toolset_groups();
                 let prompt = self.toolset_prompt(&groups);
-                self.toolset_list_open = true;
+                self.toolset.set_list_open(true);
                 vec![PanelEvent::ShowChecklist {
                     title: t.agent_toolset_title().to_string(),
                     prompt,
@@ -342,7 +342,7 @@ impl Panel for AgentPanel {
                 CommandResult::Handled(self.cut_input_selection())
             }
             PanelCommand::ChecklistDone { action, checked } if action == TOOLSET_ACTION => {
-                self.toolset_list_open = false;
+                self.toolset.set_list_open(false);
                 self.apply_toolset(&checked);
                 self.pending_events.push(PanelEvent::NeedsRedraw);
                 CommandResult::Handled(true)
@@ -351,7 +351,7 @@ impl Panel for AgentPanel {
                 // The list stays open: it is brought up to date with what the
                 // button did.
                 self.press_toolset_button(&id);
-                if self.toolset_list_open {
+                if self.toolset.is_list_open() {
                     let refresh = self.toolset_refresh();
                     self.pending_events.push(refresh);
                 }

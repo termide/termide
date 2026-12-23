@@ -1,7 +1,7 @@
 use super::*;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use termide_agent_core::test_support::ScriptedProvider;
 use termide_agent_core::{BackendModel, BackendOption, Capabilities, FitStep};
@@ -30,7 +30,8 @@ use crate::pending::Pending;
 use crate::render::context_bar;
 use crate::runtime::{push_history, session_model};
 use crate::submit::{parse_duration, parse_loop_args, slash_command};
-use crate::toolset::{Blocked, ToolsetGuard, TOOLSET_ACTION};
+use crate::toolset::{ToolsetGuard, TOOLSET_ACTION};
+use crate::toolset_state::Blocked;
 use crate::unfinished::Restored;
 
 mod banner;

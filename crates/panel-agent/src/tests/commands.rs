@@ -402,7 +402,7 @@ fn a_server_s_new_set_replaces_its_old_one_and_a_removed_server_takes_its_tools(
     assert!(panel.tools.get("github__a").is_none());
     assert!(panel.tools.get("github__b").is_some());
     assert!(panel.tools.get("github__c").is_some());
-    assert_eq!(panel.mcp_arrived.len(), 2);
+    assert_eq!(panel.toolset.arrived().len(), 2);
     // Under the banner the server's one line says where it stands now.
     assert_eq!(notices(&panel), ["mcp github: 2 tools connected"]);
 
@@ -412,7 +412,7 @@ fn a_server_s_new_set_replaces_its_old_one_and_a_removed_server_takes_its_tools(
     })
     .unwrap();
     panel.tick();
-    assert!(panel.tools.get("github__b").is_none() && panel.mcp_arrived.is_empty());
+    assert!(panel.tools.get("github__b").is_none() && panel.toolset.arrived().is_empty());
     assert_eq!(
         notices(&panel).last().unwrap(),
         "mcp github: removed from the configuration"
@@ -440,7 +440,7 @@ fn a_server_s_line_tracks_the_toolset_under_the_banner_and_logs_it_after() {
         ],
     };
     // A built-in tool beside the server's, as an agent offers one.
-    panel.offered_tools = vec!["shell".into()];
+    panel.toolset.offer_tools(&["shell"]);
     tx.send(ready()).unwrap();
     panel.tick();
     let keys = |panel: &AgentPanel| -> Vec<String> {
@@ -616,7 +616,7 @@ fn the_toolset_list_heads_every_server_with_its_buttons() {
         action: crate::toolset::TOOLSET_ACTION.into(),
         id: "mcp-reload:db".into(),
     });
-    assert!(panel.toolset_list_open);
+    assert!(panel.toolset.is_list_open());
     assert!(panel
         .pending_events
         .iter()

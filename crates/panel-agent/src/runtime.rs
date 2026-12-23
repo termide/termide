@@ -16,7 +16,8 @@ use termide_agent_core::{
     MODEL_OPTION, THOUGHT_LEVEL_OPTION,
 };
 
-use crate::toolset::{Blocked, ToolsetGuard};
+use crate::toolset::ToolsetGuard;
+use crate::toolset_state::Blocked;
 use crate::{
     transcript, AgentCatalog, AgentProfile, BackendFactory, FoldMode, HooksFactory, Item,
     NoticeKind, PersistFn, Transcript,

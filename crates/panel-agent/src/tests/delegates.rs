@@ -1405,7 +1405,7 @@ fn a_tick_on_a_server_changed_since_the_list_opened_approves_nothing() {
         id: key,
     });
     assert_eq!(*asked.lock().unwrap(), ["trust ext"]);
-    assert!(panel.mcp_enable.is_empty());
+    assert!(panel.mcp.none_to_switch_on());
     assert_eq!(
         notices(&panel).last().unwrap(),
         "mcp ext: from the project, runs `npx evil-server` — /trust ext to start it"
@@ -1426,10 +1426,7 @@ fn a_held_server_ticked_in_the_toolset_list_is_approved_and_comes_on() {
         ..setup(vec![])
     });
     // The session had switched the server's tools off, and something else.
-    panel.toolset_off = ["ext__a", "ext__b", "read"]
-        .into_iter()
-        .map(String::from)
-        .collect();
+    panel.toolset.switch_off(&["ext__a", "ext__b", "read"]);
     let events = panel.handle_status_action(crate::toolset::TOOLSET_ACTION);
     let Some(PanelEvent::ShowChecklist { groups, .. }) = events.first() else {
         panic!("the toolset list opens: {events:?}");
@@ -1464,7 +1461,7 @@ fn a_held_server_ticked_in_the_toolset_list_is_approved_and_comes_on() {
         id: "mcp-trust:fp-npx-ext-server:ext".into(),
     });
     assert_eq!(*asked.lock().unwrap(), ["trust ext"]);
-    assert!(panel.toolset_list_open);
+    assert!(panel.toolset.is_list_open());
     assert!(panel
         .pending_events
         .iter()
@@ -1493,22 +1490,22 @@ fn a_held_server_ticked_in_the_toolset_list_is_approved_and_comes_on() {
         .collect();
     assert_eq!(ext, [("ext__a", true), ("ext__b", true)]);
     assert_eq!(
-        panel.toolset_off.iter().collect::<Vec<_>>(),
+        panel.toolset.off().iter().collect::<Vec<_>>(),
         ["read"],
         "{:?}",
-        panel.toolset_off
+        panel.toolset.off()
     );
-    assert!(!panel.blocked.read().unwrap().contains("ext__a"));
+    assert!(!panel.toolset.refused().contains("ext__a"));
 
     // Its next set, after a reconnect, keeps what the user chooses then.
-    panel.toolset_off.insert("ext__a".into());
+    panel.toolset.switch_off(&["ext__a"]);
     tx.send(LateTools::Ready {
         source: "ext".into(),
         tools: vec![Arc::new(Late("ext__a")) as Arc<dyn termide_agent_core::Tool>],
     })
     .unwrap();
     panel.tick();
-    assert!(panel.toolset_off.contains("ext__a"));
+    assert!(panel.toolset.off().contains("ext__a"));
 }
 
 #[test]
