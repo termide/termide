@@ -24,7 +24,7 @@ wait "Repl: pin"
 snapshot selected
 key Enter
 wait-re "Replace \\d+ occurrence\\(s\\) across 2 file\\(s\\)\\?"
-key Enter
+key y
 wait "Replace complete"
 expect-re "Replaced \\d+ occurrence\\(s\\) across 2 file\\(s\\)\\."
 snapshot done

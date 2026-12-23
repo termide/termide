@@ -759,8 +759,13 @@ impl App {
                 return;
             }
             let t = i18n::t();
-            let message = format!("{}\n{}", display_root(&root), t.projects_close_warning());
-            let modal = termide_modal::ConfirmModal::new(t.projects_close_title(), message)
+            let message = format!(
+                "{}\n{}\n{}",
+                t.projects_close_title(),
+                display_root(&root),
+                t.projects_close_warning()
+            );
+            let modal = termide_modal::ConfirmModal::new(t.modal_confirm_title(), message)
                 .defaulting_to_no();
             self.state.set_pending_action(
                 PendingAction::CloseProject { root, from },
@@ -774,12 +779,12 @@ impl App {
             .parked()
             .any(|(parked_root, parked)| parked_root == root && parked.requires_confirmation());
         let t = i18n::t();
-        let mut message = display_root(&root);
+        let mut message = format!("{}\n{}", t.projects_close_title(), display_root(&root));
         if live {
             message.push('\n');
             message.push_str(t.projects_close_warning());
         }
-        let mut modal = termide_modal::ConfirmModal::new(t.projects_close_title(), message);
+        let mut modal = termide_modal::ConfirmModal::new(t.modal_confirm_title(), message);
         if live {
             modal = modal.defaulting_to_no();
         }

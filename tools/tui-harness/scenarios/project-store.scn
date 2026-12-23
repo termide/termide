@@ -31,7 +31,8 @@ key F8
 wait "Delete the project?"
 wait "It also has agent sessions"
 snapshot delete-choice
-key Enter
+# Cancel is chosen first; the button with the sessions is two to the left.
+key Left Left Enter
 wait-gone "Delete the project?"
 run "! ls -d \"$TERMIDE_DATA\"/projects/other-* 2>/dev/null"
 # Reported as kept, in the status line and the log.

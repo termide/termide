@@ -397,7 +397,8 @@ impl App {
             return Ok(());
         }
 
-        let (action, modal) = if item.has_submenu {
+        let t = termide_i18n::t();
+        let (action, question) = if item.has_submenu {
             let group_name = &item.key;
             (
                 PendingAction::DeleteBookmarkGroup {
@@ -405,10 +406,7 @@ impl App {
                     is_project: item.is_project,
                     selected,
                 },
-                ConfirmModal::new(
-                    termide_i18n::t().bookmarks_delete_group_confirm(),
-                    group_name.to_string(),
-                ),
+                format!("{}\n{group_name}", t.bookmarks_delete_group_confirm()),
             )
         } else {
             (
@@ -418,14 +416,12 @@ impl App {
                     group,
                     selected,
                 },
-                ConfirmModal::new(
-                    termide_i18n::t().bookmarks_delete_confirm(),
-                    item.label.to_string(),
-                ),
+                format!("{}\n{}", t.bookmarks_delete_confirm(), item.label),
             )
         };
 
         self.state.close_menu();
+        let modal = ConfirmModal::new(t.modal_confirm_title(), question).defaulting_to_no();
         self.state
             .set_pending_action(action, ActiveModal::Confirm(Box::new(modal)));
         Ok(())

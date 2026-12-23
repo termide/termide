@@ -1,0 +1,1 @@
+- **Confirmations that lose something start on "No".** Reverting in git, dropping a stash, replacing a file or text across files, deleting a bookmark, command, project or agent session, closing a panel or quitting with work running, and running a command the project brings no longer go ahead on a stray `Enter`; press `Y`. The question is now always in the window's text.

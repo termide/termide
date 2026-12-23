@@ -26,7 +26,7 @@ snapshot locations
 key Down Delete
 wait "Delete sessions?"
 expect "Sessions: 1"
-key Enter
+key y
 wait-gone "Delete sessions?"
 wait "/demo/inventory"
 expect-not "nonexistent-termide-harness"

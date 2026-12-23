@@ -22,6 +22,7 @@ The application uses interactive modal windows for various operations:
 - Mouse support for all buttons
 - `Escape` closes a modal, and so does a click outside it. Two kinds stay open on such a click: a form you are filling in (a commit message, a bookmark, a command, "save as", a rename pattern, a filter), and a question an operation is waiting on (a file conflict, a push under way)
 - The key that opened the command palette, the project switcher, the settings or the help closes it again
+- A confirmation asks in its text and starts on **No** when "Yes" would lose something for good (a permanent delete, a git revert, dropping a stash, replacing a file or text across files, closing a panel or quitting with work running) or run a command the project brings; otherwise it starts on **Yes**
 - Live preview for search/replace operations
 - State preservation (last entered text saved)
 

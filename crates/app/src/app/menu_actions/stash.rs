@@ -115,7 +115,11 @@ impl App {
                 None => return Ok(()),
             };
             let t = termide_i18n::t();
-            let modal = termide_modal::ConfirmModal::new(t.stash_drop(), &entry.message);
+            let modal = termide_modal::ConfirmModal::new(
+                t.modal_confirm_title(),
+                format!("{} \"{}\"?", t.stash_drop(), entry.message),
+            )
+            .defaulting_to_no();
             self.state.ui.stash_submenu.close();
             self.state.set_pending_action(
                 termide_state::PendingAction::GitStashDrop {

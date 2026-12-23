@@ -259,7 +259,8 @@ impl App {
                 || path.display().to_string(),
                 |n| n.to_string_lossy().into(),
             )),
-        );
+        )
+        .defaulting_to_no();
         self.state
             .set_pending_action(action, ActiveModal::Confirm(Box::new(modal)));
     }

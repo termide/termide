@@ -356,7 +356,7 @@ impl App {
     /// the sessions of that directory.
     fn delete_ai_selected(&mut self, section: AiSection) -> Result<()> {
         let t = termide_i18n::t();
-        let (path, title, message) = if section == AiSection::Sessions {
+        let (path, message) = if section == AiSection::Sessions {
             let Some(location) = self
                 .ai_selected_key(section)
                 .as_deref()
@@ -365,24 +365,25 @@ impl App {
             else {
                 return Ok(());
             };
-            let message = t.ai_delete_location_fmt(
-                location.count,
-                &parked_projects::display_root(&location.cwd),
+            let message = format!(
+                "{}\n{}",
+                t.ai_delete_location_title(),
+                t.ai_delete_location_fmt(
+                    location.count,
+                    &parked_projects::display_root(&location.cwd),
+                )
             );
-            (
-                location.dir,
-                t.ai_delete_location_title().to_string(),
-                message,
-            )
+            (location.dir, message)
         } else {
             let Some(target) = self.ai_target(section) else {
                 return Ok(());
             };
-            let message = format!("{} \"{}\"", t.ai_delete_title(), target.name);
-            (target.path, t.ai_delete_title().to_string(), message)
+            let message = format!("{}\n{}", t.ai_delete_title(), target.name);
+            (target.path, message)
         };
         self.state.close_menu();
-        let modal = termide_modal::ConfirmModal::new(title, message);
+        let modal =
+            termide_modal::ConfirmModal::new(t.modal_confirm_title(), message).defaulting_to_no();
         self.state.set_pending_action(
             termide_state::PendingAction::AiDelete {
                 section,

@@ -162,7 +162,8 @@ impl App {
                 let modal = termide_modal::ConfirmModal::new(
                     t.modal_unpack_title(),
                     t.fm_unpack_not_empty(&occupied.display().to_string()),
-                );
+                )
+                .defaulting_to_no();
                 self.state.set_pending_action(
                     PendingAction::ConfirmUnpack { plan },
                     ActiveModal::Confirm(Box::new(modal)),

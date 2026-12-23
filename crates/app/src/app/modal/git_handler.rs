@@ -170,7 +170,11 @@ impl App {
                     .map(|e| e.message.as_str())
                     .unwrap_or("?");
                 let t = termide_i18n::t();
-                let modal = termide_modal::ConfirmModal::new(t.stash_drop(), message);
+                let modal = termide_modal::ConfirmModal::new(
+                    t.modal_confirm_title(),
+                    format!("{} \"{message}\"?", t.stash_drop()),
+                )
+                .defaulting_to_no();
                 self.state.set_pending_action(
                     termide_state::PendingAction::GitStashDrop { repo_path, index },
                     termide_modal::ActiveModal::Confirm(Box::new(modal)),
@@ -249,7 +253,8 @@ impl App {
                         let confirm_msg =
                             format!("{}\n\n{}", file_path.display(), t.git_revert_confirm());
                         let modal =
-                            termide_modal::ConfirmModal::new(t.git_action_revert(), &confirm_msg);
+                            termide_modal::ConfirmModal::new(t.git_action_revert(), &confirm_msg)
+                                .defaulting_to_no();
                         self.state.set_pending_action(
                             termide_state::PendingAction::GitRevertFile {
                                 file_path: file_path.to_path_buf(),

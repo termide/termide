@@ -46,8 +46,10 @@ impl ConfirmModal {
 
     /// Start with "No" focused instead of "Yes".
     ///
-    /// For a destructive, unrecoverable action — deleting files — the safe
-    /// answer should be the one a stray Enter picks.
+    /// For an answer that loses something for good or runs a project's own
+    /// code, the safe answer should be the one a stray Enter picks. The
+    /// question goes into the message, not the title: the title is one
+    /// line and cuts a long name.
     pub fn defaulting_to_no(mut self) -> Self {
         self.selected = false;
         self

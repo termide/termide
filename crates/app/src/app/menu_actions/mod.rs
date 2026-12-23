@@ -403,7 +403,8 @@ impl App {
                 self.state.close_menu();
                 if let Some(message) = self.quit_confirmation() {
                     let t = i18n::t();
-                    let modal = termide_modal::ConfirmModal::new(t.app_quit_title(), message);
+                    let modal = termide_modal::ConfirmModal::new(t.app_quit_title(), message)
+                        .defaulting_to_no();
                     self.state.set_pending_action(
                         PendingAction::QuitApplication,
                         ActiveModal::Confirm(Box::new(modal)),

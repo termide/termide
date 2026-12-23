@@ -384,7 +384,8 @@ impl App {
                     self.state.close_menu();
                     let t = termide_i18n::t();
                     let message = format!("{} \"{}\"?", t.help_desc_delete_generic(), command.name);
-                    let modal = termide_modal::ConfirmModal::new(t.modal_confirm_title(), &message);
+                    let modal = termide_modal::ConfirmModal::new(t.modal_confirm_title(), &message)
+                        .defaulting_to_no();
                     self.state.set_pending_action(
                         termide_state::PendingAction::DeleteCommand {
                             command_name: command.name.clone(),
@@ -419,7 +420,8 @@ impl App {
                 self.state.close_menu();
                 let t = termide_i18n::t();
                 let message = format!("{} \"{}\"?", t.help_desc_delete_generic(), command.name);
-                let modal = termide_modal::ConfirmModal::new(t.modal_confirm_title(), &message);
+                let modal = termide_modal::ConfirmModal::new(t.modal_confirm_title(), &message)
+                    .defaulting_to_no();
                 self.state.set_pending_action(
                     termide_state::PendingAction::DeleteCommand {
                         command_name: command.name.clone(),

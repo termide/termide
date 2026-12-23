@@ -185,7 +185,7 @@ impl FileManager {
                 if self.is_remote() {
                     let vfs_paths = self.get_selected_vfs_paths();
                     if !vfs_paths.is_empty() {
-                        let title = if vfs_paths.len() == 1 {
+                        let question = if vfs_paths.len() == 1 {
                             let file_name = vfs_paths[0]
                                 .file_name()
                                 .map(|n| n.to_string_lossy().into_owned())
@@ -194,7 +194,8 @@ impl FileManager {
                         } else {
                             t.modal_delete_multiple_title(vfs_paths.len())
                         };
-                        let modal = ConfirmModal::new(&title, "").defaulting_to_no();
+                        let modal = ConfirmModal::new(t.modal_confirm_title(), &question)
+                            .defaulting_to_no();
                         let action = PendingAction::DeleteRemotePath {
                             paths: vfs_paths,
                             vfs_manager: self.vfs_manager_arc(),
@@ -205,13 +206,13 @@ impl FileManager {
                     let paths = self.get_selected_paths();
                     if !paths.is_empty() {
                         let file_name = path_utils::get_file_name_str(&paths[0]);
-                        let title = match (to_trash, paths.len()) {
+                        let question = match (to_trash, paths.len()) {
                             (true, 1) => t.modal_trash_single_title(file_name),
                             (true, n) => t.modal_trash_multiple_title(n),
                             (false, 1) => t.modal_delete_single_title(file_name),
                             (false, n) => t.modal_delete_multiple_title(n),
                         };
-                        let modal = ConfirmModal::new(&title, "");
+                        let modal = ConfirmModal::new(t.modal_confirm_title(), &question);
                         // The trash gives back what it takes: its prompt
                         // starts on "Yes".
                         let (modal, action) = if to_trash {

@@ -139,6 +139,9 @@ palette keeping every keybinding in its column at 80 columns),
 first, `F9` opening the first menu shown and `→` walking the shown ones),
 `narrow-menu-bar` (at 80 columns the network speed giving way so that CPU,
 RAM and the clock stay on the bar, and `←` reaching the clock),
+`window-rules` (the key that opened a window closing it, a click beside a
+list or a question doing so too while a form stays, `Esc` leaving the
+settings from their fields, a deletion asked in the text and starting on No),
 `agent-question-sibling` (two tasks handed over side by side, one
 delegate's question staying on screen while the other reports, the answer
 reaching the delegate that asked),

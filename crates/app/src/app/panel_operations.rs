@@ -82,7 +82,8 @@ impl App {
                     // For other panels show simple confirmation
                     let t = i18n::t();
                     let modal =
-                        termide_modal::ConfirmModal::new(t.modal_confirm_title(), &_message);
+                        termide_modal::ConfirmModal::new(t.modal_confirm_title(), &_message)
+                            .defaulting_to_no();
                     let action = PendingAction::ClosePanel;
                     self.state
                         .set_pending_action(action, ActiveModal::Confirm(Box::new(modal)));
@@ -394,29 +395,37 @@ impl App {
         from: ProjectsOrigin,
     ) {
         let t = termide_i18n::t();
-        let message = t.projects_delete_fmt(&termide_core::util::shorten_home_path(
-            &path.display().to_string(),
-        ));
+        let message = format!(
+            "{}\n{}",
+            t.projects_delete_title(),
+            t.projects_delete_fmt(&termide_core::util::shorten_home_path(
+                &path.display().to_string(),
+            ))
+        );
         let has_sessions = super::agent_panel::session_dir_of(&path)
             .is_some_and(|dir| termide_agent_core::relocate::has_sessions(&dir));
         let modal = if has_sessions {
-            ActiveModal::Choice(Box::new(termide_modal::ChoiceModal::new(
-                t.projects_delete_title(),
-                Some(format!(
-                    "{message}\n\n{}",
-                    t.projects_delete_sessions_question()
-                )),
-                vec![
-                    t.projects_delete_with_sessions().to_string(),
-                    t.projects_delete_keep_sessions().to_string(),
-                    t.editor_cancel().to_string(),
-                ],
-            )))
+            // Cancel, the last button, is the one a stray Enter picks.
+            ActiveModal::Choice(Box::new(
+                termide_modal::ChoiceModal::new(
+                    t.modal_confirm_title(),
+                    Some(format!(
+                        "{message}\n\n{}",
+                        t.projects_delete_sessions_question()
+                    )),
+                    vec![
+                        t.projects_delete_with_sessions().to_string(),
+                        t.projects_delete_keep_sessions().to_string(),
+                        t.editor_cancel().to_string(),
+                    ],
+                )
+                .starting_on(2),
+            ))
         } else {
-            ActiveModal::Confirm(Box::new(termide_modal::ConfirmModal::new(
-                t.projects_delete_title(),
-                message,
-            )))
+            ActiveModal::Confirm(Box::new(
+                termide_modal::ConfirmModal::new(t.modal_confirm_title(), message)
+                    .defaulting_to_no(),
+            ))
         };
         self.state
             .set_pending_action(PendingAction::DeleteProject { path, from }, modal);

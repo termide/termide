@@ -354,7 +354,8 @@ impl App {
         let modal = termide_modal::ConfirmModal::new(
             t.command_confirm_project_title(),
             t.command_confirm_project_fmt(&command.name, &command_text(&command)),
-        );
+        )
+        .defaulting_to_no();
         self.state.set_pending_action(
             termide_state::PendingAction::ApproveProjectCommand { command },
             crate::state::ActiveModal::Confirm(Box::new(modal)),

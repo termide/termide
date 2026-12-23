@@ -124,13 +124,13 @@ impl App {
         };
 
         // Create confirmation modal. A panel's own confirmation is often a
-        // deletion, destructive and not undone, so it starts on "No" — every
-        // other confirmation keeps "Yes" as the default answer.
+        // deletion; quitting, a replacement across files and a binary save
+        // are not undone either: they start on "No".
         let modal = ConfirmModal::new(title, message);
-        let modal = if matches!(pending_action, PendingAction::PanelConfirm { .. }) {
-            modal.defaulting_to_no()
-        } else {
+        let modal = if matches!(pending_action, PendingAction::CancelOperation(_)) {
             modal
+        } else {
+            modal.defaulting_to_no()
         };
         self.state
             .set_pending_action(pending_action, ActiveModal::Confirm(Box::new(modal)));

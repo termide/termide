@@ -1,0 +1,45 @@
+# The rules every window follows (doc/en/ui.md, "Modal Windows"): the key
+# that opened one closes it, a click beside a list or a question closes it as
+# Esc does, a form stays, and a deletion starts on No.
+start
+wait "README.md"
+
+# The key that opened it.
+key Ctrl+P
+wait "Command palette"
+key Ctrl+P
+wait-gone "Command palette"
+key Alt+P
+wait "Icon mode"
+key Alt+P
+wait-gone "Icon mode"
+
+# Esc closes the settings from their fields too, in one press.
+key Alt+P
+wait "Icon mode"
+key Tab Down Esc
+wait-gone "Icon mode"
+
+# A click beside it.
+key Ctrl+P
+wait "Command palette"
+click "Projects"
+wait-gone "Command palette"
+
+# A form keeps what is typed.
+key Alt+B
+wait "Add Bookmark"
+click "Projects"
+sleep 0.3
+expect "Add Bookmark"
+snapshot form-stays
+key Esc
+wait-gone "Add Bookmark"
+
+# The question is in the window's text, and No is chosen for a deletion.
+key End Shift+Delete
+wait "permanently?"
+snapshot delete-question
+click "Projects"
+wait-gone "permanently?"
+quit

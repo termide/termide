@@ -40,7 +40,8 @@ impl GitStatusPanel {
 
         // Show confirmation modal
         let confirm_msg = format!("{}\n\n{}", file_path.display(), t.git_revert_confirm());
-        let modal = termide_modal::ConfirmModal::new(t.git_action_revert(), &confirm_msg);
+        let modal = termide_modal::ConfirmModal::new(t.git_action_revert(), &confirm_msg)
+            .defaulting_to_no();
 
         self.modal_request = Some((
             PendingAction::GitRevertFile {
@@ -67,7 +68,8 @@ impl GitStatusPanel {
         }
 
         let modal =
-            termide_modal::ConfirmModal::new(t.git_action_revert(), t.git_revert_all_confirm());
+            termide_modal::ConfirmModal::new(t.git_action_revert(), t.git_revert_all_confirm())
+                .defaulting_to_no();
 
         self.modal_request = Some((
             PendingAction::GitRevertAll { repo_path },
