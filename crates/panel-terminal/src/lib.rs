@@ -1163,11 +1163,10 @@ impl Terminal {
         let target_bottom = abs_row + visible_rows / 2 + 1;
         if target_bottom >= total_lines {
             // Row is in or near the active buffer — no scroll needed
-            self.write_screen().scroll_offset = 0;
+            self.write_screen().reset_scroll();
         } else {
             let offset = total_lines - target_bottom;
-            let mut screen = self.write_screen();
-            screen.scroll_offset = offset.min(scrollback_len);
+            self.write_screen().set_scroll_offset(offset);
         }
     }
 }
@@ -1430,7 +1429,7 @@ impl Panel for Terminal {
         }
         if self.hotkeys.matches("scroll_top", &key) {
             let mut screen = self.write_screen();
-            screen.scroll_offset = screen.scrollback.len();
+            screen.set_scroll_offset(usize::MAX);
             return vec![];
         }
         if self.hotkeys.matches("scroll_bottom", &key) {

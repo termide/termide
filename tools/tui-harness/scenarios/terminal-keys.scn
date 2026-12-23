@@ -1,7 +1,8 @@
 # Keys a live terminal gives its program (doc/en/terminal.md): Alt+D kills
 # a word in the shell, Ctrl+F pages a full-screen program, Esc reaches the
-# shell instead of asking to close the panel; Ctrl+F at the prompt still
-# opens the find bar.
+# shell instead of asking to close the panel; Shift+Home and Shift+End
+# show either end of the history; Ctrl+F at the prompt still opens the find
+# bar.
 start
 wait "README.md"
 key Alt+T
@@ -34,6 +35,16 @@ key Ctrl+C
 type "echo after-$((40 + 2))"
 key Enter
 wait "after-42"
+
+# Shift+Home shows the top of the history at once, Shift+End the prompt.
+type "seq 1001 1080"
+key Enter
+wait "1079"
+key Shift+Home
+wait "kept-by-alt-d" 3
+expect-not "1079"
+key Shift+End
+wait "1079" 3
 
 # At the prompt Ctrl+F still opens the find bar.
 key Ctrl+F

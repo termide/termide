@@ -912,9 +912,12 @@ impl TerminalScreen {
         self.dirty = true;
     }
 
-    /// Reset scroll to current screen
+    /// Reset scroll to current screen. A view already there is not redrawn:
+    /// every key sent to the program comes through here.
     pub fn reset_scroll(&mut self) {
-        self.scroll_offset = 0;
+        if self.scroll_offset != 0 {
+            self.set_scroll_offset(0);
+        }
     }
 
     /// Move cursor

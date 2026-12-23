@@ -245,3 +245,54 @@ fn a_stalled_synchronized_update_is_shown_after_its_timeout() {
     assert!(first_row(&mut term).contains("frame"));
     term.kill_processes();
 }
+
+/// The terminal's rows as drawn.
+fn drawn(term: &mut Terminal) -> Vec<String> {
+    let (lines, _, _) = term.get_display_lines(false, &termide_theme::Theme::default());
+    lines
+        .iter()
+        .map(|line| line.spans.iter().map(|s| s.content.as_ref()).collect())
+        .collect()
+}
+
+/// A 5-row terminal that printed `line 0` to `line 49`.
+fn after_fifty_lines() -> Option<(Terminal, std::path::PathBuf)> {
+    let (mut term, device) = Terminal::new_for_device(5, 20, "app").ok()?;
+    let mut config = Config::default();
+    config.normalize();
+    term.hotkeys = build_terminal_hotkey_table(&config);
+    {
+        let mut screen = term.screen.write().unwrap();
+        for n in 0..50 {
+            for ch in format!("line {n}").chars() {
+                screen.put_char(ch);
+            }
+            screen.newline();
+            screen.carriage_return();
+        }
+        screen.dirty = true;
+    }
+    Some((term, device))
+}
+
+/// Presses Shift with `code`.
+fn shift(term: &mut Terminal, code: crossterm::event::KeyCode) {
+    let key = crossterm::event::KeyEvent::new(code, crossterm::event::KeyModifiers::SHIFT);
+    term.handle_key(termide_core::KeyChord::identity(key));
+}
+
+/// Jumping to the top of the history and back shows it at once, though the
+/// program wrote nothing meanwhile.
+#[test]
+fn jumping_to_either_end_of_the_history_redraws() {
+    let Some((mut term, _device)) = after_fifty_lines() else {
+        return; // No PTY available.
+    };
+    let bottom = drawn(&mut term);
+    assert!(bottom[0].starts_with("line 46"), "{bottom:?}");
+    shift(&mut term, crossterm::event::KeyCode::Home);
+    let top = drawn(&mut term);
+    assert!(top[0].starts_with("line 0"), "{top:?}");
+    shift(&mut term, crossterm::event::KeyCode::End);
+    assert_eq!(drawn(&mut term), bottom);
+}
