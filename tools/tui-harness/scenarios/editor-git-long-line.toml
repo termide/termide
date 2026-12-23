@@ -1,0 +1,10 @@
+# The harness's configuration with word wrap off, where a changed line shows
+# its inline changes.
+[general]
+language = "en"
+icon_mode = "unicode"
+resource_monitor_interval = 60000
+
+[editor]
+show_blame = false
+word_wrap = false

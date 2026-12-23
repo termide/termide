@@ -1,5 +1,6 @@
 use anyhow::Result;
 use similar::TextDiff;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
@@ -10,6 +11,23 @@ use std::time::{Duration, Instant};
 /// result: a huge rewrite then marks more lines than it strictly has to,
 /// instead of keeping a core busy for seconds.
 const DIFF_DEADLINE: Duration = Duration::from_millis(500);
+
+/// How long the character diff of one line may run before it is given up. It
+/// runs on the UI thread, while the editor draws the line.
+const INLINE_DIFF_DEADLINE: Duration = Duration::from_millis(10);
+
+/// The longest line, its original and current text together in bytes, that
+/// gets a character diff: past it even reading the line through costs a
+/// noticeable part of a frame.
+const INLINE_DIFF_MAX_BYTES: usize = 100_000;
+
+/// Lines this short together, in bytes, are diffed without a deadline: they
+/// take a few milliseconds at worst, and a busy machine must not cost them
+/// their inline changes.
+const INLINE_DIFF_ALWAYS_BYTES: usize = 1_000;
+
+/// How many lines' character diffs are kept, well over what a screen shows.
+const INLINE_DIFFS_KEPT: usize = 512;
 
 /// Result of async git diff load operation
 #[derive(Debug)]
@@ -206,12 +224,31 @@ pub struct InlineChange {
     pub text: String,
 }
 
-/// Compute character-level diff between two lines
-/// Returns a list of InlineChange segments
-pub fn compute_inline_diff(original: &str, current: &str) -> Vec<InlineChange> {
+/// Compute character-level diff between two lines.
+/// Returns a list of InlineChange segments, or `None` for lines too long to
+/// diff while drawing: past [`INLINE_DIFF_MAX_BYTES`], or too different to be
+/// done by [`INLINE_DIFF_DEADLINE`]. What `similar` has by then is the rest
+/// of the old line followed by the rest of the new one, which drawn inline
+/// would push the text being edited off the screen.
+pub fn compute_inline_diff(original: &str, current: &str) -> Option<Vec<InlineChange>> {
     use similar::ChangeTag;
 
-    let diff = TextDiff::from_chars(original, current);
+    let bytes = original.len() + current.len();
+    if bytes > INLINE_DIFF_MAX_BYTES {
+        return None;
+    }
+    let diff = if bytes <= INLINE_DIFF_ALWAYS_BYTES {
+        TextDiff::from_chars(original, current)
+    } else {
+        let deadline = Instant::now() + INLINE_DIFF_DEADLINE;
+        let diff = TextDiff::configure()
+            .deadline(deadline)
+            .diff_chars(original, current);
+        if Instant::now() >= deadline {
+            return None;
+        }
+        diff
+    };
     let mut changes = Vec::new();
 
     // Collect all changes, merging consecutive same-type changes
@@ -253,7 +290,17 @@ pub fn compute_inline_diff(original: &str, current: &str) -> Vec<InlineChange> {
         }
     }
 
-    changes
+    Some(changes)
+}
+
+/// The character diff of one line, with what it was made from.
+#[derive(Debug, Clone)]
+struct InlineDiff {
+    generation: u64,
+    original_idx: usize,
+    current: String,
+    /// `None`: the lines were too long to diff, not to be tried again.
+    changes: Option<Arc<[InlineChange]>>,
 }
 
 /// Cache for git diff results for a single file
@@ -286,6 +333,10 @@ pub struct GitDiffCache {
     /// Bumped whenever the original or the index changes, so a diff made on
     /// another thread against the earlier ones is dropped.
     generation: u64,
+    /// The character diffs of the lines drawn, by line: every frame asks for
+    /// them, and a click has to see the line as it was drawn, which a diff
+    /// near its deadline would not settle the same way twice.
+    inline_diffs: RefCell<HashMap<usize, InlineDiff>>,
 }
 
 impl Default for GitDiffCache {
@@ -310,6 +361,7 @@ impl GitDiffCache {
             unstaged_lines: HashSet::new(),
             unstaged_deletions: HashSet::new(),
             generation: 0,
+            inline_diffs: RefCell::default(),
         }
     }
 
@@ -428,22 +480,50 @@ impl GitDiffCache {
         original.lines().nth(original_idx)
     }
 
-    /// Compute inline diff for a modified line
-    /// Returns None if line is not modified or original is not available
+    /// The inline diff of a modified line, computed once per text of it.
+    /// Returns None if line is not modified, original is not available, or
+    /// the line is too long to diff (see [`compute_inline_diff`])
     pub fn get_inline_diff(
         &self,
         line_idx: usize,
         current_text: &str,
-    ) -> Option<Vec<InlineChange>> {
+    ) -> Option<Arc<[InlineChange]>> {
         // Only compute for modified lines
         if self.get_line_status(line_idx) != LineStatus::Modified {
             return None;
         }
 
         // Get the original line index from the mapping
-        let original_idx = self.modified_line_mapping.get(&line_idx)?;
-        let original_line = self.get_original_line_by_idx(*original_idx)?;
-        Some(compute_inline_diff(original_line, current_text))
+        let original_idx = *self.modified_line_mapping.get(&line_idx)?;
+        if current_text.len() > INLINE_DIFF_MAX_BYTES {
+            return None;
+        }
+        let mut kept = self.inline_diffs.borrow_mut();
+        if let Some(diff) = kept.get(&line_idx) {
+            if diff.generation == self.generation
+                && diff.original_idx == original_idx
+                && diff.current == current_text
+            {
+                return diff.changes.clone();
+            }
+        }
+
+        let original_line = self.get_original_line_by_idx(original_idx)?;
+        let changes: Option<Arc<[InlineChange]>> =
+            compute_inline_diff(original_line, current_text).map(Arc::from);
+        if kept.len() >= INLINE_DIFFS_KEPT {
+            kept.clear();
+        }
+        kept.insert(
+            line_idx,
+            InlineDiff {
+                generation: self.generation,
+                original_idx,
+                current: current_text.to_string(),
+                changes: changes.clone(),
+            },
+        );
+        changes
     }
 
     /// Take the result of [`load_original_async`]: git's original and index,
@@ -615,6 +695,70 @@ fn compute_line_statuses_from_textdiff<'a>(diff: &TextDiff<'a, 'a, 'a, str>) -> 
 mod tests {
     use super::*;
 
+    /// A cache whose only line went from `original` to `current`.
+    fn one_line_changed(original: &str, current: &str) -> GitDiffCache {
+        let mut cache = GitDiffCache::new();
+        cache.set_original_content(Some(original.to_string()));
+        cache.update_from_buffer(current).unwrap();
+        cache
+    }
+
+    /// `len` characters with no order to them, others for another `seed`.
+    fn noise(len: usize, mut seed: u64) -> String {
+        (0..len)
+            .map(|_| {
+                seed = seed
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                char::from(b'a' + ((seed >> 40) % 26) as u8)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_long_rewritten_line_is_given_up_at_the_deadline() {
+        // Without the deadline this takes seconds even in a release build.
+        let (original, current) = (noise(40_000, 1), noise(40_000, 99));
+        let cache = one_line_changed(&original, &current);
+        let started = Instant::now();
+        assert!(cache.get_inline_diff(0, &current).is_none());
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(cache.get_line_status(0), LineStatus::Modified);
+        assert!(
+            cache.inline_diffs.borrow().contains_key(&0),
+            "the next frame does not try again"
+        );
+    }
+
+    #[test]
+    fn a_line_past_the_length_limit_is_marked_but_not_diffed() {
+        let original = "a".repeat(INLINE_DIFF_MAX_BYTES / 2);
+        let current = format!("{original}b");
+        let cache = one_line_changed(&original, &current);
+        assert_eq!(cache.get_line_status(0), LineStatus::Modified);
+        assert!(cache.get_inline_diff(0, &current).is_none());
+    }
+
+    #[test]
+    fn an_inline_diff_is_kept_until_the_line_or_the_original_changes() {
+        let mut cache = one_line_changed("one", "two");
+        let drawn = cache.get_inline_diff(0, "two").unwrap();
+        let again = cache.get_inline_diff(0, "two").unwrap();
+        assert!(Arc::ptr_eq(&drawn, &again));
+
+        // The text is ahead of the markers while they are diffed anew.
+        let typed = cache.get_inline_diff(0, "twos").unwrap();
+        assert_eq!(typed[..], compute_inline_diff("one", "twos").unwrap()[..]);
+
+        cache.set_original_content(Some("three".to_string()));
+        cache.update_from_buffer("twos").unwrap();
+        let rebased = cache.get_inline_diff(0, "twos").unwrap();
+        assert_eq!(
+            rebased[..],
+            compute_inline_diff("three", "twos").unwrap()[..]
+        );
+    }
+
     #[test]
     fn crlf_line_breaks_alone_are_no_change() {
         // Committed with CRLF; the editor's buffer holds LF.
@@ -740,7 +884,7 @@ mod tests {
         let original = "Hello world";
         let current = "Hello beautiful world";
 
-        let changes = compute_inline_diff(original, current);
+        let changes = compute_inline_diff(original, current).unwrap();
 
         // Should be: Unchanged("Hello "), Inserted("beautiful "), Unchanged("world")
         assert_eq!(changes.len(), 3);
@@ -757,7 +901,7 @@ mod tests {
         let original = "Hello beautiful world";
         let current = "Hello world";
 
-        let changes = compute_inline_diff(original, current);
+        let changes = compute_inline_diff(original, current).unwrap();
 
         // Should be: Unchanged("Hello "), Deleted("beautiful "), Unchanged("world")
         assert_eq!(changes.len(), 3);
@@ -774,7 +918,7 @@ mod tests {
         let original = "let x = 5";
         let current = "let x = 10";
 
-        let changes = compute_inline_diff(original, current);
+        let changes = compute_inline_diff(original, current).unwrap();
 
         // Should have: Unchanged("let x = "), Deleted("5"), Inserted("10")
         assert!(changes.len() >= 3);
@@ -796,7 +940,7 @@ mod tests {
     fn test_compute_inline_diff_same_text() {
         let text = "Hello world";
 
-        let changes = compute_inline_diff(text, text);
+        let changes = compute_inline_diff(text, text).unwrap();
 
         // Should be single unchanged segment
         assert_eq!(changes.len(), 1);
@@ -863,6 +1007,7 @@ mod tests {
             unstaged_lines: HashSet::new(),
             unstaged_deletions: HashSet::new(),
             generation: 0,
+            inline_diffs: RefCell::default(),
         };
 
         let result = cache.update_from_buffer("line1\nline2\n");
