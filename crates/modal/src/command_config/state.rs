@@ -182,7 +182,7 @@ impl CommandConfigModal {
     }
 
     pub(super) fn calculate_modal_size(&self, screen_width: u16, screen_height: u16) -> (u16, u16) {
-        let title_width = self.title.len() as u16 + 4;
+        let title_width = termide_ui::str_display_width(&self.title) as u16 + 4;
         let label_width = 15u16;
         let input_width = 48u16;
 
@@ -494,6 +494,43 @@ mod tests {
         assert_eq!(modal.focus, FocusArea::ProjectCheckbox);
         modal.next_focus();
         assert_eq!(modal.focus, FocusArea::Buttons);
+    }
+
+    /// Regression: the modes' clickable columns were counted in bytes, and
+    /// each was one column further right than the last.
+    #[test]
+    fn a_mode_is_clicked_where_it_is_drawn_in_any_language() {
+        use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+        use ratatui::{buffer::Buffer, layout::Rect};
+        let _ru = i18n::use_language_on_this_thread("ru").unwrap();
+        let mut modal = edit_modal(false);
+        let screen = Rect::new(0, 0, 100, 40);
+        modal.render(
+            screen,
+            &mut Buffer::empty(screen),
+            &termide_theme::Theme::default(),
+        );
+        let area = modal.last_mode_area.expect("drawn");
+        let mut x = area.x + 1;
+        for mode in [
+            CommandMode::Terminal,
+            CommandMode::Background,
+            CommandMode::Report,
+        ] {
+            let label = CommandConfigModal::mode_label(mode);
+            let end = x + termide_ui::str_display_width(label) as u16 + 2;
+            for column in [x, end - 1] {
+                let press = MouseEvent {
+                    kind: MouseEventKind::Down(MouseButton::Left),
+                    column,
+                    row: area.y,
+                    modifiers: KeyModifiers::NONE,
+                };
+                modal.handle_mouse(press, screen).unwrap();
+                assert_eq!(modal.command_mode, mode, "{column}");
+            }
+            x = end;
+        }
     }
 
     #[test]

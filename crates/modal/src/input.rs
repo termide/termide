@@ -11,12 +11,11 @@ use ratatui::{
 };
 
 use crate::base::{
-    button_style, field_box, field_char_at, press_field_box, render_input_field_scrolled,
-    render_modal_block,
+    button_at, button_style, field_box, field_char_at, press_field_box,
+    render_input_field_scrolled, render_modal_block,
 };
 use crate::input_keys::{handle_input_key, InputKeyResult};
 
-use termide_config::constants::MODAL_BUTTON_SPACING;
 use termide_core::ThemeColors;
 use termide_i18n as i18n;
 use termide_theme::Theme;
@@ -267,7 +266,7 @@ impl InputModal {
 
     /// Calculate dynamic modal width and height
     fn calculate_modal_size(&self, screen_width: u16, screen_height: u16) -> (u16, u16) {
-        let title_width = self.title.len() as u16 + 2;
+        let title_width = termide_ui::str_display_width(&self.title) as u16 + 2;
         let prompt_width = max_line_width(&self.prompt);
         let buttons_width = 21u16; // "[ OK ]    [ Cancel ]"
         let input_width = self.input_handler.text().chars().count() as u16 + 20;
@@ -766,20 +765,9 @@ impl Modal for InputModal {
                     return Ok(None);
                 }
 
-                // Calculate button positions
                 let t = i18n::t();
-                let ok_text = format!("[ {} ]", t.ui_ok());
-                let cancel_text = format!("[ {} ]", t.ui_cancel());
-                let total_text_width =
-                    ok_text.len() + MODAL_BUTTON_SPACING as usize + cancel_text.len();
-
-                let start_col = buttons_area.x
-                    + (buttons_area.width.saturating_sub(total_text_width as u16)) / 2;
-                let ok_end = start_col + ok_text.len() as u16;
-                let cancel_start = ok_end + MODAL_BUTTON_SPACING;
-                let cancel_end = cancel_start + cancel_text.len() as u16;
-
-                if mouse.column >= start_col && mouse.column < ok_end {
+                let button = button_at(buttons_area, &[t.ui_ok(), t.ui_cancel()], mouse.column);
+                if button == Some(0) {
                     // OK button clicked
                     self.focus = FocusArea::Buttons;
                     self.selected_button = 0;
@@ -790,7 +778,7 @@ impl Modal for InputModal {
                             self.input_handler.text().to_string(),
                         )));
                     }
-                } else if mouse.column >= cancel_start && mouse.column < cancel_end {
+                } else if button == Some(1) {
                     // Cancel button clicked
                     self.focus = FocusArea::Buttons;
                     self.selected_button = 1;
@@ -848,6 +836,42 @@ mod tests {
             scroll,
             "the field does not jump"
         );
+    }
+
+    /// Regression: the buttons' clickable columns were counted in bytes, so in
+    /// Russian a click on Cancel's last letters missed it.
+    #[test]
+    fn buttons_are_clicked_where_they_are_drawn_in_any_language() {
+        use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+        let _ru = i18n::use_language_on_this_thread("ru").unwrap();
+        let mut modal = InputModal::with_default("Имя", "Введите имя", "a");
+        let screen = Rect::new(0, 0, 80, 24);
+        let mut buf = Buffer::empty(screen);
+        modal.render(screen, &mut buf, &Theme::default());
+        let row = modal.last_buttons_area.expect("drawn").y;
+        let text: Vec<&str> = (0..80).map(|x| buf[(x, row)].symbol()).collect();
+        let column = |of: &str| text.iter().position(|cell| *cell == of).unwrap() as u16;
+        let mut click = |column| {
+            let press = MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            };
+            modal.handle_mouse(press, screen).unwrap()
+        };
+        let ok_start = column("[");
+        let ok_end = column("]");
+        let cancel_end = text.iter().rposition(|cell| *cell == "]").unwrap() as u16;
+        for x in [ok_start, ok_end] {
+            assert!(matches!(click(x), Some(ModalResult::Confirmed(_))), "{x}");
+        }
+        for x in [ok_end + 5, cancel_end] {
+            assert!(matches!(click(x), Some(ModalResult::Cancelled)), "{x}");
+        }
+        assert!(click(ok_start - 1).is_none());
+        assert!(click(ok_end + 1).is_none());
+        assert!(click(cancel_end + 1).is_none());
     }
 
     #[test]

@@ -13,6 +13,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Widget},
 };
+use termide_config::constants::MODAL_BUTTON_SPACING;
 use termide_theme::Theme;
 
 /// The label before a list modal's filter field, indented as its rows are:
@@ -285,6 +286,36 @@ pub fn drag_field(
 }
 
 /// Left-button mouse events for tests.
+/// Column span of each button, as `[ label ]` boxes centred in the
+/// `area_width` columns from `area_x`: where a modal's button row is drawn
+/// and so where it is clicked. Widths are display columns, not bytes: with
+/// bytes, buttons with non-Latin labels were clicked beside themselves.
+pub fn button_spans(area_x: u16, area_width: u16, labels: &[impl AsRef<str>]) -> Vec<(u16, u16)> {
+    let box_widths: Vec<u16> = labels
+        .iter()
+        .map(|label| termide_ui::str_display_width(label.as_ref()) as u16 + 4)
+        .collect();
+    let gaps = MODAL_BUTTON_SPACING * labels.len().saturating_sub(1) as u16;
+    let total = box_widths.iter().sum::<u16>() + gaps;
+
+    let mut x = area_x + area_width.saturating_sub(total) / 2;
+    box_widths
+        .into_iter()
+        .map(|width| {
+            let start = x;
+            x += width + MODAL_BUTTON_SPACING;
+            (start, start + width)
+        })
+        .collect()
+}
+
+/// The button of [`button_spans`] at column `x`.
+pub fn button_at(area: Rect, labels: &[impl AsRef<str>], x: u16) -> Option<usize> {
+    button_spans(area.x, area.width, labels)
+        .iter()
+        .position(|&(start, end)| (start..end).contains(&x))
+}
+
 #[cfg(test)]
 pub(crate) mod test_mouse {
     use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -405,6 +436,23 @@ pub fn is_click_outside(mouse: &crossterm::event::MouseEvent, modal_area: Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn button_spans_follow_display_width_not_byte_length() {
+        let labels = ["Применить", "应用", "OK"];
+        let spans = button_spans(0, 80, &labels);
+        let widths: Vec<u16> = spans.iter().map(|(start, end)| end - start).collect();
+        assert_eq!(widths, [13, 8, 6], "a label plus \"[ \" and \" ]\"");
+        for pair in spans.windows(2) {
+            assert_eq!(pair[1].0 - pair[0].1, MODAL_BUTTON_SPACING);
+        }
+        let area = Rect::new(0, 0, 80, 1);
+        for (index, &(start, end)) in spans.iter().enumerate() {
+            assert_eq!(button_at(area, &labels, start), Some(index));
+            assert_eq!(button_at(area, &labels, end - 1), Some(index));
+            assert_eq!(button_at(area, &labels, end), None);
+        }
+    }
 
     #[test]
     fn test_check_mouse_click_outside_modal() {

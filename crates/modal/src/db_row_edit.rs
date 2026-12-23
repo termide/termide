@@ -259,7 +259,7 @@ impl Modal for DbRowEditModal {
         let name_width = self
             .fields
             .iter()
-            .map(|f| f.name.chars().count())
+            .map(|f| termide_ui::str_display_width(&f.name))
             .max()
             .unwrap_or(0)
             .min(24);
@@ -278,7 +278,10 @@ impl Modal for DbRowEditModal {
             let is_focused = !on_buttons && focus == idx;
 
             let mut spans = Vec::new();
-            let label = format!("{:<width$} ", field.name, width = name_width);
+            let label = format!(
+                "{} ",
+                termide_ui::path_utils::pad_end(&field.name, name_width)
+            );
             spans.push(Span::styled(label, base.add_modifier(Modifier::BOLD)));
 
             // NULL checkbox, only where the column accepts NULL.

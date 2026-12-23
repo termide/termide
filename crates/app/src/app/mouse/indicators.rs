@@ -8,6 +8,7 @@ use crate::app::App;
 use crate::state::ActiveModal;
 use termide_i18n as i18n;
 use termide_modal as modal;
+use termide_ui::path_utils::{pad_end, pad_start};
 use termide_ui_render::{menu_bar_layout, MenuBarLayout, MenuRenderParams};
 
 /// Pad or truncate `s` to exactly `width` display columns.
@@ -199,7 +200,7 @@ impl App {
             fit_name("", NAME_COL),
             ModalValue::Segments(vec![
                 StyledSegment {
-                    text: format!("{:>6}", t.resource_count()),
+                    text: pad_start(t.resource_count(), 6),
                     style: SegmentStyle::Default,
                 },
                 StyledSegment {
@@ -280,19 +281,19 @@ impl App {
             String::new(),
             ModalValue::Segments(vec![
                 StyledSegment {
-                    text: format!("{:<w$} ", t.resource_disk_type(), w = type_col),
+                    text: pad_end(t.resource_disk_type(), type_col + 1),
                     style: SegmentStyle::Default,
                 },
                 StyledSegment {
-                    text: format!("{:>13}", t.resource_disk_free()),
+                    text: pad_start(t.resource_disk_free(), 13),
                     style: SegmentStyle::Default,
                 },
                 StyledSegment {
-                    text: format!("{:>13}", t.resource_disk_used()),
+                    text: pad_start(t.resource_disk_used(), 13),
                     style: SegmentStyle::Default,
                 },
                 StyledSegment {
-                    text: format!("{:>10}", t.resource_disk_total()),
+                    text: pad_start(t.resource_disk_total(), 10),
                     style: SegmentStyle::Default,
                 },
             ]),

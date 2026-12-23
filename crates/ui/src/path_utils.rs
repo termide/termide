@@ -119,6 +119,17 @@ pub fn truncate_to_width(s: &str, max_width: usize) -> String {
     truncate_to_width_str(s, max_width).to_string()
 }
 
+/// `s` with blanks after it up to `width` display columns. `format!`'s own
+/// padding counts characters, which wide scripts draw two columns wide.
+pub fn pad_end(s: &str, width: usize) -> String {
+    format!("{s}{}", " ".repeat(width.saturating_sub(s.width())))
+}
+
+/// `s` with blanks before it up to `width` display columns; see [`pad_end`].
+pub fn pad_start(s: &str, width: usize) -> String {
+    format!("{}{s}", " ".repeat(width.saturating_sub(s.width())))
+}
+
 /// Truncate a string from the right with ellipsis suffix.
 ///
 /// Keeps the leftmost (beginning) part of the string.
@@ -187,6 +198,14 @@ pub fn truncate_left(s: &str, max_width: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn padding_counts_columns_not_characters() {
+        assert_eq!(pad_end("名前", 6), "名前  ");
+        assert_eq!(pad_start("空き", 6), "  空き");
+        assert_eq!(pad_end("имя", 5), "имя  ");
+        assert_eq!(pad_start("long", 2), "long");
+    }
 
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};

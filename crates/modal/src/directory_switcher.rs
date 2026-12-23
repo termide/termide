@@ -67,13 +67,13 @@ impl DirectorySwitcherModal {
 
     /// Calculate dynamic modal width
     fn calculate_modal_width(&self, screen_width: u16) -> u16 {
-        let title_width = self.title.len() as u16 + 4;
+        let title_width = self.title.width() as u16 + 4;
 
         // Find max path width
         let max_path_width = self
             .items
             .iter()
-            .map(|item| item.display.len() as u16 + 6) // "▶ " + path + " (*)"
+            .map(|item| item.display.width() as u16 + 6) // "▶ " + path + " (*)"
             .max()
             .unwrap_or(40);
 

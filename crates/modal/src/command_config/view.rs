@@ -11,12 +11,13 @@ use ratatui::{
     widgets::{Block, Borders, List, ListItem, Paragraph, Widget},
 };
 use termide_config::commands::{CommandCwd, CommandMode};
-use termide_config::constants::MODAL_BUTTON_SPACING;
 use termide_i18n as i18n;
 use termide_theme::Theme;
-use termide_ui::SuggestionAction;
+use termide_ui::{str_display_width, SuggestionAction};
 
-use crate::base::{button_style, drag_field, field_box, press_field_box, render_modal_block};
+use crate::base::{
+    button_at, button_style, drag_field, field_box, press_field_box, render_modal_block,
+};
 use crate::input_keys::{handle_input_key, InputKeyResult};
 use crate::{centered_rect_with_size, Modal, ModalResult};
 
@@ -295,9 +296,10 @@ impl Modal for CommandConfigModal {
                 };
 
                 let display = format!(" {} ", label);
-                if x_offset + display.len() as u16 <= mode_area.x + mode_area.width {
+                let width = str_display_width(&display) as u16;
+                if x_offset + width <= mode_area.x + mode_area.width {
                     buf.set_string(x_offset, mode_area.y, &display, style);
-                    x_offset += display.len() as u16;
+                    x_offset += width;
                 }
             }
 
@@ -708,12 +710,12 @@ impl Modal for CommandConfigModal {
                 let mut x_offset = area.x + 1;
                 for m in &modes {
                     let label = Self::mode_label(*m);
-                    let w = label.len() as u16 + 2;
+                    let w = str_display_width(label) as u16 + 2;
                     if col >= x_offset && col < x_offset + w {
                         self.command_mode = *m;
                         break;
                     }
-                    x_offset += w + 1;
+                    x_offset += w;
                 }
                 return Ok(None);
             }
@@ -727,45 +729,16 @@ impl Modal for CommandConfigModal {
                 && row < area.y + area.height
             {
                 self.focus = FocusArea::Buttons;
-                let btn_count = self.button_count();
-
-                // Calculate button positions
-                let mut button_starts: Vec<(u16, u16)> = Vec::new();
-                let mut bx = area.x;
-                let total_width: u16 = (0..btn_count)
-                    .map(|i| {
-                        let w = self.button_label(i).len() as u16 + 4; // "[ label ]"
-                        button_starts.push((bx, w));
-                        bx += w + MODAL_BUTTON_SPACING;
-                        w + if i < btn_count - 1 {
-                            MODAL_BUTTON_SPACING
-                        } else {
-                            0
-                        }
-                    })
-                    .sum();
-
-                // Recalculate with centering
-                let start_x = area.x + (area.width.saturating_sub(total_width)) / 2;
-                button_starts.clear();
-                let mut cx = start_x;
-                for i in 0..btn_count {
-                    let label = self.button_label(i);
-                    let w = label.len() as u16 + 4;
-                    button_starts.push((cx, w));
-                    cx += w + MODAL_BUTTON_SPACING;
-                }
-
-                for (i, (sx, w)) in button_starts.iter().enumerate() {
-                    if col >= *sx && col < sx + w {
-                        self.selected_button = i;
-                        if i == self.button_count() - 1 {
-                            return Ok(Some(ModalResult::Cancelled));
-                        }
-                        if let Some(result) = self.try_confirm() {
-                            return Ok(Some(result));
-                        }
-                        break;
+                let labels: Vec<&str> = (0..self.button_count())
+                    .map(|i| self.button_label(i))
+                    .collect();
+                if let Some(i) = button_at(area, &labels, col) {
+                    self.selected_button = i;
+                    if i == labels.len() - 1 {
+                        return Ok(Some(ModalResult::Cancelled));
+                    }
+                    if let Some(result) = self.try_confirm() {
+                        return Ok(Some(result));
                     }
                 }
                 return Ok(None);

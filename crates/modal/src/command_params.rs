@@ -16,13 +16,12 @@ use ratatui::{
 use std::collections::HashMap;
 
 use crate::base::{
-    button_style, drag_field, press_field_box, render_modal_block, render_text_input,
+    button_at, button_style, drag_field, press_field_box, render_modal_block, render_text_input,
 };
 use crate::input_keys::{handle_input_key, InputKeyResult};
 use termide_config::commands::{CommandParam, CommandParamType};
 use termide_config::constants::{
-    MODAL_BUTTON_SPACING, MODAL_MAX_WIDTH_PERCENTAGE_DEFAULT, MODAL_MIN_WIDTH_WIDE,
-    MODAL_PADDING_WITH_DOUBLE_BORDER,
+    MODAL_MAX_WIDTH_PERCENTAGE_DEFAULT, MODAL_MIN_WIDTH_WIDE, MODAL_PADDING_WITH_DOUBLE_BORDER,
 };
 use termide_theme::Theme;
 
@@ -513,18 +512,12 @@ impl Modal for CommandParamsModal {
                 && mouse.column < buttons_area.x + buttons_area.width
             {
                 self.focus = FocusArea::Buttons;
-                let run_text = format!("[ {} ]", termide_i18n::t().command_params_run());
-                let cancel_text = format!("[ {} ]", termide_i18n::t().command_params_cancel());
-                let total = run_text.len() + MODAL_BUTTON_SPACING as usize + cancel_text.len();
-                let start = buttons_area.x + (buttons_area.width.saturating_sub(total as u16)) / 2;
-                let run_end = start + run_text.len() as u16;
-                let cancel_start = run_end + MODAL_BUTTON_SPACING;
-
-                if mouse.column >= start && mouse.column < run_end {
+                let t = termide_i18n::t();
+                let labels = [t.command_params_run(), t.command_params_cancel()];
+                let button = button_at(buttons_area, &labels, mouse.column);
+                if button == Some(0) {
                     return Ok(self.try_confirm());
-                } else if mouse.column >= cancel_start
-                    && mouse.column < cancel_start + cancel_text.len() as u16
-                {
+                } else if button == Some(1) {
                     return Ok(Some(ModalResult::Cancelled));
                 }
             }

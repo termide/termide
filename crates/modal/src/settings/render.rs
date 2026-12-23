@@ -16,8 +16,8 @@ use crate::base::button_style;
 use super::fields::{fields_for_tab, ContentRow, FieldDescriptor, FieldType};
 use super::kb::{kb_binding_names, kb_keys_of};
 use super::{
-    button_spans, FocusArea, KbCapture, KbMode, KbRow, KbSlot, SettingsModal, SettingsTab,
-    SidebarRow, BUTTON_RESET, ENUM_PICKER_MAX_VISIBLE,
+    FocusArea, KbCapture, KbMode, KbRow, KbSlot, SettingsModal, SettingsTab, SidebarRow,
+    BUTTON_RESET, ENUM_PICKER_MAX_VISIBLE,
 };
 
 /// Width reserved for field labels, and therefore where values line up.
@@ -202,10 +202,10 @@ impl SettingsModal {
         }
 
         let labels = self.button_labels();
-        let spans = button_spans(area.x, area.width, &labels);
+        let spans = crate::base::button_spans(area.x, area.width, &labels);
 
         for (i, label) in labels.iter().enumerate() {
-            let mut x = spans[i].0;
+            let mut x = spans[i].0 as usize;
             let is_selected = self.focus == FocusArea::Buttons && self.selected_button == i;
             let inert = !self.confirming() && i == BUTTON_RESET && !self.reset_available;
             let style = if inert && !is_selected {

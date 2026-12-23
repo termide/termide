@@ -107,8 +107,8 @@ impl DirectoryPickerModal {
     }
 
     fn calculate_modal_width(&self, screen_width: u16) -> u16 {
-        let title_width = self.title.len() as u16 + 4;
-        let path_width = self.tree.dir().to_string_lossy().len() as u16 + 5;
+        let title_width = self.title.width() as u16 + 4;
+        let path_width = self.tree.dir().to_string_lossy().width() as u16 + 5;
 
         let buttons_width = (self.create_label.width()
             + self.new_folder_label.width()

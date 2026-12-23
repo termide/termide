@@ -11,8 +11,8 @@ use ratatui::{
 use termide_config::Config;
 use termide_i18n as i18n;
 use termide_theme::Theme;
-use unicode_width::UnicodeWidthStr;
 
+use crate::base::button_at;
 use crate::{Modal, ModalResult};
 
 mod connection;
@@ -384,28 +384,6 @@ pub struct SettingsModal {
 // Modal trait implementation
 // ---------------------------------------------------------------------------
 
-/// Column span of each button, as `[ label ]` boxes centred in `area`.
-///
-/// Shared by the renderer and by hit-testing. They used to compute this
-/// separately, both with `label.len()` — which counts *bytes* while the
-/// renderer draws *characters*. On a localised build every label past the
-/// first was offset by the difference, so clicking a button either did
-/// nothing or hit its neighbour.
-fn button_spans(area_x: u16, area_width: u16, labels: &[String]) -> Vec<(usize, usize)> {
-    const SPACING: usize = 4;
-
-    let box_widths: Vec<usize> = labels.iter().map(|l| l.width() + 4).collect();
-    let total: usize = box_widths.iter().sum::<usize>() + SPACING * labels.len().saturating_sub(1);
-
-    let mut x = area_x as usize + (area_width as usize).saturating_sub(total) / 2;
-    let mut spans = Vec::with_capacity(labels.len());
-    for width in box_widths {
-        spans.push((x, x + width));
-        x += width + SPACING;
-    }
-    spans
-}
-
 /// State of an open enum dropdown.
 #[derive(Debug, Clone)]
 pub(super) struct EnumPicker {
@@ -626,15 +604,9 @@ impl Modal for SettingsModal {
             if btn_area.contains((mouse.column, mouse.row).into()) {
                 self.focus = FocusArea::Buttons;
                 let labels = self.button_labels();
-                for (i, (start, end)) in button_spans(btn_area.x, btn_area.width, &labels)
-                    .into_iter()
-                    .enumerate()
-                {
-                    let column = mouse.column as usize;
-                    if column >= start && column < end {
-                        self.selected_button = i;
-                        return self.execute_selected_button();
-                    }
+                if let Some(i) = button_at(btn_area, &labels, mouse.column) {
+                    self.selected_button = i;
+                    return self.execute_selected_button();
                 }
                 return Ok(None);
             }
@@ -647,34 +619,7 @@ impl Modal for SettingsModal {
 #[cfg(test)]
 mod button_layout_tests {
     use super::*;
-
-    /// Renderer and hit-testing derived button positions separately, both from
-    /// `label.len()` — bytes, where the renderer draws characters. On a
-    /// localised build every button past the first sat some columns away from
-    /// where clicks were expected, so "Сбросить" could not be clicked at all.
-    #[test]
-    fn spans_follow_display_width_not_byte_length() {
-        let labels: Vec<String> = ["Применить", "Сбросить", "Отмена"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-
-        let spans = button_spans(0, 80, &labels);
-        assert_eq!(spans.len(), labels.len());
-
-        for (span, label) in spans.iter().zip(&labels) {
-            assert_eq!(
-                span.1 - span.0,
-                label.width() + 4,
-                "a box is the label plus \"[ \" and \" ]\""
-            );
-        }
-
-        // Boxes keep their order and never overlap.
-        for pair in spans.windows(2) {
-            assert!(pair[0].1 <= pair[1].0);
-        }
-    }
+    use crate::base::button_spans;
 
     /// The centre of every button must hit that button.
     #[test]

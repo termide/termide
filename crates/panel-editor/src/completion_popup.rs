@@ -297,19 +297,11 @@ impl CompletionPopup {
             let max_label_len = (popup_rect.right().saturating_sub(label_start)) as usize;
             let label = truncate_right(&item.label, max_label_len);
 
-            for (i, ch) in label.chars().enumerate() {
-                let x = label_start + i as u16;
-                if x < popup_rect.right() && x < buf.area.width && y < buf.area.height {
-                    buf[(x, y)].set_char(ch);
+            if y < buf.area.height {
+                for x in label_start..popup_rect.right().min(buf.area.width) {
                     buf[(x, y)].set_style(style);
                 }
-            }
-
-            // Fill rest of line with style
-            for x in (label_start + label.len() as u16)..popup_rect.right() {
-                if x < buf.area.width && y < buf.area.height {
-                    buf[(x, y)].set_style(style);
-                }
+                buf.set_stringn(label_start, y, &label, max_label_len, style);
             }
         }
 

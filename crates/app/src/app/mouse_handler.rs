@@ -710,7 +710,7 @@ impl App {
                 .state
                 .terminal
                 .width
-                .saturating_sub(disk_text.len() as u16);
+                .saturating_sub(unicode_width::UnicodeWidthStr::width(disk_text.as_str()) as u16);
             if x >= disk_start {
                 use termide_ui_render::INDICATOR_DISK_INDEX;
                 // Toggle: if this indicator is already open, close it
