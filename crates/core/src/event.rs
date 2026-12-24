@@ -881,6 +881,7 @@ pub enum PanelEvent {
 
     /// Show input dialog
     ShowInput {
+        /// What is asked for: the window's title, so with no colon.
         prompt: String,
         initial_value: String,
         on_submit: InputAction,

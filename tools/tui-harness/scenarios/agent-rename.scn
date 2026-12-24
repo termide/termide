@@ -8,6 +8,7 @@ key Enter
 wait "Agent: Say hello"
 key F2
 wait-re "│ *Say hello *│"
+expect "Session name"
 snapshot rename-current
 type " twice"
 key Enter

@@ -80,8 +80,9 @@ impl App {
             },
         };
 
-        let mut modal =
-            InputModal::with_default(i18n::t().modal_input_title(), prompt, &initial_value);
+        // What is asked for is the window's title; a line below would only
+        // say it twice.
+        let mut modal = InputModal::with_default(prompt, "", &initial_value);
         if let PendingAction::ViewPath { base_dir } = &pending_action {
             modal.set_suggestions(Box::new(crate::app::modal::PathSuggestions::new(
                 base_dir.clone(),
