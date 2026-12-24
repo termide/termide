@@ -2300,19 +2300,22 @@ fn read_summaries(paths: &[&Path]) -> Vec<(PathBuf, std::io::Result<SessionSumma
 }
 
 impl SessionSummary {
-    /// One line for a session picker: the name if it has one, else the first
-    /// prompt, else the session id.
+    /// The name if it has one, else the first prompt on one line; `None` for
+    /// a session with neither.
+    #[must_use]
+    pub fn title(&self) -> Option<String> {
+        self.name.clone().or_else(|| {
+            self.first_prompt
+                .as_ref()
+                .map(|prompt| prompt.split_whitespace().collect::<Vec<_>>().join(" "))
+                .filter(|prompt| !prompt.is_empty())
+        })
+    }
+
+    /// One line for a session picker: [`Self::title`], else the session id.
     #[must_use]
     pub fn label(&self) -> String {
-        self.name
-            .clone()
-            .or_else(|| {
-                self.first_prompt
-                    .as_ref()
-                    .map(|prompt| prompt.split_whitespace().collect::<Vec<_>>().join(" "))
-                    .filter(|prompt| !prompt.is_empty())
-            })
-            .unwrap_or_else(|| self.id.clone())
+        self.title().unwrap_or_else(|| self.id.clone())
     }
 
     /// [`Self::label`] marked `⏸` when the session was left with work to
@@ -2435,7 +2438,7 @@ fn write_line(file: &mut File, line: &Line) -> std::io::Result<()> {
 }
 
 /// How much of the first prompt a [`SessionSummary`] keeps.
-const FIRST_PROMPT_CHARS: usize = 500;
+pub const FIRST_PROMPT_CHARS: usize = 500;
 
 mod index;
 

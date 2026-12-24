@@ -540,7 +540,8 @@ saved, a compacted part included. Managing sessions
 is on the F-keys and in the AI menu instead: `F7` starts a new session, `F6` opens
 the picker of this directory's sessions (newest first, the current one marked
 `●`), `F5` forks the current one, `F8` deletes it after a confirmation, and
-`F2` renames it. Switching waits for the current task: stop it with `Esc`
+`F2` renames it, starting from the title shown: the name, or the first prompt
+when it has none. Switching waits for the current task: stop it with `Esc`
 first if the agent is still working. A fork asks nothing of the run, so it
 works while the agent is busy.
 

@@ -138,7 +138,7 @@ pub use runtime::{
 pub use session::{
     Autorun, Entry, EntryKind, ExternalSessionRef, GoalRecord, HistoryStep, LastRun, LoggedMessage,
     LoopRecord, RunMark, Session, SessionHeader, SessionModel, SessionParent, SessionSummary,
-    Timing,
+    Timing, FIRST_PROMPT_CHARS,
 };
 pub use shell::{ShellOutput, ShellRunner};
 pub use spend::{Spender, Spending, Timeline, MILLIS_PER_HOUR};

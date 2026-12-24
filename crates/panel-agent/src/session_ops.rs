@@ -7,6 +7,7 @@ use std::path::Path;
 use crate::runtime::local_minute;
 use termide_agent_core::{
     ContextLoad, EntryKind, LockExt, PromptError, Session, SessionSummary, UserMessage,
+    FIRST_PROMPT_CHARS,
 };
 use termide_core::{ConfirmAction, InputAction, PanelEvent};
 use termide_ui::ChoiceForm;
@@ -21,9 +22,9 @@ use crate::toolset::served_skills;
 use crate::toolset_state::OfferedLists;
 use crate::unfinished::Restored;
 use crate::{
-    format_tokens, shorten_path, truncate_title, AgentPanel, Item, NoticeKind, COMPACT_COMMAND,
-    DELETE_RECENT_ACTION, DELETE_SESSION_ACTION, FORK_COMMANDS_GRACE, FORK_SESSION_ACTION,
-    RENAME_RECENT_ACTION,
+    format_tokens, shorten_path, single_line, transcript, truncate_title, AgentPanel, Item,
+    NoticeKind, COMPACT_COMMAND, DELETE_RECENT_ACTION, DELETE_SESSION_ACTION, FORK_COMMANDS_GRACE,
+    FORK_SESSION_ACTION, RENAME_RECENT_ACTION,
 };
 
 /// The pause a rebuild on the same session carries over to the new agent.
@@ -523,6 +524,31 @@ impl AgentPanel {
         ))
     }
 
+    /// The first request on one line, which titles a conversation with no
+    /// name; `None` before there is one.
+    pub(crate) fn first_request(&self) -> Option<String> {
+        self.transcript.items().iter().find_map(|item| match item {
+            Item::User { text, command, .. } => Some(single_line(command.as_ref().unwrap_or(text))),
+            // A task another agent gave this panel names it too.
+            _ => transcript::peer_message_subject(item).map(|s| single_line(&s)),
+        })
+    }
+
+    /// What the rename prompt starts from: the name, else the first request
+    /// that stands in for it in the title, a large pasted one cut to what a
+    /// session summary keeps.
+    pub(crate) fn name_to_edit(&self) -> String {
+        match self.session.as_ref().and_then(Session::name) {
+            Some(name) => name.to_string(),
+            None => self
+                .first_request()
+                .unwrap_or_default()
+                .chars()
+                .take(FIRST_PROMPT_CHARS)
+                .collect(),
+        }
+    }
+
     /// Name the conversation, so the panel title shows it instead of the
     /// first prompt. `false` when there is no session log to record it in.
     pub fn rename_session(&mut self, name: &str) -> bool {
@@ -707,7 +733,8 @@ impl AgentPanel {
     }
 
     /// Ask for a new name for the recent session under the banner list's
-    /// cursor (F2 while the list has the keyboard); the answer comes back as
+    /// cursor (F2 while the list has the keyboard), starting from the title the
+    /// list shows; the answer comes back as
     /// `PanelCommand::InputSubmitted(RENAME_RECENT_ACTION)`.
     pub(crate) fn ask_rename_recent_session(&mut self) -> Vec<PanelEvent> {
         let Some(summary) = self.recent.ask_rename() else {
@@ -715,7 +742,7 @@ impl AgentPanel {
         };
         vec![PanelEvent::ShowInput {
             prompt: termide_i18n::t().agent_rename_prompt().to_string(),
-            initial_value: summary.name.clone().unwrap_or_default(),
+            initial_value: summary.title().unwrap_or_default(),
             on_submit: InputAction::Custom(RENAME_RECENT_ACTION.to_string()),
         }]
     }

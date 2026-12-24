@@ -30,15 +30,7 @@ impl Panel for AgentPanel {
             None => (label, None),
         };
         let subject = named
-            .or_else(|| {
-                self.transcript.items().iter().find_map(|item| match item {
-                    Item::User { text, command, .. } => {
-                        Some(single_line(command.as_ref().unwrap_or(text)))
-                    }
-                    // A task another agent gave this panel names it too.
-                    _ => transcript::peer_message_subject(item).map(|s| single_line(&s)),
-                })
-            })
+            .or_else(|| self.first_request())
             .unwrap_or_else(|| self.cwd.to_string_lossy().into_owned());
         format!("{label}: {subject}")
     }
@@ -96,12 +88,7 @@ impl Panel for AgentPanel {
         match action {
             RENAME_ACTION => vec![PanelEvent::ShowInput {
                 prompt: t.agent_rename_prompt().to_string(),
-                initial_value: self
-                    .session
-                    .as_ref()
-                    .and_then(Session::name)
-                    .unwrap_or_default()
-                    .to_string(),
+                initial_value: self.name_to_edit(),
                 on_submit: InputAction::Custom(RENAME_ACTION.to_string()),
             }],
             DELETE_SESSION_ACTION => self.ask_delete_session(),

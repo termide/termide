@@ -985,7 +985,11 @@ fn f2_in_the_banner_list_renames_the_picked_session_not_the_fresh_one() {
 
     // From the prompt F2 still renames the current session.
     let events = panel.handle_key(chord(KeyCode::F(2), KeyModifiers::NONE));
-    assert_eq!(input(&events).1, RENAME_ACTION);
+    assert_eq!(
+        input(&events),
+        (String::new(), RENAME_ACTION.to_string()),
+        "a fresh session has no title to start from"
+    );
 
     // In the list it renames the session under the cursor; the rename may
     // move it up the list, and the cursor follows it.
@@ -994,7 +998,11 @@ fn f2_in_the_banner_list_renames_the_picked_session_not_the_fresh_one() {
     let picked = panel.recent.shown()[1].path.clone();
     let events = panel.handle_key(chord(KeyCode::F(2), KeyModifiers::NONE));
     let (initial, action) = input(&events);
-    assert_eq!(initial, "", "an unnamed session starts empty");
+    assert_eq!(
+        Some(initial),
+        panel.recent.shown()[1].first_prompt,
+        "an unnamed session starts from its first prompt"
+    );
     panel.handle_command(PanelCommand::InputSubmitted {
         action,
         text: "renamed".to_string(),

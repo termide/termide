@@ -105,13 +105,19 @@ fn a_named_session_titles_the_panel() {
         .expect("a rename entry in the menu");
     assert_eq!(label, "Rename session");
     let events = panel.handle_status_action(&action);
-    let Some(PanelEvent::ShowInput { on_submit, .. }) = events.first() else {
+    let Some(PanelEvent::ShowInput {
+        initial_value,
+        on_submit,
+        ..
+    }) = events.first()
+    else {
         panic!("expected an input prompt, got {events:?}");
     };
     let InputAction::Custom(submit_action) = on_submit else {
         panic!("expected a custom action");
     };
     assert_eq!(submit_action, RENAME_ACTION);
+    assert_eq!(initial_value, "first request", "the title shown is edited");
 
     // The submitted name wins over the first prompt and survives a reopen.
     let result = panel.handle_command(PanelCommand::InputSubmitted {

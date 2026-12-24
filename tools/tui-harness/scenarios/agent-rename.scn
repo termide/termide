@@ -1,0 +1,14 @@
+# F2 on a session with no name offers its first prompt to edit.
+mock-llm
+start
+key Alt+A
+wait "Agent"
+type "Say hello"
+key Enter
+wait "Agent: Say hello"
+key F2
+wait-re "│ *Say hello *│"
+snapshot rename-current
+type " twice"
+key Enter
+wait "Agent: Say hello twice"
