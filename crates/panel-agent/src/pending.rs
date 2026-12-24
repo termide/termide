@@ -738,6 +738,7 @@ impl AgentPanel {
                 let _ = envelope.reply.send(SuggestionReply::Edit);
                 self.shell_mode = true;
                 self.set_input(&command);
+                self.show_prompt();
             }
             SuggestionReply::Copied => {
                 self.copy_text(&command);
@@ -781,6 +782,7 @@ impl AgentPanel {
             }
             SuggestionReply::Edit => {
                 self.set_input(&suggestion.typed());
+                self.show_prompt();
                 let _ = envelope.reply.send(SuggestionReply::Edit);
             }
             SuggestionReply::Copied | SuggestionReply::Declined => {

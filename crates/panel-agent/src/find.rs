@@ -2,14 +2,16 @@
 //! said, thought and run, folded or not. On a fresh session's banner the key
 //! searches the sessions instead (see [`crate::session_search`]).
 //!
-//! The bar docks at the bottom, as in every panel, and what is typed in the
-//! prompt waits above it. `Enter`, `F3` and the bar's buttons go from match to
-//! match, unfolding the block of the one gone to for as long as the search is
-//! on it. `Tab` moves the keys on from the bar to the conversation and from
-//! there to the prompt and back, `Ctrl+F` brings them back at once, and `Esc`
-//! closes the bar, leaving the view on the match.
+//! The bar takes the prompt's place at the bottom, and what is typed there
+//! waits, out of sight, for the search to end. `Enter`, `F3` and the bar's
+//! buttons go from match to match, unfolding the block of the one gone to for
+//! as long as the search is on it. `Tab` moves the keys between the bar and the
+//! conversation, `Ctrl+F` brings them back to the bar, and `Esc` closes it,
+//! leaving the view on the match. Whatever goes to the prompt meanwhile — a
+//! character typed over the conversation, a paste, a snippet — closes it too:
+//! the keys are never in a prompt out of sight.
 
-use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use regex::{Regex, RegexBuilder};
 use termide_modal::{FindBar, FindBarAction, FindBarBtn, FindBarConfig, FindField};
 
@@ -18,7 +20,7 @@ use crate::transcript::Hit;
 
 pub(crate) struct ConversationFind {
     bar: FindBar,
-    /// The keys go to the bar, not to the conversation or the prompt.
+    /// The keys go to the bar, not to the conversation.
     typing: bool,
     /// The block at the top of the view when the search was opened: it goes
     /// from there to the first match below.
@@ -40,22 +42,28 @@ impl AgentPanel {
         self.completion = None;
         self.rewind_picker = None;
         if self.find.is_none() {
-            let mut bar = FindBar::new(FindBarConfig {
-                fields: vec![FindField::Find],
-                buttons: vec![
-                    FindBarBtn::Case,
-                    FindBarBtn::Regex,
-                    FindBarBtn::Prev,
-                    FindBarBtn::Next,
-                ],
+            let mut bar = self.last_find.take().unwrap_or_else(|| {
+                FindBar::new(FindBarConfig {
+                    fields: vec![FindField::Find],
+                    buttons: vec![
+                        FindBarBtn::Case,
+                        FindBarBtn::Regex,
+                        FindBarBtn::Prev,
+                        FindBarBtn::Next,
+                    ],
+                })
             });
             bar.focus_first();
+            // The last query comes back selected, for typing to replace it.
+            // Its matches are lit, and the view stays until one is gone to.
+            bar.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
+            let pattern = pattern_of(&bar);
             self.find = Some(ConversationFind {
                 bar,
                 typing: true,
                 from: self.transcript.item_at_line(self.top).unwrap_or(0),
             });
-            self.transcript.search(None);
+            self.transcript.search(pattern);
         }
         if let Some(find) = &mut self.find {
             find.bar.focus_field(FindField::Find);
@@ -73,12 +81,26 @@ impl AgentPanel {
 
     /// Close the find bar. The view stays where the search left it.
     pub(crate) fn close_find(&mut self) {
-        if self.find.take().is_none() {
+        let Some(find) = self.find.take() else {
             return;
-        }
+        };
+        self.last_find = Some(find.bar);
+        // The prompt coming back may be taller than the bar.
+        let rows = self.top..self.top + self.viewport_height();
+        let hits = self.transcript.hits_on(rows);
+        self.keep_line = hits.iter().find(|hit| hit.current).map(|hit| hit.line);
         self.transcript.end_search();
         // Left on the newest line, the view follows it again.
         self.follow |= self.top >= self.max_top();
+    }
+
+    /// Bring the prompt, and the keys to it, back in place of the find bar,
+    /// if it is open.
+    pub(crate) fn show_prompt(&mut self) {
+        if self.find.is_some() {
+            self.close_find();
+            self.chat_focus = false;
+        }
     }
 
     /// Look for what the bar holds now, from where the search was opened.
@@ -95,7 +117,14 @@ impl AgentPanel {
     }
 
     fn step_find(&mut self, forward: bool) {
-        if let Some(hit) = self.transcript.hit_beside(forward) {
+        let hit = match &self.find {
+            // On none yet: the first from where the search was opened.
+            Some(find) if forward && self.transcript.current_hit().is_none() => {
+                self.transcript.hit_from(find.from)
+            }
+            _ => self.transcript.hit_beside(forward),
+        };
+        if let Some(hit) = hit {
             self.show_hit(hit);
         }
     }
@@ -122,7 +151,7 @@ impl AgentPanel {
             FindBarAction::QueryChanged | FindBarAction::Refresh => self.rerun_find(),
             FindBarAction::Submit | FindBarAction::Next => self.step_find(true),
             FindBarAction::Previous => self.step_find(false),
-            FindBarAction::Close => self.close_find(),
+            FindBarAction::Close => self.show_prompt(),
             // The conversation is only read.
             FindBarAction::Replace | FindBarAction::ReplaceAll | FindBarAction::SelectAll => {}
         }
@@ -136,20 +165,21 @@ impl AgentPanel {
         }
         let find = self.find.as_mut()?;
         if !find.typing {
-            // A question asked, or a list open, has the first claim to Esc.
+            // A question asked, or a list open, has the first claim to these.
             let free =
                 self.pending.is_none() && self.completion.is_none() && self.rewind_picker.is_none();
-            if free && shortcut.code == KeyCode::Esc {
-                self.close_find();
-                return Some(vec![PanelEvent::NeedsRedraw]);
+            match shortcut.code {
+                KeyCode::Esc if free => self.show_prompt(),
+                KeyCode::Tab | KeyCode::BackTab if free => self.focus_find(true),
+                _ => return None,
             }
-            return None;
+            return Some(vec![PanelEvent::NeedsRedraw]);
         }
         // The query is typed: the bar takes the raw key.
         let key = chord.raw;
         let page = (self.viewport_height() as i32 - 1).max(1);
         match key.code {
-            KeyCode::Tab => {
+            KeyCode::Tab | KeyCode::BackTab => {
                 self.focus_find(false);
                 self.chat_focus = true;
                 self.selected = self
@@ -159,10 +189,6 @@ impl AgentPanel {
                     .or_else(|| self.transcript.item_at_line(self.top))
                     .and_then(|index| self.transcript.selectable_near(index))
                     .unwrap_or(0);
-            }
-            KeyCode::BackTab => {
-                self.focus_find(false);
-                self.chat_focus = false;
             }
             KeyCode::F(3) => self.step_find(!key.modifiers.contains(KeyModifiers::SHIFT)),
             KeyCode::PageUp => self.scroll_by(-page),
@@ -178,12 +204,13 @@ impl AgentPanel {
     }
 
     /// The search's part of a mouse event: a press on the bar and a drag
-    /// started there. A press elsewhere takes the keys from it.
+    /// started there. A press elsewhere takes the keys to the conversation.
     pub(crate) fn find_mouse(&mut self, event: MouseEvent) -> Option<Vec<PanelEvent>> {
         let find = self.find.as_mut()?;
         if !find.bar.mouse_hits(event) {
             if matches!(event.kind, MouseEventKind::Down(MouseButton::Left)) {
                 find.typing = false;
+                self.chat_focus = true;
             }
             return None;
         }
@@ -217,27 +244,13 @@ impl AgentPanel {
         })
     }
 
-    /// Set the bar's rows at the bottom of `area` aside: what is left for the
-    /// panel, and the bar's own.
-    pub(crate) fn split_find(&mut self, area: Rect) -> (Rect, Option<Rect>) {
+    /// The rows the bar takes in the prompt's place, while it is open.
+    pub(crate) fn find_rows(&mut self) -> Option<u16> {
         // A session switched to its banner has nothing to search.
         if self.find.is_some() && self.banner_shown() {
             self.close_find();
         }
-        let Some(find) = &self.find else {
-            return (area, None);
-        };
-        let rows = find.bar.height().min(area.height);
-        let rest = Rect {
-            height: area.height - rows,
-            ..area
-        };
-        let bar = Rect {
-            y: area.y + rest.height,
-            height: rows,
-            ..area
-        };
-        (rest, Some(bar))
+        self.find.as_ref().map(|find| find.bar.height())
     }
 
     /// Draw the bar, its counter following a conversation still going on.

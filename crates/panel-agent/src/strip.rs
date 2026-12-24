@@ -893,6 +893,7 @@ impl AgentPanel {
             StripTarget::Queued if on_stop => {
                 self.history_pos = None;
                 if self.unqueue() {
+                    self.show_prompt();
                     self.chat_focus = false;
                 }
             }

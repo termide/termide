@@ -1152,6 +1152,7 @@ impl AgentPanel {
 
     /// The input changed by typing: history browsing ends, the popup follows.
     pub(crate) fn after_edit(&mut self) {
+        self.show_prompt();
         // Typing into the prompt lets the transcript's selection go, as
         // typing does in the terminal panel.
         self.text_selection = None;
@@ -1534,6 +1535,7 @@ impl AgentPanel {
                     return vec![PanelEvent::NeedsRedraw];
                 }
                 code if typed(code) => {
+                    self.show_prompt();
                     self.chat_focus = false;
                     return self.on_key(chord);
                 }
@@ -1541,12 +1543,6 @@ impl AgentPanel {
                 // (unfocused) input.
                 _ => return vec![],
             }
-        }
-        // With the find bar open, Tab goes round: the bar, the conversation,
-        // the prompt.
-        if key.code == KeyCode::Tab && self.find.is_some() {
-            self.focus_find(true);
-            return vec![PanelEvent::NeedsRedraw];
         }
         // From the input, Tab moves focus into the chat when it has a block
         // (annotations alone give the cursor nowhere to stop).
@@ -1783,7 +1779,11 @@ impl AgentPanel {
                 return vec![PanelEvent::NeedsRedraw];
             }
         }
-        if self.pending.is_none() && self.press.is_none() && self.input.mouse_hits(event) {
+        if self.pending.is_none()
+            && self.press.is_none()
+            && self.find.is_none()
+            && self.input.mouse_hits(event)
+        {
             // While another agent's task runs here the input takes nothing and
             // names that agent instead: a click on it goes back to its panel.
             if let Some(by) = self.delegated_by() {
@@ -2007,9 +2007,10 @@ impl AgentPanel {
                 }
                 if !inside {
                     // A click below the transcript lands on the input: hand focus
-                    // back to it so typing resumes.
+                    // back to it so typing resumes. The find bar in its place
+                    // took its own clicks before.
                     if self.chat_focus || dropped {
-                        self.chat_focus = false;
+                        self.chat_focus = self.find.is_some();
                         return vec![PanelEvent::NeedsRedraw];
                     }
                     return vec![];

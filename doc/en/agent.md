@@ -1047,15 +1047,18 @@ you scroll back to the bottom.
 
 `Ctrl+F` searches the conversation: your messages, the answers, the reasoning,
 the commands and their output, folded blocks included. The same bar as in the
-editor and the terminal opens at the bottom of the panel, with the number of
+editor and the terminal takes the place of the prompt, with the number of
 the match and how many there are, `[Aa]` for case and `[.*]` for a regular
-expression; what you had typed in the prompt stays there. `Enter` or `F3` goes
+expression; what you had typed in the prompt waits for the search to end. `Enter` or `F3` goes
 to the next match and `Shift+F3` to the previous one, and `PgUp`/`PgDn` scroll.
 A match in a folded block unfolds it, and the block folds back when you move
 on. While the agent works the count keeps up, but the view stays where you are.
-`Tab` moves from the bar to the block with the match, then to the prompt and
-back to the bar; `Ctrl+F` returns to the bar from anywhere. `Esc` closes the
-search and leaves you at the place found.
+`Tab` moves from the bar to the block with the match and back; `Ctrl+F` returns
+to the bar too. `Esc` closes the search, leaves you at the place found and
+brings the prompt back, as typing or pasting text over the conversation does.
+The next `Ctrl+F` offers the last query again, selected: `Enter` goes to its
+first match, and typing replaces it. The `[‖]` and `[■]` buttons on the prompt's
+border come back with it.
 
 To copy a whole block, select it (click it or move to it) and press `Ctrl+C`.
 In the prompt, `Ctrl+C` copies whatever is selected there instead — selected

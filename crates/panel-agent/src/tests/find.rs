@@ -100,25 +100,80 @@ fn enter_and_f3_walk_the_matches_both_ways() {
 }
 
 #[test]
-fn tab_goes_round_the_bar_the_conversation_and_the_prompt() {
+fn the_bar_takes_the_place_of_the_prompt() {
+    let mut panel = talk(60);
+    let draft = ["draft"; 9].join("\n");
+    panel.set_input(&draft);
+    render_text(&mut panel, 60, 30);
+    let height = panel.transcript_area.height;
+    ctrl_f(&mut panel);
+    assert!(!shows(&mut panel, "draft"));
+    assert!(panel.transcript_area.height > height);
+    // The prompt back, the match at the foot of the view is still in it.
+    type_text(&mut panel, "point 30.");
+    let hit = panel.transcript.current_hit().unwrap();
+    let line = panel.transcript.go_to_hit(hit).unwrap();
+    panel.top = line + 1 - panel.viewport_height();
+    press(&mut panel, KeyCode::Esc);
+    assert!(shows(&mut panel, "point 30."));
+    assert!(shows(&mut panel, "draft"));
+    assert_eq!(panel.transcript_area.height, height);
+    assert_eq!(panel.input_text(), draft);
+}
+
+#[test]
+fn tab_goes_between_the_bar_and_the_conversation() {
     let mut panel = talk(5);
     ctrl_f(&mut panel);
     type_text(&mut panel, "point");
-    press(&mut panel, KeyCode::Tab);
-    assert!(!panel.find_typing() && panel.chat_focus);
-    assert_eq!(panel.selected, 2, "on the block of the match");
-    press(&mut panel, KeyCode::Tab);
-    assert!(!panel.find_typing() && !panel.chat_focus);
-    type_text(&mut panel, "hi");
-    assert_eq!(panel.input_text(), "hi");
-    press(&mut panel, KeyCode::Tab);
-    assert!(panel.find_typing());
-    // Esc from the prompt closes the bar before it clears what is typed.
-    press(&mut panel, KeyCode::Tab);
+    for code in [KeyCode::Tab, KeyCode::BackTab] {
+        press(&mut panel, code);
+        assert!(!panel.find_typing() && panel.chat_focus);
+        assert_eq!(panel.selected, 2, "on the block of the match");
+        press(&mut panel, code);
+        assert!(panel.find_typing());
+    }
     press(&mut panel, KeyCode::Tab);
     press(&mut panel, KeyCode::Esc);
+    assert!(panel.find.is_none() && !panel.chat_focus);
+}
+
+#[test]
+fn typing_over_the_conversation_brings_the_prompt_back() {
+    let mut panel = talk(5);
+    type_text(&mut panel, "draft");
+    ctrl_f(&mut panel);
+    type_text(&mut panel, "point");
+    press(&mut panel, KeyCode::Tab);
+    type_text(&mut panel, "s");
+    assert!(panel.find.is_none() && !panel.chat_focus);
+    assert_eq!(panel.input_text(), "drafts");
+    // So does a paste there.
+    ctrl_f(&mut panel);
+    press(&mut panel, KeyCode::Tab);
+    panel.handle_command(PanelCommand::PasteText { text: "!".into() });
     assert!(panel.find.is_none());
-    assert_eq!(panel.input_text(), "hi");
+    assert_eq!(panel.input_text(), "drafts!");
+}
+
+#[test]
+fn the_last_query_is_offered_again_and_the_view_waits() {
+    let mut panel = talk(60);
+    ctrl_f(&mut panel);
+    type_text(&mut panel, "point 7.");
+    press(&mut panel, KeyCode::Esc);
+    panel.top = 0;
+    render_text(&mut panel, 60, 30);
+    ctrl_f(&mut panel);
+    assert!(shows(&mut panel, "0 of 1"));
+    assert_eq!(panel.top, 0);
+    press(&mut panel, KeyCode::Enter);
+    assert!(shows(&mut panel, "1 of 1"));
+    // Selected, it gives way to what is typed.
+    press(&mut panel, KeyCode::Esc);
+    ctrl_f(&mut panel);
+    type_text(&mut panel, "point 9.");
+    assert!(shows(&mut panel, "1 of 1"));
 }
 
 #[test]

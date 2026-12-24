@@ -1044,10 +1044,14 @@ impl AgentPanel {
             }
         }
 
-        let input_rows = self.input_rows(area.height, area.width);
         // The input bar carries its own titled top border, which divides it
         // from the content above, so the box is one row taller than its text.
-        let bar_rows = input_rows + 1;
+        // The find bar, with a border of its own, takes its place.
+        let find_rows = self.find_rows();
+        let bar_rows = match find_rows {
+            Some(rows) => rows.min(area.height),
+            None => self.input_rows(area.height, area.width) + 1,
+        };
         // The agent's question sits above the input; when a card is present a
         // plain separator divides it from the transcript (the bar's own border
         // divides the card from the input). When the panel is too short for the
@@ -1126,6 +1130,14 @@ impl AgentPanel {
             self.top = max_top;
         } else {
             self.top = self.top.min(max_top);
+        }
+        if let Some(line) = self.keep_line.take() {
+            let below = (line + 1).saturating_sub(transcript_height as usize);
+            let top = self.top.max(below).min(line);
+            if top != self.top {
+                self.top = top;
+                self.follow = false;
+            }
         }
         // Keep the chat selection valid, on screen, and note the flat-line
         // range to tint — computed now, before `lines` borrows the transcript.
@@ -1322,12 +1334,19 @@ impl AgentPanel {
             }
         }
         let input_area = self.input_area;
-        self.render_input(
-            input_area,
-            buf,
-            ctx.is_focused && !self.chat_focus && !self.find_typing(),
-            ctx.is_focused,
-        );
+        if find_rows.is_some() {
+            // The prompt's controls are out of sight, and take no clicks.
+            self.run_buttons.clear();
+            self.view_buttons.clear();
+            self.render_find(input_area, buf, ctx.is_focused);
+        } else {
+            self.render_input(
+                input_area,
+                buf,
+                ctx.is_focused && !self.chat_focus,
+                ctx.is_focused,
+            );
+        }
         if form_rows >= 3 {
             if let Some(pending) = &mut self.pending {
                 pending

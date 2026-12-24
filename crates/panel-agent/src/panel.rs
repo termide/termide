@@ -181,11 +181,7 @@ impl Panel for AgentPanel {
     }
 
     fn render(&mut self, area: Rect, buf: &mut Buffer, ctx: &RenderContext) {
-        let (area, bar) = self.split_find(area);
         self.render_panel(area, buf, ctx);
-        if let Some(bar) = bar {
-            self.render_find(bar, buf, ctx.is_focused);
-        }
     }
 
     fn handle_key(&mut self, chord: KeyChord) -> Vec<PanelEvent> {

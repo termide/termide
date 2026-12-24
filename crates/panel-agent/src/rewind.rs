@@ -150,6 +150,7 @@ impl AgentPanel {
             })
             .collect();
         self.completion = None;
+        self.show_prompt();
         self.chat_focus = false;
         let mut list = CompletionList::new(items);
         list.select(points.len() - 1);

@@ -1067,6 +1067,11 @@ pub struct AgentPanel {
     hovered_link: Option<Vec<transcript::LinkRegion>>,
     /// The search in the conversation (`Ctrl+F`), while its bar is open.
     find: Option<find::ConversationFind>,
+    /// The bar of the search before, its query offered again by the next.
+    last_find: Option<termide_modal::FindBar>,
+    /// The line of the match a search just closed left in view: the next
+    /// frame, laid out with the prompt back, keeps it there.
+    keep_line: Option<usize>,
     /// The theme the find bar draws with, from the last `prepare_render`.
     theme: Option<Theme>,
     /// Large pastes held out of the input as a short placeholder, expanded back
@@ -1518,6 +1523,8 @@ impl AgentPanel {
             text_selection: None,
             hovered_link: None,
             find: None,
+            last_find: None,
+            keep_line: None,
             theme: None,
             pastes: Vec::new(),
             paste_seq: 0,
