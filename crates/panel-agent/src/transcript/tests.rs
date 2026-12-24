@@ -1537,6 +1537,36 @@ fn a_loose_edit_match_is_noted() {
 }
 
 #[test]
+fn a_read_file_keeps_its_tabs_and_its_numbers_line_up() {
+    let mut transcript = Transcript::default();
+    transcript.set_fold(FoldMode::Never);
+    let read = call("read", json!({ "path": "main.go" }));
+    transcript.push(Item::Tool {
+        result: Some(ToolResultMessage::text(
+            &read,
+            "     1\tfunc main() {\n     2\t\trun()\n     3\t}\n",
+        )),
+        call: read,
+        live: None,
+        at: "12:00:00".into(),
+        duration_ms: Some(10),
+        waited_ms: None,
+        waiting: false,
+    });
+    let rows = text_of(transcript.lines(60));
+    for row in [
+        "       1  func main() {",
+        "       2      run()",
+        "       3  }",
+    ] {
+        assert!(
+            rows.iter().any(|r| r.trim_end() == row),
+            "{row:?}: {rows:#?}"
+        );
+    }
+}
+
+#[test]
 fn a_failed_edit_wraps_its_error() {
     let mut transcript = Transcript::default();
     transcript.set_fold(FoldMode::Never);

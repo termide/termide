@@ -716,6 +716,9 @@ pub(super) fn edit_view(result: &ToolResultMessage) -> Option<EditView> {
     })
 }
 
+/// Tab stop of tool output, the one code blocks use.
+const OUTPUT_TAB: usize = 4;
+
 /// One indented line of tool output, wrapped to `width` under its indent:
 /// dim, or — for an edit's diff — colored the way the git diff panel colors
 /// it, an added or removed line tinted across each of its rows.
@@ -1896,9 +1899,13 @@ fn tool_body(item: &Item, look: &Look, marks: &mut Marks) -> Vec<Line<'static>> 
         (None, None, Some(live)) => live.clone(),
         (None, None, None) => String::new(),
     };
-    // Trim the stray blank lines a command's output ends with, so the
-    // padding stays even.
-    let all: Vec<&str> = body.trim().lines().collect();
+    // Trim the stray blank lines around the output, so the padding stays
+    // even; the first line keeps its indent, which a file's numbers line up by.
+    let all: Vec<&str> = body
+        .trim_end()
+        .lines()
+        .skip_while(|line| line.trim().is_empty())
+        .collect();
     // An edit's line counts stand at its headline's end, kept when a
     // long path is clipped.
     let stats = edit
@@ -2006,6 +2013,8 @@ fn tool_body(item: &Item, look: &Look, marks: &mut Marks) -> Vec<Line<'static>> 
         ));
     }
     for (i, line) in all.iter().enumerate().take(end).skip(start) {
+        // A tab is dropped when drawn, gluing a file's line to its number.
+        let line = &*termide_ui::grapheme_utils::expand_tabs(line, OUTPUT_TAB);
         if peer || call.name == "question" || kind(i) == Some(DiffKind::Summary) {
             // The answers, a message, and an edit's text outside a
             // diff (an error), are prose: a list item hangs under
