@@ -18,12 +18,10 @@ impl App {
         let elapsed = self.state.last_resource_update.elapsed();
 
         if elapsed >= interval {
-            let shown = self.state.system_monitor.readout();
-            self.state.system_monitor.update();
-            self.state.last_resource_update = std::time::Instant::now();
-            if self.state.system_monitor.readout() != shown {
+            if self.state.system_monitor.update() {
                 self.state.needs_redraw = true;
             }
+            self.state.last_resource_update = std::time::Instant::now();
             self.update_disk_space();
         }
         if self.state.clock_changed(

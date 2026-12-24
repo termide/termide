@@ -156,8 +156,11 @@ struct ProcessCacheEntry {
 pub struct SystemMonitor {
     system: Arc<Mutex<System>>,
     net_state: Mutex<NetworkState>,
-    /// Cached battery reading + when it was taken.
-    battery_cache: Mutex<(Option<BatteryInfo>, Instant)>,
+    /// The battery, `None` inside when there is none, read on a worker: the
+    /// platform's power service answers in its own time.
+    battery: Collected<Option<BatteryInfo>>,
+    /// The readout as of the last [`Self::update`].
+    shown: Option<Readout>,
     /// Network process list, collected on a worker at most every
     /// `NET_PROCESS_CACHE_TTL`.
     net_processes: Collected<Vec<NetworkProcessInfo>>,
@@ -223,16 +226,6 @@ impl SystemMonitor {
         let networks = Networks::new_with_refreshed_list();
         let landed = Arc::new(AtomicU64::new(0));
 
-        // Seed the battery cache so the first render doesn't block waiting
-        // for `/sys`. The `Instant::now() - BATTERY_REFRESH` trick forces a
-        // refresh on the next `battery_cached()` call.
-        let battery_cache = Mutex::new((
-            None,
-            Instant::now()
-                .checked_sub(BATTERY_REFRESH)
-                .unwrap_or_else(Instant::now),
-        ));
-
         Self {
             system: Arc::new(Mutex::new(system)),
             net_state: Mutex::new(NetworkState {
@@ -241,7 +234,10 @@ impl SystemMonitor {
                 upload_rate: 0,
                 last_refresh: Instant::now(),
             }),
-            battery_cache,
+            // Counted apart: a battery reading is no news to the windows
+            // that watch `landed`.
+            battery: Collected::new(BATTERY_REFRESH, Arc::new(AtomicU64::new(0))),
+            shown: None,
             #[cfg(unix)]
             mount_cache: Mutex::new((
                 None,
@@ -260,19 +256,13 @@ impl SystemMonitor {
         }
     }
 
-    /// Get the battery reading, refreshed at most every `BATTERY_REFRESH`.
+    /// The battery as last read, `None` until the first reading lands. Older
+    /// than `BATTERY_REFRESH`, a worker reads it again.
     ///
     /// Intended for the hot path (status bar / menu render). Use
     /// [`get_battery_info`] directly for a forced read.
     pub fn battery_cached(&self) -> Option<BatteryInfo> {
-        let mut guard = match self.battery_cache.lock() {
-            Ok(g) => g,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        if guard.1.elapsed() >= BATTERY_REFRESH {
-            *guard = (get_battery_info(), Instant::now());
-        }
-        guard.0
+        self.battery.get(get_battery_info).flatten()
     }
 
     /// Get refresh kind configuration.
@@ -319,10 +309,21 @@ impl SystemMonitor {
         }
     }
 
-    /// Alias for refresh() - backward compatibility.
-    #[inline]
-    pub fn update(&mut self) {
+    /// Take a new sample; whether the menu bar shows something else for it
+    /// than for the last one.
+    pub fn update(&mut self) -> bool {
         self.refresh();
+        self.readout_moved()
+    }
+
+    /// Whether the readout differs from the last one looked at here, rather
+    /// than from one taken just before the sample: the battery lands between
+    /// samples, and would be in both.
+    fn readout_moved(&mut self) -> bool {
+        let readout = Some(self.readout());
+        let moved = readout != self.shown;
+        self.shown = readout;
+        moved
     }
 
     /// Get current system stats.
@@ -711,6 +712,31 @@ mod tests {
             base,
             Readout::of(12.2, 5 * GIB, 16 * GIB, 1500, 300, battery)
         );
+    }
+
+    /// A battery reading that lands between two samples is drawn at the
+    /// next one, and once.
+    #[test]
+    fn a_battery_landing_between_samples_moves_the_readout() {
+        let mut monitor = SystemMonitor::new();
+        let battery = BatteryInfo {
+            percent: 80,
+            charging: false,
+        };
+        monitor.battery.get(move || Some(battery));
+        termide_test_support::wait_until(
+            std::time::Duration::from_secs(5),
+            "the battery reading lands",
+            || monitor.battery_cached().is_some(),
+        );
+        assert_eq!(monitor.battery_cached(), Some(battery));
+
+        monitor.shown = Some(Readout {
+            battery: None,
+            ..monitor.readout()
+        });
+        assert!(monitor.readout_moved());
+        assert!(!monitor.readout_moved());
     }
 
     // =========================================================================
