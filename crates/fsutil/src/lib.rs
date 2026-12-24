@@ -8,6 +8,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod tree;
@@ -278,6 +279,46 @@ fn absolute_entries(paths: &OsStr) -> OsString {
         .unwrap_or_default()
 }
 
+/// A command that starts `program`, a bare name, from the absolute entries of
+/// `PATH`, with those as the child's `PATH` (see [`absolute_path_var`]).
+///
+/// On Unix the program is named by the path it is found at: given a name and
+/// a `PATH` of the child's own, std cannot use `posix_spawn` and forks, which
+/// on macOS holds up every allocation of a large process for tens of
+/// milliseconds. A program not found keeps its name, so that starting it
+/// fails as it would have.
+pub fn command_in_path(program: &str) -> Command {
+    let path = absolute_path_var();
+    #[cfg(unix)]
+    let mut command = match find_executable(program, &path) {
+        Some(found) => Command::new(found),
+        None => Command::new(program),
+    };
+    #[cfg(not(unix))]
+    let mut command = Command::new(program);
+    command.env("PATH", path);
+    command
+}
+
+/// The first file named `program` in `paths` that may be executed. It is
+/// looked for on every call: what is installed meanwhile is found.
+#[cfg(unix)]
+fn find_executable(program: &str, paths: &OsStr) -> Option<PathBuf> {
+    std::env::split_paths(paths)
+        .map(|dir| dir.join(program))
+        .find(|path| path.is_file() && may_execute(path))
+}
+
+#[cfg(unix)]
+fn may_execute(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt as _;
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `path` is a NUL-terminated string that outlives the call.
+    unsafe { libc::access(path.as_ptr(), libc::X_OK) == 0 }
+}
+
 #[cfg(test)]
 #[cfg(unix)]
 mod path_tests {
@@ -305,6 +346,44 @@ mod path_tests {
         };
         assert!(found(path.clone()), "the stand-in is reachable through `.`");
         assert!(!found(absolute_entries(&path)));
+    }
+
+    /// The first executable wins; a file that may not be executed and a
+    /// directory of that name are passed over, as `execvp` does.
+    #[test]
+    fn only_an_executable_file_is_found() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = tempfile::tempdir().unwrap();
+        let dirs = ["plain", "directory", "first", "second"].map(|d| root.path().join(d));
+        for dir in &dirs {
+            fs::create_dir(dir).unwrap();
+        }
+        fs::write(dirs[0].join("tool"), "").unwrap();
+        fs::set_permissions(dirs[0].join("tool"), fs::Permissions::from_mode(0o644)).unwrap();
+        fs::create_dir(dirs[1].join("tool")).unwrap();
+        for dir in &dirs[2..] {
+            fs::write(dir.join("tool"), "#!/bin/sh\n").unwrap();
+            fs::set_permissions(dir.join("tool"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let paths = std::env::join_paths(&dirs).unwrap();
+        assert_eq!(find_executable("tool", &paths), Some(dirs[2].join("tool")));
+        assert_eq!(find_executable("no-such-tool", &paths), None);
+    }
+
+    /// Named by its path, so that std can use `posix_spawn`, and with the
+    /// `PATH` that keeps relative entries from the child.
+    #[test]
+    fn a_command_names_its_program_by_path() {
+        let command = command_in_path("sh");
+        assert!(Path::new(command.get_program()).is_absolute());
+        let path = command
+            .get_envs()
+            .find_map(|(name, value)| (name == "PATH").then_some(value))
+            .flatten();
+        assert_eq!(path, Some(absolute_path_var().as_os_str()));
+
+        let missing = command_in_path("no-such-termide-tool");
+        assert_eq!(missing.get_program(), "no-such-termide-tool");
     }
 }
 

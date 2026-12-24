@@ -5,7 +5,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use termide_agent_core::CancelToken;
@@ -95,11 +95,10 @@ pub fn run_git(
     deadline: Option<Instant>,
     cancel: &CancelToken,
 ) -> Result<String, String> {
-    let mut child = Command::new("git")
+    let mut child = termide_fsutil::command_in_path("git")
         .arg("-C")
         .arg(dir)
         .args(args)
-        .env("PATH", termide_fsutil::absolute_path_var())
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

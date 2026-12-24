@@ -1,0 +1,1 @@
+- **Git in the background no longer stalls the interface on macOS.** Each git command termide ran for its panels copied the whole process first, which in a long session held up everything else, drawing included, for tens of milliseconds at a time and made the interface stutter while a build or an agent kept changing files. Git is now started without the copy.

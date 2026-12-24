@@ -580,11 +580,10 @@ fn repair_git_worktrees(root: &Path) {
 }
 
 fn run_git_worktree_repair(root: &Path) {
-    match std::process::Command::new("git")
+    match termide_fsutil::command_in_path("git")
         .arg("-C")
         .arg(root)
         .args(["worktree", "repair"])
-        .env("PATH", termide_fsutil::absolute_path_var())
         .stdin(std::process::Stdio::null())
         .output()
     {
