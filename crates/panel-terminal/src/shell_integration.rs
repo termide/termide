@@ -173,20 +173,25 @@ fn init_dir() -> std::io::Result<&'static Path> {
 
 /// Set `cmd`, which starts the shell `shell_path`, up for shell
 /// integration when it is on and the shell is one that takes it; `env` is
-/// what the caller gave the shell's environment, already in `cmd`.
-pub(crate) fn integrate(cmd: &mut CommandBuilder, shell_path: &str, env: &[(String, String)]) {
+/// what the caller gave the shell's environment, already in `cmd`. Whether
+/// the shell will report its prompts comes back.
+pub(crate) fn integrate(
+    cmd: &mut CommandBuilder,
+    shell_path: &str,
+    env: &[(String, String)],
+) -> bool {
     if !cfg!(unix) || !ENABLED.load(Ordering::Relaxed) {
-        return;
+        return false;
     }
     let name = crate::shell_utils::shell_name(shell_path);
     if !matches!(name.as_str(), "bash" | "zsh" | "fish") {
-        return;
+        return false;
     }
     let dir = match init_dir() {
         Ok(dir) => dir,
         Err(e) => {
             log::warn!("shell integration unavailable: {e}");
-            return;
+            return false;
         }
     };
     match name.as_str() {
@@ -214,6 +219,7 @@ pub(crate) fn integrate(cmd: &mut CommandBuilder, shell_path: &str, env: &[(Stri
             cmd.arg(format!("source {init}"));
         }
     }
+    true
 }
 
 #[cfg(test)]

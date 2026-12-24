@@ -7,6 +7,7 @@
 mod ai;
 mod bookmarks;
 mod command_palette;
+mod command_terminal;
 mod commands;
 pub(in crate::app) mod commands_exec;
 pub(in crate::app) mod direnv;

@@ -14,7 +14,7 @@ use super::get_config_dir;
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CommandMode {
-    /// Run in a new terminal panel (default).
+    /// Run in a terminal panel (default); see [`CommandReuse`] for which one.
     #[default]
     Terminal,
     /// Run silently in the background.
@@ -96,6 +96,39 @@ impl CommandCwd {
         match s {
             "panel" => Some(Self::Panel),
             "project" => Some(Self::Project),
+            _ => None,
+        }
+    }
+}
+
+/// Which open terminal panel a `terminal` command may run in again.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CommandReuse {
+    /// The one this command opened before, once it is idle (default).
+    #[default]
+    Own,
+    /// That one, else any idle terminal in the command's directory.
+    Idle,
+    /// None: every run opens a new panel.
+    Never,
+}
+
+impl CommandReuse {
+    /// The spelling `commands.toml` uses.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Own => "own",
+            Self::Idle => "idle",
+            Self::Never => "never",
+        }
+    }
+
+    fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "own" => Some(Self::Own),
+            "idle" => Some(Self::Idle),
+            "never" => Some(Self::Never),
             _ => None,
         }
     }
@@ -273,6 +306,10 @@ pub struct CommandMetadata {
     /// directory, `project` the project root.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cwd: Option<CommandCwd>,
+    /// Which open terminal panel a `terminal` command runs in again; `own`
+    /// (the default) is the one it opened before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reuse: Option<CommandReuse>,
     /// Hotkey binding string like "Ctrl+Shift+D".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
@@ -317,6 +354,7 @@ const COMMAND_KEYS: &[&str] = &[
     "name",
     "mode",
     "cwd",
+    "reuse",
     "key",
     "params",
     "group",
@@ -420,6 +458,7 @@ impl CommandsMetadata {
             let build = text("build");
             let console = text("console");
             let cwd = Self::parse_cwd(section, section_name);
+            let reuse = Self::parse_reuse(section, section_name);
             let env = Self::parse_env(section, section_name);
 
             entries.insert(
@@ -429,6 +468,7 @@ impl CommandsMetadata {
                     display_name,
                     mode,
                     cwd,
+                    reuse,
                     key,
                     params,
                     group,
@@ -461,6 +501,25 @@ impl CommandsMetadata {
             );
             None
         })
+    }
+
+    /// `reuse` of a section; an unknown value is reported and left out.
+    fn parse_reuse(
+        section: &toml::map::Map<String, toml::Value>,
+        command: &str,
+    ) -> Option<CommandReuse> {
+        let value = section.get("reuse")?;
+        let reuse = value
+            .as_str()
+            .map(str::trim)
+            .and_then(CommandReuse::from_str);
+        if reuse.is_none() {
+            log::warn!(
+                "commands.toml: `reuse` of `{command}` must be \"own\", \"idle\" or \
+                 \"never\", not {value}; the command's own terminal is used"
+            );
+        }
+        reuse
     }
 
     /// An array of strings under `key`; anything else is reported and left
@@ -698,6 +757,7 @@ fn write_fields(
     set(table, "command", meta.command.as_deref());
     set(table, "mode", meta.mode.map(CommandMode::as_str));
     set(table, "cwd", meta.cwd.map(CommandCwd::as_str));
+    set(table, "reuse", meta.reuse.map(CommandReuse::as_str));
     set(table, "group", meta.group.as_deref());
     set(table, "key", meta.key.as_deref());
     set(table, "debugger", meta.debugger.as_deref());
@@ -810,6 +870,14 @@ impl CommandItem {
     /// The debugger this command runs under, as written in `commands.toml`.
     pub fn debugger(&self) -> Option<&str> {
         self.metadata.as_ref()?.debugger.as_deref()
+    }
+
+    /// Which open terminal panel this command runs in again.
+    pub fn reuse(&self) -> CommandReuse {
+        self.metadata
+            .as_ref()
+            .and_then(|m| m.reuse)
+            .unwrap_or_default()
     }
 
     /// The debugger's own flags, as written in `commands.toml`.
@@ -1302,6 +1370,25 @@ console = "panel"
             .map(|c| c.name.as_str())
             .collect();
         assert_eq!(debug, ["debug-app"]);
+    }
+
+    #[test]
+    fn reuse_names_the_terminal_a_command_runs_in_again() {
+        let original = "[a]\ncommand = \"ls\"\n\n[b]\ncommand = \"ls\"\nreuse = \"idle\"\n\n\
+                        [c]\ncommand = \"ls\"\nreuse = \"never\"\n\n\
+                        [d]\ncommand = \"ls\"\nreuse = \"always\"\n";
+        let mut meta = CommandsMetadata::parse(original);
+        let reuse = |name: &str| meta.entries[name].reuse;
+        assert_eq!(reuse("a"), None);
+        assert_eq!(reuse("b"), Some(CommandReuse::Idle));
+        assert_eq!(reuse("c"), Some(CommandReuse::Never));
+        assert_eq!(reuse("d"), None, "a typo falls back to the default");
+        assert_eq!(meta.render_over(original), original);
+
+        // Editing another field keeps it.
+        meta.entries.get_mut("b").unwrap().command = Some("pwd".into());
+        let saved = CommandsMetadata::parse(&meta.render_over(original));
+        assert_eq!(saved.entries["b"].reuse, Some(CommandReuse::Idle));
     }
 
     // `cwd` names where a command runs: unset is the focused panel's directory,

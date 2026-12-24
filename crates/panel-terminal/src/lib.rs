@@ -9,6 +9,7 @@ mod macos_proc;
 mod mouse;
 mod pty_input;
 mod render;
+mod reuse;
 mod search;
 mod selection;
 mod shell_integration;
@@ -19,6 +20,7 @@ mod terminal_info;
 #[cfg(windows)]
 mod windows_proc;
 
+pub use reuse::CommandOrigin;
 pub use shell_integration::set_shell_integration;
 pub use tap::{OutputTap, TapChunk};
 pub use terminal::set_scrollback_lines;
@@ -179,6 +181,15 @@ pub struct Terminal {
     /// Events raised outside the event-returning handlers (a refused
     /// [`Terminal::send_command`]), handed over on the next tick.
     pending_events: Vec<PanelEvent>,
+    /// The custom command the panel was opened for.
+    command_origin: Option<CommandOrigin>,
+    /// The shell was set up to report its prompts, so until it shows one it
+    /// is still starting.
+    marks_expected: bool,
+    /// What was typed at the shell since its last empty line.
+    typed: reuse::Typed,
+    /// The user typed at the shell's prompt.
+    used_by_hand: bool,
 }
 
 /// Where a terminal panel's title text comes from.
@@ -480,6 +491,10 @@ impl Terminal {
             shell_name: "sh".to_string(),
             agent_shell: false,
             pending_events: Vec::new(),
+            command_origin: None,
+            marks_expected: false,
+            typed: reuse::Typed::default(),
+            used_by_hand: false,
         }
     }
 
@@ -555,9 +570,8 @@ impl Terminal {
         for (key, value) in env {
             cmd.env(key, value);
         }
-        if !shell_path.starts_with("wsl ") {
-            shell_integration::integrate(&mut cmd, shell_path, env);
-        }
+        let marks_expected = !shell_path.starts_with("wsl ")
+            && shell_integration::integrate(&mut cmd, shell_path, env);
 
         let child: SharedChild = Arc::new(Mutex::new(pair.slave.spawn_command(cmd)?));
         let shell_pid = child.lock().ok().and_then(|c| c.process_id());
@@ -603,6 +617,7 @@ impl Terminal {
         term.initial_cwd = working_dir;
         term.shell_kind = shell_utils::ShellKind::from_shell_path(shell_path);
         term.shell_name = shell_utils::shell_name(shell_path);
+        term.marks_expected = marks_expected;
         Ok(term)
     }
 
@@ -846,6 +861,8 @@ impl Terminal {
 
     /// Change the shell's directory to `path`, quoted for this shell.
     pub fn send_cd(&mut self, path: &std::path::Path) -> Result<()> {
+        // The user chose the directory, as by typing `cd`.
+        self.used_by_hand = true;
         self.send_command(&self.shell_kind.cd_command(path))
     }
 
@@ -874,6 +891,9 @@ impl Terminal {
         line.extend_from_slice(command.as_bytes());
         line.push(b'\r');
         self.input.send(line)?;
+        self.note_command();
+        // What the command prints is at the live edge.
+        self.write_screen().reset_scroll();
         Ok(())
     }
 
@@ -986,6 +1006,7 @@ impl Terminal {
     pub fn paste_text(&mut self, text: &str) -> Result<()> {
         let bracketed = self.read_screen().bracketed_paste_mode;
         self.input.send(clipboard::paste_bytes(text, bracketed))?;
+        self.note_paste();
         Ok(())
     }
 
@@ -1469,6 +1490,7 @@ impl Panel for Terminal {
         };
 
         let key = pty_key(chord);
+        self.note_key(&key);
         if keyboard_protocol != KeyboardProtocolMode::Legacy {
             if let Some(bytes) = modern_key_bytes(&key, keyboard_protocol) {
                 let _ = self.send_input(&bytes);

@@ -7,7 +7,7 @@ use termide_config::commands::{decode_command_menu_key, CommandItem, CommandMenu
 use termide_config::{PlaceholderValue, Quoting, CONTEXT_PLACEHOLDERS};
 
 use super::super::App;
-use super::direnv;
+use super::{command_terminal, direnv};
 use crate::state::PendingCommandLaunch;
 
 impl App {
@@ -120,7 +120,6 @@ impl App {
     ) -> Result<()> {
         use termide_config::commands::{CommandCwd, CommandMode};
         use termide_config::expand_placeholders;
-        use termide_panel_terminal::Terminal;
 
         let values = match self.placeholder_values(command, params) {
             Ok(values) => values,
@@ -146,7 +145,11 @@ impl App {
                 termide_config::commands::project_commands_root(&self.project_root)
             }
             CommandCwd::Project => self.project_root.clone(),
-            CommandCwd::Panel => self.get_focused_panel_cwd(),
+            CommandCwd::Panel => self
+                .layout_manager
+                .active_panel()
+                .and_then(|panel| command_terminal::launch_dir(panel.as_ref(), command))
+                .unwrap_or_else(|| self.get_focused_panel_cwd()),
         };
         log::info!(
             "Running {} command '{}' in {:?} (cwd: {}) with {} params",
@@ -167,28 +170,10 @@ impl App {
                 });
             }
             CommandMode::Terminal => {
-                let term_height = self.state.terminal.height.saturating_sub(3);
-                let term_width = self.state.terminal.width.saturating_sub(2);
-                match Terminal::new_with_cwd_env(term_height, term_width, Some(cwd), &env) {
-                    Ok(mut terminal) => {
-                        let line = command.command.clone().unwrap_or_default();
-                        let line =
-                            expand_placeholders(&line, &values, terminal.shell_kind().quoting());
-                        let _ = terminal.send_command(&line);
-                        self.add_panel(Box::new(terminal));
-                        self.auto_save_layout();
-                    }
-                    Err(e) => {
-                        log::error!(
-                            "Failed to create terminal for command '{}': {}",
-                            command.name,
-                            e
-                        );
-                        self.show_error_modal(
-                            termide_i18n::t().command_run_failed_fmt(&e.to_string()),
-                        );
-                    }
-                }
+                let line = command.command.clone().unwrap_or_default();
+                self.run_in_command_terminal(command, cwd, env, |quoting| {
+                    expand_placeholders(&line, &values, quoting)
+                });
             }
         }
 
@@ -609,6 +594,11 @@ fn command_spec(command: &CommandItem) -> String {
         // A key bound later is asked about again: it decides what a press runs.
         "key": meta.and_then(|m| m.key.as_ref()),
     });
+    // Any idle terminal is one whose variables the approval never saw. The
+    // command's own, or a new one, is what approvals were given for.
+    if command.reuse() == termide_config::commands::CommandReuse::Idle {
+        spec["reuse"] = serde_json::json!("idle");
+    }
     // The environment changes what runs (`LD_PRELOAD`, `PATH`); left out when
     // empty, so the approvals given before it existed still hold.
     if let Some(env) = meta.map(|m| &m.env).filter(|env| !env.is_empty()) {

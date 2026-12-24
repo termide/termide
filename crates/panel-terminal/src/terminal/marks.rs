@@ -43,6 +43,8 @@ pub struct ShellMarks {
     commands: VecDeque<ShellCommand>,
     /// Rows dropped off the front of the scrollback so far.
     dropped: u64,
+    /// Prompts reported so far, forgotten and redrawn ones included.
+    prompts: u64,
 }
 
 impl ShellMarks {
@@ -69,10 +71,21 @@ impl ShellMarks {
             .copied()
     }
 
+    /// How many prompts the shell has reported.
+    pub fn prompts(&self) -> u64 {
+        self.prompts
+    }
+
+    /// The shell waits at a prompt, as far as it reported.
+    pub fn at_prompt(&self) -> bool {
+        self.commands.back().is_some_and(ShellCommand::is_pending)
+    }
+
     /// `A`: a prompt starts at stable row `row`. A prompt drawn again on
     /// the same row is the same prompt; one left without a command gives
     /// way; a command never reported ended ends here.
     pub fn prompt_start(&mut self, row: u64) {
+        self.prompts += 1;
         if let Some(last) = self.commands.back_mut() {
             if last.prompt == row && last.end.is_none() {
                 return;

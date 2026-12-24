@@ -2,7 +2,7 @@
 
 > **Note:** this document covers **user-defined commands** in the `Commands` menu. For keyboard shortcuts and UI actions, see [ui.md](ui.md#keyboard-navigation-and-panel-management).
 
-A command is a named shell command line that Termide can run from the `Commands` menu or by its own hotkey: in a new terminal panel, silently in the background, or in the background with its output shown in a window when it finishes. Commands are defined in `commands.toml` files, either by hand or through the `Add command...` form.
+A command is a named shell command line that Termide can run from the `Commands` menu or by its own hotkey: in a terminal panel, silently in the background, or in the background with its output shown in a window when it finishes. Commands are defined in `commands.toml` files, either by hand or through the `Add command...` form.
 
 ## Where commands live
 
@@ -58,6 +58,7 @@ mode = "background"
 | `name` | no | Label in the menu; the identifier is shown when it is absent |
 | `mode` | no | `terminal` (default), `background` or `report`, see [Execution modes](#execution-modes) |
 | `cwd` | no | `panel` (default) runs in the working directory of the focused panel; `project` runs in the project root |
+| `reuse` | no | With `mode = "terminal"`: `own` (default) runs again in the terminal the command opened before, `idle` in any idle terminal of the same directory, `never` always in a new one, see [Which terminal a command runs in](#which-terminal-a-command-runs-in) |
 | `group` | no | Puts the command into a submenu with this name |
 | `key` | no | Hotkey that runs the command, e.g. `Ctrl+Shift+D`, see [Hotkeys](#hotkeys) |
 | `params` | no | Values asked for before the command runs, see [Parameters](#parameters) |
@@ -67,7 +68,7 @@ mode = "background"
 | `build` | no | With `debugger`: a shell command run first; the debugger starts only if it succeeds |
 | `console` | no | With a debug adapter: `terminal` (the default) runs the program in a terminal panel, where it reads the keyboard; `panel` shows its output in the debug panel |
 
-An unknown `mode` falls back to `terminal`, an unknown parameter `type` to `text` and an unknown `console` to `[debug] console`; a key termide does not know, such as a misspelt `comand`, is ignored. Each is written to the log. If a file cannot be parsed, none of its commands appear; the reason is written to the log.
+An unknown `mode` falls back to `terminal`, an unknown `reuse` to `own`, an unknown parameter `type` to `text` and an unknown `console` to `[debug] console`; a key termide does not know, such as a misspelt `comand`, is ignored. Each is written to the log. If a file cannot be parsed, none of its commands appear; the reason is written to the log.
 
 ## The Commands menu
 
@@ -114,9 +115,21 @@ A command with a `debugger` runs in the debug panel or a terminal panel, whateve
 
 | Mode | How it runs | Output |
 |------|-------------|--------|
-| `terminal` | A new terminal panel opens and the command line is typed into its shell | In the terminal; the shell stays open after the command ends |
+| `terminal` | The command line is typed into the shell of a terminal panel: the one the command opened before if it is idle, else a new one | In the terminal; the shell stays open after the command ends |
 | `background` | `sh -c "<command>"` without a panel | Discarded |
 | `report` | `sh -c "<command>"` without a panel | Captured and shown in a window when the command ends |
+
+### Which terminal a command runs in
+
+A `terminal` command run again returns to the panel it opened before, wherever that panel is in the layout, and the focus goes there:
+
+- the panel is **idle** in the command's directory: the line is typed into its shell;
+- its parameters or `env` have other values, or the command itself left the shell in another directory (`cd sub && make`): a new shell starts in the same panel, and the output that was there is gone;
+- it is **busy**, holds a line you have not sent, or you moved its shell to another directory: a new panel opens.
+
+A terminal is idle when its shell waits at an empty prompt; jobs in the background do not count. With `terminal.shell_integration` off, or a shell other than bash, zsh and fish, only a running program makes it busy.
+
+`reuse = "idle"` also takes any other idle terminal in the same directory, with whatever its shell has set: an activated virtual environment, exported variables. A command with parameters or `env` does not go into another's terminal. A project's command set to `idle` asks for approval again. `reuse = "never"` opens a new panel on every run. A terminal reopened with the project no longer counts as the command's own.
 
 Background and report commands appear in the [Operations](operations.md) panel, which opens when such a command starts. The entry disappears when the process exits; cancelling it there kills the process together with its children. A background command gives no other signal on completion, so redirect its output to a file if you need it. On Unix, when `direnv` is installed, background and report commands also get the environment that `direnv export json` returns for the working directory; the command's `env` and parameters take precedence over it.
 
@@ -172,7 +185,7 @@ default = true
 | `bool` | Checkbox, toggled with `Space` / `Enter` or a click | `true` or `false` |
 | `select` | Choice switched with `←` / `→`; starts at `default`, otherwise at the first option | The selected option |
 
-The form is shown however the command is started: from the `Commands` menu, by its hotkey or from the command palette. The variables reach the command in every mode; in `terminal` mode they are set in the new terminal's shell, so they stay there after the command ends.
+The form is shown however the command is started: from the `Commands` menu, by its hotkey or from the command palette. The variables reach the command in every mode; in `terminal` mode they are set in the shell of the command's terminal, so they stay there after the command ends; a run with other values starts a new shell in the same panel.
 
 ## Placeholders
 
