@@ -17,6 +17,7 @@ chrono.workspace = true
 crossterm.workspace = true
 log.workspace = true
 ratatui.workspace = true
+regex.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 
@@ -27,6 +28,7 @@ termide-core.workspace = true
 termide-fsutil.workspace = true
 termide-git.workspace = true
 termide-i18n.workspace = true
+termide-modal.workspace = true
 termide-panel-image.workspace = true
 termide-panel-markdown.workspace = true
 termide-richtext.workspace = true

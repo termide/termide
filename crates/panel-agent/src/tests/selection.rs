@@ -192,6 +192,60 @@ fn a_copied_command_comes_out_whole_without_the_chat_decoration() {
 }
 
 #[test]
+fn a_wrapped_message_command_and_output_are_copied_as_one_line_each() {
+    let asked = "please push the release branch and every tag it has";
+    let command = "git push origin main --tags --force-with-lease";
+    let printed = "remote: resolving deltas, one hundred percent, completed";
+    let mut panel = panel(vec![]);
+    let call = ToolCall {
+        id: "t1".into(),
+        name: "shell".into(),
+        arguments: serde_json::json!({ "command": command }),
+        extra_content: None,
+    };
+    panel.transcript.push(Item::User {
+        text: asked.into(),
+        at: "12:00:00".into(),
+        command: None,
+        images: Vec::new(),
+    });
+    panel.transcript.push(Item::Tool {
+        result: Some(ToolResultMessage::text(&call, printed)),
+        call,
+        live: None,
+        at: "12:00:00".into(),
+        duration_ms: Some(10),
+        waited_ms: None,
+        waiting: false,
+    });
+    panel.transcript.set_all_expanded(true);
+    render_text(&mut panel, 40, 30);
+    let area = panel.transcript_area;
+    let mouse = |kind, column, row| MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+    let (right, bottom) = (area.right() - 2, area.bottom() - 1);
+    for (kind, column, row) in [
+        (MouseEventKind::Down(MouseButton::Left), area.x, area.y),
+        (MouseEventKind::Drag(MouseButton::Left), right, bottom),
+        (MouseEventKind::Up(MouseButton::Left), right, bottom),
+    ] {
+        panel.handle_mouse(mouse(kind, column, row), area);
+    }
+    let copied = panel.text_selection.expect("a selection").text(
+        panel.transcript.rendered(),
+        panel.transcript.rendered_copy(),
+        area.width.saturating_sub(1) as usize,
+    );
+    for whole in [asked, command, printed] {
+        assert!(copied.contains(whole), "{whole} in {copied:#?}");
+    }
+}
+
+#[test]
 fn a_ctrl_click_on_a_url_follows_it() {
     let mut panel = panel(vec![reply("See https://docs.rs now")]);
     type_text(&mut panel, "hi there");

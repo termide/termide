@@ -1275,6 +1275,12 @@ impl AgentPanel {
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         let page = (self.viewport_height() as i32 - 1).max(1);
 
+        // The find bar comes before a question asked meanwhile: what is
+        // typed in it must not answer one.
+        if let Some(events) = self.find_key(chord) {
+            return events;
+        }
+
         // A pending question takes the keys first: the arrows, Enter, a
         // digit or Esc answer it; only scrolling passes by.
         if let Some(pending) = &mut self.pending {
@@ -1360,7 +1366,8 @@ impl AgentPanel {
             }
             return self.ask_delete_session();
         }
-        // Ctrl+F searches the banner's list of sessions by title, the prompt
+        // With no conversation to search yet (see `find_key`), Ctrl+F
+        // searches the banner's list of sessions by title, the prompt
         // box taking the query; in a search it brings the keyboard back to
         // the query.
         if ctrl && !alt && !shift && key.code == KeyCode::Char('f') {
@@ -1535,6 +1542,12 @@ impl AgentPanel {
                 _ => return vec![],
             }
         }
+        // With the find bar open, Tab goes round: the bar, the conversation,
+        // the prompt.
+        if key.code == KeyCode::Tab && self.find.is_some() {
+            self.focus_find(true);
+            return vec![PanelEvent::NeedsRedraw];
+        }
         // From the input, Tab moves focus into the chat when it has a block
         // (annotations alone give the cursor nowhere to stop).
         let last_block = self
@@ -1693,6 +1706,9 @@ impl AgentPanel {
 
     /// The body of [`Panel::handle_mouse`].
     pub(crate) fn on_mouse(&mut self, event: MouseEvent) -> Vec<PanelEvent> {
+        if let Some(events) = self.find_mouse(event) {
+            return events;
+        }
         if matches!(event.kind, MouseEventKind::Moved) && self.hover_link(event) {
             return vec![PanelEvent::NeedsRedraw];
         }

@@ -190,10 +190,15 @@ impl Panel for AgentPanel {
         self.on_limit = config.ai.on_limit;
         self.colors = ThemeColors::from(theme);
         self.is_light = theme.is_light_theme();
+        self.theme = Some(*theme);
     }
 
     fn render(&mut self, area: Rect, buf: &mut Buffer, ctx: &RenderContext) {
-        self.render_panel(area, buf, ctx)
+        let (area, bar) = self.split_find(area);
+        self.render_panel(area, buf, ctx);
+        if let Some(bar) = bar {
+            self.render_find(bar, buf, ctx.is_focused);
+        }
     }
 
     fn handle_key(&mut self, chord: KeyChord) -> Vec<PanelEvent> {
@@ -253,6 +258,9 @@ impl Panel for AgentPanel {
     }
 
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
+        if let Some(result) = self.find_clipboard(&cmd) {
+            return result;
+        }
         // A paste would type into an input that takes nothing while another
         // agent's task runs here.
         if self.is_delegate()

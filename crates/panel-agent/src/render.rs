@@ -1145,7 +1145,7 @@ impl AgentPanel {
             // note the block's flat-line range to tint.
             // The rule or gap around a block stays out of the highlight, and
             // a background panel shows none, so it does not draw the eye.
-            if ctx.is_focused {
+            if ctx.is_focused && !self.find_typing() {
                 selected_range = self.transcript.content_lines_of(self.selected);
             }
         }
@@ -1159,6 +1159,11 @@ impl AgentPanel {
             .map(|spot| (*spot, self.transcript.pan_of(spot)))
             .collect();
         self.diagram_bars.clear();
+        let hits = self.transcript.hits_on(rows_shown);
+        let current_match = self
+            .theme
+            .as_ref()
+            .map_or(colors.fg, termide_theme::Theme::current_match_bg);
         let lines = self.transcript.lines(text_width);
         // The block under the chat cursor is shown inverted (text and
         // background swapped), so the selection reads as one solid block.
@@ -1236,6 +1241,22 @@ impl AgentPanel {
                         cell.set_style(style);
                     }
                 }
+                // The search's matches, the one it is on apart from the
+                // rest. A panned diagram's columns are not where they were.
+                let panned = diagrams
+                    .iter()
+                    .any(|(spot, pan)| *pan > 0 && spot.is_row(at));
+                for hit in hits.iter().filter(|hit| hit.line == at && !panned) {
+                    let bg = if hit.current {
+                        current_match
+                    } else {
+                        colors.warning
+                    };
+                    for dx in hit.start.min(text_width as usize)..hit.end.min(text_width as usize) {
+                        buf[(area.x + dx as u16, y)]
+                            .set_style(Style::default().fg(colors.bg).bg(bg));
+                    }
+                }
                 // The link under the pointer while Ctrl is held, lit whole.
                 for &(line, start, end) in self.hovered_link.iter().flatten() {
                     if line != self.top + row {
@@ -1304,7 +1325,7 @@ impl AgentPanel {
         self.render_input(
             input_area,
             buf,
-            ctx.is_focused && !self.chat_focus,
+            ctx.is_focused && !self.chat_focus && !self.find_typing(),
             ctx.is_focused,
         );
         if form_rows >= 3 {

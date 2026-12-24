@@ -228,6 +228,7 @@ impl AgentPanel {
             &mut transcript,
             &session.history_with_times(&self.runtime_config.compaction_prompts),
         );
+        transcript.carry_search(&mut self.transcript);
         self.transcript = transcript;
         self.selected = self
             .selected

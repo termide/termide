@@ -612,7 +612,7 @@ you have named or sent even one message to is always kept.
 | `F4` | Pick a message to rewind the session to, as `Esc` does in the idle empty prompt |
 | `F5` | Fork this session (after a confirmation): its log is copied and the copy opens in a new agent panel, while this one goes on working at its own |
 | `F6` | Switch session — open the picker of this directory's sessions |
-| `Ctrl+F` | On a fresh session's banner, search its list of sessions by title in the prompt box; `Esc` ends the search |
+| `Ctrl+F` | Search the conversation (see below); on a fresh session's banner, search its list of sessions by title in the prompt box; `Esc` ends the search |
 | `F7` | Start a new session (the used one is kept in the list) |
 | `F8` | Delete this session (after a confirmation) and start a fresh one; in the banner's list of sessions, delete the one under the cursor |
 | `/name args` + `Enter` | Send the prompt template `name` with `args` filled in, run the command script `name` or send the skill `name` (`/skill:name` when the name is taken); `/compact [focus]` summarises the session, `/undo` takes the last request back, `/changes` reviews the agent's changes in the diff panel, `/new` starts a fresh session, `/fork [focus]` copies this one into a new panel (compacted on the focus when given), `/clear` starts one after discarding the current session, and `/rename [name]` (or `/name`) renames it; `/pause` stops the run after the current step and `/continue` resumes it (or, before the step ends, cancels the pause, and after a failed run tries its request again); `/loop [interval] <prompt> [until: <condition>]` re-runs a prompt on an interval (or back-to-back) — with `until:`, until a judge finds the condition met —, `/loop` alone shows the active loop, `/loop stop` (or `Esc`) ends it; `/goal <what to achieve>` works autonomously toward a goal until a judge says it is reached, `/goal` alone shows the active goal, `/goal stop` (or `Esc`) ends it; `/handoff` briefs the unfinished work, then offers to save it to `HANDOFF.md` or start a new session from it; `/usage` opens the usage window on the session info and `/prompt` opens the assembled system prompt; `/mcp` lists the MCP servers, `/mcp reload [server]` reads their configuration again (for one server, or all), and `/mcp login <server>` and `/mcp logout <server>` sign in to one and out of it, and `/trust` lists the servers a project brings that wait for your approval, `/trust <name>` approving one (see [MCP servers](#mcp-servers)) |
@@ -1044,6 +1044,18 @@ file). `Tab`, or a click back on the input, returns focus to the input. The
 panel follows the newest output until you scroll up, and resumes following when
 you scroll back to the bottom.
 
+`Ctrl+F` searches the conversation: your messages, the answers, the reasoning,
+the commands and their output, folded blocks included. The same bar as in the
+editor and the terminal opens at the bottom of the panel, with the number of
+the match and how many there are, `[Aa]` for case and `[.*]` for a regular
+expression; what you had typed in the prompt stays there. `Enter` or `F3` goes
+to the next match and `Shift+F3` to the previous one, and `PgUp`/`PgDn` scroll.
+A match in a folded block unfolds it, and the block folds back when you move
+on. While the agent works the count keeps up, but the view stays where you are.
+`Tab` moves from the bar to the block with the match, then to the prompt and
+back to the bar; `Ctrl+F` returns to the bar from anywhere. `Esc` closes the
+search and leaves you at the place found.
+
 To copy a whole block, select it (click it or move to it) and press `Ctrl+C`.
 In the prompt, `Ctrl+C` copies whatever is selected there instead — selected
 text is shown inverted, so it is clear what a copy will take.
@@ -1052,10 +1064,10 @@ Mouse selection works inside the prompt box: press to place the cursor, drag to
 select (across wrapped rows), release, then copy or cut. In the transcript a
 drag selects text the way a terminal does, from the cell it started on to the
 one under the pointer, scrolling when dragged past an edge; `Ctrl+C` copies it,
-each row trimmed of its trailing padding. A copy of an answer reads as the text
-it shows: without the `›` mark, the indent and the bars of code blocks and
-quotes, and with a line the panel wrapped joined back into one, so a command
-copied from a code block runs as written. A click without a drag (acting on
+each row trimmed of its trailing padding. A line the panel wrapped is joined
+back into one, in messages, answers, reasoning, commands and their output, so a
+long command runs as written. A copy of an answer reads as the text it shows:
+without the `›` mark, the indent and the bars of code blocks and quotes. A click without a drag (acting on
 release) selects the block under it instead and clears the text selection.
 The panel keeps one mouse selection: a click anywhere in it — the prompt, an
 answer to a question, a button — or typing in the prompt clears the

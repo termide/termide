@@ -40,6 +40,7 @@ mod connections;
 mod delegates;
 mod external;
 mod failures;
+mod find;
 mod goals;
 mod history;
 mod keys;

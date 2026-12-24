@@ -190,6 +190,7 @@ impl AgentPanel {
         self.question_rx = question_rx;
         self.suggestion_rx = suggestion_rx;
         self.pending = None;
+        self.close_find();
         self.transcript = transcript;
         self.mcp.runtime_replaced();
         // Leaving the current session: if it was never used, delete it so an

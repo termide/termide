@@ -10,6 +10,7 @@ mod acp_choices;
 mod events;
 mod export;
 mod failure;
+mod find;
 mod fork;
 mod held;
 mod input;
@@ -1064,6 +1065,10 @@ pub struct AgentPanel {
     /// The regions — `(line, start, end)` in flattened-line columns — of the
     /// link under the pointer while `Ctrl` is held, lit as one.
     hovered_link: Option<Vec<transcript::LinkRegion>>,
+    /// The search in the conversation (`Ctrl+F`), while its bar is open.
+    find: Option<find::ConversationFind>,
+    /// The theme the find bar draws with, from the last `prepare_render`.
+    theme: Option<Theme>,
     /// Large pastes held out of the input as a short placeholder, expanded back
     /// inline on submit, so a big block does not swamp the prompt box.
     pastes: Vec<Paste>,
@@ -1512,6 +1517,8 @@ impl AgentPanel {
             press: None,
             text_selection: None,
             hovered_link: None,
+            find: None,
+            theme: None,
             pastes: Vec::new(),
             paste_seq: 0,
             chat_focus: false,

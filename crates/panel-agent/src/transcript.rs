@@ -15,7 +15,9 @@ use termide_richtext::{Builder, DiagramFold, RowCopy};
 
 use crate::pan::DiagramSpot;
 
+mod find;
 mod rows;
+pub(crate) use find::Hit;
 pub(crate) use rows::*;
 
 /// Lines of tool output shown when a call is expanded.
@@ -429,6 +431,23 @@ struct ItemView {
     fold: FoldMode,
     pictures: Option<PictureLayout>,
     artifact_rows: Option<u16>,
+    /// All of a call's output, however long.
+    whole: bool,
+}
+
+impl ItemView {
+    /// An item with nothing of it folded or cut, as a search reads it.
+    fn whole(fold: FoldMode) -> Self {
+        Self {
+            collapsed: false,
+            artifacts_folded: false,
+            pinned: true,
+            fold,
+            pictures: None,
+            artifact_rows: None,
+            whole: true,
+        }
+    }
 }
 
 /// The pictures `item` carries, as `(media type, base64 data)`.
@@ -540,6 +559,12 @@ pub struct Transcript {
     /// (the ticking generation and clock meta with the spinner); empty when
     /// idle.
     live_footer: Vec<Line<'static>>,
+    /// The width the items were last laid out at; 0 before that.
+    width: u16,
+    /// The search under way (see [`find`]).
+    search: Option<find::TextSearch>,
+    /// The item shown whole for the match in it, whatever its fold.
+    revealed: Option<usize>,
 }
 
 impl Transcript {
@@ -621,11 +646,18 @@ impl Transcript {
         self.item_start.clear();
         self.items_end = 0;
         self.dirty_from = Some(0);
+        self.revealed = None;
+        if let Some(search) = &mut self.search {
+            search.clear();
+        }
     }
 
     fn invalidate(&mut self, index: usize) {
         if let Some(slot) = self.cache.get_mut(index) {
             *slot = None;
+        }
+        if let Some(search) = &mut self.search {
+            search.forget(index);
         }
         self.mark_dirty(index);
     }
@@ -750,6 +782,12 @@ impl Transcript {
                 self.artifacts_folded.remove(index);
                 self.pans.remove(index);
                 self.cache.remove(index);
+                if let Some(search) = &mut self.search {
+                    search.remove(index);
+                }
+                if self.is_revealed(index) {
+                    self.revealed = None;
+                }
                 // The block before may lose the gap it left before this one.
                 self.mark_dirty(index.saturating_sub(1));
                 return;
@@ -960,6 +998,9 @@ impl Transcript {
         if index >= self.collapsed.len() {
             return false;
         }
+        if self.fold_revealed(index) {
+            return true;
+        }
         // An answer whose diagram is a card for its height unfolds it whole
         // rather than folding.
         if !self.capped(index) {
@@ -1019,6 +1060,7 @@ impl Transcript {
     /// diagram as a card only for its height (see [`Cached::capped`]).
     fn capped(&self, index: usize) -> bool {
         !self.pinned[index]
+            && !self.is_revealed(index)
             && !self.collapsed[index]
             && matches!(self.cache.get(index), Some(Some(cached)) if cached.capped)
     }
@@ -1090,6 +1132,9 @@ impl Transcript {
         if !self.foldable(index) {
             return false;
         }
+        if self.is_revealed(index) {
+            return !expanded && self.fold_revealed(index);
+        }
         if expanded && self.capped(index) {
             self.pin(index);
             self.invalidate(index);
@@ -1108,6 +1153,9 @@ impl Transcript {
 
     /// Expand (`value` true) or collapse every foldable item at once.
     pub fn set_all_expanded(&mut self, value: bool) {
+        if let Some(index) = self.revealed.filter(|_| !value) {
+            self.fold_revealed(index);
+        }
         for index in 0..self.items.len() {
             if is_annotation(&self.items[index]) {
                 continue;
@@ -1132,10 +1180,9 @@ impl Transcript {
     /// Whether any foldable item is currently expanded.
     #[must_use]
     pub fn any_expanded(&self) -> bool {
-        self.items
-            .iter()
-            .enumerate()
-            .any(|(index, _)| self.foldable(index) && !self.collapsed[index])
+        self.items.iter().enumerate().any(|(index, _)| {
+            self.foldable(index) && (!self.collapsed[index] || self.is_revealed(index))
+        })
     }
 
     /// Whether item `index` folds: as last laid out, since a block whose
@@ -1218,19 +1265,28 @@ impl Transcript {
     /// lay out its whole history again when the theme turns light or dark.
     pub fn lines(&mut self, width: u16) -> &[Line<'static>] {
         let width = width.max(1);
+        self.width = width;
         for index in 0..self.items.len() {
             let stale = match &self.cache[index] {
                 Some(cached) => cached.width != width,
                 None => true,
             };
             if stale {
-                let view = ItemView {
-                    collapsed: self.collapsed[index],
-                    artifacts_folded: self.artifacts_folded[index],
-                    pinned: self.pinned[index],
-                    fold: self.fold,
-                    pictures: self.picture_layout,
-                    artifact_rows: self.artifact_rows,
+                let view = if self.is_revealed(index) {
+                    ItemView {
+                        pictures: self.picture_layout,
+                        ..ItemView::whole(self.fold)
+                    }
+                } else {
+                    ItemView {
+                        collapsed: self.collapsed[index],
+                        artifacts_folded: self.artifacts_folded[index],
+                        pinned: self.pinned[index],
+                        fold: self.fold,
+                        pictures: self.picture_layout,
+                        artifact_rows: self.artifact_rows,
+                        whole: false,
+                    }
                 };
                 let cached = render_item(
                     &self.items[index],
@@ -1304,6 +1360,7 @@ impl Transcript {
                 self.line_item.push(self.items.len().saturating_sub(1));
             }
         }
+        self.read_items();
         &self.flat
     }
 

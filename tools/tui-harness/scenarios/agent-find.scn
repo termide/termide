@@ -1,0 +1,33 @@
+# Ctrl+F in the agent panel: the conversation of `agent.scn` searched for a
+# word its folded blocks hold. The draft in the prompt survives the search, a
+# match unfolds its block, and Esc closes the bar.
+mock-llm
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+type "flag critical low-stock items in the reorder report"
+key Enter
+wait "Agent wants to run shell" 30
+type "1"
+wait "Want me to highlight critical rows" 30
+wait-gone "[■]" 15
+type "a draft that waits"
+wait "a draft that waits"
+key Ctrl+F
+wait "─ Find ─"
+type "on_hand"
+wait "1 of"
+expect "a draft that waits"
+snapshot first
+key F3
+wait "2 of"
+snapshot second
+click "Prev"
+wait "1 of"
+key Esc
+wait-gone "─ Find ─"
+expect "a draft that waits"
+snapshot closed
+quit

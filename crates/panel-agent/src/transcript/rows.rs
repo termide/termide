@@ -1,6 +1,8 @@
 //! The rows the transcript draws: an item's headline, body, tool output
 //! and cards, as styled lines for a width.
 
+use termide_richtext::Join;
+
 use super::*;
 
 /// Display width of `s`, honouring wide and emoji cells.
@@ -158,7 +160,7 @@ pub(super) fn wrap_plain(
     style: Style,
     colors: &ThemeColors,
     is_light: bool,
-) -> Vec<Line<'static>> {
+) -> (Vec<Line<'static>>, Vec<RowCopy>) {
     let mut builder = Builder::new(width, colors, is_light);
     builder.push_style(style);
     for line in text.lines() {
@@ -171,7 +173,33 @@ pub(super) fn wrap_plain(
     }
     builder.pop_style();
     builder.end_paragraph();
-    builder.finish().lines
+    let body = builder.finish();
+    (body.lines, body.copy)
+}
+
+/// Note on `marks` that the rows `body` wrapped its lines onto carry on the
+/// rows above them, so a copy and a search read each line whole: `body` is
+/// drawn from row `at`, behind `indent` columns.
+fn mark_wraps(marks: &mut Marks, at: usize, indent: usize, body: &[RowCopy]) {
+    let wraps = body
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.join != Join::Break);
+    marks.copy.extend(wraps.map(|(i, row)| {
+        let lead = row.lead + indent as u16;
+        (at + i, RowCopy { lead, ..*row })
+    }));
+}
+
+/// How the row after `row` — one [`wrap_row`] cut — carries it on. The space
+/// it was cut after is lost where the row is trimmed or padded, so there it
+/// is put back.
+fn join_after(row: &str) -> Join {
+    if row.ends_with(' ') {
+        Join::Space
+    } else {
+        Join::Glued
+    }
 }
 
 /// The user's own text after `lead` (the `›` mark, or an indent), keeping its
@@ -184,8 +212,8 @@ pub(super) fn prompt_rows(
     style: Style,
     colors: &ThemeColors,
     is_light: bool,
-) -> Vec<Line<'static>> {
-    let mut rows = wrap_plain(text, width.saturating_sub(2), style, colors, is_light);
+) -> (Vec<Line<'static>>, Vec<RowCopy>) {
+    let (mut rows, copy) = wrap_plain(text, width.saturating_sub(2), style, colors, is_light);
     for (i, row) in rows.iter_mut().enumerate() {
         if i == 0 {
             row.spans.insert(0, lead.clone());
@@ -193,7 +221,7 @@ pub(super) fn prompt_rows(
             row.spans.insert(0, Span::raw("  "));
         }
     }
-    rows
+    (rows, copy)
 }
 
 /// The `✓`/`✗` status glyph for a finished block.
@@ -298,6 +326,7 @@ pub(super) fn command_lines(
     width: u16,
     state: ratatui::style::Color,
     colors: &ThemeColors,
+    marks: &mut Marks,
 ) -> Vec<Line<'static>> {
     let dim = Style::default().fg(colors.disabled);
     let mut prefix = shell_prefix(call, state);
@@ -308,7 +337,10 @@ pub(super) fn command_lines(
     let mut prefix = Some(prefix);
     let mut lines = Vec::new();
     let mut push_rows = |line: &str, lines: &mut Vec<Line<'static>>| {
-        for row in wrap_row(line, avail) {
+        for (i, row) in wrap_row(line, avail).into_iter().enumerate() {
+            if i > 0 {
+                marks.carry_on(lines.len(), indent, Join::Glued);
+            }
             let mut spans = prefix
                 .take()
                 .unwrap_or_else(|| vec![Span::raw(" ".repeat(indent))]);
@@ -400,6 +432,7 @@ pub(super) fn wrapped_row_with_meta(
     meta: Vec<Span<'static>>,
     width: u16,
     subject_rows: &mut Vec<(usize, usize, usize)>,
+    marks: &mut Marks,
 ) -> Vec<Line<'static>> {
     /// Columns of subject worth wrapping into; narrower, the headline clips.
     const MIN_SUBJECT: usize = 12;
@@ -416,6 +449,7 @@ pub(super) fn wrapped_row_with_meta(
         return row_with_meta(head, meta, true, width);
     }
     let mut prefix = Some(head);
+    let mut join = Join::Glued;
     let mut lines: Vec<Line<'static>> = wrap_row(&subject.content, avail)
         .into_iter()
         .enumerate()
@@ -423,6 +457,10 @@ pub(super) fn wrapped_row_with_meta(
             let mut spans = prefix
                 .take()
                 .unwrap_or_else(|| vec![Span::raw(" ".repeat(indent))]);
+            if i > 0 {
+                marks.carry_on(i, indent, join);
+            }
+            join = join_after(&row);
             let row = row.trim_end().to_string();
             subject_rows.push((i, indent, indent + width_of(&row)));
             spans.push(Span::styled(row, subject.style));
@@ -686,7 +724,9 @@ pub(super) fn output_lines(
     kind: Option<DiffKind>,
     width: u16,
     colors: &ThemeColors,
-) -> Vec<Line<'static>> {
+    lines: &mut Vec<Line<'static>>,
+    marks: &mut Marks,
+) {
     let style = match kind {
         None | Some(DiffKind::Summary | DiffKind::Hunk) => Style::default().fg(colors.disabled),
         Some(DiffKind::File) => Style::default().fg(colors.info),
@@ -699,17 +739,22 @@ pub(super) fn output_lines(
             .bg(termide_ui::diff_line_bg(colors.error, colors.bg)),
     };
     let room = (width as usize).saturating_sub(2);
-    wrap_row(line, room)
-        .into_iter()
-        .map(|row| {
-            let pad = room.saturating_sub(width_of(&row));
-            let mut spans = vec![Span::raw("  "), Span::styled(row, style)];
-            if style.bg.is_some() {
-                spans.push(Span::styled(" ".repeat(pad), style));
-            }
-            Line::from(spans)
-        })
-        .collect()
+    let painted = style.bg.is_some();
+    let mut join = Join::Glued;
+    for (i, row) in wrap_row(line, room).into_iter().enumerate() {
+        if i > 0 {
+            marks.carry_on(lines.len(), 2, join);
+        }
+        if painted {
+            join = join_after(&row);
+        }
+        let pad = room.saturating_sub(width_of(&row));
+        let mut spans = vec![Span::raw("  "), Span::styled(row, style)];
+        if painted {
+            spans.push(Span::styled(" ".repeat(pad), style));
+        }
+        lines.push(Line::from(spans));
+    }
 }
 
 /// One line of prose tool output, dim and indented like [`output_lines`] but
@@ -718,13 +763,14 @@ pub(super) fn prose_output_lines(
     line: &str,
     width: u16,
     colors: &ThemeColors,
-) -> Vec<Line<'static>> {
+    out: &mut Vec<Line<'static>>,
+    marks: &mut Marks,
+) {
     let style = Style::default().fg(colors.disabled);
     let hang = if line.starts_with("- ") { 4 } else { 2 };
     let first = (width as usize).saturating_sub(2);
     let rest = (width as usize).saturating_sub(hang);
     let mut rows = wrap_row(line, first).into_iter();
-    let mut out = Vec::new();
     if let Some(row) = rows.next() {
         out.push(Line::from(vec![Span::raw("  "), Span::styled(row, style)]));
     }
@@ -732,13 +778,13 @@ pub(super) fn prose_output_lines(
     let tail: String = rows.collect();
     if !tail.is_empty() {
         for row in wrap_row(&tail, rest) {
+            marks.carry_on(out.len(), hang, Join::Glued);
             out.push(Line::from(vec![
                 Span::raw(" ".repeat(hang)),
                 Span::styled(row, style),
             ]));
         }
     }
-    out
 }
 
 /// The line that says who decided a call, or `None` when the rules allowed
@@ -1174,6 +1220,7 @@ pub(super) fn render_item(
     };
     let mut marks = Marks {
         diagrams,
+        whole: view.whole,
         stream_head: stream_head.take(),
         ..Marks::default()
     };
@@ -1299,12 +1346,22 @@ pub(super) struct Marks {
     copy: Vec<(usize, RowCopy)>,
     /// Which diagrams of an answer fold to a card; set by the caller.
     diagrams: Option<DiagramFold>,
+    /// All of a call's output, however long; set by the caller.
+    whole: bool,
     /// How many diagrams did.
     folded_diagrams: usize,
     /// The diagrams too wide for the block, kept whole to be panned.
     wide_diagrams: Vec<DiagramSpot>,
     /// The rendered finished part of a streaming answer; set by the caller.
     stream_head: Option<StreamedHead>,
+}
+
+impl Marks {
+    /// Row `line` carries on the row above it, behind `indent` columns.
+    fn carry_on(&mut self, line: usize, indent: usize, join: Join) {
+        let lead = indent as u16;
+        self.copy.push((line, RowCopy { lead, join }));
+    }
 }
 
 /// How a block is laid out: its fold and the room and colors it has.
@@ -1338,9 +1395,9 @@ pub(super) fn render_body(
     };
     let dim = Style::default().fg(colors.disabled);
     match item {
-        Item::User { .. } => user_body(item, &look),
-        Item::System { .. } => system_body(item, &look),
-        Item::Thinking { .. } => thinking_body(item, &look),
+        Item::User { .. } => user_body(item, &look, marks),
+        Item::System { .. } => system_body(item, &look, marks),
+        Item::Thinking { .. } => thinking_body(item, &look, marks),
         Item::Assistant { .. } => assistant_body(item, &look, marks),
         Item::Tool { .. } => tool_body(item, &look, marks),
         Item::Notice { text, kind } => {
@@ -1406,7 +1463,7 @@ pub(super) fn render_body(
 }
 
 /// The user's message, on its plate.
-fn user_body(item: &Item, look: &Look) -> Vec<Line<'static>> {
+fn user_body(item: &Item, look: &Look, marks: &mut Marks) -> Vec<Line<'static>> {
     let Item::User {
         text, at, command, ..
     } = item
@@ -1447,13 +1504,14 @@ fn user_body(item: &Item, look: &Look) -> Vec<Line<'static>> {
             ));
         } else {
             // Indented under the command, keeping the text's own lines.
-            let body = wrap_plain(
+            let (body, copy) = wrap_plain(
                 trimmed,
                 width.saturating_sub(2),
                 Style::default().fg(colors.fg),
                 colors,
                 is_light,
             );
+            mark_wraps(marks, plate.len() + 1, 2, &copy);
             plate.extend(body.into_iter().map(|mut line| {
                 line.spans.insert(0, Span::raw("  "));
                 line
@@ -1465,35 +1523,42 @@ fn user_body(item: &Item, look: &Look) -> Vec<Line<'static>> {
         // last, like every other block. The model still gets the whole
         // message; this is only the transcript.
         let (hidden, tail_start) = fold_split(all.len());
-        plate.extend(prompt_rows(
+        let (rows, copy) = prompt_rows(
             &all[..FOLD_HEAD_LINES].join("\n"),
             Span::styled("› ", mark),
             width,
             bold,
             colors,
             is_light,
-        ));
+        );
+        mark_wraps(marks, plate.len() + 1, 2, &copy);
+        plate.extend(rows);
         plate.push(Line::styled(
             format!("  {}", t.agent_more_lines(hidden)),
             Style::default().fg(colors.fg),
         ));
-        plate.extend(prompt_rows(
+        let (rows, copy) = prompt_rows(
             &all[tail_start..].join("\n"),
             Span::raw("  "),
             width,
             bold,
             colors,
             is_light,
-        ));
+        );
+        mark_wraps(marks, plate.len() + 1, 2, &copy);
+        plate.extend(rows);
     } else {
-        plate.extend(prompt_rows(
+        let (rows, copy) = prompt_rows(
             trimmed,
             Span::styled("› ", mark),
             width,
             bold,
             colors,
             is_light,
-        ));
+        );
+        // The plate is drawn a row down, under the gap above it.
+        mark_wraps(marks, plate.len() + 1, 2, &copy);
+        plate.extend(rows);
     }
     if !at.is_empty() {
         push_time_meta(&mut plate, width, at, true, colors.fg, colors);
@@ -1509,7 +1574,7 @@ fn user_body(item: &Item, look: &Look) -> Vec<Line<'static>> {
     content
 }
 /// The system prompt, folding like a tool.
-fn system_body(item: &Item, look: &Look) -> Vec<Line<'static>> {
+fn system_body(item: &Item, look: &Look, marks: &mut Marks) -> Vec<Line<'static>> {
     let Item::System { text } = item else {
         return Vec::new();
     };
@@ -1554,7 +1619,10 @@ fn system_body(item: &Item, look: &Look) -> Vec<Line<'static>> {
             lines.push(Line::from(spans));
         }
     } else {
-        let mut body = wrap_plain(prompt, width.saturating_sub(2), dim, colors, is_light);
+        let (mut body, copy) = wrap_plain(prompt, width.saturating_sub(2), dim, colors, is_light);
+        // Under the rule above the block.
+        let indent = head(false).iter().map(|s| width_of(&s.content)).sum();
+        mark_wraps(marks, 1, indent, &copy);
         for (i, line) in body.iter_mut().enumerate() {
             for span in head(i == 0).into_iter().rev() {
                 line.spans.insert(0, span);
@@ -1567,7 +1635,7 @@ fn system_body(item: &Item, look: &Look) -> Vec<Line<'static>> {
     framed
 }
 /// A reasoning block.
-fn thinking_body(item: &Item, look: &Look) -> Vec<Line<'static>> {
+fn thinking_body(item: &Item, look: &Look, marks: &mut Marks) -> Vec<Line<'static>> {
     let Item::Thinking {
         text,
         cost,
@@ -1618,13 +1686,14 @@ fn thinking_body(item: &Item, look: &Look) -> Vec<Line<'static>> {
         return row_with_meta(head, Vec::new(), true, width);
     }
     let indent: usize = head.iter().map(|s| width_of(&s.content)).sum();
-    let mut lines = wrap_plain(
+    let (mut lines, copy) = wrap_plain(
         reasoning,
         width.saturating_sub(indent as u16),
         dim,
         colors,
         is_light,
     );
+    mark_wraps(marks, 0, indent, &copy);
     let mut head = Some(head);
     for line in &mut lines {
         let prefix = head
@@ -1746,7 +1815,8 @@ fn assistant_body(item: &Item, look: &Look, marks: &mut Marks) -> Vec<Line<'stat
         // Wrap the error under a `✗` marker, indenting continuation
         // lines, so a long message reflows instead of being clipped.
         let style = Style::default().fg(colors.error);
-        let mut body = wrap_plain(error, width.saturating_sub(2), style, colors, is_light);
+        let (mut body, copy) = wrap_plain(error, width.saturating_sub(2), style, colors, is_light);
+        mark_wraps(marks, lines.len(), 2, &copy);
         for (i, line) in body.iter_mut().enumerate() {
             line.spans.insert(
                 0,
@@ -1870,6 +1940,7 @@ fn tool_body(item: &Item, look: &Look, marks: &mut Marks) -> Vec<Line<'static>> 
                     meta,
                     width,
                     &mut rows,
+                    marks,
                 );
                 subject_at = rows.first().map_or(2, |&(_, start, _)| start);
                 marks.links.extend(headline_links(call, rows));
@@ -1889,7 +1960,7 @@ fn tool_body(item: &Item, look: &Look, marks: &mut Marks) -> Vec<Line<'static>> 
     }
     let mut subject_at = 2;
     let mut lines = match shell_command(call) {
-        Some(command) => command_lines(call, &command, marker, width, state, colors),
+        Some(command) => command_lines(call, &command, marker, width, state, colors, marks),
         None => {
             let mut rows = Vec::new();
             let lines = wrapped_row_with_meta(
@@ -1897,6 +1968,7 @@ fn tool_body(item: &Item, look: &Look, marks: &mut Marks) -> Vec<Line<'static>> 
                 stats,
                 width,
                 &mut rows,
+                marks,
             );
             subject_at = rows.first().map_or(2, |&(_, start, _)| start);
             marks.links.extend(headline_links(call, rows));
@@ -1920,7 +1992,7 @@ fn tool_body(item: &Item, look: &Look, marks: &mut Marks) -> Vec<Line<'static>> 
     // finished one shows its output from the top.
     // Another agent's message is read whole, as the user's own is.
     let peer = is_peer_message(call);
-    let (start, end) = if peer {
+    let (start, end) = if peer || marks.whole {
         (0, all.len())
     } else if running {
         (all.len().saturating_sub(EXPANDED_OUTPUT_LINES), all.len())
@@ -1938,9 +2010,9 @@ fn tool_body(item: &Item, look: &Look, marks: &mut Marks) -> Vec<Line<'static>> 
             // The answers, a message, and an edit's text outside a
             // diff (an error), are prose: a list item hangs under
             // its text. Any other output wraps under its indent.
-            lines.extend(prose_output_lines(line, width, colors));
+            prose_output_lines(line, width, colors, &mut lines, marks);
         } else {
-            lines.extend(output_lines(line, kind(i), width, colors));
+            output_lines(line, kind(i), width, colors, &mut lines, marks);
         }
     }
     if end < all.len() {
@@ -1950,11 +2022,8 @@ fn tool_body(item: &Item, look: &Look, marks: &mut Marks) -> Vec<Line<'static>> 
         ));
     }
     if edit.as_ref().is_some_and(|edit| edit.loose) {
-        lines.extend(prose_output_lines(
-            t.agent_edit_loose_match(),
-            width,
-            colors,
-        ));
+        let note = t.agent_edit_loose_match();
+        prose_output_lines(note, width, colors, &mut lines, marks);
     }
     // Who let the call run or refused it, unless the rules simply did;
     // a command the user ran says so, the one thing that sets its
@@ -1968,7 +2037,7 @@ fn tool_body(item: &Item, look: &Look, marks: &mut Marks) -> Vec<Line<'static>> 
             .and_then(permission_text)
     };
     if let Some(text) = note {
-        lines.extend(prose_output_lines(&text, width, colors));
+        prose_output_lines(&text, width, colors, &mut lines, marks);
     }
     if !finished && !clock.is_empty() {
         // Still running, the wait is all there is to show.
