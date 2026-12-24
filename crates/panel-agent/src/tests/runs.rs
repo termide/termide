@@ -158,7 +158,16 @@ fn typing_enter_runs_a_turn_and_renders_it() {
             text(&segments[..split]),
             " Agent: default │ Permissions: configured │ Reasoning: off │ Tools: 0/0 │ Connection: local │ Model: m"
         );
-    assert_eq!(text(&segments[split + 1..]), "↑100 ↓20 120/1k ▰▱▱▱▱▱▱▱ ");
+    let figures = &segments[split + 1..];
+    assert_eq!(text(figures), "↑100 ↓20 120/1k ▰▱▱▱▱▱▱▱ ");
+    // A click on either figure opens the session info.
+    for figure in figures {
+        let action = figure.action.expect("a clickable figure");
+        assert!(panel
+            .handle_status_action(action)
+            .iter()
+            .any(|e| matches!(e, PanelEvent::ShowSessionUsage { .. })));
+    }
 }
 
 #[test]

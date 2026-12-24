@@ -1,0 +1,1 @@
+- **A click on the agent's figures opens the session info.** The session's token totals and the context gauge at the right of the status bar lead to the same window as `F3`, which breaks them down.

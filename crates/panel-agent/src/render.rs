@@ -24,7 +24,7 @@ use crate::{
     format_tokens, provider_label, shorten_path, single_line, transcript, truncate_title,
     AgentEntry, AgentPanel, BannerHit, Phase, RunButton, ViewButton, AGENT_ACTION,
     CONNECTION_ACTION, CWD_ACTION, LOOP_MAX_ITERATIONS, MODEL_ACTION, MODE_ACTION, OPTIONS_ACTION,
-    REASONING_ACTION,
+    REASONING_ACTION, SESSION_INFO_ACTION,
 };
 
 /// Rows of the welcome banner's logo.
@@ -1519,11 +1519,13 @@ impl AgentPanel {
             ));
         }
         // Session token totals, for an external agent too when it reports
-        // them.
+        // them. A click on these figures opens the session info, which breaks
+        // them down.
         if self.meter.has_spent() {
-            segments.push(StatusSegment::new(
+            segments.push(StatusSegment::clickable(
                 format!("{} ", self.token_totals()),
                 SegmentKind::Value,
+                SESSION_INFO_ACTION,
             ));
         }
         // An external agent's window is known once it reports it; until then
@@ -1538,7 +1540,7 @@ impl AgentPanel {
             } else {
                 SegmentKind::Value
             };
-            segments.push(StatusSegment::new(
+            segments.push(StatusSegment::clickable(
                 format!(
                     "{}/{} {} ",
                     format_tokens(self.meter.context()),
@@ -1546,6 +1548,7 @@ impl AgentPanel {
                     context_bar(percent)
                 ),
                 kind,
+                SESSION_INFO_ACTION,
             ));
         }
         segments
