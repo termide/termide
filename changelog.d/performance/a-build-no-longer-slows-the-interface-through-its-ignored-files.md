@@ -1,0 +1,1 @@
+- **A build's ignored files cost the interface less.** For every file a build wrote, `target/` and other ignored directories included, termide asked the disk whether it was a directory, on the thread that draws the interface. It now asks only when the ignore rules depend on the answer.

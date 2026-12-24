@@ -1013,10 +1013,27 @@ fn repo_gitignore(repo_root: &Path) -> Option<Gitignore> {
 /// Whether `path` (inside the matcher's root) or any of its parents is
 /// ignored. Directory-only patterns such as `node_modules/` match through
 /// the parent check even after the entry itself has been deleted.
+///
+/// Whether `path` is a directory is asked of the disk only when the rules
+/// answer differently for one: a build changes thousands of files, and this
+/// runs for each on the UI thread.
 fn ignored_by(ignore: &Gitignore, path: &Path) -> bool {
-    ignore
-        .matched_path_or_any_parents(path, path.is_dir())
-        .is_ignore()
+    let as_file = ignore.matched(path, false);
+    let as_dir = ignore.matched(path, true);
+    let same = as_file.is_ignore() == as_dir.is_ignore()
+        && as_file.is_whitelist() == as_dir.is_whitelist();
+    let own = if !same && path.is_dir() {
+        as_dir
+    } else {
+        as_file
+    };
+    if !own.is_none() {
+        return own.is_ignore();
+    }
+    // The root itself has no parent the rules speak of.
+    path.parent()
+        .filter(|parent| parent.starts_with(ignore.path()))
+        .is_some_and(|parent| ignore.matched_path_or_any_parents(parent, true).is_ignore())
 }
 
 /// Start the full walk of `repo_root` on a worker thread: its directories
@@ -1246,6 +1263,61 @@ mod tests {
 
         let (_tmp, bare) = temp_repo(None);
         assert!(repo_gitignore(&bare).is_none());
+    }
+
+    /// Asking the disk only when it matters changes no answer: not for rules
+    /// that name directories alone, exceptions to them, or the root.
+    #[test]
+    fn ignored_paths_are_those_the_whole_check_finds() {
+        let (_tmp, root) = temp_repo(Some(
+            "build/\n*.log\n!keep.log\ncache*\n!cache-kept/\nout/*\n!out/kept/\n",
+        ));
+        for dir in [
+            "build/deep",
+            "src/build",
+            "cache-kept",
+            "out/kept",
+            "logs.log",
+        ] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for file in ["src/cache-kept", "out/file", "docs", "src/main.rs"] {
+            std::fs::write(root.join(file), "").unwrap();
+        }
+        std::fs::create_dir(root.join("files")).unwrap();
+        std::fs::write(root.join("files/build"), "").unwrap();
+        let ignore = repo_gitignore(&root).expect("rules present");
+
+        for path in [
+            "build",
+            "build/deep",
+            "build/deep/gone.o",
+            "files/build",
+            "src/build",
+            "src/build/keep.log",
+            "cache-kept",
+            "cache-kept/a",
+            "src/cache-kept",
+            "cache-gone",
+            "out",
+            "out/file",
+            "out/kept",
+            "out/kept/a",
+            "logs.log",
+            "logs.log/a",
+            "logs.log/keep.log",
+            "docs",
+            "src/main.rs",
+        ] {
+            let path = root.join(path);
+            let whole = ignore
+                .matched_path_or_any_parents(&path, path.is_dir())
+                .is_ignore();
+            assert_eq!(ignored_by(&ignore, &path), whole, "{path:?}");
+        }
+        assert!(ignored_by(&ignore, &root.join("src/build")));
+        assert!(!ignored_by(&ignore, &root.join("files/build")));
+        assert!(!ignored_by(&ignore, &root));
     }
 
     /// Every acquire counts, also those made while the walk still runs:
