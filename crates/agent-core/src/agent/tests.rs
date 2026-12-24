@@ -56,19 +56,20 @@ fn the_reviewer_sees_user_words_and_calls_but_no_results_or_summaries() {
         &mut |_| {},
     );
     let user = |text: &str| IntentEntry::User(text.into());
-    let call = |text: &str| IntentEntry::Call {
+    let call = |id: &str, text: &str| IntentEntry::Call {
+        id: id.into(),
         tool: "echo".into(),
         arguments: json!({ "text": text }).to_string(),
     };
     assert_eq!(
         probe.seen,
         [
-            vec![user("earlier ask"), user("echo twice"), call("one")],
+            vec![user("earlier ask"), user("echo twice"), call("1", "one")],
             vec![
                 user("earlier ask"),
                 user("echo twice"),
-                call("one"),
-                call("two")
+                call("1", "one"),
+                call("2", "two")
             ],
         ]
     );
@@ -127,6 +128,11 @@ fn in_auto_mode_the_session_model_reviews_what_the_rules_leave_open() {
         .plain_text()
         .contains("[agent call] echo {\"text\":\"hi\"}"));
     assert!(!second.plain_text().contains("echo: hi"));
+    // Nor is the call under review shown as one already made.
+    assert!(second
+        .plain_text()
+        .contains("[pending call] echo {\"text\":\"leak\"}"));
+    assert_eq!(second.plain_text().matches("leak").count(), 1);
     // The block reached the model as the call's result.
     let blocked = agent
         .messages()
@@ -377,6 +383,7 @@ fn a_hand_run_command_carries_into_a_delegated_intent() {
     parent.push(IntentEntry::User("publish it".into()));
     parent.push(IntentEntry::Ran("git push".into()));
     parent.push(IntentEntry::Call {
+        id: "1".into(),
         tool: "shell".into(),
         arguments: "{\"command\":\"ls\"}".into(),
     });

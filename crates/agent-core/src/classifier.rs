@@ -46,8 +46,13 @@ pub enum IntentEntry {
     /// A shell command the user ran by hand (`$` in the input). The command
     /// is the user's intent; what it printed is not, and never enters here.
     Ran(String),
-    /// A call the agent made, with its arguments.
-    Call { tool: String, arguments: String },
+    /// A call the agent made, with its arguments. The id tells the call being
+    /// judged, which is logged before its review, from the ones before it.
+    Call {
+        id: String,
+        tool: String,
+        arguments: String,
+    },
 }
 
 impl IntentEntry {
@@ -126,6 +131,7 @@ impl IntentLog {
     pub fn push_calls<'a>(&self, calls: impl Iterator<Item = &'a ToolCall>) {
         for call in calls {
             self.push(IntentEntry::Call {
+                id: call.id.clone(),
                 tool: call.name.clone(),
                 arguments: call.arguments.to_string(),
             });
@@ -225,7 +231,9 @@ impl ClassifyPrompt {
     }
 
     /// The user turn: the session, oldest first, then the pending call and
-    /// the request.
+    /// the request. The log holds the pending call too, and the ones made in
+    /// the same reply: it is left out, lest the reviewer take it for a repeat
+    /// of a call already made, and those after it are marked.
     #[must_use]
     pub fn user_turn(&self, intent: &[IntentEntry], call: &ToolCall) -> String {
         let mut text = String::from("The session so far, oldest first:\n\n");
@@ -234,7 +242,11 @@ impl ClassifyPrompt {
             .filter(|e| matches!(e, IntentEntry::Call { .. }))
             .count();
         let mut skip = calls.saturating_sub(MAX_CALLS);
-        for entry in intent {
+        // The last one, as some providers number the calls of each reply anew.
+        let pending = intent
+            .iter()
+            .rposition(|e| matches!(e, IntentEntry::Call { id, .. } if *id == call.id));
+        for (at, entry) in intent.iter().enumerate() {
             match entry {
                 IntentEntry::User(message) => {
                     text.push_str(&format!("[user]\n{}\n\n", clip(message, MAX_USER_CHARS)));
@@ -250,13 +262,22 @@ impl ClassifyPrompt {
                 IntentEntry::Ran(command) => text.push_str(&format!(
                     "[command the user ran by hand; its output is not shown here]\n! {command}\n\n"
                 )),
-                IntentEntry::Call { tool, arguments } => {
+                IntentEntry::Call {
+                    tool, arguments, ..
+                } => {
                     if skip > 0 {
                         skip -= 1;
                         continue;
                     }
+                    let label = match pending {
+                        Some(pending) if at == pending => continue,
+                        Some(pending) if at > pending => {
+                            "agent call made alongside the pending one"
+                        }
+                        _ => "agent call",
+                    };
                     text.push_str(&format!(
-                        "[agent call] {tool} {}\n\n",
+                        "[{label}] {tool} {}\n\n",
                         clip(arguments, MAX_CALL_CHARS)
                     ));
                 }
@@ -735,11 +756,37 @@ mod tests {
     }
 
     #[test]
+    fn the_pending_call_is_not_shown_as_one_already_made() {
+        let with_id = |id: &str, agent: &str| ToolCall {
+            id: id.into(),
+            ..call("start_session", json!({ "agent": agent }))
+        };
+        let log = IntentLog::new();
+        log.push(IntentEntry::User("the artist, then the programmer".into()));
+        // Some providers number the calls of each reply anew.
+        log.push_calls([with_id("0", "artist")].iter());
+        log.push_calls([with_id("0", "programmer"), with_id("1", "tester")].iter());
+        let turn =
+            ClassifyPrompt::default().user_turn(&log.snapshot(), &with_id("0", "programmer"));
+        assert!(turn.contains("[agent call] start_session {\"agent\":\"artist\"}"));
+        assert!(turn.contains("[pending call] start_session {\"agent\":\"programmer\"}"));
+        assert_eq!(turn.matches("programmer\"").count(), 1, "{turn}");
+        // A call logged after it has not come before it.
+        assert!(turn.contains(
+            "[agent call made alongside the pending one] start_session {\"agent\":\"tester\"}"
+        ));
+    }
+
+    #[test]
     fn only_the_latest_calls_are_shown_and_long_text_is_cut() {
         let log = IntentLog::new();
         log.push(IntentEntry::User("x".repeat(MAX_USER_CHARS + 10)));
         for n in 0..MAX_CALLS + 5 {
-            log.push_calls([call("read", json!({"path": format!("f{n}")}))].iter());
+            let read = ToolCall {
+                id: format!("r{n}"),
+                ..call("read", json!({"path": format!("f{n}")}))
+            };
+            log.push_calls([read].iter());
         }
         let turn = ClassifyPrompt::default().user_turn(&log.snapshot(), &call("shell", json!({})));
         assert!(turn.contains("… [cut]"));
