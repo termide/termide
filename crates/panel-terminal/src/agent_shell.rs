@@ -343,6 +343,10 @@ pub struct AgentShell {
     child: SharedChild,
     pid: Option<u32>,
     /// The terminal's PTY, which closes with the terminal, not with this.
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "only Unix has a line mode to ask the PTY about")
+    )]
     pty: Weak<Mutex<Box<dyn MasterPty + Send>>>,
     /// One command or input at a time: a caller waits here for the one
     /// before, so the agent's writes reach the terminal in order.
