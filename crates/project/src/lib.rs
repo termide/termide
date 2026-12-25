@@ -70,6 +70,17 @@ pub struct PanelGroupState {
     pub fullscreen_cache: Option<Vec<u16>>,
 }
 
+/// A file on a server that an editor holds a local copy of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteFile {
+    /// Its address, e.g. `sftp://user@host/path`; never with a password
+    pub url: String,
+    /// The server's modification time of it when it was downloaded or last
+    /// uploaded, which a save compares with the server's
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<std::time::SystemTime>,
+}
+
 /// Panel data for serialization
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
@@ -89,6 +100,9 @@ pub enum PanelState {
         /// File name of the unsaved changes in the project's `buffers/`
         #[serde(skip_serializing_if = "Option::is_none")]
         unsaved_buffer_file: Option<String>,
+        /// The file on a server `path` is the local copy of
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remote: Option<RemoteFile>,
     },
     /// Terminal panel
     #[serde(rename = "terminal")]

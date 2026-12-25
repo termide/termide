@@ -21,6 +21,7 @@ editor_close_external_question = "ไฟล์เปลี่ยนแปลง�
 editor_title_changed_on_disk = "เปลี่ยนแปลงบนดิสก์"
 editor_remote_changed_question = "ไฟล์บนเซิร์ฟเวอร์เปลี่ยนแปลงตั้งแต่เปิดหรือบันทึกครั้งล่าสุด เขียนทับด้วยเวอร์ชันของคุณหรือไม่?"
 editor_changed_while_uploading = "บันทึกไฟล์แล้ว แต่มีการแก้ไขระหว่างอัปโหลด: ตัวแก้ไขยังเปิดอยู่"
+editor_server_not_connected = "ยังไม่ได้บันทึก: ไม่ได้เชื่อมต่อกับเซิร์ฟเวอร์ กำลังเชื่อมต่อ บันทึกอีกครั้งเมื่อโฟลเดอร์แสดงขึ้น"
 editor_close_unsaved = "ปิดตัวแก้ไข"
 editor_close_unsaved_question = "ไฟล์มีการเปลี่ยนแปลงที่ยังไม่บันทึก จะทำอย่างไร?"
 editor_close_without_saving = "ปิดโดยไม่บันทึก"

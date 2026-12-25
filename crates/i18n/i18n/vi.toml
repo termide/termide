@@ -21,6 +21,7 @@ editor_close_external_question = "Tệp đã thay đổi trên đĩa. Bạn mu�
 editor_title_changed_on_disk = "đã thay đổi trên đĩa"
 editor_remote_changed_question = "Tệp đã thay đổi trên máy chủ kể từ khi được mở hoặc lưu lần cuối. Ghi đè bằng phiên bản của bạn?"
 editor_changed_while_uploading = "Tệp đã được lưu nhưng bị sửa trong khi tải lên: trình soạn thảo vẫn mở"
+editor_server_not_connected = "Chưa lưu: không có kết nối tới máy chủ. Đang kết nối; hãy lưu lại khi thư mục hiện ra"
 editor_close_unsaved = "Đóng trình soạn thảo"
 editor_close_unsaved_question = "Tệp có thay đổi chưa được lưu. Bạn muốn làm gì?"
 editor_close_without_saving = "Đóng không lưu"

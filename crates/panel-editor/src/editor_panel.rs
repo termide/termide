@@ -794,6 +794,13 @@ impl Panel for Editor {
             Some(PanelState::Editor {
                 path: Some(path.to_path_buf()),
                 unsaved_buffer_file,
+                remote: self
+                    .file_state
+                    .remote_path()
+                    .map(|remote| termide_project::RemoteFile {
+                        url: remote.to_url_string(),
+                        modified: self.file_state.remote_mtime,
+                    }),
             })
         } else if self.buffer_is_modified() {
             // Unnamed buffer with unsaved content - save to the project dir
@@ -818,6 +825,7 @@ impl Panel for Editor {
             Some(PanelState::Editor {
                 path: None,
                 unsaved_buffer_file: Some(filename),
+                remote: None,
             })
         } else {
             // Unnamed buffer without changes - don't save

@@ -21,6 +21,7 @@ editor_close_external_question = "फ़ाइल डिस्क पर बद�
 editor_title_changed_on_disk = "डिस्क पर बदली गई"
 editor_remote_changed_question = "खोलने या पिछली बार सहेजने के बाद से सर्वर पर फ़ाइल बदल गई है। क्या इसे अपने संस्करण से अधिलेखित करें?"
 editor_changed_while_uploading = "फ़ाइल सहेजी गई, लेकिन अपलोड के दौरान बदली गई: एडिटर खुला रहेगा"
+editor_server_not_connected = "सहेजा नहीं गया: सर्वर से कनेक्शन नहीं है। कनेक्ट हो रहा है; फ़ोल्डर दिखने पर फिर सहेजें"
 editor_close_unsaved = "संपादक बंद करें"
 editor_close_unsaved_question = "फ़ाइल में असहेजे परिवर्तन हैं। क्या करें?"
 editor_close_without_saving = "बिना सहेजे बंद करें"

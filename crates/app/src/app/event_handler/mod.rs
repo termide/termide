@@ -22,6 +22,8 @@ mod navigation;
 mod operations_panel;
 mod prompts;
 
+pub(crate) use file_view::remote_edit_copy;
+
 impl App {
     /// Process events emitted by a panel.
     ///

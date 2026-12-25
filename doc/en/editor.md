@@ -80,6 +80,14 @@ when it changed there since it was opened or last saved, the editor asks
 whether to overwrite it with your version. Declining keeps your edits
 unsaved.
 
+Such a file is still the server's after a restart of termide: its editor opens
+again, unsaved changes included, without connecting. The first save needs the
+connection: when no file panel has one to that server, the file's folder opens
+in a new panel, which connects and asks for a password if it must, and the
+edits stay unsaved until you save again. When the local copy is gone (a reboot
+may empty the temporary directory), the editor comes back only if it had
+unsaved changes.
+
 A file without write permission opens read-only, and the editor follows the
 permission afterwards: once a version control system that keeps files
 read-only until they are checked out (`p4 edit`) makes it writable, the editor

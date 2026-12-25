@@ -349,6 +349,7 @@ mod tests {
                 PanelState::Editor {
                     path: Some("/nonexistent/elsewhere/notes.md".into()),
                     unsaved_buffer_file: None,
+                    remote: None,
                 },
                 PanelState::Agent {
                     cwd: from.to_path_buf(),
@@ -390,6 +391,7 @@ mod tests {
                 PanelState::Editor {
                     path: Some("/nonexistent/elsewhere/notes.md".into()),
                     unsaved_buffer_file: None,
+                    remote: None,
                 },
                 PanelState::Agent {
                     cwd: to.to_path_buf(),

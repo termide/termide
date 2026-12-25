@@ -21,6 +21,7 @@ editor_close_external_question = "ファイルがディスクで変更されま�
 editor_title_changed_on_disk = "ディスクで変更"
 editor_remote_changed_question = "開いた後または前回の保存後に、サーバー上のファイルが変更されました。あなたのバージョンで上書きしますか？"
 editor_changed_while_uploading = "ファイルは保存されましたが、アップロード中に変更されたため、エディターは開いたままです"
+editor_server_not_connected = "未保存: サーバーに接続していません。接続中です。フォルダーが表示されたらもう一度保存してください"
 editor_close_unsaved = "エディタを閉じる"
 editor_close_unsaved_question = "ファイルに保存されていない変更があります。どうしますか？"
 editor_close_without_saving = "保存せずに閉じる"

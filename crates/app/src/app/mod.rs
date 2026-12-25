@@ -30,6 +30,8 @@ use crate::PanelExt;
 // Panel trait re-export
 pub use termide_core::Panel;
 
+pub(crate) use event_handler::remote_edit_copy;
+
 pub mod agent_panel;
 mod api_keys;
 mod background_ops;

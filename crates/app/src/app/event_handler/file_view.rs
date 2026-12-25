@@ -564,7 +564,7 @@ impl App {
 /// in a directory only this user can reach and readable by this user
 /// alone (`0600`). A download keeps the mode of the file it replaces, so
 /// the copy stays private once it holds the content.
-fn remote_edit_copy(filename: &str) -> std::io::Result<std::path::PathBuf> {
+pub(crate) fn remote_edit_copy(filename: &str) -> std::io::Result<std::path::PathBuf> {
     let dir = termide_fsutil::private_temp_dir("remote-edit")?;
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

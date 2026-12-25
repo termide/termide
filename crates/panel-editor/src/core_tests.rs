@@ -1084,6 +1084,7 @@ fn unsaved_changes_to_a_file_are_backed_up_with_its_path() {
         Some(PanelState::Editor {
             path: Some(file.path().to_path_buf()),
             unsaved_buffer_file: None,
+            remote: None,
         })
     );
 
@@ -1092,6 +1093,7 @@ fn unsaved_changes_to_a_file_are_backed_up_with_its_path() {
     let Some(PanelState::Editor {
         path,
         unsaved_buffer_file: Some(backup),
+        remote: _,
     }) = editor.to_state(project_dir.path())
     else {
         panic!("the changes were not backed up");

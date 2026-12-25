@@ -329,6 +329,65 @@ fn restore_file_editor(
     Some(editor)
 }
 
+/// Reopen the editor of a file on a server from its local copy, with the
+/// unsaved changes in the backup when there is one, so that saving uploads
+/// it again. Its connection is made when it is needed (see
+/// `App::queue_remote_editor_upload`).
+fn restore_remote_editor(
+    mut copy: PathBuf,
+    remote: termide_vfs::VfsPath,
+    server_mtime: Option<std::time::SystemTime>,
+    unsaved_buffer_file: Option<String>,
+    project_dir: &Path,
+    editor_config: EditorConfig,
+) -> Option<Editor> {
+    let changes = unsaved_buffer_file.as_ref().and_then(|name| {
+        load_unsaved_buffer(project_dir, name)
+            .map_err(|e| log::warn!("Failed to load the unsaved changes to {remote:?}: {e:#}"))
+            .ok()
+    });
+    if !copy.is_file() {
+        // Copies live in the temporary directory, which a restart of the
+        // machine may empty.
+        let Some(changes) = &changes else {
+            log::warn!(
+                "{} is not reopened: its local copy is gone",
+                remote.log_safe_key()
+            );
+            return None;
+        };
+        let name = remote.file_name().unwrap_or_default().to_string_lossy();
+        copy = crate::app::remote_edit_copy(&name)
+            .and_then(|path| std::fs::write(&path, changes).map(|()| path))
+            .map_err(|e| log::error!("Failed to make a local copy: {e}"))
+            .ok()?;
+    }
+    let mut editor = Editor::open_file_with_config(copy.clone(), editor_config)
+        .map_err(|e| log::warn!("Failed to reopen {}: {e:#}", remote.log_safe_key()))
+        .ok()?;
+    let meta = std::fs::metadata(&copy).ok();
+    editor.set_file_state(termide_panel_editor::FileState::from_remote(
+        remote,
+        copy,
+        meta.as_ref().and_then(|m| m.modified().ok()),
+        meta.map_or(0, |m| m.len()),
+        server_mtime,
+    ));
+    editor.set_vfs_manager(std::sync::Arc::new(termide_vfs::VfsManager::new()));
+    if let Some(changes) = changes {
+        if let Err(e) = editor.restore_unsaved_changes(&changes) {
+            log::error!("Failed to put back unsaved changes: {e:#}");
+            return None;
+        }
+        // The copy may have them already, saved but never uploaded: they are
+        // unsaved as long as the server does not.
+        editor.upload_failed();
+        editor.set_unsaved_buffer_file(unsaved_buffer_file);
+        log::warn!("Restored unsaved changes to a file on a server from a previous run");
+    }
+    Some(editor)
+}
+
 /// Build one panel from its saved descriptor.
 ///
 /// Runs from a worker thread (see `from_layout`), so any blocking I/O
@@ -369,8 +428,25 @@ fn construct_panel(
         PanelState::Editor {
             path,
             unsaved_buffer_file,
+            remote,
         } => {
-            if let Some(file_path) = path {
+            let remote = remote.and_then(|remote| {
+                let path = termide_vfs::parse_vfs_url(&remote.url)
+                    .map_err(|e| log::warn!("Cannot tell the server of {path:?}: {e}"))
+                    .ok()?;
+                Some((path, remote.modified))
+            });
+            if let (Some(copy), Some((remote, modified))) = (&path, remote) {
+                restore_remote_editor(
+                    copy.clone(),
+                    remote,
+                    modified,
+                    unsaved_buffer_file,
+                    project_dir,
+                    editor_config,
+                )
+                .map(|e| Box::new(e) as Box<dyn Panel + Send>)
+            } else if let Some(file_path) = path {
                 restore_file_editor(file_path, unsaved_buffer_file, project_dir, editor_config)
                     .map(|e| Box::new(e) as Box<dyn Panel + Send>)
             } else if let Some(ref buffer_file) = unsaved_buffer_file {
@@ -559,6 +635,7 @@ mod tests {
         let gone = || PanelState::Editor {
             path: None,
             unsaved_buffer_file: None,
+            remote: None,
         };
         let layout = ProjectLayout {
             panel_groups: vec![
@@ -642,5 +719,68 @@ mod tests {
         assert_eq!(editor.file_path(), None);
         assert_eq!(editor.buffer().text(), "edited\n");
         assert_eq!(editor.unsaved_buffer_file(), Some("unsaved-1.txt"));
+    }
+
+    /// An editor of a file on a server is one again after a restart: a save
+    /// goes to the server, checked against the time it had there.
+    #[test]
+    fn an_editor_of_a_file_on_a_server_stays_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project_dir = tmp.path().join("state");
+        let copy = tmp.path().join("1_notes.txt");
+        std::fs::write(&copy, "downloaded\n").unwrap();
+        let url = "sftp://me@example.org/srv/my notes 50%25.txt";
+        let modified = std::time::UNIX_EPOCH + std::time::Duration::new(1_700_000_000, 123_456_789);
+        let reopen = |state: PanelState| {
+            // Through the file, as a restart reads it.
+            let text = toml::to_string(&state).unwrap();
+            assert!(!text.contains("password"), "{text}");
+            let panel = construct_panel(
+                toml::from_str(&text).unwrap(),
+                &project_dir,
+                tmp.path(),
+                24,
+                80,
+                EditorConfig::default(),
+                &AiSettings::default(),
+            );
+            panel.map(|panel| {
+                *(panel as Box<dyn std::any::Any>)
+                    .downcast::<Editor>()
+                    .unwrap()
+            })
+        };
+        let state = |path: &Path, unsaved: Option<&str>| PanelState::Editor {
+            path: Some(path.to_path_buf()),
+            unsaved_buffer_file: unsaved.map(String::from),
+            remote: Some(termide_project::RemoteFile {
+                url: url.into(),
+                modified: Some(modified),
+            }),
+        };
+
+        let mut editor = reopen(state(&copy, None)).unwrap();
+        assert!(editor.is_remote());
+        assert!(!editor.buffer_is_modified());
+        assert_eq!(editor.remote_mtime(), Some(modified));
+        assert_eq!(editor.to_state(&project_dir), Some(state(&copy, None)));
+        let (temp, remote, _) = editor.save().unwrap().expect("a save uploads");
+        assert_eq!(temp, copy);
+        assert_eq!(remote.to_url_string(), url);
+
+        // Saved to the copy but not uploaded when termide ended.
+        termide_project::save_unsaved_buffer(&project_dir, "unsaved-1.txt", "downloaded\n")
+            .unwrap();
+        let editor = reopen(state(&copy, Some("unsaved-1.txt"))).unwrap();
+        assert!(editor.buffer_is_modified());
+
+        // The copy went with the temporary directory; the changes did not.
+        let gone = tmp.path().join("gone.txt");
+        let mut editor = reopen(state(&gone, Some("unsaved-1.txt"))).unwrap();
+        assert!(editor.is_remote() && editor.buffer_is_modified());
+        let (temp, ..) = editor.save().unwrap().expect("a save uploads");
+        assert_eq!(std::fs::read_to_string(&temp).unwrap(), "downloaded\n");
+        std::fs::remove_file(temp).unwrap();
+        assert!(reopen(state(&gone, None)).is_none());
     }
 }

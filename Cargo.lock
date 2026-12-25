@@ -5279,6 +5279,7 @@ dependencies = [
  "termide-viewer",
  "termide-walk",
  "termide-watcher",
+ "toml",
  "toml_edit",
  "unicode-width",
 ]
