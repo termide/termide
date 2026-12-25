@@ -118,9 +118,10 @@ the connection's page only for an endpoint that tracks this — it shows up as
 soon as you leave the base URL field on a host that does, without waiting for
 the settings to be saved, and goes away when the URL points elsewhere. A local
 llama.cpp, vLLM or Ollama has no per-app notion and ignores the headers, so
-there is nothing to switch there. At OpenRouter, the app's page is the one
-everyone sending that address shares and its usage shows in
-the open; turn the switch off to stay unattributed. The headers come from the
+there is nothing to switch there. At both services everyone's requests are
+filed under the one app, and its usage is public: OpenRouter gives the app a
+page, TrustedRouter lists it with its request and token counts. Turn the
+switch off to stay unattributed. The headers come from the
 endpoint's own entry, so an endpoint changed under a switch left on sends
 nothing — the switch alone never names termide anywhere.
 TLS is verified against both the certificates bundled with termide and the

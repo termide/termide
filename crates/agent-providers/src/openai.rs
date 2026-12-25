@@ -1200,7 +1200,6 @@ data: [DONE]\n";
         let (identified, identified_ci) = ask(Some(Attribution {
             referer: "https://github.com/termide/termide",
             title: "Termide",
-            title_header: "X-OpenRouter-Title",
             categories: "cli-agent,programming-app",
         }));
         // As the service spells them, so its own parsing finds them.
@@ -1221,15 +1220,17 @@ data: [DONE]\n";
             "{identified_ci}"
         );
 
-        // A service with its own title header and no categories.
+        // A service that takes no categories.
         let (titled, titled_ci) = ask(Some(Attribution {
             referer: "https://github.com/termide/termide",
             title: "Termide",
-            title_header: "X-Title",
             categories: "",
         }));
-        assert!(titled.contains("X-Title: Termide"), "{titled}");
-        assert!(!titled_ci.contains("x-openrouter"), "{titled_ci}");
+        assert!(titled.contains("X-OpenRouter-Title: Termide"), "{titled}");
+        assert!(
+            !titled_ci.contains("x-openrouter-categories"),
+            "{titled_ci}"
+        );
 
         let (_, unattributed_ci) = ask(None);
         assert!(
