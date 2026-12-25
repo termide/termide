@@ -31,6 +31,11 @@ const WAIT: Duration = Duration::from_secs(5);
 /// How long the reports have to stop coming for the answer to go out: a
 /// server may report a file more than once for one change.
 const SETTLE: Duration = Duration::from_millis(300);
+/// How long the server has to be quiet instead while the check it runs on
+/// save has not begun: rust-analyzer reports its own pass at once and starts
+/// `cargo check` some time later, on a busy machine much later. It may also
+/// never start one, being told not to in its own settings.
+const SAVE_CHECK_START: Duration = Duration::from_secs(2);
 
 struct Request {
     path: PathBuf,
@@ -51,11 +56,39 @@ struct Waiter {
     path: PathBuf,
     lang: String,
     before: Option<Vec<FileError>>,
+    /// The server was not through with the file as it was: `before` may
+    /// lack errors it had.
+    before_unfinished: bool,
     /// The errors of the latest report since the check began.
     errors: Option<Vec<FileError>>,
     reported: Option<Instant>,
+    /// When the server was last seen at work.
+    worked: Option<Instant>,
+    /// The checks on save the server had begun before it was told of this
+    /// one; `None` when it is not known to run any.
+    save_checks: Option<u64>,
     deadline: Instant,
     reply: Sender<Option<LspReport>>,
+}
+
+impl Waiter {
+    /// Whether the server has said all it will of the change: it reported
+    /// the file, is not at work, and has been quiet for a while — a longer
+    /// one while the check it runs on save is still to begin. `save_checks`
+    /// is how many of those it has begun by now.
+    fn settled(&self, working: bool, save_checks: Option<u64>, now: Instant) -> bool {
+        let Some(reported) = self.reported.filter(|_| !working) else {
+            return false;
+        };
+        let quiet_since = self.worked.map_or(reported, |at| at.max(reported));
+        let check_to_come = self.save_checks.is_some() && self.save_checks == save_checks;
+        let quiet = if check_to_come {
+            SAVE_CHECK_START
+        } else {
+            SETTLE
+        };
+        now.duration_since(quiet_since) >= quiet
+    }
 }
 
 static PORT: Port<Request> = Port::new();
@@ -103,6 +136,14 @@ fn errors(diagnostics: &[Diagnostic]) -> Vec<FileError> {
         .collect()
 }
 
+/// Whether a server has work in progress, and so more to report.
+fn at_work(status: Option<ServerStatus>) -> bool {
+    matches!(
+        status,
+        Some(ServerStatus::Starting | ServerStatus::Indexing)
+    )
+}
+
 fn canonical(path: &Path) -> PathBuf {
     dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
@@ -136,6 +177,12 @@ impl App {
         manager.ensure_server(&lang, &path).ok()?;
         let before = self.lsp_checks.known.get(&path).cloned();
         let manager = self.state.lsp_manager.as_ref()?;
+        let save_checks = manager.save_checks(&lang, &path);
+        // Asked before the server hears of the change. rust-analyzer takes
+        // its errors back while it loads the project, and has rustc's only
+        // once the check it starts with is over.
+        let before_unfinished =
+            at_work(manager.server_status(&lang, &path)) || save_checks == Some(0);
         let parked = self
             .open_projects
             .parked_mut()
@@ -175,8 +222,11 @@ impl App {
             path,
             lang,
             before,
+            before_unfinished,
             errors: None,
             reported: None,
+            worked: None,
+            save_checks,
             deadline: Instant::now() + WAIT,
             reply: reply.clone(),
         })
@@ -245,20 +295,25 @@ impl App {
         let now = Instant::now();
         let waiting = std::mem::take(&mut self.lsp_checks.waiting);
         let mut done = HashSet::new();
-        for waiter in waiting {
+        for mut waiter in waiting {
+            // Read before the status: a check seen to have begun is then
+            // seen at work too, unless it is over.
+            let save_checks = self
+                .state
+                .lsp_manager
+                .as_ref()
+                .and_then(|manager| manager.save_checks(&waiter.lang, &waiter.path));
             // A server with work in progress has more to say: rust-analyzer
             // reports its own pass at once, often empty, and rustc's errors
             // once the `cargo check` it runs on save is over.
-            let working = self.state.lsp_manager.as_ref().is_some_and(|manager| {
-                matches!(
-                    manager.server_status(&waiter.lang, &waiter.path),
-                    Some(ServerStatus::Starting | ServerStatus::Indexing)
-                )
-            });
-            let settled = !working
-                && waiter
-                    .reported
-                    .is_some_and(|at| now.duration_since(at) >= SETTLE);
+            let working =
+                self.state.lsp_manager.as_ref().is_some_and(|manager| {
+                    at_work(manager.server_status(&waiter.lang, &waiter.path))
+                });
+            if working {
+                waiter.worked = Some(now);
+            }
+            let settled = waiter.settled(working, save_checks, now);
             if !settled && now < waiter.deadline {
                 self.lsp_checks.waiting.push(waiter);
                 continue;
@@ -266,6 +321,7 @@ impl App {
             let report = waiter.errors.map(|errors| LspReport {
                 errors,
                 before: waiter.before,
+                before_unfinished: waiter.before_unfinished,
             });
             let _ = waiter.reply.send(report);
             done.insert((waiter.path, waiter.lang));
@@ -286,6 +342,52 @@ impl App {
 mod tests {
     use super::*;
     use lsp_types::{Position, Range};
+
+    fn waiter(start: Instant, save_checks: Option<u64>) -> Waiter {
+        Waiter {
+            path: PathBuf::from("/p/main.rs"),
+            lang: "rust".into(),
+            before: None,
+            before_unfinished: false,
+            errors: Some(Vec::new()),
+            reported: Some(start),
+            worked: None,
+            save_checks,
+            deadline: start + WAIT,
+            reply: mpsc::channel().0,
+        }
+    }
+
+    /// rust-analyzer reports the file clean at once and starts the check that
+    /// finds rustc's errors later: the clean report alone is no answer.
+    #[test]
+    fn a_check_on_save_still_to_begin_is_waited_for() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut waiter = waiter(start, Some(3));
+        assert!(!waiter.settled(false, Some(3), at(500)), "not begun yet");
+        assert!(!waiter.settled(true, Some(4), at(900)), "under way");
+        waiter.worked = Some(at(900));
+        assert!(!waiter.settled(false, Some(4), at(950)), "just over");
+        assert!(waiter.settled(false, Some(4), at(1250)));
+
+        // Told not to check on save, it is not waited for to the end.
+        waiter.worked = None;
+        assert!(waiter.settled(false, Some(3), at(2000)));
+    }
+
+    /// Any other server answers once its reports stop, and not before one.
+    #[test]
+    fn a_server_without_a_check_on_save_is_not_kept_waiting() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut waiter = waiter(start, None);
+        assert!(!waiter.settled(false, None, at(200)));
+        assert!(waiter.settled(false, None, at(300)));
+        assert!(!waiter.settled(true, None, at(300)));
+        waiter.reported = None;
+        assert!(!waiter.settled(false, None, at(4000)));
+    }
 
     /// Errors, and what reports no severity, reach the agent as 1-based
     /// places; warnings and hints do not.

@@ -46,7 +46,7 @@ impl Tool for WriteTool {
         match write(call, ctx) {
             Ok((mut text, details)) => {
                 if let Some(path) = details["path"].as_str() {
-                    text.extend(crate::lsp::errors_after_change(path.as_ref(), cancel));
+                    text.extend(crate::lsp::errors_after_change(path.as_ref(), None, cancel));
                 }
                 ToolResultMessage::text(call, text).with_details(details)
             }

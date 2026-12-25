@@ -1,0 +1,1 @@
+- **The agent sees rustc's errors after its edit even on a busy machine**: the edit's result waits for the `cargo check` rust-analyzer runs on save to begin, where a clean first report used to pass for the answer. An error the file already had is no longer called new when rustc reports it after rust-analyzer did, or when the edit came before the server was through with the file.

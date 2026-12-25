@@ -1396,13 +1396,18 @@ something. How many delegated tasks think at once is the
   is told of the change, and the errors it reports in the file are added to
   the result, so the agent sees a mistake in the step that made it. When
   the file's errors before the change are known (an editor has the file
-  open, or the agent changed it earlier), only the new ones are listed.
+  open, or the agent changed it earlier), only the new ones are listed;
+  an old error rustc now reports as well as rust-analyzer is not new.
+  Changed while the server is still at work on the file as it was, the file
+  may have had errors not reported yet: the result then leaves out the known
+  ones and does not call the rest new.
   Errors only, 20 at most; warnings and hints are left out. A file no
   editor has open is opened in its server for the check and closed again,
   the server started first if it is not running yet, as opening the file
   in an editor would. The result waits for the server at most 5 seconds —
   past its first report while it still has work in progress, such as the
-  `cargo check` rust-analyzer runs on save for rustc's errors — and says
+  `cargo check` rust-analyzer runs on save for rustc's errors, which is
+  given 2 seconds to begin — and says
   nothing when the server has not answered by then, when there is
   no server for the language, or when an editor holds unsaved changes to
   the file. Claude Code on termide's tools gets the same; without language

@@ -60,7 +60,8 @@ impl Tool for EditTool {
         match edit(call, ctx) {
             Ok((mut text, details)) => {
                 if let Some(path) = details["path"].as_str() {
-                    text.extend(crate::lsp::errors_after_change(path.as_ref(), cancel));
+                    let diff = details["diff"].as_str();
+                    text.extend(crate::lsp::errors_after_change(path.as_ref(), diff, cancel));
                 }
                 ToolResultMessage::text(call, text).with_details(details)
             }

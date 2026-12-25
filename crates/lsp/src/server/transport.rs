@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Write};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -34,6 +34,8 @@ pub(super) struct Connection {
 pub(super) struct Inbound {
     pub(super) capabilities: Arc<Mutex<Option<ServerCapabilities>>>,
     pub(super) active_progress: Arc<Mutex<HashSet<String>>>,
+    /// Checks begun of the kind the server runs on save.
+    pub(super) save_checks: Arc<AtomicU64>,
     pub(super) published: Published,
     pub(super) diagnostics_tx: mpsc::Sender<PublishDiagnosticsParams>,
     pub(super) apply_edit_tx: mpsc::Sender<WorkspaceEdit>,
@@ -48,9 +50,7 @@ const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(30);
 /// each entry states the option its server actually reads. Only the file
 /// name is compared, so an absolute path or a Windows `.exe` still matches.
 pub(super) fn initialization_options(command: &str) -> Option<Value> {
-    let name = std::path::Path::new(command).file_name()?.to_str()?;
-    let name = name.strip_suffix(".exe").unwrap_or(name);
-    match name {
+    match server_name(command)? {
         // docker-language-server reports to BugSnag with telemetry set to
         // `all` unless the `initialize` request says otherwise, and
         // `initialize` is the only place it will hear us: it reads telemetry
@@ -68,6 +68,24 @@ pub(super) fn initialization_options(command: &str) -> Option<Value> {
         "rust-analyzer" => Some(serde_json::json!({ "cargo": { "targetDir": true } })),
         _ => None,
     }
+}
+
+/// The file name of a server's command, without a Windows `.exe`.
+fn server_name(command: &str) -> Option<&str> {
+    let name = std::path::Path::new(command).file_name()?.to_str()?;
+    Some(name.strip_suffix(".exe").unwrap_or(name))
+}
+
+/// Whether the server of `command` checks a saved file with a slower tool
+/// and says so with a progress of its own ([`is_save_check`]).
+pub(super) fn checks_on_save(command: &str) -> bool {
+    server_name(command) == Some("rust-analyzer")
+}
+
+/// Whether the progress `token` is that of a check run on save: the
+/// `cargo check` of rust-analyzer, one token for each workspace.
+fn is_save_check(token: &str) -> bool {
+    token.starts_with("rust-analyzer/flycheck/")
 }
 
 impl LspServer {
@@ -288,7 +306,12 @@ impl LspServer {
             }
             "$/progress" => {
                 if let Some(params) = notification.params {
-                    Self::handle_progress(status, &inbound.active_progress, params);
+                    Self::handle_progress(
+                        status,
+                        &inbound.active_progress,
+                        &inbound.save_checks,
+                        params,
+                    );
                 }
             }
             "window/logMessage" | "window/showMessage" => {
@@ -326,6 +349,7 @@ impl LspServer {
     fn handle_progress(
         status: &Arc<Mutex<ServerStatus>>,
         active_progress: &Arc<Mutex<HashSet<String>>>,
+        save_checks: &AtomicU64,
         params: Value,
     ) {
         use lsp_types::{NumberOrString, ProgressParams, ProgressParamsValue, WorkDoneProgress};
@@ -338,10 +362,16 @@ impl LspServer {
 
             match progress.value {
                 ProgressParamsValue::WorkDone(WorkDoneProgress::Begin(_begin)) => {
+                    let save_check = is_save_check(&token);
                     active_progress
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .insert(token);
+                    // Counted once in progress: whoever sees the count go up
+                    // sees the check under way too, until it ends.
+                    if save_check {
+                        save_checks.fetch_add(1, Ordering::Release);
+                    }
                     // Progress moves a live server between indexing and
                     // running only: a server shutting down, stopped or
                     // crashed stays so, or its end would read as a crash.
@@ -654,17 +684,41 @@ mod tests {
             ServerStatus::Crashed,
         ] {
             let status = Arc::new(Mutex::new(end));
-            LspServer::handle_progress(&status, &active, progress("begin"));
+            LspServer::handle_progress(&status, &active, &AtomicU64::new(0), progress("begin"));
             assert_eq!(*status.lock().unwrap(), end);
-            LspServer::handle_progress(&status, &active, progress("end"));
+            LspServer::handle_progress(&status, &active, &AtomicU64::new(0), progress("end"));
             assert_eq!(*status.lock().unwrap(), end);
         }
 
         let status = Arc::new(Mutex::new(ServerStatus::Running));
-        LspServer::handle_progress(&status, &active, progress("begin"));
+        LspServer::handle_progress(&status, &active, &AtomicU64::new(0), progress("begin"));
         assert_eq!(*status.lock().unwrap(), ServerStatus::Indexing);
-        LspServer::handle_progress(&status, &active, progress("end"));
+        LspServer::handle_progress(&status, &active, &AtomicU64::new(0), progress("end"));
         assert_eq!(*status.lock().unwrap(), ServerStatus::Running);
+    }
+
+    /// The start of a check on save is counted, no other work is, and only
+    /// rust-analyzer is known to run one.
+    #[test]
+    fn the_checks_run_on_save_are_counted() {
+        let active = Arc::new(Mutex::new(HashSet::new()));
+        let status = Arc::new(Mutex::new(ServerStatus::Running));
+        let checks = AtomicU64::new(0);
+        let send = |token: &str, kind: &str| {
+            let params = serde_json::json!({
+                "token": token, "value": { "kind": kind, "title": "" }
+            });
+            LspServer::handle_progress(&status, &active, &checks, params);
+            checks.load(Ordering::Acquire)
+        };
+        assert_eq!(send("rustAnalyzer/cachePriming", "begin"), 0);
+        assert_eq!(send("rust-analyzer/flycheck/0", "begin"), 1);
+        assert_eq!(send("rust-analyzer/flycheck/0", "end"), 1);
+        assert_eq!(send("rust-analyzer/flycheck/0", "begin"), 2);
+
+        assert!(checks_on_save("/opt/bin/rust-analyzer"));
+        assert!(checks_on_save("rust-analyzer.exe"));
+        assert!(!checks_on_save("gopls"));
     }
 
     /// Only the reply to `initialize` sets the capabilities; another reply

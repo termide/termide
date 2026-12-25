@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -122,6 +122,10 @@ pub struct LspServer {
     capabilities: Arc<Mutex<Option<ServerCapabilities>>>,
     /// Active progress tokens (server is indexing while non-empty)
     active_progress: Arc<Mutex<HashSet<String>>>,
+    /// Whether the server is known to check a file further on save
+    checks_on_save: bool,
+    /// Such checks begun so far
+    save_checks: Arc<AtomicU64>,
     /// Documents with diagnostics from this server
     published: Published,
 }
@@ -176,6 +180,7 @@ impl LspServer {
         let status = Arc::new(Mutex::new(ServerStatus::Starting));
         let capabilities = Arc::new(Mutex::new(None));
         let active_progress = Arc::new(Mutex::new(HashSet::new()));
+        let save_checks = Arc::new(AtomicU64::new(0));
         let published: Published = Arc::new(Mutex::new(HashSet::new()));
 
         let (writer_tx, writer_rx) = mpsc::channel::<String>();
@@ -197,6 +202,7 @@ impl LspServer {
             let inbound = transport::Inbound {
                 capabilities,
                 active_progress,
+                save_checks: save_checks.clone(),
                 published: published.clone(),
                 diagnostics_tx,
                 apply_edit_tx,
@@ -215,6 +221,8 @@ impl LspServer {
             status,
             capabilities,
             active_progress,
+            checks_on_save: transport::checks_on_save(&config.command),
+            save_checks,
             published,
         };
 
@@ -670,6 +678,15 @@ impl LspServer {
             .unwrap_or_else(|e| e.into_inner())
             .is_empty();
         effective_status(status, in_progress)
+    }
+
+    /// How many of the checks it runs on save the server has begun, such as
+    /// the `cargo check` of rust-analyzer: a `didSave` is answered in full
+    /// once the count has gone up and the work is over. `None` for a server
+    /// not known to run any.
+    pub fn save_checks(&self) -> Option<u64> {
+        self.checks_on_save
+            .then(|| self.save_checks.load(Ordering::Acquire))
     }
 
     /// Check if server is ready: running, with no work in progress.

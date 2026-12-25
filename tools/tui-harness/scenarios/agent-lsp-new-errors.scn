@@ -13,6 +13,12 @@ wait "main.rs"
 key Down F4
 wait "Start the language server?" 30
 key y
+# Which errors are old is known once the server is through with the file as
+# it is; it goes through several steps, so the end is checked again.
+wait "(indexing)" 30
+wait-gone "(indexing)" 60
+sleep 1
+wait-gone "(indexing)" 60
 wait "[E0308]" 30
 # Back to the project in the file manager, where the agent then works.
 key Alt+Left
