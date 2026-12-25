@@ -2216,7 +2216,8 @@ are where hostile content from a file or a web page enters, and the agent
 must not argue its case, so neither reaches the reviewer. A boundary you set
 ("don't push", "wait for my review") counts until you lift it, and it
 outlives a compaction: the reviewer's record of your words is kept apart
-from the context the model sees.
+from the context the model sees. A limit on what to edit ("change only
+`docs/TESTS.md`") does not forbid building or testing the project.
 
 Some things are never left to the reviewer, and ask as in `configured`:
 
@@ -2286,7 +2287,10 @@ them slower and less predictable reviewers. A review through a CLI costs a
 second or more and counts against the subscription's limits.
 
 The reviewer judges delegated work too: a subagent's calls are reviewed
-against your words and the task it was given, marked as another agent's.
+against your words and the task it was given, marked as another agent's. The
+task says what the subagent is to do; how you told the delegating agent to
+share the work out ("don't write the code yourself") does not bind it, and
+what you forbade outright ("don't push") does.
 Headless runs use it the same way, falling back to a refusal where the panel
 would ask. An external agent's requests, and its calls of termide's tools,
 are reviewed the same way, against your words and the calls it made; with
