@@ -1,0 +1,1 @@
+- **The errors of a long `cargo check` reach the agent**: when the language server was still checking the file 5 seconds after an edit, the agent was told nothing. The edit's result now says the check goes on, and the errors it finds are added to the result of the agent's next tool call after that.

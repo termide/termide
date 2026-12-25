@@ -36,6 +36,7 @@ pub mod fit;
 pub mod goal;
 pub mod handoff;
 pub mod hooks;
+pub mod late;
 pub mod layers;
 pub mod line_window;
 pub mod load;
@@ -96,6 +97,7 @@ pub use fit::{chars_for_tokens, fit, FitStep, Fitted};
 pub use goal::{parse_verdict, GoalOutcome, GoalPrompt, GoalVerdict, SEED_GOAL};
 pub use handoff::{HandoffPrompt, SEED_HANDOFF};
 pub use hooks::{HookConfig, HookEvent, HOOKS_FILE};
+pub use late::LateResults;
 pub use layers::{
     ensure_global_layout, expand_arguments, split_front_matter, AgentDefinition, AgentDirs,
     AgentSpec, DefinitionProblem, LoadedSkill, PromptTemplate, SkillInfo, AGENT_FILE,

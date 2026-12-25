@@ -249,6 +249,7 @@ mod tests {
                         PanelState::Editor {
                             path: Some(PathBuf::from("/home/user/project/main.rs")),
                             unsaved_buffer_file: None,
+                            remote: None,
                         },
                     ],
                     expanded_index: 1,
@@ -456,6 +457,7 @@ panels = []
                     PanelState::Editor {
                         path: Some(PathBuf::from("/tmp/test.rs")),
                         unsaved_buffer_file: Some("unsaved-20251203-143022-456.txt".to_string()),
+                        remote: None,
                     },
                     PanelState::Terminal {
                         working_dir: PathBuf::from("/tmp"),

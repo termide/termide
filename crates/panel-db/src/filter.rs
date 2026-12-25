@@ -56,13 +56,19 @@ pub(crate) fn label_for(op: FilterOp) -> &'static str {
     }
 }
 
+/// Whether an `f64` holds every digit of the number `text`: one with more, a
+/// long numeric say, goes to the server as typed instead of rounded.
+fn fits_float(text: &str) -> bool {
+    text.chars().filter(char::is_ascii_digit).count() <= 15
+}
+
 /// Coerce the user's text into a typed [`DbValue`] for binding, by category.
 pub(crate) fn parse_value(cat: TypeCategory, text: &str) -> DbValue {
     match cat {
         TypeCategory::Number => {
             if let Ok(i) = text.parse::<i64>() {
                 DbValue::Int(i)
-            } else if let Ok(f) = text.parse::<f64>() {
+            } else if let (Ok(f), true) = (text.parse::<f64>(), fits_float(text)) {
                 DbValue::Float(f)
             } else {
                 DbValue::Text(text.to_string())
@@ -74,5 +80,20 @@ pub(crate) fn parse_value(cat: TypeCategory, text: &str) -> DbValue {
             _ => DbValue::Text(text.to_string()),
         },
         _ => DbValue::Text(text.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_number_keeps_all_its_digits() {
+        let number = |text| parse_value(TypeCategory::Number, text);
+        assert_eq!(number("42"), DbValue::Int(42));
+        assert_eq!(number("-1.50"), DbValue::Float(-1.5));
+        for text in ["12345678901234.567890", "18446744073709551615"] {
+            assert_eq!(number(text), DbValue::Text(text.into()));
+        }
     }
 }

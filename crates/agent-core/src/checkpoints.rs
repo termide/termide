@@ -52,7 +52,12 @@ pub struct Checkpoint {
 /// What an undo did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Undone {
+    /// The files put back.
     pub files: Vec<PathBuf>,
+    /// The files that could not be, and stay as they are.
+    pub failed: Vec<PathBuf>,
+    /// Where the originals of the `failed` ones are kept, if they had any.
+    pub kept: Option<PathBuf>,
     pub leaf_before: Option<String>,
 }
 
@@ -219,7 +224,9 @@ impl CheckpointStore {
         true
     }
 
-    /// Put the last request's files back and forget its checkpoint.
+    /// Put the last request's files back and forget its checkpoint. The
+    /// originals of files that could not be put back stay, see
+    /// [`Undone::kept`]: they are the only copies there are.
     pub fn undo_last(&mut self) -> Result<Undone, String> {
         let (index, run) = match self.current.take() {
             Some((index, run)) if !run.files.is_empty() => (index, run),
@@ -229,7 +236,8 @@ impl CheckpointStore {
             }
         };
         let mut files = Vec::new();
-        for saved in &run.files {
+        let mut failed = Vec::new();
+        for saved in run.files {
             let outcome = match (&saved.copy, saved.existed) {
                 (Some(copy), true) => std::fs::read(copy)
                     .and_then(|bytes| termide_fsutil::write_atomic(&saved.path, &bytes)),
@@ -239,15 +247,67 @@ impl CheckpointStore {
                 },
             };
             match outcome {
-                Ok(()) => files.push(saved.path.clone()),
-                Err(error) => log::warn!("cannot restore {}: {error}", saved.path.display()),
+                Ok(()) => files.push(saved.path),
+                Err(error) => {
+                    log::warn!("cannot restore {}: {error}", saved.path.display());
+                    failed.push(saved);
+                }
             }
         }
-        let _ = std::fs::remove_dir_all(self.dir.join(index.to_string()));
+        let kept = self.keep_originals(index, &failed);
+        if kept.is_none() {
+            let _ = std::fs::remove_dir_all(self.dir.join(index.to_string()));
+        }
         Ok(Undone {
             files,
+            failed: failed.into_iter().map(|saved| saved.path).collect(),
+            kept,
             leaf_before: run.leaf_before,
         })
+    }
+
+    /// Turn the folder of checkpoint `index` into one that holds only the
+    /// originals of `failed`, under the names of their files, and is no
+    /// checkpoint any more: its number may be given to a later request.
+    /// `None` when there are no originals to keep.
+    fn keep_originals(&self, index: usize, failed: &[SavedFile]) -> Option<PathBuf> {
+        if failed.iter().all(|saved| saved.copy.is_none()) {
+            return None;
+        }
+        let folder = self.dir.join(index.to_string());
+        let kept = (1..)
+            .map(|n| self.dir.join(format!("kept-{n}")))
+            .find(|path| !path.exists())?;
+        if let Err(error) = std::fs::rename(&folder, &kept) {
+            // Left whole, it is offered for undo again by the next start.
+            log::warn!("cannot rename {}: {error}", folder.display());
+            return Some(folder);
+        }
+        let originals: Vec<_> = failed
+            .iter()
+            .filter_map(|saved| {
+                let copy = saved.copy.as_ref()?.file_name()?.to_os_string();
+                Some((copy, saved.path.file_name()?))
+            })
+            .collect();
+        for entry in std::fs::read_dir(&kept).into_iter().flatten().flatten() {
+            let done = match originals
+                .iter()
+                .find(|(copy, _)| *copy == entry.file_name())
+            {
+                Some((copy, name)) => {
+                    let mut named = copy.clone();
+                    named.push("-");
+                    named.push(name);
+                    std::fs::rename(entry.path(), kept.join(named))
+                }
+                None => std::fs::remove_file(entry.path()),
+            };
+            if let Err(error) = done {
+                log::warn!("cannot tidy {}: {error}", entry.path().display());
+            }
+        }
+        Some(kept)
     }
 }
 
@@ -338,6 +398,41 @@ mod tests {
         assert!(!created.exists());
         assert_eq!(reopened.undo_last().unwrap_err(), "nothing to undo");
         assert!(!tmp.path().join("checkpoints/s1/0").exists());
+    }
+
+    #[test]
+    fn the_original_of_a_file_that_cannot_be_put_back_is_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fine = tmp.path().join("fine.txt");
+        let stuck = tmp.path().join("stuck.txt");
+        std::fs::write(&fine, "fine").unwrap();
+        std::fs::write(&stuck, "the only copy").unwrap();
+        let mut store = CheckpointStore::for_session(tmp.path(), "s1");
+        store.begin_run(Some("leaf-0".into()));
+        store.save(&fine).unwrap();
+        store.save(&stuck).unwrap();
+        store.end_run();
+        // A folder in its place cannot be written over.
+        std::fs::remove_file(&stuck).unwrap();
+        std::fs::create_dir_all(stuck.join("sub")).unwrap();
+
+        let undone = store.undo_last().unwrap();
+        assert_eq!(undone.files, vec![fine]);
+        assert_eq!(undone.failed, vec![stuck]);
+        let kept = undone.kept.expect("the original is kept");
+        let left: Vec<PathBuf> = std::fs::read_dir(&kept)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(left, vec![kept.join("1.orig-stuck.txt")]);
+        assert_eq!(std::fs::read_to_string(&left[0]).unwrap(), "the only copy");
+
+        // It is no checkpoint, and the next one does not write over it.
+        let mut reopened = CheckpointStore::for_session(tmp.path(), "s1");
+        assert_eq!(reopened.undoable(), 0);
+        reopened.begin_run(None);
+        reopened.save(&left[0]).unwrap();
+        assert_eq!(std::fs::read_to_string(&left[0]).unwrap(), "the only copy");
     }
 
     #[test]

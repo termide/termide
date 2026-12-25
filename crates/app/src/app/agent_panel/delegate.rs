@@ -18,6 +18,7 @@ use super::connections::{applied_ai_settings, resolve_model, reviewer_setup};
 use super::delegate_log::{DelegateLog, DelegateRun};
 use super::panel_tasks::{noting, register_live};
 use super::providers::{cli_acp_config, connection_provider};
+use super::steps::StepBudget;
 use super::subagents::{
     discard_copy, run_error, subagent_mode, subagent_target, SubagentReport, SubagentTarget,
     Subagents, SUBAGENT_MAX_TURNS,
@@ -61,7 +62,7 @@ impl Subagents {
             .as_ref()
             .map(|asker| asker.for_delegate(name).for_task(task.call));
         let (tools, skills, system_prompt) = self.toolset(name, &definition, asker.is_some());
-        let max_turns = definition.spec.max_turns.unwrap_or(SUBAGENT_MAX_TURNS);
+        let steps = StepBudget::new(definition.spec.max_turns.unwrap_or(SUBAGENT_MAX_TURNS));
 
         let active = self.active.read_ok().clone();
         let settings = applied_ai_settings(&self.settings);
@@ -115,6 +116,7 @@ impl Subagents {
         let mut chain: Vec<Box<dyn termide_agent_core::Hooks>> = vec![
             Box::new(plan_guard),
             Box::new(termide_agent_core::ConflictGuard::new()),
+            Box::new(termide_agent_core::LateResults::new()),
         ];
         if let Some(inherited) = &ctx.inherited {
             chain.extend(inherited.build());
@@ -123,7 +125,6 @@ impl Subagents {
             chain.push(factory());
         }
         chain.push(Box::new(permissions));
-        let hooks = ChainedHooks::new(chain);
 
         // The task reaches the delegate as its parent's words, never the
         // user's, and its log names where it came from.
@@ -133,7 +134,7 @@ impl Subagents {
         } else {
             OriginKind::Task
         };
-        let message = UserMessage::text(task.prompt).with_origin(MessageOrigin {
+        let message = UserMessage::text(steps.task_text(task.prompt)).with_origin(MessageOrigin {
             session: parent_session.clone().unwrap_or_default(),
             agent: caller.to_string(),
             kind,
@@ -205,7 +206,6 @@ impl Subagents {
             let run = CliSubagent {
                 name: name.to_string(),
                 connection: active.connection.clone(),
-                max_turns,
                 reviewer,
                 config,
                 model: String::new(),
@@ -214,7 +214,8 @@ impl Subagents {
                 // It drives its own tools, as in a panel.
                 tools,
                 skills,
-                hooks,
+                hooks: steps.noted_in_results(chain),
+                steps,
                 rules,
                 mode,
                 asker,
@@ -258,7 +259,6 @@ impl Subagents {
                     let run = CliSubagent {
                         name: format!("{connection_name}:{name}"),
                         connection: connection_name.clone(),
-                        max_turns,
                         reviewer,
                         config,
                         model: connection.model.trim().to_string(),
@@ -266,7 +266,8 @@ impl Subagents {
                         system_prompt,
                         tools,
                         skills,
-                        hooks,
+                        hooks: steps.noted_in_results(chain),
+                        steps,
                         rules,
                         mode,
                         asker,
@@ -343,7 +344,8 @@ impl Subagents {
             .with_system_prompt(system_prompt)
             .with_compaction(self.compaction)
             .with_compaction_prompts(self.dirs.compaction_prompts())
-            .with_delegated_intent(intent);
+            .with_delegated_intent(intent)
+            .with_context_note(steps.context_note());
         if !carried.is_empty() {
             agent = agent.with_messages(carried);
         }
@@ -372,8 +374,8 @@ impl Subagents {
         let user_stop = live.control().stop_token().clone();
         let mut noted = noting(&live, on_update);
         let on_update: &mut dyn FnMut(ToolUpdate) = &mut noted;
-        let mut hooks = hooks;
-        let mut report = SubagentReport::new(max_turns, &connection_name, task.call);
+        let mut hooks = ChainedHooks::new(chain);
+        let mut report = SubagentReport::new(steps, &connection_name, task.call);
         let mut noted = false;
         let finished = std::sync::atomic::AtomicBool::new(false);
         std::thread::scope(|scope| {
@@ -547,7 +549,7 @@ impl Subagents {
             reasoning: &run.reasoning,
             permission_rx: permission_rx.as_ref(),
             refusal: &self.refusals.unattended_subagent,
-            max_turns: run.max_turns,
+            steps: run.steps,
             call: task.call,
             cwd: &cwd,
             budget,

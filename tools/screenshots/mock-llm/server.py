@@ -224,6 +224,29 @@ BREAK_SCRIPT = [
 ]
 
 
+# The same with a mistake only rustc finds, in a project whose check is slow
+# (agent-lsp-late-errors): the agent reads the file until a result brings the
+# errors that came after the edit's, and repeats them.
+LATE_BREAK = "use the count twice"
+LATE_NOTE = "The language server has checked"
+LATE_READS = 30
+
+
+def late_break_step(done, messages):
+    if done == 0:
+        edit = {
+            "path": "src/main.rs",
+            "old_string": "let count: u32 = 3;",
+            "new_string": "let count = String::new();\n    drop(count);",
+        }
+        return {"reasoning": "", "text": "I'll use it twice.", "tool": ("edit", edit)}
+    note = lsp_echo(messages, LATE_NOTE)
+    if LATE_NOTE in note["text"] or done > LATE_READS:
+        return note
+    time.sleep(1)
+    return {"reasoning": "", "text": "", "tool": ("read", {"path": "src/main.rs"})}
+
+
 # A fourth, played when the user asks to "message the other panel" (the TUI
 # harness's agent-send-message): the agent sends another panel a message,
 # which asks the user, then says how it went.
@@ -358,16 +381,16 @@ def asking_delegate_step(done, messages):
     return {"reasoning": "", "text": "Store answer: %s." % outcome, "tool": None}
 
 
-def lsp_echo(messages):
-    """The final step of BREAK: the first lines of the edit's LSP note."""
+def lsp_echo(messages, start=LSP_NOTE):
+    """The final step of BREAK: the first lines of the LSP note in a result."""
     for message in messages:
         if message.get("role") != "tool":
             continue
         text = message.get("content") or ""
         if isinstance(text, list):
             text = "".join(part.get("text", "") for part in text if isinstance(part, dict))
-        if LSP_NOTE in text:
-            note = text[text.index(LSP_NOTE) :].splitlines()
+        if start in text:
+            note = text[text.index(start) :].splitlines()
             return {"reasoning": "", "text": "LSP: " + " | ".join(note[:2]), "tool": None}
     return {"reasoning": "", "text": "LSP: nothing reported", "tool": None}
 
@@ -449,6 +472,8 @@ class Handler(BaseHTTPRequestHandler):
                 step = fork_step(done, users, model)
             elif any(BREAK in u for u in users):
                 step = BREAK_SCRIPT[done] if done < len(BREAK_SCRIPT) else lsp_echo(messages)
+            elif any(LATE_BREAK in u for u in users):
+                step = late_break_step(done, messages)
             elif any(DEBUG in u for u in users):
                 step = debug_step(done, messages)
             elif any(ASK_DELEGATES in u for u in users):

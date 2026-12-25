@@ -124,7 +124,7 @@ A command with a `debugger` runs in the debug panel or a terminal panel, whateve
 A `terminal` command run again returns to the panel it opened before, wherever that panel is in the layout, and the focus goes there:
 
 - the panel is **idle** in the command's directory: the line is typed into its shell;
-- its parameters or `env` have other values, or the command itself left the shell in another directory (`cd sub && make`): a new shell starts in the same panel, and the output that was there is gone;
+- its parameters or `env` have other values, or the command itself left the shell in another directory (`cd sub && make`): a new shell starts in the same panel, and the output that was there is gone — unless the old shell still has jobs in the background or suspended, which would end with it: then a new panel opens;
 - it is **busy**, holds a line you have not sent, or you moved its shell to another directory: a new panel opens.
 
 A terminal is idle when its shell waits at an empty prompt; jobs in the background do not count. With `terminal.shell_integration` off, or a shell other than bash, zsh and fish, only a running program makes it busy.

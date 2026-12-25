@@ -95,3 +95,4 @@ termide-detach.workspace = true
 termide-agent-core = { workspace = true, features = ["test-support"] }
 termide-test-support.workspace = true
 tempfile.workspace = true
+toml.workspace = true

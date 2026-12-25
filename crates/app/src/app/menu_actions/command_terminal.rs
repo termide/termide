@@ -48,19 +48,24 @@ fn fit(
         return None;
     }
     let here = terminal.stands_in(cwd);
+    // A new shell in its place ends the old one with all it started: a
+    // server in the background, a suspended editor.
+    let restart = || (!terminal.has_running_processes()).then_some(Fit::Restart);
     let Some(own) = own else {
         return here.then_some(Fit::Other);
     };
     if here {
-        return Some(if own.env == env {
-            Fit::Own
+        return if own.env == env {
+            Some(Fit::Own)
         } else {
-            Fit::Restart
-        });
+            restart()
+        };
     }
     // `cd sub && make` leaves its shell in `sub`. A shell the user has moved
     // is the user's.
-    (own.cwd == cwd && !terminal.used_by_hand()).then_some(Fit::Restart)
+    (own.cwd == cwd && !terminal.used_by_hand())
+        .then(restart)
+        .flatten()
 }
 
 /// The best of `panels` to take the command and its position; of equals, the
@@ -256,6 +261,24 @@ mod tests {
         term.send_cd(&dir.path().join("sub")).unwrap();
         settle(&term);
         assert_eq!(launch_dir(&term, &test), None);
+        assert_eq!(fit(&term, &test, dir.path(), &[]), None);
+    }
+
+    /// Its idle shell may have a server in the background or a suspended
+    /// editor, which a new shell in the same panel would end.
+    #[test]
+    fn a_terminal_with_background_jobs_is_not_restarted() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        let test = command("test", CommandReuse::Own);
+        let mut term = terminal(dir.path(), Some("test"), &[]);
+        term.send_command("sleep 300 &").unwrap();
+        settle(&term);
+
+        assert_eq!(fit(&term, &test, dir.path(), &[]), Some(Fit::Own));
+        assert_eq!(fit(&term, &test, dir.path(), &env("1")), None);
+        term.send_command("cd sub").unwrap();
+        settle(&term);
         assert_eq!(fit(&term, &test, dir.path(), &[]), None);
     }
 

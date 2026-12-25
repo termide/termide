@@ -992,6 +992,12 @@ impl LspManager {
         })
     }
 
+    /// The checks on save this file's server has begun, `None` when it is
+    /// not known to run any (see [`LspServer::save_checks`]).
+    pub fn save_checks(&self, lang: &str, file_path: &Path) -> Option<u64> {
+        self.get_server(lang, file_path)?.save_checks()
+    }
+
     /// Check if server is effectively ready (Running, or Indexing with no active progress)
     pub fn server_is_ready(&self, lang: &str, file_path: &Path) -> bool {
         self.get_server(lang, file_path)

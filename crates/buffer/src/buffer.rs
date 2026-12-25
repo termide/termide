@@ -954,6 +954,9 @@ mod tests {
             Some(Cursor::at(0, 2))
         );
         assert_eq!(buffer.text(), "a🇩🇪b");
+        buffer.undo().unwrap();
+        assert_eq!(buffer.text(), text);
+        buffer.redo().unwrap();
         // Delete on the flag removes both regional indicators.
         assert!(buffer.delete_char(&Cursor::at(0, 1)).unwrap());
         assert_eq!(buffer.text(), "ab");

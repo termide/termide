@@ -73,6 +73,10 @@ impl App {
         vfs_manager: Arc<termide_vfs::VfsManager>,
         close_after: Option<std::path::PathBuf>,
     ) {
+        let Some(vfs_manager) = self.connected_manager(&temp_path, &remote_path, vfs_manager)
+        else {
+            return;
+        };
         if self
             .state
             .remote_stats

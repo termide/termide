@@ -68,7 +68,8 @@ Two ways to get a remote panel open:
    syntax as above; they're stored in
    `~/.config/termide/bookmarks.toml` on Linux, `~/Library/Application Support/termide/bookmarks.toml` on macOS, `%APPDATA%\termide\bookmarks.toml` on Windows (or the project-local
    `.termide/bookmarks.toml` if you keep team-shared shortcuts in the
-   repo).
+   repo). The file can be edited by hand: adding or removing a bookmark in
+   termide keeps its comments.
 
 Both paths land you in a normal file manager view rooted at the
 remote directory; everything else (tree expand, copy, rename,

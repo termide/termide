@@ -322,8 +322,8 @@ impl Subagents {
             .is_ok()
     }
 
-    /// Carry on the task `id` the session of `ctx` handed over and that
-    /// stopped at its step limit: its own agent runs again out of its own
+    /// Carry on the task `id` the session of `ctx` handed over, finished or
+    /// stopped, at its step limit or otherwise: its own agent runs again out of its own
     /// log, with all it did, told what remains (`request`'s prompt). It runs
     /// under its first call's id, which its log is found by, so a second stop
     /// is carried on by the same id.
@@ -340,6 +340,12 @@ impl Subagents {
             .session
             .as_ref()
             .and_then(|session| session.id.as_deref());
+        if ctx
+            .panel
+            .is_some_and(|panel| termide_panel_agent::live::is_parked(panel, id))
+        {
+            return Err(peers::parked_task_words(id)).into();
+        }
         let (agent, session) = match self.stopped_task(id, parent) {
             Ok(found) => found,
             Err(error) => return Err(error).into(),
@@ -354,8 +360,8 @@ impl Subagents {
             .into();
         }
         let prompt = format!(
-            "Carry this task on from where you stopped: you ran out of steps, not out of work. \
-             What you did is in your log; do not start it over.\n\n{}",
+            "Carry this task on from where you stopped. What you did is in your log; do not \
+             start it over.\n\n{}",
             request.prompt
         );
         let ctx = ToolContext {

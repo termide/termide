@@ -1,0 +1,30 @@
+# The editor of a file on a server is one again after a restart, unsaved
+# changes included. Its save, with no connection to the server, opens the
+# file's folder to connect and keeps the changes unsaved. No server listens: the layout is given the address a file opened
+# from one has there.
+project empty
+setup "printf 'alpha\n' > copy.txt"
+start
+wait "copy.txt"
+key End F4
+wait "alpha"
+type "typed "
+wait "typed alpha"
+run "for i in $(seq 50); do grep -qs 'typed alpha' \"$TERMIDE_DATA\"/projects/*/buffers/* && exit 0; sleep 0.2; done; exit 1"
+run "printf '\n[layout.panel_groups.panels.remote]\nurl = \"sftp://nobody@127.0.0.1:9/srv/notes.txt\"\n' > remote.toml"
+run "for i in $(seq 50); do grep -qs unsaved_buffer_file \"$TERMIDE_DATA\"/projects/*/project.toml && exit 0; sleep 0.2; done; exit 1"
+run "for f in \"$TERMIDE_DATA\"/projects/*/project.toml; do awk '{print} /^unsaved_buffer_file/ {while ((getline line < \"remote.toml\") > 0) print line}' \"$f\" > new.toml && cp new.toml seeded.toml; done"
+quit --force
+run "for f in \"$TERMIDE_DATA\"/projects/*/project.toml; do cp seeded.toml \"$f\"; mkdir -p \"${f%/*}/buffers\"; printf 'typed alpha\n' > \"${f%/*}/buffers/$(sed -n 's/^unsaved_buffer_file = \"\(.*\)\"/\1/p' seeded.toml)\"; done"
+restart
+wait "typed alpha"
+wait "notes.txt*"
+key Ctrl+S
+wait "Connection Error" 20
+snapshot no-connection
+key Esc
+wait-gone "Connection Error"
+wait "sftp://nobody@127.0.0.1:9/srv"
+wait "notes.txt*"
+file-contains copy.txt "typed alpha"
+quit --force

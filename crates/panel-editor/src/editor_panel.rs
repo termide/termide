@@ -773,9 +773,17 @@ impl Panel for Editor {
                 .unsaved_buffer_file()
                 .filter(|_| self.buffer_is_modified())
                 .and_then(|filename| {
+                    if self.backed_up.get() == Some(self.buffer.edit_version())
+                        && termide_project::has_unsaved_buffer(project_dir, filename)
+                    {
+                        return Some(filename.to_string());
+                    }
                     let content = self.buffer.text();
                     match termide_project::save_unsaved_buffer(project_dir, filename, &content) {
-                        Ok(()) => Some(filename.to_string()),
+                        Ok(()) => {
+                            self.backed_up.set(Some(self.buffer.edit_version()));
+                            Some(filename.to_string())
+                        }
                         Err(e) => {
                             log::warn!("Failed to save the unsaved changes: {e}");
                             termide_project::has_unsaved_buffer(project_dir, filename)
@@ -786,6 +794,13 @@ impl Panel for Editor {
             Some(PanelState::Editor {
                 path: Some(path.to_path_buf()),
                 unsaved_buffer_file,
+                remote: self
+                    .file_state
+                    .remote_path()
+                    .map(|remote| termide_project::RemoteFile {
+                        url: remote.to_url_string(),
+                        modified: self.file_state.remote_mtime,
+                    }),
             })
         } else if self.buffer_is_modified() {
             // Unnamed buffer with unsaved content - save to the project dir
@@ -810,6 +825,7 @@ impl Panel for Editor {
             Some(PanelState::Editor {
                 path: None,
                 unsaved_buffer_file: Some(filename),
+                remote: None,
             })
         } else {
             // Unnamed buffer without changes - don't save

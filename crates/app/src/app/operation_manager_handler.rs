@@ -15,6 +15,13 @@ use crate::PanelExt;
 
 use super::App;
 
+/// Whether the `editor` of a "save and close" can go now that its upload is
+/// done: text typed during the upload, or a later save still `uploading_again`
+/// that may fail, is only in it.
+fn nothing_left_to_save(editor: &Editor, uploading_again: bool) -> bool {
+    !uploading_again && !editor.buffer_is_modified()
+}
+
 impl App {
     /// Finish the remote deletes that ended: report the sources of moves
     /// from a remote that could not be deleted there (the move then only
@@ -332,9 +339,25 @@ impl App {
         };
         self.clear_editor_uploading_flag(&upload.editor_path);
         // "Save and close"
-        if upload.close_after {
+        let uploading_again = self
+            .state
+            .editor_uploads
+            .iter()
+            .any(|other| other.editor_path == upload.editor_path);
+        let close = upload.close_after
+            && self
+                .editor_with_path_mut(&upload.editor_path)
+                .is_none_or(|editor| nothing_left_to_save(editor, uploading_again));
+        if close {
             self.close_editor_by_path(&upload.editor_path);
         } else {
+            if upload.close_after {
+                self.state.set_info(
+                    termide_i18n::t()
+                        .editor_changed_while_uploading()
+                        .to_string(),
+                );
+            }
             self.refresh_editor_remote_mtime(&upload.editor_path);
         }
         false
@@ -589,5 +612,23 @@ fn local_path(path: &OperationPath) -> std::path::PathBuf {
 fn remove_temp_file(path: &std::path::Path) {
     if let Err(e) = std::fs::remove_file(path) {
         log::warn!("Failed to remove temp file {}: {}", path.display(), e);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_typed_during_the_upload_keeps_the_editor_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("copy.txt");
+        std::fs::write(&copy, "saved\n").unwrap();
+        let mut editor = Editor::open_file_with_config(copy, Default::default()).unwrap();
+        assert!(nothing_left_to_save(&editor, false));
+        assert!(!nothing_left_to_save(&editor, true));
+
+        editor.insert_text("more ").unwrap();
+        assert!(!nothing_left_to_save(&editor, false));
     }
 }

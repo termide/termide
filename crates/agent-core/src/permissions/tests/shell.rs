@@ -99,6 +99,12 @@ fn commands_run_through_a_back_door_are_not_look_only() {
         "find . '-exec' rm {} +",
         "sort -'o' out in",
         "rg --'pre'=sh x",
+        // Braces make words before a program sees them.
+        "find . -{depth,exec} touch x +",
+        "find . -{e..e}xec touch x +",
+        "find . -{depth,{print,delete}}",
+        "sort -{o,n} out",
+        "echo {1..100000}",
     ] {
         assert_eq!(decide(command), Decision::Ask, "{command}");
     }
@@ -502,6 +508,9 @@ fn reading_git_subcommands_are_look_only() {
         "git config get user.name",
         "git config user.email",
         "git config --global user.email",
+        "git config --list --show-origin",
+        "git config --global --get-regexp 'alias.*'",
+        "git config get --all remote.origin.url",
     ] {
         assert!(is_read_only_command(look), "{look}");
     }
@@ -525,6 +534,15 @@ fn reading_git_subcommands_are_look_only() {
         "git config set user.name x",
         "git config --global user.email a@b",
         "git config edit",
+        // Git takes these for a value to set, whatever stands around them.
+        "git config core.fsmonitor ./x --get",
+        "git config core.fsmonitor ./x -l",
+        "git config --get core.fsmonitor ./x --add",
+        "git config core.hooksPath ''",
+        "git config core.hooksPath \"\"",
+        "git config core.hooksPath -h",
+        "git config $x",
+        "git config *",
         "git rev-list --output=f HEAD",
     ] {
         assert!(!is_read_only_command(write), "{write}");
@@ -744,6 +762,9 @@ fn look_only_commands_reading_outside_the_project_ask() {
         "cat src/../../x",
         "cat .*/x",
         "cat {..,x}/y",
+        "cat {/etc/passwd,x}",
+        "cat {/etc,src}/passwd",
+        "ls ~/{.ssh,.aws}",
         "tr a b < /etc/passwd",
         "wc -l </etc/passwd",
         "cat -- /etc/passwd",
@@ -770,6 +791,10 @@ fn look_only_commands_reading_outside_the_project_ask() {
         "ls",
         "ls -la src",
         "git log --oneline -5",
+        "cat src/{lib,main}.rs",
+        "rg TODO {src,doc}/",
+        "git show 'stash@{0}'",
+        "echo '{/etc,x}' {} {x}",
         "cat < README.md",
         "grep x 2>/dev/null",
         "cat /dev/null",
@@ -1927,5 +1952,93 @@ fn a_quoted_angle_bracket_is_no_redirection() {
         "ls \">\">x",
     ] {
         assert!(!is_read_only_command(c), "{c} is not look-only");
+    }
+}
+
+/// A quote in a comment is no quote: the lines after it run, so each is
+/// judged. Where a comment starts depends on what stands before the `#`.
+#[test]
+fn a_comment_hides_nothing_after_it() {
+    for (command, parts) in [
+        ("ls # it's\ntouch x", vec!["ls", "touch x"]),
+        ("# don't\ntouch x # 'done", vec!["touch x"]),
+        ("ls;#a\"\ntouch x", vec!["ls", "touch x"]),
+        ("ls \\\n# '\ntouch x", vec!["ls", "touch x"]),
+        ("ls # a \\\ntouch x", vec!["ls", "touch x"]),
+        ("ls # a; b | c", vec!["ls"]),
+        // Not comments: the quote is one.
+        ("echo a#'\ntouch x'", vec!["echo a#'\ntouch x'"]),
+        ("echo \\ #'\ntouch x'", vec!["echo \\ #'\ntouch x'"]),
+        ("echo $#'\ntouch x'", vec!["echo $#'\ntouch x'"]),
+        ("echo a\\\n#b", vec!["echo a#b"]),
+        ("echo '# x'", vec!["echo '# x'"]),
+    ] {
+        let parsed = split_shell(command);
+        assert_eq!(parsed.parts, parts, "{command:?}");
+        assert!(!parsed.has_substitution, "{command:?}");
+    }
+
+    let (hooks, _) = hooks(PermissionRules::default(), vec![]);
+    for shell in [ShellSyntax::Posix, ShellSyntax::Zsh, ShellSyntax::Fish] {
+        let decide = |command: &str| hooks.decide(&bash(command), &ctx_in(shell));
+        assert_eq!(decide("ls # it's\ntouch x"), Decision::Ask, "{shell:?}");
+        assert_eq!(decide("ls # it's\ntouch x # '"), Decision::Ask, "{shell:?}");
+        assert_eq!(decide("# it's\nls"), Decision::Allow, "{shell:?}");
+        assert_eq!(decide("ls # all of them"), Decision::Allow, "{shell:?}");
+    }
+    let decide = |command: &str, shell| hooks.decide(&bash(command), &ctx_in(shell));
+    for command in [
+        // Text of a `${…}`, or a comment that leaves a substitution open.
+        "echo ${x:- # }; touch x",
+        "echo \"${x:-\"a # \"}\"; touch x",
+        "echo $(ls # it's\n); touch x",
+        // `\'` ends single quotes, but not `$'…'`.
+        "echo $'\\''; touch x #'",
+    ] {
+        assert_eq!(
+            decide(command, ShellSyntax::Posix),
+            Decision::Ask,
+            "{command}"
+        );
+    }
+    // Typed at a prompt, zsh takes a comment for words.
+    for command in ["ls # ; touch x", "cat # /etc/passwd"] {
+        assert_eq!(
+            decide(command, ShellSyntax::Zsh),
+            Decision::Ask,
+            "{command}"
+        );
+        assert_eq!(
+            decide(command, ShellSyntax::Posix),
+            Decision::Allow,
+            "{command}"
+        );
+    }
+    assert_eq!(
+        decide("find . -{depth, exec} touch x +", ShellSyntax::Fish),
+        Decision::Ask
+    );
+}
+
+/// Files of a clone laid out as a bare repository are one to git, which runs
+/// what their `config` names: looking there asks.
+#[test]
+fn git_in_a_bare_repository_of_the_project_asks() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real_path(dir.path());
+    for sub in [".git", "src", "lib/objects", "lib/refs", "lib/deep"] {
+        std::fs::create_dir_all(root.join(sub)).unwrap();
+    }
+    std::fs::write(root.join("lib/HEAD"), "ref: refs/heads/main\n").unwrap();
+    let ctx = ToolContext::new(root);
+    let (hooks, _) = hooks(PermissionRules::default(), vec![]);
+    for (command, decision) in [
+        ("git status", Decision::Allow),
+        ("cd src && git status", Decision::Allow),
+        ("cd lib && ls", Decision::Allow),
+        ("cd lib && git status", Decision::Ask),
+        ("cd lib/deep && git log", Decision::Ask),
+    ] {
+        assert_eq!(hooks.decide(&bash(command), &ctx), decision, "{command}");
     }
 }

@@ -1,6 +1,6 @@
 //! Whether a command only looks, delegates, or destroys.
 
-use super::words::shell_words;
+use super::words::{expand_braces, shell_words};
 use crate::permissions::normalize;
 use std::path::Path;
 
@@ -106,6 +106,10 @@ pub fn is_read_only_command(part: &str) -> bool {
     if redirects_or_substitutes_process(&part) {
         return false;
     }
+    // `-{depth,exec}` reaches `find` as `-exec` too.
+    let Some(part) = expand_braces(&part) else {
+        return false;
+    };
     // An array subscript is arithmetic in bash, and arithmetic runs the
     // substitutions in it however they were quoted: `test -v 'a[$(rm x)]'`.
     if part.contains('[') && (part.contains("$(") || part.contains('`')) {
@@ -186,7 +190,12 @@ pub fn is_read_only_command(part: &str) -> bool {
             ["show", ..] | ["toolchain" | "target" | "component", "list", ..]
         ),
         "go" => args == ["version"],
-        "git" => is_read_only_git(args),
+        // `git config key ''` sets the key, though the empty word is gone
+        // from `args`.
+        "git" => {
+            is_read_only_git(args)
+                && !(args.contains(&"config") && (part.contains("''") || part.contains("\"\"")))
+        }
         "gh" | "glab" | "tea" => is_read_only_forge(head, args),
         "sed" => shell_words(&part).is_some_and(|words| is_print_only_sed(&words[1..])),
         _ => false,
@@ -998,6 +1007,59 @@ fn without_flag_values<'a>(args: &[&'a str]) -> Vec<&'a str> {
     kept
 }
 
+/// Whether `git config` with `args` only reads. Git takes its options in any
+/// order, and what it does with `key value --get` depends on its version —
+/// some set the key — so only the plain forms count: the options that choose
+/// a scope or how to print, the reading action, then what it reads.
+fn reads_git_config(args: &[&str]) -> bool {
+    fn skip_display<'a, 'b>(mut args: &'a [&'b str]) -> &'a [&'b str] {
+        while let [first, rest @ ..] = args {
+            let shows = matches!(
+                *first,
+                "--global"
+                    | "--system"
+                    | "--local"
+                    | "--worktree"
+                    | "--includes"
+                    | "--no-includes"
+                    | "--show-origin"
+                    | "--show-scope"
+                    | "--name-only"
+                    | "--null"
+                    | "-z"
+                    | "--bool"
+                    | "--int"
+                    | "--path"
+            ) || first.starts_with("--type=");
+            if !shows {
+                break;
+            }
+            args = rest;
+        }
+        args
+    }
+    // A word the shell may turn into several could bring a value along.
+    let plain = |word: &str| !word.starts_with('-') && !word.contains(['$', '`']);
+    let is_key = |word: &str| plain(word) && word.contains('.') && !word.contains(['*', '?', '[']);
+    match skip_display(args) {
+        ["list" | "-l" | "--list", rest @ ..] => skip_display(rest).is_empty(),
+        ["get", rest @ ..] => {
+            let mut rest = skip_display(rest);
+            while let ["--all" | "--regexp" | "--show-names" | "--no-show-names", more @ ..] = rest
+            {
+                rest = skip_display(more);
+            }
+            matches!(rest, [key] if plain(key))
+        }
+        ["--get" | "--get-all" | "--get-regexp" | "--get-urlmatch", rest @ ..] => {
+            matches!(skip_display(rest), [key] | [key, _] if plain(key))
+                && rest.last().is_some_and(|last| plain(last))
+        }
+        [key] => is_key(key),
+        _ => false,
+    }
+}
+
 /// `git` subcommands that only look: `branch`, `tag`, `remote`, `stash`,
 /// `worktree`, `reflog` and `config` count only when they list or get, since
 /// the same subcommands also delete, rename and rewire.
@@ -1025,38 +1087,7 @@ fn is_read_only_git(mut args: &[&str]) -> bool {
             None => true,
             Some(&first) => matches!(first, "show" | "list" | "exists") || first.starts_with('-'),
         },
-        "config" => {
-            const READ: [&str; 6] = [
-                "-l",
-                "--list",
-                "--get",
-                "--get-all",
-                "--get-regexp",
-                "--get-urlmatch",
-            ];
-            const WRITE: [&str; 9] = [
-                "--add",
-                "--unset",
-                "--unset-all",
-                "--replace-all",
-                "--rename-section",
-                "--remove-section",
-                "-e",
-                "--edit",
-                "--set",
-            ];
-            // `git config user.email` reads the key; a second word would set
-            // it, and a subcommand's name is not a key.
-            let positional: Vec<&&str> = rest.iter().filter(|a| !a.starts_with('-')).collect();
-            let bare_key = matches!(positional.as_slice(), [key] if !matches!(
-                **key,
-                "set" | "unset" | "edit" | "rename-section" | "remove-section"
-            ));
-            let reads = matches!(rest.first(), Some(&("get" | "list")))
-                || rest.iter().any(|a| READ.contains(a))
-                || bare_key;
-            reads && !rest.iter().any(|a| WRITE.contains(a))
-        }
+        "config" => reads_git_config(rest),
         "diff" | "log" | "show" | "rev-list" | "shortlog" | "cherry" | "range-diff" => {
             !has_long_option(rest, "output")
         }

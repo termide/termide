@@ -2,7 +2,7 @@
 //! one, its summary, undo, and the `/handoff` brief.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::runtime::local_minute;
 use termide_agent_core::{
@@ -1136,7 +1136,30 @@ impl AgentPanel {
             t.agent_notice_undid_fmt(count, t.pluralize(count, "file")),
             NoticeKind::Info,
         );
+        self.notice_not_restored(&undone.failed, undone.kept.as_slice());
         events.push(PanelEvent::NeedsRedraw);
         events
+    }
+
+    /// Say which `failed` files an undo could not put back, and in which
+    /// folders their originals are `kept`; nothing when all are back.
+    pub(crate) fn notice_not_restored(&mut self, failed: &[PathBuf], kept: &[PathBuf]) {
+        let list = |paths: &[PathBuf]| {
+            let paths: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+            paths.join(", ")
+        };
+        let t = termide_i18n::t();
+        if !failed.is_empty() {
+            self.notice(
+                t.agent_notice_not_restored_fmt(&list(failed)),
+                NoticeKind::Error,
+            );
+        }
+        if !kept.is_empty() {
+            self.notice(
+                t.agent_notice_originals_kept_fmt(&list(kept)),
+                NoticeKind::Warn,
+            );
+        }
     }
 }

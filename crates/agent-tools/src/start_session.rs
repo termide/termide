@@ -110,8 +110,8 @@ pub struct SessionRequest<'a> {
     pub show: SessionShow,
     /// The id of the `start_session` call.
     pub call: &'a str,
-    /// The id of a task that stopped at its step limit, to carry on in its
-    /// own session rather than start one: `prompt` then says what remains,
+    /// The id of a task that finished or stopped, to carry on in its own
+    /// session rather than start one: `prompt` then says what remains,
     /// and the task's own agent runs it.
     pub carry_on: Option<&'a str>,
     /// Where the call asks a fresh session to run in place of its agent's
@@ -305,7 +305,7 @@ impl StartSessionTool {
         if carry_on.is_some() {
             if context == SessionContext::Fork || focus.is_some() {
                 return Err(
-                    "`continue` carries a stopped task on in its own session, which is not a \
+                    "`continue` carries a task on in its own session, which is not a \
                      fork: leave `context` and `focus` out"
                         .into(),
                 );
@@ -488,7 +488,7 @@ impl Tool for StartSessionTool {
                 },
                 "continue": {
                     "type": "string",
-                    "description": "The id of a task that stopped at its step limit, to carry it on in its own session, with all it did so far; `prompt` says what remains, and `agent`, `context` and `focus` are left out"
+                    "description": "The id of a task you handed over that finished or stopped, to carry it on in its own session, with all it did so far; `prompt` says what remains, and `agent`, `context` and `focus` are left out"
                 }
             },
             "required": ["prompt"]
@@ -516,8 +516,15 @@ impl Tool for StartSessionTool {
         };
         let outcome = (self.start)(&request, ctx, cancel, on_update);
         // What the delegate spent and where its session went ride in the
-        // details, for the panel; the model reads the answer alone.
+        // details, for the panel; the model reads the answer alone,
+        // but for the id that carries the task on, which it learns nowhere
+        // else when it waited for the answer.
+        let id = request.carry_on.unwrap_or(request.call);
+        let over = request.reply == SessionReply::Wait && !outcome.parked;
         let result = match outcome.answer {
+            Ok(report) if over && outcome.session.is_some() && !report.contains(id) => {
+                ToolResultMessage::text(call, format!("{report}\n\n(task id: {id})"))
+            }
             Ok(report) => ToolResultMessage::text(call, report),
             Err(message) => ToolResultMessage::error(call, message),
         };
@@ -620,7 +627,8 @@ mod tests {
             json!({ "agent": "reviewer", "prompt": "check the diff" }),
         );
         assert!(!ok.is_error);
-        assert_eq!(ok.plain_text(), "looks fine");
+        // Waited for, it names the id that carries the task on.
+        assert_eq!(ok.plain_text(), "looks fine\n\n(task id: s1)");
         assert_eq!(ok.spent().map(|spent| spent.output), Some(3));
         // The log beside what was spent.
         assert_eq!(

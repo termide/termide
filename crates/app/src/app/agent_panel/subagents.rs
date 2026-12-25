@@ -23,6 +23,7 @@ use termide_panel_agent::HooksFactory;
 
 use super::connections::{applied_ai_settings, Active, ActiveSlot};
 use super::peers;
+use super::steps::StepBudget;
 
 /// What a panel's agent starts sessions with: where each kind of session
 /// `start_session` asks for is made.
@@ -340,9 +341,8 @@ pub(super) struct SubagentReport {
     /// What stopped it, when its last reply says: a limit and the moment it
     /// resets, rather than the limit's text alone.
     failure: Option<Failure>,
-    turns: usize,
-    /// The model calls it may take before it is cut off.
-    max_turns: usize,
+    /// The model calls it took, and may take before it is cut off.
+    turns: StepBudget,
     /// What its model calls spent so far.
     spent: Usage,
     /// The connection its model calls went to, named in what the delegating
@@ -354,14 +354,13 @@ pub(super) struct SubagentReport {
 }
 
 impl SubagentReport {
-    pub(super) fn new(max_turns: usize, connection: &str, call: &str) -> Self {
+    pub(super) fn new(turns: StepBudget, connection: &str, call: &str) -> Self {
         Self {
             steps: Vec::new(),
             answer: None,
             error: None,
             failure: None,
-            turns: 0,
-            max_turns,
+            turns,
             spent: Usage::default(),
             connection: connection.to_string(),
             call: call.to_string(),
@@ -371,8 +370,8 @@ impl SubagentReport {
     /// Count one model call of the subagent's; `true` once it has taken
     /// more than it may.
     pub(super) fn turn(&mut self) -> bool {
-        self.turns += 1;
-        self.turns > self.max_turns
+        self.turns.take();
+        self.turns.is_over()
     }
 
     /// Note a finished message of the subagent's.
@@ -496,7 +495,7 @@ impl SubagentReport {
     pub(super) fn into_outcome(mut self, stopped: bool) -> SubagentOutcome {
         let spent = self.spent;
         let failure = self.failure;
-        let cut = (self.turns > self.max_turns).then(|| self.stopped_words());
+        let cut = self.turns.is_over().then(|| self.stopped_words());
         let answer = match (self.answer.take(), cut) {
             (Some(text), Some(cut)) => Ok(format!("{text}\n\n({cut})")),
             (Some(text), None) => Ok(text),
@@ -546,7 +545,8 @@ impl SubagentReport {
             "the subagent stopped after {} steps, before it finished; its session keeps all it \
              did. To carry it on from there, call `start_session` with `continue` set to {} and \
              a `prompt` saying what remains — or finish the work yourself",
-            self.max_turns, self.call
+            self.turns.max(),
+            self.call
         )
     }
 

@@ -118,6 +118,12 @@ It does not protect against a program running as your user while the vault
 is unlocked: such a program can read Termide's memory or log your
 keystrokes.
 
+While the vault is unlocked, its private key is kept out of swap, and on
+Linux out of core dumps, if the system allows it; if not, the vault unlocks
+all the same. This does not cover the passwords and keys already handed out,
+brief copies made while a secret is decrypted, or hibernation, which writes
+all memory to disk. Encrypt the disk to protect against those.
+
 ## Limitations
 
 - An FTP URL without a user name logs in anonymously, and its prompt asks

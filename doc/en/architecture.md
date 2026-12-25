@@ -872,6 +872,10 @@ termide runs, where a key is sent, or how freely the agent acts.
 - A project's MCP servers, hooks and `commands.toml` commands start only once
   approved as they are configured (`agent_core::approvals`), and its agents
   start only in `plan` or `ask` and are never external ones
+- git is started through `fsutil::git_in_path`: a directory of a clone laid out
+  as a bare repository, whose `config` could name a program for git to run, is
+  refused (`safe.bareRepository=explicit`), and `core.fsmonitor` is off. Git
+  filters of a `.git/config` unpacked from an archive are still run
 - What the user decides for a project — approvals, "allow always" rules — is
   kept in the project's `trust.toml` in termide's data directory, never in
   the project

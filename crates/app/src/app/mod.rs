@@ -7,6 +7,7 @@
 
 use anyhow::Result;
 use ratatui::{backend::Backend, Terminal};
+use std::panic::AssertUnwindSafe;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -28,6 +29,8 @@ use crate::PanelExt;
 
 // Panel trait re-export
 pub use termide_core::Panel;
+
+pub(crate) use event_handler::remote_edit_copy;
 
 pub mod agent_panel;
 mod api_keys;
@@ -64,6 +67,7 @@ mod project_transfer;
 mod recent_destinations;
 mod stop_editing;
 mod tasks;
+mod unsaved_backup;
 pub(crate) mod usage;
 mod vault;
 mod watcher;
@@ -174,6 +178,8 @@ pub struct App {
     menu_drag: Option<mouse::menu_drag::MenuDrag>,
     /// Destinations confirmed in the path prompts, per project, this run.
     recent_destinations: recent_destinations::RecentDestinations,
+    /// The backups of unsaved changes made while termide runs.
+    unsaved_backups: unsaved_backup::UnsavedBackups,
 }
 
 /// Where this run logs: a new file in the `logs/` of the project it starts
@@ -308,6 +314,7 @@ impl App {
             settings_save: None,
             vault: vault::VaultState::default(),
             recent_destinations: Default::default(),
+            unsaved_backups: Default::default(),
         }
     }
 
@@ -400,6 +407,7 @@ impl App {
             settings_save: None,
             vault: vault::VaultState::default(),
             recent_destinations: Default::default(),
+            unsaved_backups: Default::default(),
         }
     }
 
@@ -1032,8 +1040,8 @@ impl App {
     /// Run the event loop until the user quits, then shut down: save what
     /// quitting leaves and stop the debug session and the plugins. The
     /// shutdown runs however the loop ended — a quit, a termination signal
-    /// (see [`crate::termination`]) or an error, which is returned after it.
-    /// Ended without a quit, nobody confirmed discarding anything, so every
+    /// (see [`crate::termination`]), an error or a panic, which are returned
+    /// after it (a panic as [`crate::Panicked`]). Ended without a quit, nobody confirmed discarding anything, so every
     /// unsaved change is kept for the next start first, before the slower
     /// teardown: `termide --kill` allows a few seconds.
     pub fn run<B: Backend>(
@@ -1045,7 +1053,10 @@ impl App {
         B::Error: Send + Sync + 'static,
     {
         termide_panel_terminal::shell_utils::discover_shells_early();
-        let result = self.run_loop(terminal, &render_fn);
+        let result = as_error(std::panic::catch_unwind(AssertUnwindSafe(|| {
+            self.run_loop(terminal, &render_fn)
+        })));
+        let panicked = matches!(&result, Err(e) if e.is::<crate::Panicked>());
         crate::termination::loop_stopped();
         if let Some(signal) = crate::termination::ended_by() {
             log::warn!(
@@ -1056,10 +1067,13 @@ impl App {
         if let Err(e) = &result {
             log::error!("The event loop failed: {e:?}");
         }
-        let quit = self.state.should_quit;
+        // After a panic the panels may be in any state; whatever else fails,
+        // the unsaved changes are written first.
+        let quit = self.state.should_quit && !panicked;
         // A plugin that does not stop is waited for for seconds; the screen
         // says so rather than freezing on the last frame.
-        if self.plugins_running() {
+        // After a panic the screen is the shell's again.
+        if self.plugins_running() && !panicked {
             let now = std::time::Instant::now();
             let started = now
                 .checked_sub(crate::state::BUSY_SHOW_AFTER)
@@ -1074,7 +1088,14 @@ impl App {
                 termide_core::pin_graphics_anchor_width(frame.buffer_mut());
             });
         }
-        self.shut_down(quit);
+        if panicked {
+            let shut_down = std::panic::catch_unwind(AssertUnwindSafe(|| self.shut_down(quit)));
+            if shut_down.is_err() {
+                log::error!("The shutdown after the panic panicked too");
+            }
+        } else {
+            self.shut_down(quit);
+        }
         result
     }
 
@@ -1223,6 +1244,9 @@ impl App {
     /// quit, and was asked about unsaved changes then.
     fn shut_down(&mut self, quit: bool) {
         if quit {
+            // Asked about their changes, the user quit all the same.
+            self.discard_file_backups();
+            self.auto_save_layout();
             self.save_parked_layouts();
         } else {
             self.keep_unsaved_changes();
@@ -1246,6 +1270,7 @@ impl App {
         self.serve_debug_tool();
         self.serve_lsp_check();
         self.flush_settings_save();
+        self.back_up_unsaved_changes();
         self.poll_settings_model_fetch();
         if let Some(termide_modal::ActiveModal::Input(modal)) = self.state.active_modal.as_mut() {
             if modal.poll_suggestions() {
@@ -1722,6 +1747,36 @@ fn cli_open_event(path: &std::path::Path) -> Option<termide_core::PanelEvent> {
         Some(PanelEvent::EditBinary(path.to_path_buf()))
     } else {
         None
+    }
+}
+
+/// The event loop's result, a panic in it turned into [`crate::Panicked`]:
+/// the panic itself went to stderr and the journal through the panic hook.
+fn as_error(result: std::thread::Result<Result<()>>) -> Result<()> {
+    result.unwrap_or_else(|panic| {
+        let message = panic
+            .downcast_ref::<&str>()
+            .map(|text| (*text).to_string())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        Err(crate::Panicked(message).into())
+    })
+}
+
+#[cfg(test)]
+mod panic_tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_of_the_loop_ends_as_an_error() {
+        let ended = as_error(std::panic::catch_unwind(|| panic!("index {}", 7)));
+        let error = ended.unwrap_err();
+        assert!(error.is::<crate::Panicked>());
+        assert!(error.to_string().contains("index 7"), "{error}");
+
+        assert!(as_error(Ok(Ok(()))).is_ok());
+        let failed = as_error(Ok(Err(anyhow::anyhow!("no terminal"))));
+        assert!(!failed.unwrap_err().is::<crate::Panicked>());
     }
 }
 

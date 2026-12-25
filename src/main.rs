@@ -844,11 +844,15 @@ fn main() -> Result<()> {
         ui::render_layout_with_accordion(frame, state, layout_manager);
     });
 
-    // Restore terminal
+    // Restore terminal, unless a panic did: leaving the alternate screen a
+    // second time moves the cursor back over what the panic printed.
+    let panicked = matches!(&result, Err(err) if err.is::<termide_app::Panicked>());
     if keyboard_enhanced {
         let _ = execute!(terminal.backend_mut(), PopKeyboardEnhancementFlags);
     }
-    restore_terminal();
+    if !panicked {
+        restore_terminal();
+    }
 
     // A run ended by a signal or an error must not look like a clean exit:
     // `EDITOR=termide git commit` would take the message as edited. The

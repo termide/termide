@@ -5,7 +5,8 @@
 //!
 //! A message goes to a session, not a panel: to the panel the session is
 //! open in when it arrives, or, when it is open in none, into its log, to go
-//! with its next request once the user opens it again. It goes in as the
+//! with its next request once the user opens it again — but for a task the
+//! sender handed over, which `continue` carries on instead. It goes in as the
 //! sending agent's, headed with its name and panel, and counts how many messages agents have passed one another since the user
 //! last wrote: past `ai.max_agent_messages` the agent asks the user whether
 //! to allow as many more, and without a yes the next is refused, so two
@@ -565,9 +566,14 @@ impl App {
     /// open: the project's own sessions are looked through first, then
     /// those of directories outside it that its panels worked in.
     fn leave_in_log(&self, id: &str, message: UserMessage) -> Result<(), String> {
+        leave_in_log(self.log_dirs(), id, message)
+    }
+
+    /// Where a session's log is looked for: the project's own sessions, then
+    /// those of directories outside it.
+    fn log_dirs(&self) -> impl Iterator<Item = PathBuf> {
         let own = super::session_dir_of(&self.state.project_root);
-        let dirs = own.into_iter().chain(crate::state::ai_sessions_root());
-        leave_in_log(dirs, id, message)
+        own.into_iter().chain(crate::state::ai_sessions_root())
     }
 
     /// How many messages agents passed one another to get the run of panel
@@ -759,6 +765,21 @@ impl App {
         if message.session.as_deref() == Some(to.as_str()) {
             return Err(format!("session {to} is this one"));
         }
+        // A task of the sender's that is over: in its log the message would
+        // wait for a user who has no reason to open it.
+        if self.panel_of_session(&to).is_none() {
+            let sender = (message.session.as_deref(), message.agent.as_str());
+            if let Some(call) = task_handed_over(self.log_dirs(), &to, sender) {
+                if from.is_some_and(|panel| termide_panel_agent::live::is_parked(panel, &call)) {
+                    return Err(format!("not delivered: {}", parked_task_words(&call)));
+                }
+                return Err(format!(
+                    "not delivered: session {to} is a task you handed over, and it is over. To \
+                     have its agent go on, with all it did, call `start_session` with \
+                     `continue` set to {call} and your message as the `prompt`"
+                ));
+            }
+        }
         let sender = self
             .agent_panels()
             .find(|panel| Some(panel.panel_id()) == from)
@@ -815,6 +836,34 @@ enum Delivered {
     },
     /// In the session's log, for its next request.
     Log,
+}
+
+/// Why the task `id`, parked at a limit, is neither written to nor carried
+/// on by hand.
+pub(super) fn parked_task_words(id: &str) -> String {
+    format!(
+        "task {id} waits at a limit and goes on by itself; its answer comes to you then. Should \
+         you no longer need it, stop it with `jobs`"
+    )
+}
+
+/// The `start_session` call that handed the session `id` over, when it was
+/// the session and agent `sender` that made it and the task runs no more. An
+/// external agent's calls name no session, so its name tells them.
+fn task_handed_over(
+    dirs: impl IntoIterator<Item = PathBuf>,
+    id: &str,
+    sender: (Option<&str>, &str),
+) -> Option<String> {
+    let path = dirs
+        .into_iter()
+        .find_map(|dir| termide_agent_recall::find_log(&dir, id))?;
+    let (header, _) = Session::read_branch(&path).ok()?;
+    let lineage = header.parent?;
+    let (session, agent) = sender;
+    let ours =
+        lineage.session.as_deref() == session && (session.is_some() || lineage.agent == agent);
+    (ours && !Session::is_open(&path)).then_some(lineage.call)
 }
 
 /// Leave `message` in the log of the session `id`, found in the first of
@@ -1015,6 +1064,53 @@ mod tests {
         assert!(leave_in_log(dirs(), "00000000", from_peer("x"))
             .unwrap_err()
             .contains("no session 00000000"));
+    }
+
+    /// A finished task is told from another closed session by who handed it
+    /// over, and only once it runs no more.
+    #[test]
+    fn a_finished_task_is_known_to_the_session_that_handed_it_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let task_of = |session: Option<&str>| {
+            let mut plain = Session::create(dir.path(), dir.path()).unwrap();
+            plain
+                .append_message(&termide_agent_core::Message::User(UserMessage::text(
+                    "work",
+                )))
+                .unwrap();
+            let path = plain
+                .fork_delegate(
+                    dir.path(),
+                    None,
+                    termide_agent_core::SessionParent {
+                        session: session.map(str::to_string),
+                        agent: "lead".into(),
+                        call: "call-7".into(),
+                        silent: false,
+                    },
+                )
+                .unwrap();
+            let id = Session::open(&path).unwrap().id().to_string();
+            (id, path)
+        };
+        let call = |id: &str, sender| task_handed_over([dir.path().to_path_buf()], id, sender);
+
+        let (id, path) = task_of(Some("s1"));
+        assert_eq!(call(&id, (Some("s1"), "lead")).as_deref(), Some("call-7"));
+        assert_eq!(call(&id, (Some("s2"), "lead")), None);
+        assert_eq!(call(&id, (None, "lead")), None);
+        let running = Session::open_exclusive(&path).unwrap();
+        assert_eq!(call(&id, (Some("s1"), "lead")), None);
+        drop(running);
+
+        let (external, _) = task_of(None);
+        assert_eq!(call(&external, (None, "lead")).as_deref(), Some("call-7"));
+        assert_eq!(call(&external, (None, "other")), None);
+
+        let plain = Session::create(dir.path(), dir.path()).unwrap();
+        let id = plain.id().to_string();
+        drop(plain);
+        assert_eq!(call(&id, (Some("s1"), "lead")), None);
     }
 
     #[test]

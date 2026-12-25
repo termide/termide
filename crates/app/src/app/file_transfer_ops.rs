@@ -20,6 +20,62 @@ impl App {
         self.queue_remote_editor_upload(temp_path, remote_path, vfs_manager, None);
     }
 
+    /// The connection to upload the editor of `editor_path` over: its own
+    /// `manager`, or that of a file manager connected to the same server
+    /// since the editor was restored or its own connection closed.
+    ///
+    /// Without one, a file manager opens on the file's folder, which connects
+    /// and asks for a password or a host key as always; the edits are unsaved
+    /// again meanwhile, `None` is returned and the user told to save again.
+    pub(super) fn connected_manager(
+        &mut self,
+        editor_path: &Path,
+        remote_path: &termide_vfs::VfsPath,
+        manager: std::sync::Arc<termide_vfs::VfsManager>,
+    ) -> Option<std::sync::Arc<termide_vfs::VfsManager>> {
+        if remote_path.container().is_some() || manager.is_connected(remote_path) {
+            return Some(manager);
+        }
+        let connected = self
+            .layout_manager
+            .iter_all_panels_mut()
+            .filter_map(|panel| panel.as_file_manager_mut())
+            .map(|fm| fm.vfs_manager_arc())
+            .find(|manager| manager.is_connected(remote_path));
+        if let Some(manager) = connected {
+            if let Some(editor) = self.editor_with_path_mut(editor_path) {
+                editor.set_vfs_manager(manager.clone());
+            }
+            return Some(manager);
+        }
+
+        if let Some(editor) = self.editor_with_path_mut(editor_path) {
+            editor.upload_failed();
+        }
+        let folder = remote_path.parent().unwrap_or_else(|| remote_path.clone());
+        match termide_panel_file_manager::FileManager::new_with_vfs_url(
+            &folder.to_url_string(),
+            manager,
+        ) {
+            Ok(file_manager) => {
+                self.add_panel(Box::new(file_manager));
+                self.auto_save_layout();
+                // A dialog: the panel clears the status bar once it has
+                // listed the folder.
+                let t = termide_i18n::t();
+                let lines = vec![(String::new(), t.editor_server_not_connected().to_string())];
+                self.state
+                    .show_message_modal(termide_modal::ActiveModal::Info(Box::new(
+                        termide_modal::InfoModal::new(t.modal_error_title(), lines),
+                    )));
+            }
+            Err(e) => {
+                self.show_error_modal(termide_i18n::t().op_upload_failed_fmt(&e.to_string()));
+            }
+        }
+        None
+    }
+
     /// Set the "uploading" flag of the editor of `path`, else of the active
     /// editor.
     pub(super) fn set_editor_uploading(&mut self, path: &Path, uploading: bool) {

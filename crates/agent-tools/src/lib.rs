@@ -45,7 +45,7 @@ pub use clean::{clean_output, Cleaned};
 pub use debug::{parse_action as parse_debug_action, DebugAction, DebugCheck, DebugRun, DebugTool};
 pub use edit::EditTool;
 pub use jobs::{JobsTool, OwnTasks};
-pub use lsp::{set_lsp_check, FileError, LspCheck, LspReport};
+pub use lsp::{set_lsp_check, FileError, LspAnswer, LspCheck, LspReport};
 pub use peers::{PeerInfo, PeerList, PeerSend, SendMessageTool, SessionsTool};
 pub use question::QuestionTool;
 pub use read::ReadTool;

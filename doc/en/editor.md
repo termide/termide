@@ -80,6 +80,14 @@ when it changed there since it was opened or last saved, the editor asks
 whether to overwrite it with your version. Declining keeps your edits
 unsaved.
 
+Such a file is still the server's after a restart of termide: its editor opens
+again, unsaved changes included, without connecting. The first save needs the
+connection: when no file panel has one to that server, the file's folder opens
+in a new panel, which connects and asks for a password if it must, and the
+edits stay unsaved until you save again. When the local copy is gone (a reboot
+may empty the temporary directory), the editor comes back only if it had
+unsaved changes.
+
 A file without write permission opens read-only, and the editor follows the
 permission afterwards: once a version control system that keeps files
 read-only until they are checked out (`p4 edit`) makes it writable, the editor
@@ -100,8 +108,15 @@ instead — its terminal window closed or the SSH connection dropped (SIGHUP),
 nobody to ask, so nothing is discarded: each buffer with unsaved changes, file
 or unnamed, is written to a backup in the project's state directory, the
 layouts of all open projects are saved, and termide exits with status 128 plus
-the signal's number (129 for SIGHUP), never 0. A crash of the event loop ends
+the signal's number (129 for SIGHUP), never 0. A crash of termide itself ends
 the same way, with status 1 and the error on stderr.
+
+An end termide cannot see coming — `kill -9`, a power cut — loses only the last
+seconds: while it runs, changes are written to the same backups three seconds
+after the last key or click, or after thirty while you keep typing. A backup
+is deleted once its file is saved, its editor closed, or the changes discarded
+by quitting anyway. A buffer over 8 MB is not backed up this way, and neither is
+anything when termide was started with file arguments.
 
 On the next start the file reopens with your changes on top of it: the buffer
 shows as modified and the file on disk is untouched until you save, so undo

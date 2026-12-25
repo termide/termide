@@ -68,7 +68,8 @@ nfs://nas.local/srv/backup
    возвращаться к ним через меню `Bookmarks`. Записи закладок
    принимают тот же URL-синтаксис; хранятся в
    `~/.config/termide/bookmarks.toml` в Linux, `~/Library/Application Support/termide/bookmarks.toml` в macOS, `%APPDATA%\termide\bookmarks.toml` в Windows (или в `.termide/bookmarks.toml`
-   проекта, если нужны проектные shortcut'ы).
+   проекта, если нужны проектные shortcut'ы). Файл можно править вручную:
+   добавление и удаление закладок в termide сохраняет комментарии в нём.
 
 В обоих случаях открывается обычная панель файлового менеджера в
 удалённом каталоге; всё остальное (раскрытие дерева, копирование,

@@ -325,6 +325,8 @@ pub(crate) fn spawn_runtime(config: &RuntimeConfig, request: SpawnRequest<'_>) -
             // A change on a file another panel changed since this one read
             // it waits for a read, before anyone is asked about it.
             Box::new(termide_agent_core::ConflictGuard::new()),
+            // What a language server found once an edit had answered.
+            Box::new(termide_agent_core::LateResults::new()),
         ];
         if let Some(store) = checkpoints {
             chain.push(Box::new(CheckpointHooks::new(store)));

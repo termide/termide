@@ -1,0 +1,1 @@
+- **`/undo` no longer loses the original of a file it cannot put back**: when a file could not be written (a full disk, no permission), its copy was deleted with the checkpoint and the panel reported success. It now names the file and the folder where the original is kept; rewinding to a message does the same.

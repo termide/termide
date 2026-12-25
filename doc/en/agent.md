@@ -1324,7 +1324,9 @@ content is gone.
 
 Before `edit` or `write` runs, the panel keeps a copy of the target under the
 session's directory (`ai/sessions/<path>/checkpoints/<session id>/`), one
-folder per request, deleted again when the request is undone. Shell commands
+folder per request, deleted again when the request is undone. A file that
+cannot be put back (a full disk, no permission) is named in the panel, and its
+original stays in a `kept-…` folder there, which the panel names too. Shell commands
 are not covered: what `shell` changes, git or your own backups have to hold.
 
 ### Rewinding to a message
@@ -1396,14 +1398,22 @@ something. How many delegated tasks think at once is the
   is told of the change, and the errors it reports in the file are added to
   the result, so the agent sees a mistake in the step that made it. When
   the file's errors before the change are known (an editor has the file
-  open, or the agent changed it earlier), only the new ones are listed.
+  open, or the agent changed it earlier), only the new ones are listed;
+  an old error rustc now reports as well as rust-analyzer is not new.
+  Changed while the server is still at work on the file as it was, the file
+  may have had errors not reported yet: the result then leaves out the known
+  ones and does not call the rest new.
   Errors only, 20 at most; warnings and hints are left out. A file no
   editor has open is opened in its server for the check and closed again,
   the server started first if it is not running yet, as opening the file
   in an editor would. The result waits for the server at most 5 seconds —
   past its first report while it still has work in progress, such as the
-  `cargo check` rust-analyzer runs on save for rustc's errors — and says
-  nothing when the server has not answered by then, when there is
+  `cargo check` rust-analyzer runs on save for rustc's errors, which is
+  given 2 seconds to begin. When the server is still at work by then, the
+  result says so, and the errors it finds later (for up to 10 minutes) are
+  added to the result of the agent's first tool call after that, whichever
+  tool it is; an agent that has finished by then does not hear of them.
+  Nothing is said when the server is silent without being at work, when there is
   no server for the language, or when an editor holds unsaved changes to
   the file. Claude Code on termide's tools gets the same; without language
   servers (`--no-lsp`, `lsp.enabled = false`) the results carry no errors.
@@ -1523,7 +1533,9 @@ command in a terminal session instead:
   use. The terminal keeps its state between calls: the directory, the
   variables, what runs in its background. A command that outlives the call's
   timeout runs on there: the call returns with what it printed so far, and
-  the next call to that terminal is told it is still busy.
+  the next call to that terminal is told it is still busy. A command is typed
+  once the shell is through with its startup files and shows its prompt (up
+  to 30 seconds), and its timeout counts from there.
 - `background: true` starts the command and returns after a second with what
   it printed, leaving it running. Without a `session` it gets a terminal of
   its own (`bg-1`, `bg-2`, …).
@@ -2036,7 +2048,8 @@ command writes a file or runs another program: `env` counts only without a
 command to run, `git branch`, `git tag`, `git remote`, `git stash`,
 `git worktree`, `git reflog` and `git config` only while they list or get
 (never with `-c` or `-C`: a setting or another repository's config can
-run a program), `git grep` only without `-O`, the forge CLIs `gh`, `glab` and `tea` only to list, view and search
+run a program; a `git config` that names a key asks unless it is one of
+`git config some.key`, `get` or `--get` before the key), `git grep` only without `-O`, the forge CLIs `gh`, `glab` and `tea` only to list, view and search
 issues, pull/merge requests, CI runs, releases, repositories and labels
 (no `--web`, no `api`; `glab ci view` and `glab ci status` ask, since they
 can retry jobs, and so does a bare `tea comments`, which posts), `sed` only while it prints (no `-i` or `-f`, and a script of
@@ -2052,6 +2065,10 @@ common toolchains and tools (`node`, `python3`, `npm`, `uv`, `git`,
 `docker`, …). Not `cargo --version` or `rustc --version`: rustup runs the
 toolchain a project's `rust-toolchain.toml` names, which may be a path
 inside the project.
+Braces are judged by the words the shell makes of them, so
+`find . -{depth,exec} …` asks. A comment (`# …`) is left out, and the lines
+after it are judged like any other; what cannot be told apart from one, such
+as a `#` inside `${…}`, asks.
 A variable's value that bash takes as code asks too, since it runs the
 substitutions in it and a terminal session keeps what an earlier command
 set: an operand of a test's arithmetic comparison that is not a number
@@ -2062,7 +2079,8 @@ offset that is not a number (`${a[i]}`, `${s:i}`).
 A look-only command that reads outside the project asks where reading a file
 there does: a path argument or an input redirection (`< file`) that leads out
 — absolute, under `~`, through `..` or a symlink, or a glob such as `.*` that
-can match `..` —, a variable whose value the rules cannot see (`cat $f`), and
+can match `..` —, `git` in a directory laid out as a bare repository, whose
+`config` can name a program to run, a variable whose value the rules cannot see (`cat $f`), and
 `ls`, `find`, `du`, `tree`, `git` or a bare `rg` run in a directory outside
 the project (`cd /etc && cat passwd` included). A command run in a terminal
 session (`shell` with `session`, or a line typed at its prompt with
@@ -2203,7 +2221,8 @@ are where hostile content from a file or a web page enters, and the agent
 must not argue its case, so neither reaches the reviewer. A boundary you set
 ("don't push", "wait for my review") counts until you lift it, and it
 outlives a compaction: the reviewer's record of your words is kept apart
-from the context the model sees.
+from the context the model sees. A limit on what to edit ("change only
+`docs/TESTS.md`") does not forbid building or testing the project.
 
 Some things are never left to the reviewer, and ask as in `configured`:
 
@@ -2214,8 +2233,12 @@ Some things are never left to the reviewer, and ask as in `configured`:
 - everything, once the reviewer has blocked three calls in a row or twenty in
   the session: the questions come back to you, and allowing one hands the
   decisions back to the reviewer;
+- a call longer than 8000 characters: the reviewer is shown no more than that,
+  and would allow the rest unseen;
 - a call the reviewer could not decide: the call failed, timed out or
-  answered something other than a verdict.
+  answered something other than a verdict twice — the second time with more
+  room, since a model that reasons whatever it is asked may spend the first
+  on reasoning.
 
 A rule's `deny` refuses as in every mode. The broad `allow` rules — a
 whole tool (`"*" = "allow"`), a wildcard after an interpreter, a script
@@ -2269,7 +2292,10 @@ them slower and less predictable reviewers. A review through a CLI costs a
 second or more and counts against the subscription's limits.
 
 The reviewer judges delegated work too: a subagent's calls are reviewed
-against your words and the task it was given, marked as another agent's.
+against your words and the task it was given, marked as another agent's. The
+task says what the subagent is to do; how you told the delegating agent to
+share the work out ("don't write the code yourself") does not bind it, and
+what you forbade outright ("don't push") does.
 Headless runs use it the same way, falling back to a refusal where the panel
 would ask. An external agent's requests, and its calls of termide's tools,
 are reviewed the same way, against your words and the calls it made; with
@@ -2410,7 +2436,8 @@ endpoint; `mode` is the permission mode the agent starts in (`ask`, `plan`,
 agent keeps, separated by commas (brackets around the list are fine too, and so is a
 YAML list of `- name` lines under `tools:`),
 `start_session` included; without it the agent has them all, and `tools: []` leaves
-none. Skills and MCP servers' tools are not governed by
+none. `terminals` comes with `shell`, whose terminal sessions it closes, and
+`jobs` with `start_session`. Skills and MCP servers' tools are not governed by
 it: they come with what you configured. `max_turns` is how many model calls
 a task delegated to the agent may take before it is stopped (a hundred when
 absent; see [Subagents](#subagents)). `connection`, `model` and `reasoning`
@@ -2515,12 +2542,17 @@ cannot delegate. Besides its own tools, a built-in-loop delegate gets those of t
 servers connected when its task starts — like the panel's agent, whatever
 its `tools` list says; a server still connecting then is left out of that
 task. A delegate is stopped after a hundred model calls (its `max_turns`
-changes that): a check-in, not the end of its task. The agent that delegated
+changes that): a check-in, not the end of its task. Its task names the limit,
+and over the last ten calls (the last quarter of a limit under forty) it is
+told how many are left, to save what it has and answer in time; an external
+agent reads that in the results of termide's tools. The agent that delegated
 it reads what it last said and the task's id, and `start_session` with
 `continue` set to that id carries the task on in the delegate's own session,
 with all it did so far, `prompt` saying what remains — rather than a new
-session starting it over. The same id carries it on after a later stop, and
-after termide restarted. A run that fails reports why, the endpoint's error included.
+session starting it over. The same id carries it on after a later stop, after
+it finished — for a correction or a follow-up — and after termide restarted;
+an answer the agent waited for ends with it, `(task id: …)`. A task parked at a
+limit is not carried on by hand: it goes on by itself. A run that fails reports why, the endpoint's error included.
 A limit is not among those failures: a delegate stopped by one that passes on
 its own — a usage limit, a rate limit, an outage — answers nothing and is
 **parked**. Its own session stays where it stopped, marked `⏸`, and the panel
@@ -2763,7 +2795,9 @@ another agent's task), where it works and the panel it is open in — and
 message goes to a session, not to a panel: if the session is now open in
 another panel, it goes there; if you left it — went back to the session
 list, opened another one — it waits in that session's log, the panel
-starts no new session for it, and the sender is told so. When you open
+starts no new session for it, and the sender is told so. A finished task the
+sender handed over takes no message: the sender is told to carry it on with
+`start_session` and `continue`, and nothing is left in its log. When you open
 that session again, a notice says how many messages wait, and they go with
 your next request there. The
 message reaches the other agent at once — an idle one starts a turn on it, a

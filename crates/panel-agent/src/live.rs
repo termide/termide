@@ -531,6 +531,12 @@ pub fn parked_of(panel: u64) -> Vec<Parked> {
     parked
 }
 
+/// Whether panel `panel` has the task `call` parked.
+#[must_use]
+pub fn is_parked(panel: u64, call: &str) -> bool {
+    parked_lock().contains_key(&(panel, call.to_string()))
+}
+
 /// Whether any task is parked at all: the app looks for wakes only then.
 #[must_use]
 pub fn any_parked() -> bool {
