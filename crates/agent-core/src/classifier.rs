@@ -293,6 +293,14 @@ impl ClassifyPrompt {
     }
 }
 
+/// Whether the reviewer is shown all of `call`: past [`MAX_PENDING_CHARS`]
+/// it would judge the beginning and allow the rest unseen.
+#[must_use]
+pub(crate) fn shown_whole(call: &ToolCall) -> bool {
+    let arguments = call.arguments.to_string();
+    arguments.trim().chars().nth(MAX_PENDING_CHARS).is_none()
+}
+
 /// `text` cut to `max` characters, with a mark where it was cut.
 fn clip(text: &str, max: usize) -> String {
     let text = text.trim();

@@ -1297,7 +1297,8 @@ impl PermissionHooks {
     /// Put a call the rules leave open to the reviewer, in `auto` mode:
     /// `None` when the user is to be asked instead — another mode, an `ask`
     /// rule that `forced` the question, a removal of a critical directory,
-    /// a reviewer that paused after repeated blocks or gave no verdict.
+    /// a call too long for the reviewer to see whole, a reviewer that paused
+    /// after repeated blocks or gave no verdict.
     fn review(
         &mut self,
         call: &ToolCall,
@@ -1310,6 +1311,13 @@ impl PermissionHooks {
         }
         let start = command_start(ctx).unwrap_or(&ctx.cwd);
         if parts.iter().any(|p| critical_removal(&p.text, start)) {
+            return None;
+        }
+        if !crate::classifier::shown_whole(call) {
+            log::info!(
+                "auto mode leaves {} to the user: too long to review",
+                call.name
+            );
             return None;
         }
         let verdict = self.classifier.as_mut()?.classify(call, ctx);

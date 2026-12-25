@@ -1,0 +1,1 @@
+- **In auto mode a call too long for the reviewer to see whole asks you**: the reviewer was shown the first 8000 characters and its verdict covered the rest, so a command could be allowed for a harmless beginning.

@@ -2212,6 +2212,8 @@ Some things are never left to the reviewer, and ask as in `configured`:
 - everything, once the reviewer has blocked three calls in a row or twenty in
   the session: the questions come back to you, and allowing one hands the
   decisions back to the reviewer;
+- a call longer than 8000 characters: the reviewer is shown no more than that,
+  and would allow the rest unseen;
 - a call the reviewer could not decide: the call failed, timed out or
   answered something other than a verdict.
 
