@@ -10,6 +10,8 @@ wait "alpha"
 type "typed "
 wait "typed alpha"
 run "for i in $(seq 50); do grep -qs 'typed alpha' \"$TERMIDE_DATA\"/projects/*/buffers/* && exit 0; sleep 0.2; done; exit 1"
+# The layout that says whose text it is is written right after it.
+run "for i in $(seq 50); do grep -rqs unsaved_buffer_file \"$TERMIDE_DATA\"/projects/*/*.toml && exit 0; sleep 0.2; done; exit 1"
 restart --kill
 wait "typed alpha"
 run "test \"$(cat notes.txt)\" = alpha"
