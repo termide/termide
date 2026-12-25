@@ -580,7 +580,7 @@ fn repair_git_worktrees(root: &Path) {
 }
 
 fn run_git_worktree_repair(root: &Path) {
-    match termide_fsutil::command_in_path("git")
+    match termide_fsutil::git_in_path()
         .arg("-C")
         .arg(root)
         .args(["worktree", "repair"])

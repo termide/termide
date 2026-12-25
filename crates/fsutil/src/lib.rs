@@ -300,6 +300,30 @@ pub fn command_in_path(program: &str) -> Command {
     command
 }
 
+/// `git` from [`command_in_path`], for a directory whose contents may be a
+/// stranger's: standing in it must not run a program it names.
+///
+/// - A committed directory laid out as a bare repository (`HEAD`, `objects`,
+///   `refs`, `config`) is one to git, which takes `core.fsmonitor` and other
+///   programs from its `config`. `safe.bareRepository=explicit` has git
+///   refuse it; `.git`, worktrees and submodules are found as before.
+/// - `core.fsmonitor` is off, since a git older than 2.38 does not know the
+///   first setting, and a repository unpacked from an archive brings its own
+///   `.git/config`.
+pub fn git_in_path() -> Command {
+    let mut command = command_in_path("git");
+    command.args(GIT_SAFE_CONFIG);
+    command
+}
+
+/// The global options [`git_in_path`] starts git with.
+const GIT_SAFE_CONFIG: [&str; 4] = [
+    "-c",
+    "safe.bareRepository=explicit",
+    "-c",
+    "core.fsmonitor=false",
+];
+
 /// The first file named `program` in `paths` that may be executed. It is
 /// looked for on every call: what is installed meanwhile is found.
 #[cfg(unix)]

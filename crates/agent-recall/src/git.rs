@@ -95,7 +95,7 @@ pub fn run_git(
     deadline: Option<Instant>,
     cancel: &CancelToken,
 ) -> Result<String, String> {
-    let mut child = termide_fsutil::command_in_path("git")
+    let mut child = termide_fsutil::git_in_path()
         .arg("-C")
         .arg(dir)
         .args(args)

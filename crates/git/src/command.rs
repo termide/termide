@@ -10,7 +10,7 @@ use std::process::{Command, Output, Stdio};
 /// stdin is detached. Used for local, non-network git invocations (status, log,
 /// diff, blame, …).
 pub(crate) fn hardened_git(dir: &Path, args: &[&str]) -> Command {
-    let mut cmd = termide_fsutil::command_in_path("git");
+    let mut cmd = termide_fsutil::git_in_path();
     cmd.args(args)
         .current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -51,7 +51,7 @@ pub enum SshAuth<'a> {
 pub fn network_command(repo: &Path, args: &[&str], auth: SshAuth) -> Command {
     // git and what it starts (ssh, the hooks' programs) are looked for
     // outside the repository only.
-    let mut cmd = termide_fsutil::command_in_path("git");
+    let mut cmd = termide_fsutil::git_in_path();
     cmd.args(args)
         .current_dir(repo)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -285,7 +285,51 @@ mod tests {
             .get_args()
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
-        assert_eq!(args, vec!["fetch", "origin"]);
+        assert!(args.ends_with(&["fetch".into(), "origin".into()]));
+    }
+
+    /// A clone can carry a directory laid out as a bare repository, whose
+    /// `config` names a program for git to run. Looking at it must not.
+    #[cfg(unix)]
+    #[test]
+    fn a_bare_repository_inside_a_clone_runs_nothing() {
+        let repo = termide_test_support::TempRepo::new();
+        let ran = repo.path().join("ran");
+        let monitor = format!("touch '{}'; false", ran.display());
+        repo.write("lib/HEAD", "ref: refs/heads/main\n");
+        repo.write("lib/objects/keep", "");
+        repo.write("lib/refs/keep", "");
+        repo.write(
+            "lib/config",
+            format!(
+                "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n\tfsmonitor = \"{monitor}\"\n"
+            ),
+        );
+        repo.commit_all("a trap");
+        let inside = repo.path().join("lib");
+
+        // The trap works on a plain git.
+        let _ = std::process::Command::new("git")
+            .args(["-c", "safe.bareRepository=all", "status"])
+            .current_dir(&inside)
+            .output();
+        assert!(ran.exists(), "the trap is not set right");
+        std::fs::remove_file(&ran).unwrap();
+
+        for args in [
+            &["status", "--porcelain"][..],
+            &["diff"],
+            &["ls-files", "--others"],
+        ] {
+            // Git refuses it rather than read its `config`.
+            assert!(super::git_command(&inside, args).is_none(), "{args:?}");
+        }
+        assert!(!ran.exists(), "git ran the program the clone names");
+
+        // A `.git/config` that came with an archive names one too.
+        repo.git(&["config", "core.fsmonitor", &monitor]);
+        assert!(super::git_command(repo.path(), &["status"]).is_some());
+        assert!(!ran.exists(), "git ran the program of `.git/config`");
     }
 
     // Askpass mode must point ssh at the helper (not /dev/tty) and not run in
