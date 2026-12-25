@@ -100,8 +100,15 @@ instead — its terminal window closed or the SSH connection dropped (SIGHUP),
 nobody to ask, so nothing is discarded: each buffer with unsaved changes, file
 or unnamed, is written to a backup in the project's state directory, the
 layouts of all open projects are saved, and termide exits with status 128 plus
-the signal's number (129 for SIGHUP), never 0. A crash of the event loop ends
+the signal's number (129 for SIGHUP), never 0. A crash of termide itself ends
 the same way, with status 1 and the error on stderr.
+
+An end termide cannot see coming — `kill -9`, a power cut — loses only the last
+seconds: while it runs, changes are written to the same backups three seconds
+after the last key or click, or after thirty while you keep typing. A backup
+is deleted once its file is saved, its editor closed, or the changes discarded
+by quitting anyway. A buffer over 8 MB is not backed up this way, and neither is
+anything when termide was started with file arguments.
 
 On the next start the file reopens with your changes on top of it: the buffer
 shows as modified and the file on disk is untouched until you save, so undo

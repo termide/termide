@@ -114,6 +114,9 @@ pub struct Editor {
     pub(crate) lsp: LspState,
     /// VFS manager for remote file operations
     pub(crate) vfs_manager: Option<Arc<VfsManager>>,
+    /// The edit version last written to the backup of unsaved changes: a
+    /// layout save with nothing new to keep writes nothing.
+    pub(crate) backed_up: std::cell::Cell<Option<u64>>,
 
     // === UI state ===
     /// Inline find/replace bar, docked at the top of the panel while open.
@@ -284,6 +287,7 @@ impl Editor {
 
     /// Set the unsaved buffer filename (for layout restoration)
     pub fn set_unsaved_buffer_file(&mut self, filename: Option<String>) {
+        self.backed_up.set(None);
         self.file_state.unsaved_buffer_file = filename;
     }
 

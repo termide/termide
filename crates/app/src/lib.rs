@@ -36,3 +36,21 @@ pub use termide_app_core::{
     AppCommand, Direction, LayoutController, Message, ModalManager, PanelProvider, PanelType,
     StateManager,
 };
+
+/// The event loop ended by a panic. The panic hook has given the terminal
+/// back and printed the panic, and the unsaved changes are kept for the next
+/// start.
+#[derive(Debug)]
+pub struct Panicked(pub String);
+
+impl std::fmt::Display for Panicked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "internal error ({}); unsaved changes are kept for the next start",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for Panicked {}

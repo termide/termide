@@ -36,7 +36,7 @@ pub(super) enum ProjectStep {
 
 /// What a project open in the background keeps.
 pub(super) struct ParkedProject {
-    layout: LayoutManager,
+    pub(super) layout: LayoutManager,
     /// Events its panels raised while parked, handled once it is current.
     events: Vec<PanelEvent>,
 }
@@ -841,6 +841,8 @@ impl App {
             }
         }
         if save {
+            // Asked about their changes, the user closes the project.
+            super::unsaved_backup::discard(layout);
             if let Err(e) = save_layout_of(root, layout) {
                 log::error!("Failed to save the layout of {:?}: {}", root, e);
             }

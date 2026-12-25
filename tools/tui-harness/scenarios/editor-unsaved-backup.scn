@@ -1,0 +1,30 @@
+# Unsaved changes are backed up while termide runs: killed outright, it
+# brings them back over the file on the next start. A file saved since keeps
+# no older text to bring back, and changes discarded by a quit stay gone.
+project empty
+setup "printf 'alpha\n' > notes.txt"
+start
+wait "notes.txt"
+key End F4
+wait "alpha"
+type "typed "
+wait "typed alpha"
+run "for i in $(seq 50); do grep -qs 'typed alpha' \"$TERMIDE_DATA\"/projects/*/buffers/* && exit 0; sleep 0.2; done; exit 1"
+restart --kill
+wait "typed alpha"
+run "test \"$(cat notes.txt)\" = alpha"
+
+# Saved: the backup goes, and the next kill has nothing to restore.
+key Ctrl+S
+file-contains notes.txt "typed alpha"
+run "for i in $(seq 50); do ls \"$TERMIDE_DATA\"/projects/*/buffers/* >/dev/null 2>&1 || exit 0; sleep 0.2; done; exit 1"
+
+# Discarded: the backup made meanwhile does not come back.
+type "never "
+wait "never"
+run "for i in $(seq 50); do grep -qs 'never' \"$TERMIDE_DATA\"/projects/*/buffers/* && exit 0; sleep 0.2; done; exit 1"
+quit --force
+restart
+wait "typed alpha"
+expect-not "never"
+quit

@@ -410,9 +410,29 @@ class Run:
         self.log = open(self.out / "output.bin", "wb")  # noqa: SIM115
         for command in self.setup:
             self.v_run(command)
-        self.term = Term(argv, env, self.project, self.cols, self.rows, self.log)
+        self.launch = (argv, env)
+        self.run_termide()
+
+    def run_termide(self):
+        self.term = Term(*self.launch, self.project, self.cols, self.rows, self.log)
         # The first frame: the status bar is drawn last.
         self.wait_until(lambda: self.term.text().strip(), 15, "the first frame")
+
+    def v_restart(self, *flags):
+        """Run termide again in the same HOME, once it has quit; `restart
+        --kill` first ends the running one with SIGKILL, as a crash would."""
+        if set(flags) - {"--kill"}:
+            raise Failure("restart takes only --kill")
+        term = self.need_term()
+        if "--kill" in flags:
+            os.kill(term.pid, signal.SIGKILL)
+        end = time.monotonic() + 5
+        while term.alive() and time.monotonic() < end:
+            term.pump(0.05)
+        if term.alive():
+            raise Failure("termide still runs: quit first, or restart --kill")
+        term.stop()
+        self.run_termide()
 
     # interaction verbs
 
