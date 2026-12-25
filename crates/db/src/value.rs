@@ -11,6 +11,8 @@ pub enum DbValue {
     Text(String),
     /// Raw bytes (BLOB / bytea); shown as a length + hex preview by the UI.
     Bytes(Vec<u8>),
+    /// A value, not NULL, of a type (named) that cannot be read.
+    Unsupported(String),
 }
 
 impl DbValue {
@@ -24,6 +26,7 @@ impl DbValue {
             DbValue::Float(f) => f.to_string(),
             DbValue::Text(s) => s.clone(),
             DbValue::Bytes(b) => format!("0x{} ({} bytes)", hex_preview(b, 8), b.len()),
+            DbValue::Unsupported(ty) => format!("<{}>", ty.to_lowercase()),
         }
     }
 

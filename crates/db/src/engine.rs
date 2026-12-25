@@ -17,7 +17,7 @@ use std::str::FromStr;
 use sqlx::mysql::{MySqlConnectOptions, MySqlPoolOptions};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::{Column, Row};
+use sqlx::{Column, Row, ValueRef};
 
 use crate::{
     ColumnInfo, ColumnValueRow, Condition, DbBackend, DbError, DbValue, FilterOp, Page,
@@ -36,7 +36,8 @@ macro_rules! bind_values {
                 DbValue::Bool(b) => q.bind(*b),
                 DbValue::Text(s) => q.bind(s.clone()),
                 DbValue::Bytes(b) => q.bind(b.clone()),
-                DbValue::Null => q.bind(Option::<String>::None),
+                // `update_cell` refuses one; a filter never holds one.
+                DbValue::Null | DbValue::Unsupported(_) => q.bind(Option::<String>::None),
             };
         }
         q
@@ -382,6 +383,12 @@ pub(crate) async fn update_cell(
             "table has no primary key, cannot address a row".to_string(),
         ));
     }
+    let unsupported = |v: &DbValue| matches!(v, DbValue::Unsupported(_));
+    if unsupported(value) || key.iter().any(|(_, v)| unsupported(v)) {
+        return Err(DbError::Rejected(
+            "a value of a type termide cannot read, cannot write it back".to_string(),
+        ));
+    }
     let types = column_types(pool, table).await?;
     let (sql, binds) = build_update(backend(pool), table, key, column, value, &types);
 
@@ -477,6 +484,72 @@ pub(crate) async fn count_rows(
     Ok(n)
 }
 
+/// How to select a column so that [`decode_cell`] reads it: as it is, or as
+/// the server's own text of it for a type without a [`DbValue`] of its own
+/// (numeric, dates, uuid, json, arrays, enums…).
+fn select_column(backend: DbBackend, name: &str, ty: &str) -> String {
+    let col = quote_ident(backend, name);
+    let ty = ty.to_lowercase();
+    match backend {
+        DbBackend::Sqlite => col,
+        DbBackend::Postgres => match ty.as_str() {
+            "int2" | "int4" | "int8" | "float4" | "float8" | "bool" | "text" | "varchar"
+            | "bpchar" | "name" | "bytea" => col,
+            _ => format!("CAST({col} AS text) AS {col}"),
+        },
+        DbBackend::MySql => match ty.as_str() {
+            // Unsigned integers and bits decode as such (`decode_mysql_cell`).
+            "tinyint" | "smallint" | "mediumint" | "int" | "bigint" | "bit" | "float"
+            | "double" | "char" | "varchar" | "tinytext" | "text" | "mediumtext" | "longtext"
+            | "enum" | "set" | "binary" | "varbinary" | "tinyblob" | "blob" | "mediumblob"
+            | "longblob" => col,
+            "geometry" | "point" | "linestring" | "polygon" | "multipoint" | "multilinestring"
+            | "multipolygon" | "geomcollection" | "geometrycollection" => {
+                format!("ST_AsText({col}) AS {col}")
+            }
+            _ => format!("CAST({col} AS CHAR) AS {col}"),
+        },
+    }
+}
+
+/// The columns of `table` to select, in order; `*` when the catalog does not
+/// know the table, whose query then fails with the server's own message.
+async fn select_list(pool: &Pool, table: &str) -> Result<String, DbError> {
+    let columns: Vec<(String, String)> = match pool {
+        Pool::Sqlite(_) => return Ok("*".to_string()),
+        Pool::Postgres(p) => {
+            // Through a domain to the type it stands for.
+            let sql = "SELECT a.attname::text, COALESCE(b.typname, t.typname)::text \
+                       FROM pg_catalog.pg_attribute a \
+                       JOIN pg_catalog.pg_type t ON t.oid = a.atttypid \
+                       LEFT JOIN pg_catalog.pg_type b ON b.oid = t.typbasetype \
+                       WHERE a.attrelid = to_regclass($1) AND a.attnum > 0 \
+                         AND NOT a.attisdropped \
+                       ORDER BY a.attnum";
+            sqlx::query_as(sql)
+                .bind(quote_ident(DbBackend::Postgres, table))
+                .fetch_all(p)
+                .await?
+        }
+        Pool::MySql(p) => {
+            let sql = "SELECT CAST(column_name AS CHAR), CAST(data_type AS CHAR) \
+                       FROM information_schema.columns \
+                       WHERE table_schema = DATABASE() AND table_name = ? \
+                       ORDER BY ordinal_position";
+            sqlx::query_as(sql).bind(table).fetch_all(p).await?
+        }
+    };
+    if columns.is_empty() {
+        return Ok("*".to_string());
+    }
+    let backend = backend(pool);
+    Ok(columns
+        .iter()
+        .map(|(name, ty)| select_column(backend, name, ty))
+        .collect::<Vec<_>>()
+        .join(", "))
+}
+
 /// Fetch one page of a table with optional filtering/sorting. Reads `limit + 1`
 /// rows to cheaply learn whether more pages follow, then truncates to `limit`.
 pub(crate) async fn fetch_page(pool: &Pool, req: &PageRequest) -> Result<Page, DbError> {
@@ -495,9 +568,10 @@ pub(crate) async fn fetch_page(pool: &Pool, req: &PageRequest) -> Result<Page, D
     } else {
         req.order_by.clone()
     };
-    let order_sql = build_order(b, &order_by);
+    let order_sql = build_order(b, &req.table, &order_by);
+    let columns = select_list(pool, &req.table).await?;
     let sql = format!(
-        "SELECT * FROM {table}{where_sql}{order_sql} LIMIT {probe} OFFSET {}",
+        "SELECT {columns} FROM {table}{where_sql}{order_sql} LIMIT {probe} OFFSET {}",
         req.offset
     );
 
@@ -506,16 +580,19 @@ pub(crate) async fn fetch_page(pool: &Pool, req: &PageRequest) -> Result<Page, D
             bind_values!(sqlx::query(sqlx::AssertSqlSafe(sql)), binds)
                 .fetch_all(p)
                 .await?,
+            decode_cell,
         ),
         Pool::Postgres(p) => page_from(
             bind_values!(sqlx::query(sqlx::AssertSqlSafe(sql)), binds)
                 .fetch_all(p)
                 .await?,
+            decode_cell,
         ),
         Pool::MySql(p) => page_from(
             bind_values!(sqlx::query(sqlx::AssertSqlSafe(sql)), binds)
                 .fetch_all(p)
                 .await?,
+            decode_mysql_cell,
         ),
     };
     page.offset = req.offset;
@@ -639,8 +716,10 @@ fn with_key_order(order: &[(String, SortDir)], key: Vec<String>) -> Vec<(String,
     order
 }
 
-/// Build the ` ORDER BY …` clause (with leading space), or empty.
-fn build_order(backend: DbBackend, order: &[(String, SortDir)]) -> String {
+/// Build the ` ORDER BY …` clause (with leading space), or empty. Columns are
+/// named with their table: a bare name would mean the selected text of a
+/// column (see [`select_column`]), which sorts `10` before `9`.
+fn build_order(backend: DbBackend, table: &str, order: &[(String, SortDir)]) -> String {
     if order.is_empty() {
         return String::new();
     }
@@ -651,7 +730,12 @@ fn build_order(backend: DbBackend, order: &[(String, SortDir)]) -> String {
                 SortDir::Asc => "ASC",
                 SortDir::Desc => "DESC",
             };
-            format!("{} {}", quote_ident(backend, col), d)
+            format!(
+                "{}.{} {}",
+                quote_ident(backend, table),
+                quote_ident(backend, col),
+                d
+            )
         })
         .collect();
     format!(" ORDER BY {}", parts.join(", "))
@@ -739,20 +823,8 @@ where
 }
 
 /// Build a [`Page`] from a result set: column names from the row metadata, and
-/// each cell decoded into a [`DbValue`] via [`decode_cell`].
-fn page_from<R: Row>(rows: Vec<R>) -> Page
-where
-    for<'a> i64: sqlx::Decode<'a, R::Database> + sqlx::Type<R::Database>,
-    for<'a> i32: sqlx::Decode<'a, R::Database> + sqlx::Type<R::Database>,
-    for<'a> i16: sqlx::Decode<'a, R::Database> + sqlx::Type<R::Database>,
-    for<'a> i8: sqlx::Decode<'a, R::Database> + sqlx::Type<R::Database>,
-    for<'a> f64: sqlx::Decode<'a, R::Database> + sqlx::Type<R::Database>,
-    for<'a> f32: sqlx::Decode<'a, R::Database> + sqlx::Type<R::Database>,
-    for<'a> bool: sqlx::Decode<'a, R::Database> + sqlx::Type<R::Database>,
-    for<'a> String: sqlx::Decode<'a, R::Database> + sqlx::Type<R::Database>,
-    for<'a> Vec<u8>: sqlx::Decode<'a, R::Database> + sqlx::Type<R::Database>,
-    usize: sqlx::ColumnIndex<R>,
-{
+/// each cell decoded into a [`DbValue`] via `decode`.
+fn page_from<R: Row>(rows: Vec<R>, decode: impl Fn(&R, usize) -> DbValue) -> Page {
     let columns: Vec<String> = rows
         .first()
         .map(|r| r.columns().iter().map(|c| c.name().to_string()).collect())
@@ -760,7 +832,7 @@ where
 
     let rows: Vec<ColumnValueRow> = rows
         .iter()
-        .map(|r| (0..r.len()).map(|i| decode_cell(r, i)).collect())
+        .map(|r| (0..r.len()).map(|i| decode(r, i)).collect())
         .collect();
 
     Page {
@@ -772,9 +844,9 @@ where
 }
 
 /// Decode a single cell to [`DbValue`] by trying the common scalar types in
-/// width order. Engine-specific exotics (numeric, json, arrays, timestamps,
-/// unsigned ints, uuid) currently fall through to `Null` — see the roadmap's
-/// "type zoo" item; refined in a later phase.
+/// width order. Engine-specific types come as text already (see
+/// [`select_column`]); a value of any other type is
+/// [`DbValue::Unsupported`], never `Null`, which only a NULL is.
 fn decode_cell<R: Row>(row: &R, i: usize) -> DbValue
 where
     for<'a> i64: sqlx::Decode<'a, R::Database> + sqlx::Type<R::Database>,
@@ -815,7 +887,20 @@ where
     if let Ok(v) = row.try_get::<Option<Vec<u8>>, _>(i) {
         return v.map_or(DbValue::Null, DbValue::Bytes);
     }
-    DbValue::Null
+    match row.try_get_raw(i) {
+        Ok(raw) if raw.is_null() => DbValue::Null,
+        Ok(raw) => DbValue::Unsupported(raw.type_info().to_string()),
+        Err(_) => DbValue::Unsupported("?".to_string()),
+    }
+}
+
+/// [`decode_cell`] for MySQL, whose unsigned integers and bits no signed type
+/// takes. One over `i64::MAX` is kept exact as text.
+fn decode_mysql_cell(row: &sqlx::mysql::MySqlRow, i: usize) -> DbValue {
+    match row.try_get::<Option<u64>, _>(i) {
+        Ok(Some(n)) => i64::try_from(n).map_or_else(|_| DbValue::Text(n.to_string()), DbValue::Int),
+        _ => decode_cell(row, i),
+    }
 }
 
 #[cfg(test)]
@@ -912,13 +997,13 @@ mod tests {
     fn the_key_follows_the_user_sort() {
         let key = vec!["id".to_string(), "part".to_string()];
         assert_eq!(
-            build_order(DbBackend::Postgres, &with_key_order(&[], key.clone())),
-            " ORDER BY \"id\" ASC, \"part\" ASC"
+            build_order(DbBackend::Postgres, "t", &with_key_order(&[], key.clone())),
+            " ORDER BY \"t\".\"id\" ASC, \"t\".\"part\" ASC"
         );
         let user = [("part".to_string(), SortDir::Desc)];
         assert_eq!(
-            build_order(DbBackend::Postgres, &with_key_order(&user, key)),
-            " ORDER BY \"part\" DESC, \"id\" ASC"
+            build_order(DbBackend::Postgres, "t", &with_key_order(&user, key)),
+            " ORDER BY \"t\".\"part\" DESC, \"t\".\"id\" ASC"
         );
         assert_eq!(with_key_order(&user, vec![]), user.to_vec());
     }
@@ -946,5 +1031,19 @@ mod tests {
         ] {
             assert!(refuse_redirecting_query(url).is_ok(), "{url}");
         }
+    }
+
+    /// A type with no value of its own is read as the server's text of it.
+    #[test]
+    fn other_types_are_selected_as_text() {
+        let pg = |ty| select_column(DbBackend::Postgres, "c", ty);
+        assert_eq!(pg("int8"), "\"c\"");
+        assert_eq!(pg("uuid"), "CAST(\"c\" AS text) AS \"c\"");
+        assert_eq!(pg("_int4"), "CAST(\"c\" AS text) AS \"c\"");
+        let my = |ty| select_column(DbBackend::MySql, "c", ty);
+        assert_eq!(my("BIGINT"), "`c`");
+        assert_eq!(my("json"), "CAST(`c` AS CHAR) AS `c`");
+        assert_eq!(my("point"), "ST_AsText(`c`) AS `c`");
+        assert_eq!(select_column(DbBackend::Sqlite, "c", "DATE"), "\"c\"");
     }
 }

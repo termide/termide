@@ -185,9 +185,10 @@ so there is no error loop.
 ## Limitations (current)
 
 - No arbitrary SQL: values are edited one cell at a time.
-- Exotic column types (JSON, arrays, UUID, timestamps, unsigned integers) are
-  shown as empty/`NULL` in this version, in a row's copies too; common scalar
-  types render fully. A row whose primary key has such a type cannot be edited:
-  the edit finds no row.
+- Types beyond the common scalars (numeric, dates and times, JSON, arrays, UUID,
+  enums and the like) are shown, edited and copied as the server's own text of
+  them; a copied row quotes them as strings. A value that still cannot be read
+  shows its type as `<type>`, never `NULL`, and a row whose primary key is one
+  cannot be edited.
 - Database selection is supported when the URL omits it; schema selection
   (PostgreSQL) still defaults to the current schema.
