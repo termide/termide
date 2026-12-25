@@ -1,5 +1,7 @@
 use std::collections::VecDeque;
 
+use unicode_segmentation::UnicodeSegmentation;
+
 use super::Cursor;
 
 /// Action for undo/redo
@@ -47,10 +49,10 @@ impl Action {
             ) => {
                 // Check that insertion is on same line and text is single character
                 pos1.line == pos2.line
-                    && text2.len() == 1
+                    && text2.graphemes(true).count() == 1
                     && !text2.contains('\n')
                     && !text1.contains('\n')
-                    && pos2.column == pos1.column + text1.chars().count()
+                    && pos2.column == pos1.column + text1.graphemes(true).count()
             }
             // Merge consecutive deletions
             (
@@ -65,7 +67,7 @@ impl Action {
             ) => {
                 // Backspace - deletion to the left
                 pos1.line == pos2.line
-                    && text2.len() == 1
+                    && text2.graphemes(true).count() == 1
                     && !text2.contains('\n')
                     && !text1.contains('\n')
                     && pos2.column + 1 == pos1.column
@@ -392,5 +394,33 @@ mod tests {
 
         // Newline should break merging
         assert_eq!(history.undo_stack.len(), 2);
+    }
+
+    /// Typing is one step whatever the script: a character counts as typed
+    /// alone by what the user sees, not by its bytes.
+    #[test]
+    fn typing_in_any_script_is_one_step() {
+        for typed in [["п", "р", "и"], ["日", "本", "語"], ["e\u{301}", "🇩🇪", "x"]] {
+            let mut history = History::new();
+            for (column, text) in typed.iter().enumerate() {
+                history.push(Action::Insert {
+                    position: Cursor::at(0, column),
+                    text: text.to_string(),
+                });
+            }
+            for column in (0..3).rev() {
+                history.push(Action::Delete {
+                    position: Cursor::at(0, column),
+                    text: typed[column].to_string(),
+                });
+            }
+            let whole = typed.concat();
+            assert!(
+                matches!(history.undo(), Some(Action::Insert { text, position })
+                    if text == whole && position == Cursor::at(0, 0))
+            );
+            assert!(matches!(history.undo(), Some(Action::Delete { text, .. }) if text == whole));
+            assert!(history.undo().is_none());
+        }
     }
 }
