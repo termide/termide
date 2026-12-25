@@ -14,6 +14,7 @@ mod layer_rules;
 mod overrides;
 mod placeholders;
 mod plugins;
+mod save_in_place;
 mod settings;
 mod words;
 mod xdg;
@@ -607,11 +608,10 @@ impl Config {
     /// Write only the fields that differ from `baseline` to `path`.
     ///
     /// Both operands are serialized to `toml::Value` and `diff_toml` is
-    /// applied. The result is rendered as pretty TOML and written to
-    /// `path`, creating any missing parent directories. When the diff is
-    /// empty the file is written as an empty document — callers that
-    /// want different behaviour (e.g. delete an empty file) should
-    /// inspect the diff themselves.
+    /// applied. The file at `path` is edited to say the result: the settings
+    /// that changed are rewritten, and the comments, the order and the keys
+    /// termide does not know stay. A file that is missing or does not parse
+    /// is written anew, creating any missing parent directories.
     pub fn save_to(&self, path: &Path, baseline: &Config) -> Result<()> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -621,7 +621,11 @@ impl Config {
             .diff_from(baseline)?
             .unwrap_or_else(|| toml::Value::Table(Default::default()));
 
-        let content = toml::to_string_pretty(&diff)?;
+        let anew = toml::to_string_pretty(&diff)?;
+        let content = std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| self.edited(&text, baseline, &diff, &anew))
+            .unwrap_or(anew);
         // Settings save on every change, so a crash or a full disk mid-write
         // must not leave a truncated file, and two saves at once (a project's
         // settings and the global ones, two termide windows) must not share a
@@ -629,6 +633,40 @@ impl Config {
         // target — through a symlink, as a dotfiles checkout keeps it.
         termide_fsutil::write_atomic(path, content.as_bytes())?;
         Ok(())
+    }
+
+    /// The user's file `text` edited to say `diff`, its comments kept; `None`
+    /// when it cannot be edited so that it reads as `anew` does.
+    fn edited(
+        &self,
+        text: &str,
+        baseline: &Config,
+        diff: &toml::Value,
+        anew: &str,
+    ) -> Option<String> {
+        // The legacy flat format: nothing in it keeps its place.
+        if is_flat(text) && !toml::from_str::<toml::value::Table>(text).ok()?.is_empty() {
+            return None;
+        }
+        // What a file amounts to over the baseline, as the next start reads
+        // it, and the file with its old spellings translated.
+        let read = |text: &str| -> Option<(toml::Value, toml::Value)> {
+            let mut file: toml::Value = toml::from_str(text).ok()?;
+            migrate_legacy(&mut file);
+            let mut value = toml::Value::try_from(baseline).ok()?;
+            overlay_valid(&mut value, &file);
+            let mut config: Config = value.try_into().ok()?;
+            config.normalize();
+            Some((file, toml::Value::try_from(&config).ok()?))
+        };
+        let (file, before) = read(text)?;
+        let actual = toml::Value::try_from(self).ok()?;
+        let edited = save_in_place::edit(text, &file, &before, &actual, diff)?;
+        if read(&edited)?.1 == read(anew)?.1 {
+            return Some(edited);
+        }
+        log::warn!("The settings file could not be edited in place; writing it anew");
+        None
     }
 
     /// Whether this config differs from `baseline` in anything that would be

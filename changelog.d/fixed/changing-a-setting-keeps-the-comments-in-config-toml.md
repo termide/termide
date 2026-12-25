@@ -1,0 +1,1 @@
+- **Changing a setting keeps the comments in `config.toml`**: every save wrote the file anew, dropping comments, their order and any key termide did not know. Only the settings that changed are rewritten now, in the global file and in a project's.
