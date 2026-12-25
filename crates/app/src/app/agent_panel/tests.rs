@@ -1946,6 +1946,7 @@ fn a_task_stopped_at_its_step_limit_is_carried_on_by_its_id() {
         ),
         text_reply("past the limit"),
         text_reply("all done"),
+        text_reply("fixed too"),
     ]));
     let starter = SessionStarter {
         runner: Some(subagents_on(tmp.path(), provider.clone())),
@@ -1997,6 +1998,12 @@ fn a_task_stopped_at_its_step_limit_is_carried_on_by_its_id() {
             && text.last().unwrap().contains("do both halves"),
         "{text:?}"
     );
+
+    // Finished, it is carried on by the same id: a correction goes to the
+    // one that did the work.
+    let again = start(&request(Some("s1"), "s4"));
+    assert_eq!(again.answer.as_deref(), Ok("fixed too"));
+    assert_eq!(again.session.as_deref(), Some(log.as_path()));
 
     // A task this session never handed over is not found.
     let unknown = start(&request(Some("s9"), "s3"));

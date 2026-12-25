@@ -2544,8 +2544,10 @@ agent reads that in the results of termide's tools. The agent that delegated
 it reads what it last said and the task's id, and `start_session` with
 `continue` set to that id carries the task on in the delegate's own session,
 with all it did so far, `prompt` saying what remains — rather than a new
-session starting it over. The same id carries it on after a later stop, and
-after termide restarted. A run that fails reports why, the endpoint's error included.
+session starting it over. The same id carries it on after a later stop, after
+it finished — for a correction or a follow-up — and after termide restarted;
+an answer the agent waited for ends with it, `(task id: …)`. A task parked at a
+limit is not carried on by hand: it goes on by itself. A run that fails reports why, the endpoint's error included.
 A limit is not among those failures: a delegate stopped by one that passes on
 its own — a usage limit, a rate limit, an outage — answers nothing and is
 **parked**. Its own session stays where it stopped, marked `⏸`, and the panel
@@ -2788,7 +2790,9 @@ another agent's task), where it works and the panel it is open in — and
 message goes to a session, not to a panel: if the session is now open in
 another panel, it goes there; if you left it — went back to the session
 list, opened another one — it waits in that session's log, the panel
-starts no new session for it, and the sender is told so. When you open
+starts no new session for it, and the sender is told so. A finished task the
+sender handed over takes no message: the sender is told to carry it on with
+`start_session` and `continue`, and nothing is left in its log. When you open
 that session again, a notice says how many messages wait, and they go with
 your next request there. The
 message reaches the other agent at once — an idle one starts a turn on it, a
