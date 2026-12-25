@@ -6,9 +6,12 @@
 //! result says nothing.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, RwLock};
 
+use serde_json::Value;
+use termide_agent_core::late::{self, Late};
 use termide_agent_core::{CancelToken, RwLockExt};
 
 /// An error a language server reports in a file.
@@ -38,9 +41,25 @@ pub struct LspReport {
     pub before_unfinished: bool,
 }
 
+impl LspReport {
+    /// Whether what it adds to `before` is known to be the change's.
+    fn tells_new(&self) -> bool {
+        self.before.is_some() && !self.before_unfinished
+    }
+}
+
+/// What a check has to say when its time is up.
+#[derive(Debug, Default)]
+pub struct LspAnswer {
+    pub report: LspReport,
+    /// Where the file's errors come from once the server, still at work, is
+    /// through with it; closed without any when it never is.
+    pub late: Option<Receiver<Vec<FileError>>>,
+}
+
 /// Tells the language server the file changed and waits for its errors;
 /// `None` when no server answered for it in time.
-pub type LspCheck = Arc<dyn Fn(&Path, &CancelToken) -> Option<LspReport> + Send + Sync>;
+pub type LspCheck = Arc<dyn Fn(&Path, &CancelToken) -> Option<LspAnswer> + Send + Sync>;
 
 /// Errors listed at most; the rest are counted.
 const SHOWN: usize = 20;
@@ -52,16 +71,73 @@ pub fn set_lsp_check(check: LspCheck) {
     *CHECK.write_ok() = Some(check);
 }
 
-/// What to append to the result of a change to `path`: the errors the
-/// language server reports, or nothing. `diff` is the change as a unified
-/// diff, where the tool has one: it tells where the old lines went.
-pub(crate) fn errors_after_change(
-    path: &Path,
-    diff: Option<&str>,
-    cancel: &CancelToken,
-) -> Option<String> {
-    let check = CHECK.read_ok().clone()?;
-    describe(&check(path, cancel)?, diff.unwrap_or_default())
+/// Add to the result of a change — its `text` and `details` — the errors
+/// the language server reports in the file, if any. A server still at work
+/// may find more: the agent is told, and the rest comes with the result of
+/// a later call (see [`termide_agent_core::late`]).
+pub(crate) fn add_errors(text: &mut String, details: &mut Value, cancel: &CancelToken) {
+    let Some(path) = details["path"].as_str().map(PathBuf::from) else {
+        return;
+    };
+    let Some(check) = CHECK.read_ok().clone() else {
+        return;
+    };
+    let Some(LspAnswer { report, late }) = check(&path, cancel) else {
+        return;
+    };
+    let diff = details["diff"].as_str().unwrap_or_default().to_string();
+    text.extend(describe(&report, &diff));
+    let Some(late) = late else {
+        return;
+    };
+    text.push_str(
+        "\n\nThe language server is still checking this file; the errors it finds are added to \
+         the result of a later tool call.",
+    );
+    let told_new = report.tells_new();
+    let told = told(report, &diff);
+    details[late::TICKET] = late::promise(Box::new(move || match late.try_recv() {
+        Ok(errors) => Late::Ready(describe_late(&path, &told, &errors, told_new)),
+        Err(TryRecvError::Empty) => Late::Pending,
+        Err(TryRecvError::Disconnected) => Late::Gone,
+    }))
+    .into();
+}
+
+/// What the agent needs no word of any more once it read `report`: the
+/// errors the file had, where they are now, and the ones listed.
+fn told(report: LspReport, diff: &str) -> Vec<FileError> {
+    let Some(before) = report.before else {
+        return report.errors;
+    };
+    let new: Vec<FileError> = (new_errors(&before, &report.errors, diff).into_iter())
+        .cloned()
+        .collect();
+    let mut told = before;
+    for error in &mut told {
+        error.line = line_after(diff, error.line).unwrap_or(error.line);
+    }
+    told.extend(new);
+    told
+}
+
+/// The server's last word on `path`, whose `told` errors the agent knows.
+fn describe_late(path: &Path, told: &[FileError], errors: &[FileError], told_new: bool) -> String {
+    let more = new_errors(told, errors, "");
+    let path = path.display();
+    if more.is_empty() {
+        return format!(
+            "The language server has checked {path} after your change: no more errors."
+        );
+    }
+    let mut text = format!(
+        "The language server has checked {path} after your change and reports {} more {}error{}:",
+        more.len(),
+        if told_new { "new " } else { "" },
+        if more.len() == 1 { "" } else { "s" },
+    );
+    list(&more, &mut text);
+    text
 }
 
 /// The errors of `report` as the agent reads them: the new ones when the
@@ -78,15 +154,28 @@ fn describe(report: &LspReport, diff: &str) -> Option<String> {
     if shown.is_empty() {
         return None;
     }
-    let told_new = report.before.is_some() && !report.before_unfinished;
     let plural = |n: usize| if n == 1 { "" } else { "s" };
     let mut text = format!(
         "\n\nThe language server reports {} {}error{} in this file:",
         shown.len(),
-        if told_new { "new " } else { "" },
+        if report.tells_new() { "new " } else { "" },
         plural(shown.len())
     );
-    for error in shown.iter().take(SHOWN) {
+    list(&shown, &mut text);
+    if kept > 0 {
+        text.push_str(&format!(
+            "\n{kept} error{} that {} there before the change {} not listed.",
+            plural(kept),
+            if kept == 1 { "was" } else { "were" },
+            if kept == 1 { "is" } else { "are" }
+        ));
+    }
+    Some(text)
+}
+
+/// Add a line for each of `errors` to `text`, the first [`SHOWN`] of them.
+fn list(errors: &[&FileError], text: &mut String) {
+    for error in errors.iter().take(SHOWN) {
         let mut lines = error.message.trim_end().lines();
         let first = lines.next().unwrap_or_default();
         text.push_str(&format!("\n  {}:{} {first}", error.line, error.column));
@@ -100,18 +189,9 @@ fn describe(report: &LspReport, diff: &str) -> Option<String> {
             text.push_str(&format!("\n    {line}"));
         }
     }
-    if shown.len() > SHOWN {
-        text.push_str(&format!("\n  ...and {} more", shown.len() - SHOWN));
+    if errors.len() > SHOWN {
+        text.push_str(&format!("\n  ...and {} more", errors.len() - SHOWN));
     }
-    if kept > 0 {
-        text.push_str(&format!(
-            "\n{kept} error{} that {} there before the change {} not listed.",
-            plural(kept),
-            if kept == 1 { "was" } else { "were" },
-            if kept == 1 { "is" } else { "are" }
-        ));
-    }
-    Some(text)
 }
 
 /// The errors of `after` that `before` did not have. Errors are told apart
@@ -289,6 +369,35 @@ mod tests {
              \n  3:5 perhaps old (rustc E0308)\
              \n1 error that was there before the change is not listed."
         );
+    }
+
+    /// The server's last word leaves out what the agent knows: the old
+    /// errors, moved by the change, and those its result listed.
+    #[test]
+    fn the_late_errors_are_those_not_told_yet() {
+        let native = FileError {
+            source: Some("rust-analyzer".into()),
+            ..error(3, "expected u32, found &str")
+        };
+        let report = LspReport {
+            errors: vec![native],
+            before: Some(vec![error(1, "old")]),
+            before_unfinished: false,
+        };
+        let told = told(report, "@@ -0,0 +1 @@\n+use a;\n");
+        assert_eq!((told[0].line, told.len()), (2, 2));
+        let all = [
+            error(2, "old"),
+            error(3, "mismatched types"),
+            error(9, "borrowed"),
+        ];
+        let path = Path::new("/p/a.rs");
+        assert_eq!(
+            describe_late(path, &told, &all, true),
+            "The language server has checked /p/a.rs after your change and reports 1 more new \
+             error:\n  9:5 borrowed (rustc E0308)"
+        );
+        assert!(describe_late(path, &told, &all[..2], true).ends_with("no more errors."));
     }
 
     /// Lines are followed through what `edit` makes its diffs with.

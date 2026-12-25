@@ -116,6 +116,7 @@ impl Subagents {
         let mut chain: Vec<Box<dyn termide_agent_core::Hooks>> = vec![
             Box::new(plan_guard),
             Box::new(termide_agent_core::ConflictGuard::new()),
+            Box::new(termide_agent_core::LateResults::new()),
         ];
         if let Some(inherited) = &ctx.inherited {
             chain.extend(inherited.build());

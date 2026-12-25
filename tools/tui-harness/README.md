@@ -48,7 +48,9 @@ minute.
   side, one of whose delegates asks a question; asked to "fork the stock scan", hands it to a copy of its
   session run out of sight and quotes what the copy reports; asked to "break the count", it makes a number a
   string in a Cargo project's `src/main.rs` and repeats what the edit's
-  result said of the language server's errors. It logs the model every call asks for. `mock-acp codex`
+  result said of the language server's errors; asked to "use the count twice",
+  it makes a mistake only rustc finds and reads the file until a result brings
+  the error. It logs the model every call asks for. `mock-acp codex`
   (or `claude_code`, `gemini_cli`) makes that ACP agent the connection and
   puts the stand-in adapters of `tools/screenshots/mock-acp` first on
   `PATH`; `mock-acp claude_code agent` only puts them on `PATH`, for an
@@ -130,7 +132,9 @@ ACP), `agent-review` (the Claude Code stand-in's edit reviewed with
 and with `@term`, as the Claude Code stand-in receives them),
 `agent-lsp-errors` and `agent-lsp-new-errors` (rust-analyzer's errors in
 the mock model's edit result, for a file no editor has, and the new ones
-alone for one an editor has; both need rust-analyzer on `PATH`), `delegate` (a background subagent's row and report, on the model
+alone for one an editor has), `agent-lsp-late-errors` (the error of a `cargo
+check` longer than the edit waits, in a later result; all three need
+rust-analyzer on `PATH`), `delegate` (a background subagent's row and report, on the model
 `[ai.subagents]` names), `delegate-panel` (a subagent shown in a panel of
 its own, the focus staying put, its report going back too),
 `delegate-route` (a call naming a model off its role's route in

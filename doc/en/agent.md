@@ -1407,8 +1407,11 @@ something. How many delegated tasks think at once is the
   in an editor would. The result waits for the server at most 5 seconds —
   past its first report while it still has work in progress, such as the
   `cargo check` rust-analyzer runs on save for rustc's errors, which is
-  given 2 seconds to begin — and says
-  nothing when the server has not answered by then, when there is
+  given 2 seconds to begin. When the server is still at work by then, the
+  result says so, and the errors it finds later (for up to 10 minutes) are
+  added to the result of the agent's first tool call after that, whichever
+  tool it is; an agent that has finished by then does not hear of them.
+  Nothing is said when the server is silent without being at work, when there is
   no server for the language, or when an editor holds unsaved changes to
   the file. Claude Code on termide's tools gets the same; without language
   servers (`--no-lsp`, `lsp.enabled = false`) the results carry no errors.

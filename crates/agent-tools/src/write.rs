@@ -44,10 +44,8 @@ impl Tool for WriteTool {
         cancel: &CancelToken,
     ) -> ToolResultMessage {
         match write(call, ctx) {
-            Ok((mut text, details)) => {
-                if let Some(path) = details["path"].as_str() {
-                    text.extend(crate::lsp::errors_after_change(path.as_ref(), None, cancel));
-                }
+            Ok((mut text, mut details)) => {
+                crate::lsp::add_errors(&mut text, &mut details, cancel);
                 ToolResultMessage::text(call, text).with_details(details)
             }
             Err(message) => ToolResultMessage::error(call, message),

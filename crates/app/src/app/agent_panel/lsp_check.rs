@@ -6,7 +6,8 @@
 //! a file no editor has is opened in its server for the check alone (the
 //! server started first if need be) and closed once answered. The answer
 //! goes out once the server's reports stop coming for a moment with no work
-//! of its in progress, or when the time runs out.
+//! of its in progress, or when the time runs out. A server still at work
+//! then is followed on, and its errors sent after the answer.
 //!
 //! The errors a server last reported for a file while it was open are kept,
 //! so the answer can say which errors the change brought.
@@ -19,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use lsp_types::{Diagnostic, DiagnosticSeverity, NumberOrString};
 use termide_agent_core::CancelToken;
-use termide_agent_tools::{set_lsp_check, FileError, LspReport};
+use termide_agent_tools::{set_lsp_check, FileError, LspAnswer, LspReport};
 use termide_lsp::{LspManager, ServerStatus};
 
 use super::port::{await_answer, Port};
@@ -28,6 +29,8 @@ use crate::PanelExt;
 
 /// How long a check waits for the server, its start included.
 const WAIT: Duration = Duration::from_secs(5);
+/// How long a server still at work then is followed on for its errors.
+const LATE_WAIT: Duration = Duration::from_secs(10 * 60);
 /// How long the reports have to stop coming for the answer to go out: a
 /// server may report a file more than once for one change.
 const SETTLE: Duration = Duration::from_millis(300);
@@ -39,7 +42,7 @@ const SAVE_CHECK_START: Duration = Duration::from_secs(2);
 
 struct Request {
     path: PathBuf,
-    reply: Sender<Option<LspReport>>,
+    reply: Sender<Option<LspAnswer>>,
 }
 
 /// The agents' checks under way, and what the servers said of the files.
@@ -68,7 +71,9 @@ struct Waiter {
     /// one; `None` when it is not known to run any.
     save_checks: Option<u64>,
     deadline: Instant,
-    reply: Sender<Option<LspReport>>,
+    reply: Sender<Option<LspAnswer>>,
+    /// Where the errors go once the check was answered without them.
+    late: Option<Sender<Vec<FileError>>>,
 }
 
 impl Waiter {
@@ -169,20 +174,28 @@ impl App {
     fn begin_lsp_check(
         &mut self,
         path: PathBuf,
-        reply: &Sender<Option<LspReport>>,
+        reply: &Sender<Option<LspAnswer>>,
     ) -> Option<Waiter> {
         let path = canonical(&path);
         let lang = LspManager::detect_language(&path)?;
         let manager = self.state.lsp_manager.as_mut()?;
         manager.ensure_server(&lang, &path).ok()?;
-        let before = self.lsp_checks.known.get(&path).cloned();
+        // While an earlier change is still being checked, what it brought
+        // may be known here and not to the agent: it is no old error yet.
+        let unchecked = (self.lsp_checks.waiting.iter()).find(|w| w.path == path);
+        let before = match unchecked {
+            Some(waiter) => waiter.before.clone(),
+            None => self.lsp_checks.known.get(&path).cloned(),
+        };
         let manager = self.state.lsp_manager.as_ref()?;
         let save_checks = manager.save_checks(&lang, &path);
         // Asked before the server hears of the change. rust-analyzer takes
         // its errors back while it loads the project, and has rustc's only
-        // once the check it starts with is over.
-        let before_unfinished =
-            at_work(manager.server_status(&lang, &path)) || save_checks == Some(0);
+        // once the check it starts with is over. With an earlier change not
+        // checked yet, what is found may be that one's.
+        let before_unfinished = unchecked.is_some()
+            || at_work(manager.server_status(&lang, &path))
+            || save_checks == Some(0);
         let parked = self
             .open_projects
             .parked_mut()
@@ -218,6 +231,13 @@ impl App {
                 manager.did_save(&lang, &path, None);
             }
         }
+        // The server starts over: an earlier change still being checked is
+        // through once this one is.
+        for waiter in &mut self.lsp_checks.waiting {
+            if waiter.path == path {
+                waiter.save_checks = save_checks;
+            }
+        }
         Some(Waiter {
             path,
             lang,
@@ -229,6 +249,7 @@ impl App {
             save_checks,
             deadline: Instant::now() + WAIT,
             reply: reply.clone(),
+            late: None,
         })
     }
 
@@ -318,12 +339,36 @@ impl App {
                 self.lsp_checks.waiting.push(waiter);
                 continue;
             }
-            let report = waiter.errors.map(|errors| LspReport {
-                errors,
-                before: waiter.before,
+            if let Some(late) = &waiter.late {
+                // Without its errors when it never got through.
+                if let Some(errors) = waiter.errors.filter(|_| settled) {
+                    let _ = late.send(errors);
+                }
+                done.insert((waiter.path, waiter.lang));
+                continue;
+            }
+            let answered = waiter.errors.is_some() || working;
+            let report = LspReport {
+                errors: waiter.errors.clone().unwrap_or_default(),
+                before: waiter.before.clone(),
                 before_unfinished: waiter.before_unfinished,
-            });
-            let _ = waiter.reply.send(report);
+            };
+            if working {
+                let (late, errors) = mpsc::channel();
+                let answer = LspAnswer {
+                    report,
+                    late: Some(errors),
+                };
+                if waiter.reply.send(Some(answer)).is_ok() {
+                    waiter.late = Some(late);
+                    waiter.deadline = now + LATE_WAIT;
+                    self.lsp_checks.waiting.push(waiter);
+                    continue;
+                }
+            } else {
+                let answer = LspAnswer { report, late: None };
+                let _ = waiter.reply.send(answered.then_some(answer));
+            }
             done.insert((waiter.path, waiter.lang));
         }
         // A document opened for the checks alone is closed with the last.
@@ -355,6 +400,7 @@ mod tests {
             save_checks,
             deadline: start + WAIT,
             reply: mpsc::channel().0,
+            late: None,
         }
     }
 

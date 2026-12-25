@@ -58,11 +58,8 @@ impl Tool for EditTool {
         cancel: &CancelToken,
     ) -> ToolResultMessage {
         match edit(call, ctx) {
-            Ok((mut text, details)) => {
-                if let Some(path) = details["path"].as_str() {
-                    let diff = details["diff"].as_str();
-                    text.extend(crate::lsp::errors_after_change(path.as_ref(), diff, cancel));
-                }
+            Ok((mut text, mut details)) => {
+                crate::lsp::add_errors(&mut text, &mut details, cancel);
                 ToolResultMessage::text(call, text).with_details(details)
             }
             Err(message) => ToolResultMessage::error(call, message),

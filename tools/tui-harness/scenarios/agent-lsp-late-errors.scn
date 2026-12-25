@@ -1,0 +1,43 @@
+# Errors the language server finds after the edit's result has gone out. The
+# project's build script makes every `cargo check` last longer than the
+# result waits, and the mistake is one only rustc finds: the edit's result
+# says the check goes on, and the mock model reads the file until a result
+# brings the error (`lsp` needs rust-analyzer on PATH).
+project empty
+lsp
+mock-llm
+start
+run "mkdir src && printf '[package]\nname = \"count\"\nversion = \"0.1.0\"\nedition = \"2021\"\n' > Cargo.toml && printf 'fn main() {\n    std::thread::sleep(std::time::Duration::from_secs(10));\n}\n' > build.rs && printf 'fn main() {\n    let count: u32 = 3;\n    println!(\"{count}\");\n}\n' > src/main.rs"
+wait "Cargo.toml"
+key Home Down Enter
+wait "main.rs"
+key Down F4
+wait "Start the language server?" 30
+key y
+wait-gone "Start the language server?"
+# The agent's check waits a few seconds, which a cold rust-analyzer loading
+# the sysroot can outlast: the editor shows it indexing until it is ready.
+# It goes through several steps, so the end is checked again after a pause.
+wait "(indexing)" 30
+wait-gone "(indexing)" 90
+sleep 1
+wait-gone "(indexing)" 90
+key Alt+X
+wait-gone "fn main()"
+key Alt+Left
+key Home Enter
+wait "Cargo.toml"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+type "use the count twice"
+key Enter
+# Outside a git repository the edit is asked about.
+wait "Agent wants to run edit" 20
+type "1"
+file-contains src/main.rs "drop(count)" 20
+wait "LSP: The language server has checked" 60
+wait "E0382)" 10
+wait-gone "[■]" 15
+snapshot reported
+quit
