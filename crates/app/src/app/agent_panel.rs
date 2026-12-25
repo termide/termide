@@ -60,6 +60,7 @@ mod forks;
 mod panel_tasks;
 mod providers;
 mod routing;
+mod steps;
 mod subagents;
 mod task_runs;
 mod web;
@@ -90,6 +91,7 @@ use {
         asks_for_prompt_cache, build_provider, codex_config, prefill_progress, reasoning_param,
         sends_reasoning,
     },
+    steps::StepBudget,
     subagents::{
         run_error, subagent_mode, subagent_target, SessionStarter, SubagentReport, SubagentTarget,
         MAX_PARK_ATTEMPTS, SUBAGENT_MAX_TURNS,

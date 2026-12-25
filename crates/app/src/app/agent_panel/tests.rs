@@ -676,7 +676,7 @@ fn a_subagent_on_a_cli_agent_runs_its_task_to_the_end() {
         reasoning: "",
         permission_rx: Some(&permission_rx),
         refusal: "nobody to ask",
-        max_turns: SUBAGENT_MAX_TURNS,
+        steps: StepBudget::new(SUBAGENT_MAX_TURNS),
         call: "call-7",
         cwd: Path::new("/proj"),
         budget: &budget,
@@ -780,7 +780,7 @@ fn a_paused_subagent_on_a_cli_agent_carries_on_in_its_session() {
         reasoning: "",
         permission_rx: None,
         refusal: "nobody to ask",
-        max_turns: SUBAGENT_MAX_TURNS,
+        steps: StepBudget::new(SUBAGENT_MAX_TURNS),
         call: "call-7",
         cwd: Path::new("/proj"),
         budget: &budget,
@@ -1514,7 +1514,7 @@ fn a_stopped_parent_stops_its_subagent_at_once() {
         termide_agent_core::EntryKind::Message {
             message: Message::User(user),
             ..
-        } if user.plain_text() == "look around"
+        } if user.plain_text().starts_with("look around\n\n(You have up to 100 steps")
             && user.origin.as_ref().is_some_and(|o| o.kind == OriginKind::Task)
     )));
     // The task's run is recorded in its own log, so a task cut off by
@@ -2003,6 +2003,62 @@ fn a_task_stopped_at_its_step_limit_is_carried_on_by_its_id() {
     assert!(unknown.answer.unwrap_err().contains("no task s9"));
 }
 
+/// Near its limit a subagent is told how many steps are left, in the request
+/// alone: its log keeps no count gone stale.
+#[test]
+fn a_subagent_near_its_limit_is_told_to_answer() {
+    let tmp = tempfile::tempdir().unwrap();
+    let worker = tmp.path().join(".termide/ai/agents/worker");
+    std::fs::create_dir_all(&worker).unwrap();
+    std::fs::write(
+        worker.join(AGENT_FILE),
+        "---\ndescription: Works\nmax_turns: 4\n---\nYou work.\n",
+    )
+    .unwrap();
+    std::fs::write(tmp.path().join("a.txt"), "text").unwrap();
+    let read = |id| {
+        tool_reply(
+            vec![(id, "read", serde_json::json!({ "path": "a.txt" }))],
+            termide_agent_core::StopReason::ToolUse,
+        )
+    };
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        read("r1"),
+        read("r2"),
+        read("r3"),
+        text_reply("read it"),
+    ]));
+    let starter = SessionStarter {
+        runner: Some(subagents_on(tmp.path(), provider.clone())),
+        project_root: tmp.path().to_path_buf(),
+        caller: "lead".into(),
+        external: false,
+    };
+    let request = SessionRequest {
+        route: Default::default(),
+        agent: Some("worker"),
+        prompt: "read it",
+        title: None,
+        context: SessionContext::Fresh,
+        focus: None,
+        reply: SessionReply::Wait,
+        show: SessionShow::Background,
+        call: "s1",
+        carry_on: None,
+    };
+    let ctx = ToolContext::new(tmp.path().to_path_buf());
+    let outcome = starter.start(&request, &ctx, &CancelToken::new(), &mut |_| {});
+    assert_eq!(outcome.answer.as_deref(), Ok("read it"));
+    let warned: Vec<bool> = provider
+        .seen_requests()
+        .iter()
+        .map(|messages| format!("{messages:?}").contains("This is your last step"))
+        .collect();
+    assert_eq!(warned, [false, false, false, true]);
+    let log = std::fs::read_to_string(outcome.session.unwrap()).unwrap();
+    assert!(!log.contains("This is your last step"), "{log}");
+}
+
 /// A subagent's checklist leaves memory when it stops; carried on, it is
 /// reminded of the list its log holds.
 #[test]
@@ -2329,7 +2385,7 @@ fn a_stopped_policy_ends_a_parked_task_with_words_that_point_forward() {
         fork: None,
     };
     let report = {
-        let mut report = SubagentReport::new(4, "claude-code", "call-1");
+        let mut report = SubagentReport::new(StepBudget::new(4), "claude-code", "call-1");
         let mut reply = AssistantMessage::failed(
             "m",
             "m",
@@ -2508,7 +2564,7 @@ fn a_subagent_is_cut_off_past_its_turn_limit() {
         message.content = vec![termide_agent_core::AssistantContent::Text { text: text.into() }];
         message
     };
-    let mut report = SubagentReport::new(2, "local", "call-1");
+    let mut report = SubagentReport::new(StepBudget::new(2), "local", "call-1");
     assert!(!report.turn());
     assert!(!report.turn());
     report.said(&said("half done"), &mut |_| {});
@@ -2517,7 +2573,7 @@ fn a_subagent_is_cut_off_past_its_turn_limit() {
         Ok("half done")
     );
 
-    let mut report = SubagentReport::new(2, "local", "call-1");
+    let mut report = SubagentReport::new(StepBudget::new(2), "local", "call-1");
     for _ in 0..2 {
         report.turn();
     }
@@ -2532,7 +2588,7 @@ fn a_subagent_is_cut_off_past_its_turn_limit() {
     assert!(answer.contains("`continue` set to call-1"), "{answer}");
 
     // Cut off before it said anything: the same way on, as the error.
-    let mut report = SubagentReport::new(2, "local", "call-1");
+    let mut report = SubagentReport::new(StepBudget::new(2), "local", "call-1");
     for _ in 0..3 {
         report.turn();
     }
@@ -2543,7 +2599,7 @@ fn a_subagent_is_cut_off_past_its_turn_limit() {
 #[test]
 fn a_waiting_subagent_says_so_under_what_it_said() {
     let t = termide_i18n::t();
-    let mut report = SubagentReport::new(SUBAGENT_MAX_TURNS, "local", "call-1");
+    let mut report = SubagentReport::new(StepBudget::new(SUBAGENT_MAX_TURNS), "local", "call-1");
     let mut shown = Vec::new();
     report.waiting(Some(2), &mut |ToolUpdate::Output(text)| shown.push(text));
     assert_eq!(

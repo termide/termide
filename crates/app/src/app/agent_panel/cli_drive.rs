@@ -10,6 +10,7 @@ use termide_agent_core::{
 use termide_agent_tools::SubagentOutcome;
 
 use super::delegate_log::DelegateLog;
+use super::steps::StepBudget;
 use super::subagents::SubagentReport;
 
 /// The run of a subagent on a CLI agent once its process is up.
@@ -28,7 +29,7 @@ pub(super) struct CliDrive<'a> {
         Option<&'a std::sync::mpsc::Receiver<termide_agent_core::PermissionEnvelope>>,
     pub(super) refusal: &'a str,
     /// The model calls it may take before it is cut off.
-    pub(super) max_turns: usize,
+    pub(super) steps: StepBudget,
     /// The `start_session` call that handed the task over.
     pub(super) call: &'a str,
     /// Where it works: its calls' paths are shown relative to it.
@@ -101,7 +102,7 @@ impl CliDrive<'_> {
         backend
             .prompt(message)
             .map_err(|error| format!("the subagent did not start: {error:?}"))?;
-        let mut report = SubagentReport::new(self.max_turns, self.connection, self.call);
+        let mut report = SubagentReport::new(self.steps.clone(), self.connection, self.call);
         let mut aborted: Option<std::time::Instant> = None;
         let mut idle = 0;
         // The agent runs its own loop, which no pause reaches: held at its
@@ -205,7 +206,7 @@ pub(super) struct CliSubagent {
     /// The connection it runs on, named when the task stops there.
     pub(super) connection: String,
     /// The model calls it may take before it is cut off.
-    pub(super) max_turns: usize,
+    pub(super) steps: StepBudget,
     /// Reviews its requests in `auto` mode.
     pub(super) reviewer: ReviewerSetup,
     /// How its process runs.

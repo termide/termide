@@ -2531,7 +2531,10 @@ cannot delegate. Besides its own tools, a built-in-loop delegate gets those of t
 servers connected when its task starts — like the panel's agent, whatever
 its `tools` list says; a server still connecting then is left out of that
 task. A delegate is stopped after a hundred model calls (its `max_turns`
-changes that): a check-in, not the end of its task. The agent that delegated
+changes that): a check-in, not the end of its task. Its task names the limit,
+and over the last ten calls (the last quarter of a limit under forty) it is
+told how many are left, to save what it has and answer in time; an external
+agent reads that in the results of termide's tools. The agent that delegated
 it reads what it last said and the task's id, and `start_session` with
 `continue` set to that id carries the task on in the delegate's own session,
 with all it did so far, `prompt` saying what remains — rather than a new
