@@ -1674,6 +1674,8 @@ agent_notice_command_denied_fmt = "/{name} está denegado por las reglas de perm
 agent_notice_rolled_back_fmt = "revertido: {count} archivo{plural} restaurado{plural}, conversación rebobinada"
 agent_notice_files_restored_fmt = "{count} archivo{plural} restaurado{plural}, conversación conservada"
 agent_rewind_confirm_fmt = "¿Volver a antes de «{message}»? Cambiado desde entonces: {changed}"
+agent_notice_not_restored_fmt = "no se pudo restaurar: {files}"
+agent_notice_originals_kept_fmt = "los originales se guardan en {folder}"
 agent_notice_undid_fmt = "última petición deshecha: {count} archivo{plural} restaurado{plural}, conversación rebobinada"
 
 replace_done_fmt = "Se reemplazaron {count} coincidencia(s) en {files} archivo(s)."

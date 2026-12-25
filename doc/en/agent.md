@@ -1322,7 +1322,9 @@ content is gone.
 
 Before `edit` or `write` runs, the panel keeps a copy of the target under the
 session's directory (`ai/sessions/<path>/checkpoints/<session id>/`), one
-folder per request, deleted again when the request is undone. Shell commands
+folder per request, deleted again when the request is undone. A file that
+cannot be put back (a full disk, no permission) is named in the panel, and its
+original stays in a `kept-…` folder there, which the panel names too. Shell commands
 are not covered: what `shell` changes, git or your own backups have to hold.
 
 ### Rewinding to a message

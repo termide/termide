@@ -246,6 +246,8 @@ impl AgentPanel {
         }
         let mut events = Vec::new();
         let mut restored = 0usize;
+        let mut failed = Vec::new();
+        let mut kept = Vec::new();
         if let Some(store) = &self.checkpoints {
             let mut store = store.lock_ok();
             for _ in 0..point.checkpoints {
@@ -259,6 +261,8 @@ impl AgentPanel {
                     break;
                 };
                 restored += undone.files.len();
+                failed.extend(undone.failed);
+                kept.extend(undone.kept);
                 events.extend(undone.files.into_iter().map(PanelEvent::FileChangedOnDisk));
             }
         }
@@ -292,6 +296,7 @@ impl AgentPanel {
             RewindScope::Code => t.agent_notice_files_restored_fmt(restored, plural),
         };
         self.notice(notice, NoticeKind::Info);
+        self.notice_not_restored(&failed, &kept);
         events.push(PanelEvent::NeedsRedraw);
         events
     }

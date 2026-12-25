@@ -1674,6 +1674,8 @@ agent_notice_command_denied_fmt = "/{name} é negado pelas regras de permissão"
 agent_notice_rolled_back_fmt = "revertido: {count} arquivo{plural} restaurado{plural}, conversa voltada"
 agent_notice_files_restored_fmt = "{count} arquivo{plural} restaurado{plural}, conversa mantida"
 agent_rewind_confirm_fmt = "Voltar para antes de “{message}”? Alterado desde então: {changed}"
+agent_notice_not_restored_fmt = "não foi possível restaurar: {files}"
+agent_notice_originals_kept_fmt = "os originais estão guardados em {folder}"
 agent_notice_undid_fmt = "último pedido desfeito: {count} arquivo{plural} restaurado{plural}, conversa voltada"
 
 replace_done_fmt = "Substituídas {count} ocorrência(s) em {files} arquivo(s)."

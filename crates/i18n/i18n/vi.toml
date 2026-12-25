@@ -1674,6 +1674,8 @@ agent_notice_command_denied_fmt = "/{name} bị quy tắc quyền từ chối"
 agent_notice_rolled_back_fmt = "đã quay về: khôi phục {count} tệp, tua lại hội thoại"
 agent_notice_files_restored_fmt = "đã khôi phục {count} tệp, giữ nguyên cuộc trò chuyện"
 agent_rewind_confirm_fmt = "Quay về trước “{message}”? Đã thay đổi từ đó: {changed}"
+agent_notice_not_restored_fmt = "không thể khôi phục: {files}"
+agent_notice_originals_kept_fmt = "bản gốc được giữ trong {folder}"
 agent_notice_undid_fmt = "đã hoàn tác yêu cầu cuối: khôi phục {count} tệp, tua lại hội thoại"
 
 replace_done_fmt = "Đã thay thế {count} lần trong {files} tệp."

@@ -1674,6 +1674,8 @@ agent_notice_command_denied_fmt = "/{name} は権限ルールで拒否されて�
 agent_notice_rolled_back_fmt = "巻き戻しました: {count} ファイルを復元、会話を巻き戻し"
 agent_notice_files_restored_fmt = "{count} ファイルを復元、会話はそのまま"
 agent_rewind_confirm_fmt = "「{message}」の前まで巻き戻しますか？ それ以降の変更: {changed}"
+agent_notice_not_restored_fmt = "復元できませんでした: {files}"
+agent_notice_originals_kept_fmt = "元の内容は {folder} に残っています"
 agent_notice_undid_fmt = "直前のリクエストを取り消しました: {count} ファイルを復元、会話を巻き戻し"
 
 replace_done_fmt = "{files} 個のファイルで {count} 件を置換しました。"

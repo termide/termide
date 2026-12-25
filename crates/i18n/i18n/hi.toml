@@ -1674,6 +1674,8 @@ agent_notice_command_denied_fmt = "/{name} अनुमति नियमों
 agent_notice_rolled_back_fmt = "वापस लाया गया: {count} फ़ाइल{plural} पुनर्स्थापित, बातचीत पीछे ले जाई गई"
 agent_notice_files_restored_fmt = "{count} फ़ाइलें पुनर्स्थापित, बातचीत रखी गई"
 agent_rewind_confirm_fmt = "“{message}” से पहले लौटें? तब से बदला: {changed}"
+agent_notice_not_restored_fmt = "पुनर्स्थापित नहीं हो सका: {files}"
+agent_notice_originals_kept_fmt = "मूल फ़ाइलें {folder} में रखी हैं"
 agent_notice_undid_fmt = "पिछला अनुरोध पूर्ववत: {count} फ़ाइल{plural} पुनर्स्थापित, बातचीत पीछे ले जाई गई"
 
 replace_done_fmt = "{files} फ़ाइल(ों) में {count} स्थान बदले गए।"
