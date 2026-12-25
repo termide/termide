@@ -71,13 +71,17 @@ pub(crate) fn edit(
 
     let mut doc: DocumentMut = kept.parse().ok()?;
     write(doc.as_table_mut(), sides);
-    let edited = doc.to_string();
-    // The parser gives every line a plain end.
-    Some(if text.contains("\r\n") {
+    Some(with_line_ends_of(text, doc.to_string()))
+}
+
+/// `edited` with the line ends of `text`: the parser gives every line a
+/// plain one.
+pub(crate) fn with_line_ends_of(text: &str, edited: String) -> String {
+    if text.contains("\r\n") {
         edited.replace("\r\n", "\n").replace('\n', "\r\n")
     } else {
         edited
-    })
+    }
 }
 
 /// Collect the places of what `table` holds and is not to be saved.
@@ -93,7 +97,7 @@ fn find_gone(table: &Table, sides: Sides, gone: &mut Vec<Range<usize>>) {
 }
 
 /// The places of `key` of `table` and all under it.
-fn places(table: &Table, key: &str, item: &Item, gone: &mut Vec<Range<usize>>) {
+pub(crate) fn places(table: &Table, key: &str, item: &Item, gone: &mut Vec<Range<usize>>) {
     match item {
         Item::Table(inner) => {
             // A dotted table (`a.b = 1`) or one only implied has no header.
@@ -122,7 +126,7 @@ fn places(table: &Table, key: &str, item: &Item, gone: &mut Vec<Range<usize>>) {
 }
 
 /// `text` without the lines `gone` touches.
-fn without_lines(text: &str, gone: Vec<Range<usize>>) -> String {
+pub(crate) fn without_lines(text: &str, gone: Vec<Range<usize>>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut start = 0;
     for line in text.split_inclusive('\n') {

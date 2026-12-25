@@ -64,7 +64,8 @@ nfs://nas.local/srv/backup
 2. **Bookmarks** — 把常用的远程位置保存一次，然后通过 `Bookmarks`
    菜单访问。书签条目接受同样的 URL 语法，保存在
    Linux 上为 `~/.config/termide/bookmarks.toml`，macOS 上为 `~/Library/Application Support/termide/bookmarks.toml`，Windows 上为 `%APPDATA%\termide\bookmarks.toml`（或项目本地的
-   `.termide/bookmarks.toml`，用于团队共享）。
+   `.termide/bookmarks.toml`，用于团队共享）。该文件可以手动编辑：在 termide
+   中添加或删除书签会保留其中的注释。
 
 两种方式都会打开一个根目录指向远程目录的普通文件管理器视图；其他
 所有操作（树展开、复制、重命名、按 `Space` 看属性）与本地面板完全

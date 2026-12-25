@@ -18,7 +18,7 @@ pub struct BookmarksConfig {
 }
 
 /// A single bookmark entry.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bookmark {
     /// Path or URL (required)
     pub path: String,
@@ -108,6 +108,45 @@ impl BookmarkType {
 }
 
 impl Bookmark {
+    /// Write into its `table` of the file what differs from `old`, which the
+    /// table holds, or all of it.
+    fn write(&self, old: Option<&Self>, table: &mut toml_edit::Table) {
+        let mut set = |key: &str, now: Option<&str>, before: Option<&str>| {
+            if old.is_some() && now == before {
+                return;
+            }
+            let Some(now) = now else {
+                table.remove(key);
+                return;
+            };
+            let mut value = toml_edit::Value::from(now);
+            if let Some(old) = table.get(key).and_then(toml_edit::Item::as_value) {
+                // The comment after it on the line stays.
+                *value.decor_mut() = old.decor().clone();
+            }
+            table.insert(key, toml_edit::Item::Value(value));
+        };
+        // As serde writes it.
+        let time = |at: &DateTime<Utc>| at.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true);
+        let before = old.map(|old| time(&old.created_at));
+        set("path", Some(&self.path), old.map(|old| old.path.as_str()));
+        set(
+            "created_at",
+            Some(&time(&self.created_at)),
+            before.as_deref(),
+        );
+        set(
+            "description",
+            self.description.as_deref(),
+            old.and_then(|old| old.description.as_deref()),
+        );
+        set(
+            "group",
+            self.group.as_deref(),
+            old.and_then(|old| old.group.as_deref()),
+        );
+    }
+
     /// Create a new bookmark with the given path.
     pub fn new(path: String) -> Self {
         Self {
@@ -280,15 +319,106 @@ impl BookmarksConfig {
         }
     }
 
-    /// Save bookmarks to a config directory, atomically. A file there that
+    /// Save bookmarks to a config directory, atomically. The file there is
+    /// edited, its comments and what termide does not know kept; one that
     /// did not load is copied aside first, since these bookmarks hold none
     /// of its entries.
     pub fn save_to_dir(&self, config_dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(config_dir)?;
         let path = config_dir.join("bookmarks.toml");
-        let content = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let edited = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| self.edited(&text));
+        let content = match edited {
+            Some(edited) => edited,
+            None => toml::to_string_pretty(self).map_err(std::io::Error::other)?,
+        };
         crate::backup::back_up_unloadable(&path, |text| toml::from_str::<Self>(text).is_ok())?;
         termide_fsutil::write_atomic(&path, content.as_bytes())
+    }
+
+    /// The user's file `text` edited to hold these bookmarks, in the order
+    /// it has; `None` when it cannot be.
+    fn edited(&self, text: &str) -> Option<String> {
+        use crate::save_in_place::{places, with_line_ends_of, without_lines};
+        use toml_edit::{ArrayOfTables, Document, DocumentMut, Item, Table};
+
+        let old = toml::from_str::<Self>(text).ok()?.bookmarks;
+        let entries = self.entries_of(&old);
+
+        // Removed line by line: a comment above one may be about the rest.
+        let parsed = Document::parse(text).ok()?;
+        let mut gone = Vec::new();
+        if let Some(item) = parsed.as_table().get("bookmarks") {
+            // An inline array (`bookmarks = [...]`) is written anew.
+            let tables = item.as_array_of_tables()?;
+            for (table, _) in tables.iter().zip(&entries).filter(|(_, e)| e.is_none()) {
+                gone.extend(table.span());
+                for (key, item) in table.iter() {
+                    places(table, key, item, &mut gone);
+                }
+            }
+        }
+        let mut doc: DocumentMut = without_lines(text, gone).parse().ok()?;
+        let tables = doc
+            .entry("bookmarks")
+            .or_insert(Item::ArrayOfTables(ArrayOfTables::new()))
+            .as_array_of_tables_mut()?;
+
+        let kept = old.iter().zip(&entries);
+        let kept = kept.filter_map(|(old, new)| Some((Some(old), &self.bookmarks[(*new)?])));
+        for (table, (old, new)) in tables.iter_mut().zip(kept) {
+            new.write(old, table);
+        }
+        for (index, new) in self.bookmarks.iter().enumerate() {
+            if !entries.contains(&Some(index)) {
+                let mut table = Table::new();
+                new.write(None, &mut table);
+                tables.push(table);
+            }
+        }
+
+        let edited = with_line_ends_of(text, doc.to_string());
+        let sorted = |bookmarks: &[Bookmark]| {
+            let mut all: Vec<_> = (bookmarks.iter())
+                .map(|b| {
+                    (
+                        b.path.clone(),
+                        b.group.clone(),
+                        b.created_at,
+                        b.description.clone(),
+                    )
+                })
+                .collect();
+            all.sort();
+            all
+        };
+        let read = toml::from_str::<Self>(&edited).ok()?;
+        (sorted(&read.bookmarks) == sorted(&self.bookmarks)).then_some(edited)
+    }
+
+    /// For each bookmark of `old`, the index of the one it is now: the same,
+    /// or the likeliest edit of it; `None` for one that is gone.
+    fn entries_of(&self, old: &[Bookmark]) -> Vec<Option<usize>> {
+        let alike: [fn(&Bookmark, &Bookmark) -> bool; 3] = [
+            |a, b| {
+                (&a.path, &a.group, &a.description, a.created_at)
+                    == (&b.path, &b.group, &b.description, b.created_at)
+            },
+            |a, b| (&a.path, &a.group) == (&b.path, &b.group),
+            |a, b| a.created_at == b.created_at,
+        ];
+        let mut entries = vec![None; old.len()];
+        for alike in alike {
+            for (at, old) in old.iter().enumerate() {
+                if entries[at].is_none() {
+                    entries[at] = (0..self.bookmarks.len()).find(|index| {
+                        !entries.contains(&Some(*index)) && alike(old, &self.bookmarks[*index])
+                    });
+                }
+            }
+        }
+        entries
     }
 
     /// Save bookmarks to the default config directory.
@@ -624,6 +754,90 @@ mod tests {
 
         let names = config.group_names();
         assert_eq!(names, vec!["Config", "Projects"]);
+    }
+
+    const COMMENTED: &str = "\
+# My places
+[[bookmarks]]
+path = \"/srv/a\" # the server
+created_at = \"2024-01-02T03:04:05Z\"
+colour = \"red\"
+
+# Reading
+[[bookmarks]]
+path = \"https://example.org\"
+created_at = \"2024-01-02T03:04:06Z\"
+description = \"News\"
+group = \"Web\"
+# The end
+";
+
+    /// Save what `change` makes of the bookmarks of `text`; the file then.
+    fn saved(text: &str, change: impl FnOnce(&mut BookmarksConfig)) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bookmarks.toml");
+        std::fs::write(&path, text).unwrap();
+        let mut config = BookmarksConfig::load_from_dir(dir.path());
+        change(&mut config);
+        config.save_to_dir(dir.path()).unwrap();
+        let mut expected = config.bookmarks;
+        let mut read = BookmarksConfig::load_from_dir(dir.path()).bookmarks;
+        for list in [&mut expected, &mut read] {
+            list.sort_by(|a, b| (&a.path, &a.group).cmp(&(&b.path, &b.group)));
+        }
+        assert_eq!(read, expected);
+        std::fs::read_to_string(&path).unwrap()
+    }
+
+    /// The comments and unknown keys of the file stay when a bookmark is
+    /// added, edited or removed, and nothing else changes.
+    #[test]
+    fn saving_keeps_the_comments_of_the_file() {
+        assert_eq!(saved(COMMENTED, |_| {}), COMMENTED);
+        let crlf = COMMENTED.replace('\n', "\r\n");
+        assert_eq!(saved(&crlf, |_| {}), crlf);
+
+        let edited = saved(COMMENTED, |config| {
+            let mut first = config.bookmarks.remove(0);
+            first.path = "/srv/b".into();
+            first.group = Some("Work".into());
+            config.bookmarks[0].description = None;
+            // Edited by taking it out and adding it again.
+            config.add(first);
+        });
+        assert_eq!(
+            edited,
+            COMMENTED
+                .replace("/srv/a", "/srv/b")
+                .replace("colour = \"red\"\n", "colour = \"red\"\ngroup = \"Work\"\n")
+                .replace("description = \"News\"\n", "")
+        );
+
+        let removed = saved(COMMENTED, |config| config.remove("/srv/a"));
+        for comment in ["# My places", "# Reading", "# The end"] {
+            assert!(removed.contains(comment), "{removed}");
+        }
+        assert!(!removed.contains("/srv/a"), "{removed}");
+        let none = saved(COMMENTED, |config| config.bookmarks.clear());
+        assert!(none.contains("# My places"), "{none}");
+
+        let added = saved(COMMENTED, |config| {
+            config.add(Bookmark::new("/srv/c".into()).with_group("Work"));
+        });
+        assert!(
+            added.starts_with(COMMENTED.trim_end_matches("# The end\n")),
+            "{added}"
+        );
+        assert!(added.contains("# The end"), "{added}");
+    }
+
+    /// Bookmarks written in the short form still save.
+    #[test]
+    fn an_inline_list_is_written_anew() {
+        let text = "bookmarks = [{ path = \"/a\", created_at = \"2024-01-02T03:04:05Z\" }]\n";
+        let added = saved(text, |config| config.add(Bookmark::new("/b".into())));
+        assert!(added.contains("[[bookmarks]]"), "{added}");
+        assert!(saved("", |config| config.add(Bookmark::new("/b".into()))).contains("/b"));
     }
 
     /// A bookmarks file that does not parse loads as an empty list; adding
