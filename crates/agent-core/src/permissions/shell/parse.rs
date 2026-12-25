@@ -184,9 +184,15 @@ fn split_posix(command: &str, zsh: bool) -> ParsedShell {
     let mut heredocs: Vec<(String, bool, bool)> = Vec::new();
     let chars: Vec<char> = command.chars().collect();
     let flags = if zsh { "${(" } else { "" };
+    // Whether a `${…}` has opened: a `#` in one is text, and how far one
+    // reaches through nested quotes is not followed here.
+    let mut parameters = false;
+    // Where a substitution last closed: a `#` right there goes on the word.
+    let mut closed_at = None;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
+        parameters |= c == '$' && chars.get(i + 1) == Some(&'{');
         if let Some(q) = quote {
             if c == '\\' && q == '"' && i + 1 < chars.len() {
                 // An escaped character inside double quotes, `\"` included.
@@ -225,8 +231,29 @@ fn split_posix(command: &str, zsh: bool) -> ParsedShell {
                 i += 1;
             }
             '\'' | '"' => {
+                // `$'it\'s'` ends where `'it\'` does not.
+                parsed.incomplete |=
+                    c == '\'' && i > 0 && chars[i - 1] == '$' && escapes_a_quote(&chars[i + 1..]);
                 quote = Some(c);
                 current.push(c);
+            }
+            '#' if closed_at != Some(i) && starts_word(&chars, i) => {
+                let end = chars[i..]
+                    .iter()
+                    .position(|c| *c == '\n')
+                    .map_or(chars.len(), |n| i + n);
+                if parameters || !open.is_empty() {
+                    parsed.incomplete = true;
+                }
+                if zsh && end == chars.len() {
+                    // Typed at a prompt, a comment is words and operators to
+                    // zsh; in `zsh -c` and `eval` it is a comment.
+                    let comment = &chars[i..];
+                    parsed.incomplete |= comment.iter().any(|c| "'\"`$\\;|&<>(){}".contains(*c));
+                    current.extend(comment);
+                }
+                i = end;
+                continue;
             }
             '`' => {
                 expands = true;
@@ -244,6 +271,7 @@ fn split_posix(command: &str, zsh: bool) -> ParsedShell {
             }
             ')' if open.last() == Some(&'(') => {
                 open.pop();
+                closed_at = Some(i + 1);
                 current.push(c);
             }
             // A subshell opens where a command starts, and ends at a `)`
@@ -335,6 +363,40 @@ fn split_posix(command: &str, zsh: bool) -> ParsedShell {
     }
     parsed.has_substitution = parsed.substituted.iter().any(|e| *e);
     parsed
+}
+
+/// Whether the character at `at` starts a word, so that a `#` there starts a
+/// comment: the line starts, or a blank or an operator stands before it. An
+/// escaped blank is part of the word; an escaped newline is nothing at all.
+fn starts_word(chars: &[char], mut at: usize) -> bool {
+    while at >= 2 && chars[at - 1] == '\n' && chars[at - 2] == '\\' {
+        at -= 2;
+    }
+    let Some(before) = at.checked_sub(1) else {
+        return true;
+    };
+    let escaped = chars[..before]
+        .iter()
+        .rev()
+        .take_while(|c| **c == '\\')
+        .count()
+        % 2
+        == 1;
+    !escaped && (chars[before].is_whitespace() || ";|&()<>".contains(chars[before]))
+}
+
+/// Whether the `$'…'` whose text starts `rest` holds an escaped quote, `\'`,
+/// which ends plain single quotes.
+fn escapes_a_quote(rest: &[char]) -> bool {
+    let mut chars = rest.iter();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => return false,
+            '\\' if chars.next() == Some(&'\'') => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Whether the `$` at `at` starts a command substitution: `$(…)`, or the

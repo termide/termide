@@ -2034,7 +2034,8 @@ command writes a file or runs another program: `env` counts only without a
 command to run, `git branch`, `git tag`, `git remote`, `git stash`,
 `git worktree`, `git reflog` and `git config` only while they list or get
 (never with `-c` or `-C`: a setting or another repository's config can
-run a program), `git grep` only without `-O`, the forge CLIs `gh`, `glab` and `tea` only to list, view and search
+run a program; a `git config` that names a key asks unless it is one of
+`git config some.key`, `get` or `--get` before the key), `git grep` only without `-O`, the forge CLIs `gh`, `glab` and `tea` only to list, view and search
 issues, pull/merge requests, CI runs, releases, repositories and labels
 (no `--web`, no `api`; `glab ci view` and `glab ci status` ask, since they
 can retry jobs, and so does a bare `tea comments`, which posts), `sed` only while it prints (no `-i` or `-f`, and a script of
@@ -2050,6 +2051,10 @@ common toolchains and tools (`node`, `python3`, `npm`, `uv`, `git`,
 `docker`, …). Not `cargo --version` or `rustc --version`: rustup runs the
 toolchain a project's `rust-toolchain.toml` names, which may be a path
 inside the project.
+Braces are judged by the words the shell makes of them, so
+`find . -{depth,exec} …` asks. A comment (`# …`) is left out, and the lines
+after it are judged like any other; what cannot be told apart from one, such
+as a `#` inside `${…}`, asks.
 A variable's value that bash takes as code asks too, since it runs the
 substitutions in it and a terminal session keeps what an earlier command
 set: an operand of a test's arithmetic comparison that is not a number
@@ -2060,7 +2065,8 @@ offset that is not a number (`${a[i]}`, `${s:i}`).
 A look-only command that reads outside the project asks where reading a file
 there does: a path argument or an input redirection (`< file`) that leads out
 — absolute, under `~`, through `..` or a symlink, or a glob such as `.*` that
-can match `..` —, a variable whose value the rules cannot see (`cat $f`), and
+can match `..` —, `git` in a directory laid out as a bare repository, whose
+`config` can name a program to run, a variable whose value the rules cannot see (`cat $f`), and
 `ls`, `find`, `du`, `tree`, `git` or a bare `rg` run in a directory outside
 the project (`cd /etc && cat passwd` included). A command run in a terminal
 session (`shell` with `session`, or a line typed at its prompt with

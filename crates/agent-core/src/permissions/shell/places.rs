@@ -4,7 +4,7 @@ use super::classify::{
     has_long_option, has_short_flag, is_read_only_command, is_shell_name,
     without_harmless_redirections,
 };
-use super::words::{expand_glob, globbing_words, ShellWord, MAX_GLOB_MATCHES};
+use super::words::{expand_braces, expand_glob, globbing_words, ShellWord, MAX_GLOB_MATCHES};
 use super::ShellPart;
 use crate::permissions::{normalize, real_path, relative_to_project, Project};
 use std::collections::HashMap;
@@ -26,6 +26,9 @@ const FILE_READERS: [&str; 20] = [
 /// `printenv`), secrets and all.
 pub(in crate::permissions) fn reads_outside(part: &ShellPart, project: &Project) -> bool {
     let text = without_harmless_redirections(&part.text);
+    let Some(text) = expand_braces(&text) else {
+        return true;
+    };
     let head = text.split_whitespace().next().unwrap_or("");
     let reader = FILE_READERS.contains(&head);
     let dir = part.dir.as_deref();
@@ -143,7 +146,10 @@ fn changes_outside(part: &ShellPart, project: &Project) -> bool {
     let line = part
         .text
         .trim_start_matches(|c: char| c == '(' || c.is_whitespace());
-    let Some(mut raw) = raw_words(line) else {
+    let Some(line) = expand_braces(line) else {
+        return true;
+    };
+    let Some(mut raw) = raw_words(&line) else {
         return true;
     };
     // A `)` that ends a subshell is no word of the command.
@@ -691,7 +697,22 @@ fn words_read_outside(
         }
         _ => false,
     };
-    reads_dir && dir.is_none_or(|dir| !project.holds(&real_path(dir)))
+    reads_dir
+        && dir.is_none_or(|dir| {
+            let dir = real_path(dir);
+            !project.holds(&dir) || (head == "git" && in_bare_repository(&dir))
+        })
+}
+
+/// Whether git run in `dir` would take a directory laid out as a bare
+/// repository for the one it is in, and run what its `config` names
+/// (`core.fsmonitor`): a clone can carry one as plain files.
+fn in_bare_repository(dir: &Path) -> bool {
+    dir.ancestors()
+        .take_while(|dir| !dir.join(".git").exists())
+        .any(|dir| {
+            dir.join("HEAD").exists() && dir.join("objects").is_dir() && dir.join("refs").is_dir()
+        })
 }
 
 /// Whether `find` with `args` reads beyond the project by `outside`: at

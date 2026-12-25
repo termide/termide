@@ -117,6 +117,13 @@ impl Reader<'_> {
                     self.out.push_str("\\`");
                     self.i += 1;
                 }
+                // A comment, which hides nothing past its line.
+                '#' if self.starts_word() => {
+                    while self.peek(0).is_some_and(|c| c != '\n') {
+                        self.i += 1;
+                    }
+                }
+                '{' if self.spaced_braces() => return None,
                 '(' => self.substitution(1)?,
                 '$' if self.peek(1) == Some('(') => self.substitution(2)?,
                 '<' if self.peek(1) == Some('<') => return None,
@@ -148,6 +155,28 @@ impl Reader<'_> {
             }
         }
         Some(())
+    }
+
+    /// Whether a `#` at the reading position starts a word, and a comment
+    /// with it.
+    fn starts_word(&self) -> bool {
+        let escaped = self.i >= 2 && self.chars[self.i - 2] == '\\';
+        self.i.checked_sub(1).is_none_or(|before| {
+            !escaped && (self.chars[before].is_whitespace() || ";|&".contains(self.chars[before]))
+        })
+    }
+
+    /// Whether the `{` at the reading position opens a list with blanks in
+    /// it, `{a, b}`, which fish expands as one word and POSIX splits. A `{`
+    /// apart from what follows opens a block.
+    fn spaced_braces(&self) -> bool {
+        if self.peek(1).is_none_or(char::is_whitespace) {
+            return false;
+        }
+        self.chars[self.i..]
+            .iter()
+            .take_while(|c| **c != '}')
+            .any(|c| c.is_whitespace())
     }
 
     /// The substitution whose opening, `(` or `$(`, is `opening` characters

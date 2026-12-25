@@ -2,6 +2,7 @@
 
 use super::classify::is_shell_name;
 use super::places::home;
+use std::borrow::Cow;
 use std::path::Path;
 
 /// The words of a simple command with their quotes taken off, or `None`
@@ -135,6 +136,148 @@ pub(in crate::permissions) fn globbing_words(
     }
     words.extend(word.map(WordBuilder::finish));
     Some(words)
+}
+
+/// The most words the braces of one command may expand to before it asks.
+const MAX_BRACE_WORDS: usize = 256;
+
+/// `part` with its braces expanded as bash, zsh and fish expand them before
+/// anything else: `-{depth,exec}` is `-depth -exec`, `{a..c}` is `a b c`.
+/// The rest, quotes included, stays as written. `None` when they make more
+/// than [`MAX_BRACE_WORDS`] words.
+pub(super) fn expand_braces(part: &str) -> Option<Cow<'_, str>> {
+    if !part.contains('{') {
+        return Some(Cow::Borrowed(part));
+    }
+    let chars: Vec<char> = part.chars().collect();
+    let mut out = String::with_capacity(part.len());
+    let mut left = MAX_BRACE_WORDS;
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i].is_whitespace() {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        let end = word_end(&chars, i);
+        let words = brace_words(&chars[i..end], &mut left)?;
+        out.push_str(&words.join(" "));
+        i = end;
+    }
+    Some(Cow::Owned(out))
+}
+
+/// Where the word starting at `from` ends: at a blank outside quotes.
+fn word_end(chars: &[char], from: usize) -> usize {
+    let mut i = from;
+    while i < chars.len() && !chars[i].is_whitespace() {
+        i = unit_end(chars, i);
+    }
+    i
+}
+
+/// Where what starts at `i` ends when braces are looked for: a quoted
+/// string, an escaped character, a `${…}`, or the character alone.
+fn unit_end(chars: &[char], i: usize) -> usize {
+    let closed_by = |from: usize, close: char, escapes: bool| {
+        let mut j = from;
+        while j < chars.len() && chars[j] != close {
+            j += if escapes && chars[j] == '\\' { 2 } else { 1 };
+        }
+        (j + 1).min(chars.len())
+    };
+    match chars[i] {
+        '\'' => closed_by(i + 1, '\'', false),
+        '"' => closed_by(i + 1, '"', true),
+        '\\' => (i + 2).min(chars.len()),
+        '$' if chars.get(i + 1) == Some(&'{') => closed_by(i + 2, '}', true),
+        _ => i + 1,
+    }
+}
+
+/// The words `word` becomes, taking them from `left`.
+fn brace_words(word: &[char], left: &mut usize) -> Option<Vec<String>> {
+    let mut i = 0;
+    while i < word.len() {
+        if word[i] == '{' {
+            if let Some((items, end)) = brace_items(word, i) {
+                let before: String = word[..i].iter().collect();
+                let after = brace_words(&word[end..], left)?;
+                let mut words = Vec::new();
+                for item in items {
+                    let item: Vec<char> = item.chars().collect();
+                    for middle in brace_words(&item, left)? {
+                        for tail in &after {
+                            *left = left.checked_sub(1)?;
+                            words.push(format!("{before}{middle}{tail}"));
+                        }
+                    }
+                }
+                return Some(words);
+            }
+        }
+        i = unit_end(word, i);
+    }
+    Some(vec![word.iter().collect()])
+}
+
+/// The items of the braces opening at `open`, and where the braces end;
+/// `None` for braces that stay as written (`{}`, `{x}`, an unclosed one).
+fn brace_items(word: &[char], open: usize) -> Option<(Vec<String>, usize)> {
+    let mut items = Vec::new();
+    let mut depth = 0usize;
+    let mut from = open + 1;
+    let mut i = open + 1;
+    loop {
+        match word.get(i)? {
+            '{' => depth += 1,
+            '}' if depth == 0 => break,
+            '}' => depth -= 1,
+            ',' if depth == 0 => {
+                items.push(word[from..i].iter().collect());
+                from = i + 1;
+            }
+            _ => {}
+        }
+        i = unit_end(word, i);
+    }
+    let last: String = word[from..i].iter().collect();
+    if items.is_empty() {
+        return Some((brace_range(&last)?, i + 1));
+    }
+    items.push(last);
+    Some((items, i + 1))
+}
+
+/// The items of `{a..e}`, `{1..9}` and `{1..9..2}`, a step taken for one:
+/// more words than the shell makes, none of its missing. A range past
+/// [`MAX_BRACE_WORDS`] is given long enough to be refused.
+fn brace_range(body: &str) -> Option<Vec<String>> {
+    let mut ends = body.split("..");
+    let (from, to, step) = (ends.next()?, ends.next()?, ends.next());
+    if ends.next().is_some() || step.is_some_and(|s| s.parse::<i64>().is_err()) {
+        return None;
+    }
+    if let (Ok(from), Ok(to)) = (from.parse::<i64>(), to.parse::<i64>()) {
+        let numbers = from.min(to)..=from.max(to);
+        return Some(
+            numbers
+                .take(MAX_BRACE_WORDS + 1)
+                .map(|n| n.to_string())
+                .collect(),
+        );
+    }
+    let letter = |s: &str| {
+        let mut chars = s.chars();
+        chars.next().filter(|_| chars.next().is_none())
+    };
+    let (from, to) = (letter(from)?, letter(to)?);
+    Some(
+        (from.min(to)..=from.max(to))
+            .map(String::from)
+            .take(MAX_BRACE_WORDS + 1)
+            .collect(),
+    )
 }
 
 /// The most paths the globs of a look-only command may match before it
