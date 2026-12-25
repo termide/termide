@@ -22,6 +22,7 @@ editor_close_external_question = "File changed on disk. What to do?"
 ## Suffix of an editor tab's title while its file changed on disk.
 editor_title_changed_on_disk = "changed on disk"
 editor_remote_changed_question = "The file changed on the server since it was opened or last saved. Overwrite it with your version?"
+editor_changed_while_uploading = "The file is saved, but was changed during the upload: the editor stays open"
 editor_close_unsaved = "Close Editor"
 editor_close_unsaved_question = "File has unsaved changes. What to do?"
 editor_close_without_saving = "Close without saving"
