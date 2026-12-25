@@ -165,6 +165,16 @@ mod tests {
         );
     }
 
+    fn screen_has_line(term: &Terminal, line: &str) -> bool {
+        term.read_screen().active_buffer().iter().any(|row| {
+            let mut text = String::new();
+            for cell in row {
+                cell.push_text(&mut text);
+            }
+            text.trim() == line
+        })
+    }
+
     fn becomes_idle(term: &Terminal) -> bool {
         poll_until(Duration::from_secs(20), || term.is_idle())
     }
@@ -185,13 +195,20 @@ mod tests {
         assert!(!term.used_by_hand());
 
         // A program, then a builtin, which has no process of its own.
-        for line in ["sleep 300", "read answer"] {
+        // The program says it runs: `Ctrl+C` between bash's start mark and the
+        // program's own start is lost now and then, on a busy machine.
+        let program = "sh -c 'echo u\"\"p; exec sleep 300'";
+        for line in [program, "read answer"] {
             term.send_command(line).unwrap();
             assert!(!term.is_idle(), "{line} was only just typed");
             let runs = poll_until(Duration::from_secs(20), || {
                 !term.read_screen().marks.at_prompt()
             });
             assert!(runs && !term.is_idle(), "{line} runs");
+            if line == program {
+                let up = || screen_has_line(&term, "up");
+                assert!(poll_until(Duration::from_secs(20), up), "{line} runs");
+            }
             key(&mut term, KeyCode::Char('c'), KeyModifiers::CONTROL);
             assert!(becomes_idle(&term), "{line} was interrupted");
         }

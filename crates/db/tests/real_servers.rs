@@ -1,6 +1,7 @@
 //! Values of the types a server has beyond the common scalars, read and
 //! written on real servers: PostgreSQL at `TERMIDE_TEST_PG_URL`, MySQL at
-//! `TERMIDE_TEST_MYSQL_URL`, each naming a scratch database. Run with
+//! `TERMIDE_TEST_MYSQL_URL` (a MariaDB server will do as well), MariaDB at
+//! `TERMIDE_TEST_MARIADB_URL`, each naming a scratch database. Run with
 //! `cargo test -p termide-db --test real_servers -- --ignored`.
 
 #![allow(clippy::unwrap_used, reason = "tests")]
@@ -136,4 +137,53 @@ fn mysql_values_of_every_type() {
     let rows = page(&db, "id", vec![]);
     assert_eq!(rows[0][4], text("sad"));
     assert_eq!(rows[1][1], text(long));
+}
+
+/// MariaDB speaks MySQL's protocol but has types of its own, and keeps JSON
+/// as text.
+#[test]
+#[ignore = "needs a MariaDB server"]
+fn mariadb_values_of_its_own_types() {
+    let url = std::env::var("TERMIDE_TEST_MARIADB_URL").unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let pool = sqlx::MySqlPool::connect(&url).await.unwrap();
+        sqlx::raw_sql(
+            "DROP TABLE IF EXISTS zoo;
+             CREATE TABLE zoo (id uuid PRIMARY KEY, ip4 inet4, ip6 inet6, j json,
+                 s set('a','b'), raw varbinary(8), at timestamp(3) NULL, d double, nothing uuid);
+             INSERT INTO zoo VALUES
+              ('00000000-0000-0000-0000-000000000001', '10.0.0.1', '::1', '{\"a\": 1}',
+               'a,b', x'00ff', '2024-01-02 03:04:05.250', 1.5, NULL);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+    });
+    let db = DbConnection::connect(&url).unwrap();
+    let id = text("00000000-0000-0000-0000-000000000001");
+    let rows = page(&db, "id", vec![]);
+    assert_eq!(
+        rows[0],
+        [
+            id.clone(),
+            text("10.0.0.1"),
+            text("::1"),
+            text("{\"a\": 1}"),
+            text("a,b"),
+            DbValue::Bytes(vec![0, 255]),
+            text("2024-01-02 03:04:05.250"),
+            DbValue::Float(1.5),
+            DbValue::Null,
+        ]
+    );
+    update(&db, id.clone(), "ip6", text("fe80::2"));
+    update(&db, id.clone(), "j", text("[1]"));
+    let filter = Condition {
+        column: "id".into(),
+        op: FilterOp::Eq,
+        value: Some(id),
+    };
+    let rows = page(&db, "id", vec![filter]);
+    assert_eq!(rows[0][2..4], [text("fe80::2"), text("[1]")]);
 }
