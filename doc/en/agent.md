@@ -1528,7 +1528,9 @@ command in a terminal session instead:
   use. The terminal keeps its state between calls: the directory, the
   variables, what runs in its background. A command that outlives the call's
   timeout runs on there: the call returns with what it printed so far, and
-  the next call to that terminal is told it is still busy.
+  the next call to that terminal is told it is still busy. A command is typed
+  once the shell is through with its startup files and shows its prompt (up
+  to 30 seconds), and its timeout counts from there.
 - `background: true` starts the command and returns after a second with what
   it printed, leaving it running. Without a `session` it gets a terminal of
   its own (`bg-1`, `bg-2`, …).

@@ -1,0 +1,1 @@
+- **A long command of the agent reaches a terminal session whole**: sent to a session just opened, or right after another command, one longer than about 1 KB on macOS was cut and never ran, and the agent waited out its timeout. It is now typed once the shell takes it, and its timeout counts from there.

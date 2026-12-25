@@ -12,10 +12,10 @@
 //! bash, zsh and fish can be told to; see [`SessionShell`].
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use portable_pty::CommandBuilder;
+use portable_pty::{CommandBuilder, MasterPty};
 
 use crate::pty_input::InputSender;
 use crate::tap::{MarkKind, OutputTap};
@@ -29,8 +29,17 @@ const MAX_LOG_BYTES: u64 = 256 * 1024 * 1024;
 const POLL: Duration = Duration::from_millis(50);
 /// How long the prompt's output must stop before input is sent after it.
 const SETTLE_QUIET: Duration = Duration::from_millis(50);
+/// How often the line editor is looked for once the prompt is marked.
+const EDITOR_POLL: Duration = Duration::from_millis(5);
 /// The longest wait for a prompt before input is sent.
 const SETTLE_MAX: Duration = Duration::from_secs(1);
+/// The longest wait for the shell to be ready for a command, its startup
+/// files included.
+const READY_MAX: Duration = Duration::from_secs(30);
+/// The most typed ahead of a shell that does not edit its line yet: the
+/// kernel gathers the line for it then, and drops what is past 1024 bytes
+/// (macOS) or 4096 (Linux), the `Enter` at the end with it.
+const TYPED_AHEAD_MAX: usize = 1000;
 /// How long the shell has to exit after `SIGHUP` before it is killed.
 #[cfg(unix)]
 const HANGUP_GRACE: Duration = Duration::from_secs(2);
@@ -333,6 +342,8 @@ pub struct AgentShell {
     )]
     child: SharedChild,
     pid: Option<u32>,
+    /// The terminal's PTY, which closes with the terminal, not with this.
+    pty: Weak<Mutex<Box<dyn MasterPty + Send>>>,
     /// One command or input at a time: a caller waits here for the one
     /// before, so the agent's writes reach the terminal in order.
     turn: Arc<Mutex<()>>,
@@ -550,6 +561,7 @@ impl Terminal {
             tap,
             child: Arc::clone(&term.child),
             pid: term.shell_pid,
+            pty: Arc::downgrade(&term.pty),
             turn: Arc::new(Mutex::new(())),
             in_flight: Arc::new(Mutex::new(None)),
             sent: Arc::new(Mutex::new(None)),
@@ -643,14 +655,25 @@ impl AgentShell {
         if self.tap.is_closed() {
             return Err(RunError::Exited);
         }
+        let bytes = typed(self.kind, command);
+        if !self.await_ready(bytes.len(), READY_MAX, cancelled) {
+            return Err(RunError::Input(
+                "its shell did not come to a prompt, and the command is too long to type ahead"
+                    .into(),
+            ));
+        }
+        // The command's own time: the shell may have had to start first.
         let since = Instant::now();
         let deadline = since + timeout;
-        if self.kind == SessionShell::Fish {
-            self.await_prompt(deadline);
-        }
         let sent = self.tap.end();
+        if cancelled() {
+            return Ok(RunOutcome {
+                end: RunEnd::Cancelled,
+                dropped: 0,
+            });
+        }
         self.input
-            .send(typed(self.kind, command))
+            .send(bytes)
             .map_err(|e| RunError::Input(e.to_string()))?;
         *lock(&self.in_flight) = Some(InFlight {
             command: command.to_string(),
@@ -713,30 +736,77 @@ impl AgentShell {
         }
     }
 
-    /// Wait, until `deadline` at most, for the shell to show its prompt: the
-    /// latest mark is one of a prompt.
-    fn await_prompt(&self, deadline: Instant) {
+    /// Wait, for `max` at most, until the shell takes a line of `len` bytes:
+    /// it marked its prompt and edits its line since. The mark comes first,
+    /// and until the line editor has the terminal the kernel gathers the
+    /// line. A shell may also have no line editor, so a line that fits is
+    /// typed ahead once the prompt is there for a while. Whether the line
+    /// can be typed: not when it would be cut.
+    fn await_ready(&self, len: usize, max: Duration, cancelled: &dyn Fn() -> bool) -> bool {
+        let fits = len <= TYPED_AHEAD_MAX;
+        let deadline = Instant::now() + max;
+        let mut prompted: Option<Instant> = None;
         loop {
             let seen = self.tap.end();
-            let at_prompt = self
-                .tap
-                .marks_since(0)
-                .last()
-                .is_some_and(|mark| mark.kind == MarkKind::Prompt);
-            let left = deadline.saturating_duration_since(Instant::now());
-            if at_prompt || self.tap.is_closed() || left.is_zero() {
-                return;
+            let at_prompt = (self.tap.last_mark()).is_some_and(|m| m.kind == MarkKind::Prompt);
+            let now = Instant::now();
+            prompted = at_prompt.then(|| prompted.unwrap_or(now));
+            let edits = self.edits_line();
+            if self.tap.is_closed()
+                || cancelled()
+                || at_prompt && edits
+                || fits && prompted.is_some_and(|at| now - at >= SETTLE_MAX)
+            {
+                return true;
             }
-            self.tap.wait_past(seen, POLL.min(left));
+            let left = deadline.saturating_duration_since(now);
+            if left.is_zero() {
+                return fits || edits;
+            }
+            let poll = if at_prompt { EDITOR_POLL } else { POLL };
+            self.tap.wait_past(seen, poll.min(left));
         }
+    }
+
+    /// Whether what reads the terminal takes its input as it is typed, as a
+    /// line editor does, rather than in whole lines the kernel gathers.
+    #[cfg(unix)]
+    fn edits_line(&self) -> bool {
+        let Some(pty) = self.pty.upgrade() else {
+            return true;
+        };
+        let pty = lock(&pty);
+        let Some(fd) = pty.as_raw_fd() else {
+            return true;
+        };
+        let mut modes = std::mem::MaybeUninit::<libc::termios>::uninit();
+        // SAFETY: `fd` is the open master of the PTY, kept open by the lock,
+        // and `modes` is read only once `tcgetattr` has filled it.
+        unsafe {
+            libc::tcgetattr(fd, modes.as_mut_ptr()) != 0
+                || modes.assume_init().c_lflag & libc::ICANON == 0
+        }
+    }
+
+    /// ConPTY has no such limit to a line.
+    #[cfg(not(unix))]
+    fn edits_line(&self) -> bool {
+        true
     }
 
     /// Let the prompt that follows a command finish drawing before input is
     /// sent, so that its mark comes before the input and
     /// does not pass for a prompt the input led to. Nothing to wait for while
-    /// a program runs; a second at most otherwise.
-    fn settle_prompt(&self) {
-        let deadline = Instant::now() + SETTLE_MAX;
+    /// a program runs; a second at most otherwise, or as long as a command
+    /// waits for input of `len` bytes that would be cut before the shell
+    /// edits its line.
+    fn settle_prompt(&self, len: usize) {
+        let max = if len > TYPED_AHEAD_MAX && !self.edits_line() {
+            READY_MAX
+        } else {
+            SETTLE_MAX
+        };
+        let deadline = Instant::now() + max;
         loop {
             let last = self.tap.last_mark().map(|mark| mark.kind);
             if last == Some(MarkKind::Start) || self.tap.is_closed() {
@@ -747,7 +817,7 @@ impl AgentShell {
                 return;
             }
             let seen = self.tap.end();
-            if last == Some(MarkKind::Prompt) {
+            if last == Some(MarkKind::Prompt) && self.edits_line() {
                 if !self.tap.wait_past(seen, SETTLE_QUIET.min(left)) {
                     return;
                 }
@@ -783,7 +853,7 @@ impl AgentShell {
             return Err(SendError::Exited);
         }
         if !bytes.is_empty() {
-            self.settle_prompt();
+            self.settle_prompt(bytes.len());
         }
         let from = self.tap.end();
         if !bytes.is_empty() {
@@ -1092,6 +1162,64 @@ mod shell_tests {
             })
             .unwrap();
         (String::from_utf8_lossy(&out).replace("\r\n", "\n"), outcome)
+    }
+
+    /// A command longer than the line the kernel holds for a program reading
+    /// whole lines (1024 bytes on macOS) arrives whole, though the shell is
+    /// still at its startup files, or on its way back to the prompt.
+    #[test]
+    fn a_long_command_waits_for_the_shell_to_edit_its_line() {
+        for (program, rc) in [
+            ("bash", ".bashrc"),
+            ("zsh", ".zshrc"),
+            ("fish", ".config/fish/config.fish"),
+        ] {
+            let home = tempfile::tempdir().unwrap();
+            let rc = home.path().join(rc);
+            std::fs::create_dir_all(rc.parent().unwrap()).unwrap();
+            std::fs::write(&rc, "sleep 1\n").unwrap();
+            let Some((_term, shell)) = session_in(program, home.path()) else {
+                continue;
+            };
+            let text = "0123456789".repeat(600);
+            for turn in 0..10 {
+                let (out, outcome) = run(
+                    &shell,
+                    &format!("echo {turn}{text}"),
+                    Duration::from_secs(10),
+                );
+                assert_eq!(outcome.end, RunEnd::Finished(Some(0)), "{program} {turn}");
+                assert_eq!(plain(&out), format!("{turn}{text}\n"), "{program} {turn}");
+            }
+        }
+    }
+
+    /// Input typed into a session just opened is not cut either; a command
+    /// is refused rather than cut when the shell never comes to a prompt.
+    #[test]
+    fn long_input_waits_for_the_shell_too_and_no_command_is_cut() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join(".bashrc"), "sleep 2\n").unwrap();
+        let Some((_term, shell)) = session(home.path()) else {
+            return;
+        };
+        let brief = Duration::from_millis(100);
+        assert!(!shell.await_ready(TYPED_AHEAD_MAX + 1, brief, &|| false));
+        assert!(shell.await_ready(TYPED_AHEAD_MAX, brief, &|| false));
+
+        let text = "0123456789".repeat(300);
+        let wait = SendWait {
+            until: None,
+            quiet: None,
+            timeout: Duration::from_secs(20),
+        };
+        let line = format!("printf '%s' {text} | wc -c");
+        let sent = shell
+            .send(&line, &["Enter".to_string()], &wait, &|| false)
+            .unwrap();
+        assert_eq!(sent.end, SendEnd::Finished(Some(0)));
+        let out = String::from_utf8_lossy(&shell.tap().read_since(sent.from).data).into_owned();
+        assert!(out.contains("3000"), "{out:?}");
     }
 
     #[test]
