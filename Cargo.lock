@@ -6073,6 +6073,7 @@ dependencies = [
  "dirs",
  "getrandom 0.4.4",
  "hkdf",
+ "libc",
  "percent-encoding",
  "serde",
  "sha2 0.11.3",
@@ -6080,6 +6081,7 @@ dependencies = [
  "thiserror 2.0.21",
  "toml",
  "url",
+ "windows-sys 0.59.0",
  "x25519-dalek",
  "zeroize",
 ]
