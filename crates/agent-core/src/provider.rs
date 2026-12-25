@@ -153,7 +153,10 @@ pub struct Attribution {
     pub referer: &'static str,
     /// The name the service shows for the app.
     pub title: &'static str,
-    /// Comma-separated marketplace categories, at most two per request.
+    /// The header the service reads `title` from.
+    pub title_header: &'static str,
+    /// Comma-separated marketplace categories, at most two per request;
+    /// empty for a service that takes none.
     pub categories: &'static str,
 }
 

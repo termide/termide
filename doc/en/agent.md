@@ -107,9 +107,10 @@ Every server but the hosted APIs is asked for its prompt-processing progress
 others ignore; one that
 refuses the field is asked again without it.
 `app_attribution` identifies termide to an endpoint that keeps a breakdown of
-usage by the app that sent it — OpenRouter today, which files the requests of
-an app that sends no such headers under `Unknown`. Termide names itself there:
-its name and address as the app, and the categories it belongs to. It is **on
+usage by the app that sent it — OpenRouter and TrustedRouter today; OpenRouter
+files the requests of an app that sends no such headers under `Unknown`. Termide
+names itself there: its name and address as the app, and, at OpenRouter, the
+categories it belongs to. It is **on
 by default**, because termide already sends its name in `User-Agent` to every
 endpoint it talks to — the headers only let an endpoint that tracks this file
 what it already sees under a name instead of `Unknown`. The switch appears on
@@ -117,8 +118,8 @@ the connection's page only for an endpoint that tracks this — it shows up as
 soon as you leave the base URL field on a host that does, without waiting for
 the settings to be saved, and goes away when the URL points elsewhere. A local
 llama.cpp, vLLM or Ollama has no per-app notion and ignores the headers, so
-there is nothing to switch there. Where it does apply, the app's page at the
-service is the one everyone sending that address shares and its usage shows in
+there is nothing to switch there. At OpenRouter, the app's page is the one
+everyone sending that address shares and its usage shows in
 the open; turn the switch off to stay unattributed. The headers come from the
 endpoint's own entry, so an endpoint changed under a switch left on sends
 nothing — the switch alone never names termide anywhere.

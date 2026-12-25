@@ -451,6 +451,11 @@ fn a_connection_identifies_termide_only_where_the_endpoint_files_by_app() {
     // A listed host, and one under it; port and path aside.
     assert!(attribution_of("https://openrouter.ai/api/v1").is_some());
     assert!(attribution_of("https://eu.openrouter.ai/api/v1").is_some());
+    let trusted = attribution_of("https://api.trustedrouter.com/v1").unwrap();
+    assert_eq!(
+        (trusted.title_header, trusted.title),
+        ("X-Title", "Termide")
+    );
     // A server with no such notion, and a host that only holds the name:
     // neither is offered the switch.
     assert!(attribution_of("http://127.0.0.1:10000/v1").is_none());
@@ -463,6 +468,7 @@ fn a_connection_identifies_termide_only_where_the_endpoint_files_by_app() {
     // On by default, so a listed endpoint is identified at once.
     let named = connection.attribution().unwrap();
     assert_eq!(named.title, "Termide");
+    assert_eq!(named.title_header, "X-OpenRouter-Title");
     assert_eq!(named.referer, "https://github.com/termide/termide");
     assert_eq!(named.categories, "cli-agent,programming-app");
     // Turned off, nothing goes, though the endpoint would take it.
