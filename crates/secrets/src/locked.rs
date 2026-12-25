@@ -198,6 +198,7 @@ mod tests {
             .unwrap();
         let flags: Vec<&str> = flags.split_whitespace().collect();
         assert!(flags.contains(&"dd"), "{flags:?}");
-        assert!(flags.contains(&"lo"), "{flags:?}");
+        // Where locked memory is not allowed (`ulimit -l 0`) the lock is refused.
+        assert_eq!(flags.contains(&"lo"), key.locked, "{flags:?}");
     }
 }
