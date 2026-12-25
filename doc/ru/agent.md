@@ -141,8 +141,8 @@ HTTP и к `fetch`. Всё остальное в `[ai]` — предел выв�
 адаптивное мышление с усилием у Claude 4.6 и новее (с запросом краткого
 изложения рассуждений, которое новые модели иначе не возвращают), бюджет
 мышления у Claude 4.5 и старше и у собственных моделей шлюза.
-OpenAI-совместимое подключение к OpenAI, OpenRouter или Gemini API передаёт
-уровень в `reasoning_effort` (модели OpenAI предлагают свой набор значений,
+OpenAI-совместимое подключение к OpenAI, OpenRouter, TrustedRouter или Gemini API
+передаёт уровень в `reasoning_effort` (модели OpenAI предлагают свой набор значений,
 остальные — `low`, `medium` и `high`). Любой другой сервер — каким бы ни был
 его адрес: llama.cpp на арендованной машине так же вероятен, как дома, —
 получает `chat_template_kwargs.enable_thinking`, переключатель вкл/выкл в
@@ -287,8 +287,9 @@ Anthropic требует его обязательно, поэтому там п
 
 Для облачного OpenAI-совместимого сервера оставьте `provider = "openai_compatible"` и
 укажите у подключения `base_url` и `api_key_env`, например сам OpenAI
-(`https://api.openai.com/v1`, `OPENAI_API_KEY`) или OpenRouter
-(`https://openrouter.ai/api/v1`, `OPENROUTER_API_KEY`) или Gemini API
+(`https://api.openai.com/v1`, `OPENAI_API_KEY`), OpenRouter
+(`https://openrouter.ai/api/v1`, `OPENROUTER_API_KEY`), TrustedRouter
+(`https://api.trustedrouter.com/v1`, `TRUSTEDROUTER_API_KEY`) или Gemini API
 (`https://generativelanguage.googleapis.com/v1beta/openai`, `GEMINI_API_KEY`).
 Подпись, которую модель ставит на вызов инструмента (thought signature Gemini
 в `extra_content` вызова), сохраняется в логе сессии и отправляется обратно

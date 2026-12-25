@@ -1,0 +1,1 @@
+- **TrustedRouter takes the reasoning level.** An OpenAI-compatible connection to `https://api.trustedrouter.com/v1` sends the level as `reasoning_effort`, as one to OpenRouter does, so its **Reasoning** chip offers `low`, `medium` and `high`; it was taken for a server with a chat template and got only `off` and `high`.

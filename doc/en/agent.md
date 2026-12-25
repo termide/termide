@@ -141,8 +141,8 @@ and `max` on a model that tops out at `high` gets `high`. On the Messages API
 the model decides the form: adaptive thinking with its effort on Claude 4.6
 and later (asking for the reasoning's summary, which the newer models
 otherwise leave out), a thinking budget on Claude 4.5 and older and on a
-gateway's own models. An OpenAI-compatible connection to OpenAI, OpenRouter or
-the Gemini API sends the level as `reasoning_effort` (OpenAI's models offer
+gateway's own models. An OpenAI-compatible connection to OpenAI, OpenRouter,
+TrustedRouter or the Gemini API sends the level as `reasoning_effort` (OpenAI's models offer
 their own set of values, other models `low`, `medium` and `high`). Any other
 server — whatever its address: llama.cpp on a rented machine is as likely as one
 at home — gets `chat_template_kwargs.enable_thinking`, the on/off switch of the
@@ -280,8 +280,9 @@ until they finish.
 
 For a hosted OpenAI-compatible endpoint, keep `provider = "openai_compatible"` and point
 the connection's `base_url` and `api_key_env` at it, for example OpenAI itself
-(`https://api.openai.com/v1`, `OPENAI_API_KEY`) or OpenRouter
-(`https://openrouter.ai/api/v1`, `OPENROUTER_API_KEY`), or the Gemini API
+(`https://api.openai.com/v1`, `OPENAI_API_KEY`), OpenRouter
+(`https://openrouter.ai/api/v1`, `OPENROUTER_API_KEY`), TrustedRouter
+(`https://api.trustedrouter.com/v1`, `TRUSTEDROUTER_API_KEY`), or the Gemini API
 (`https://generativelanguage.googleapis.com/v1beta/openai`, `GEMINI_API_KEY`).
 A tool call a model signs — Gemini's thought signature, in the call's
 `extra_content` — is kept in the session log and sent back with the call, as
