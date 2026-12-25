@@ -2719,6 +2719,23 @@ fn an_agent_tools_list_governs_the_start_session_tool() {
         .is_some());
 }
 
+/// `shell` opens terminal sessions, so an agent kept to it can close them.
+#[test]
+fn terminals_comes_with_shell() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dirs = AgentDirs::new(tmp.path(), Some(tmp.path()), None);
+    let kept = |allowed: &[&str]| {
+        let mut tools = base_tools(&dirs, None, None, true);
+        let allowed = allowed.iter().map(ToString::to_string).collect();
+        restrict_tools(&mut tools, &Some(allowed), "tester");
+        let mut names: Vec<String> = tools.names().iter().map(ToString::to_string).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(kept(&["read", "shell"]), ["read", "shell", "terminals"]);
+    assert_eq!(kept(&["read"]), ["read"]);
+}
+
 #[test]
 fn a_background_answer_names_its_task_and_says_how_it_ended() {
     let done = background_report(
@@ -2825,7 +2842,7 @@ fn the_catalog_turns_definitions_into_profiles() {
     assert_eq!(entries[1].description, "Reviews diffs");
     let review = catalog.resolve("review").unwrap();
     assert!(review.system_prompt.starts_with("You review.\n\n- read:"));
-    assert_eq!(review.tools.names(), ["read", "shell"]);
+    assert_eq!(review.tools.names(), ["read", "shell", "terminals"]);
     assert_eq!(review.model.as_deref(), Some("big"));
     assert_eq!(review.mode, Some(termide_agent_core::Mode::Auto));
 
@@ -2870,7 +2887,10 @@ fn the_catalog_turns_definitions_into_profiles() {
     .unwrap();
     std::fs::write(global.join(DEFAULT_AGENT_FILE), "{{skills}}\n").unwrap();
     let review = catalog.resolve("review").unwrap();
-    assert_eq!(review.tools.names(), ["read", "shell", "skill"]);
+    assert_eq!(
+        review.tools.names(),
+        ["read", "shell", "terminals", "skill"]
+    );
 
     // A `command` makes an external agent: a backend, offered every tool
     // the default agent has, as a CLI connection's agent is, whatever its

@@ -2425,7 +2425,8 @@ endpoint; `mode` is the permission mode the agent starts in (`ask`, `plan`,
 agent keeps, separated by commas (brackets around the list are fine too, and so is a
 YAML list of `- name` lines under `tools:`),
 `start_session` included; without it the agent has them all, and `tools: []` leaves
-none. Skills and MCP servers' tools are not governed by
+none. `terminals` comes with `shell`, whose terminal sessions it closes, and
+`jobs` with `start_session`. Skills and MCP servers' tools are not governed by
 it: they come with what you configured. `max_turns` is how many model calls
 a task delegated to the agent may take before it is stopped (a hundred when
 absent; see [Subagents](#subagents)). `connection`, `model` and `reasoning`

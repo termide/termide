@@ -431,9 +431,15 @@ pub(super) fn restrict_tools(tools: &mut ToolRegistry, allowed: &Option<Vec<Stri
         .map(str::to_string)
         .collect::<Vec<_>>()
     {
-        // `jobs` stops what `start_session` hands over, so it comes with it.
-        let with_start = tool == "jobs" && allowed.iter().any(|name| name == "start_session");
-        if !allowed.contains(&tool) && !with_start {
+        // `jobs` stops what `start_session` hands over, and `terminals`
+        // closes what `shell` opens, so each comes with that tool.
+        let opener = match tool.as_str() {
+            "jobs" => Some("start_session"),
+            "terminals" => Some("shell"),
+            _ => None,
+        };
+        let comes_along = opener.is_some_and(|opener| allowed.iter().any(|name| name == opener));
+        if !allowed.contains(&tool) && !comes_along {
             tools.remove(&tool);
         }
     }
