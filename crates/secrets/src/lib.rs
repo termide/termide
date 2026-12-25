@@ -9,11 +9,13 @@
 //!
 //! Saving a secret needs only the vault's public key; reading one needs the
 //! private key, which is unlocked by the master password and kept in memory
-//! until [`Vault::lock`]. A forgotten master password cannot be recovered:
-//! the vault can only be deleted and created anew.
+//! until [`Vault::lock`], in a page kept out of swap where the OS allows.
+//! A forgotten master password cannot be recovered: the vault can only be
+//! deleted and created anew.
 
 mod crypto;
 mod file;
+mod locked;
 pub mod origin;
 
 use std::fs;
@@ -26,6 +28,7 @@ use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::Zeroizing;
 
 use file::{EntryRecord, KdfRecord, KeyRecord, VaultRecord};
+use locked::LockedKey;
 
 /// A secret value; wiped from memory when dropped.
 pub type Secret = Zeroizing<String>;
@@ -143,7 +146,7 @@ impl EntryInfo {
 pub struct Vault {
     path: PathBuf,
     record: VaultRecord,
-    private: Option<StaticSecret>,
+    private: Option<LockedKey>,
 }
 
 impl std::fmt::Debug for Vault {
@@ -227,7 +230,7 @@ impl Vault {
         if path.exists() {
             return Err(Error::AlreadyExists);
         }
-        let private = StaticSecret::from(crypto::random::<32>()?);
+        let private = LockedKey::new(&Zeroizing::new(crypto::random::<32>()?));
         let key = Self::wrap_private(&private, master, params)?;
         let record = VaultRecord {
             version: FORMAT_VERSION,
@@ -303,8 +306,8 @@ impl Vault {
                 .try_into()
                 .map_err(|_| Error::Format("key.private: expected 32 bytes".into()))?,
         );
-        let private = StaticSecret::from(*bytes);
-        if PublicKey::from(&private).to_bytes() != public {
+        let private = LockedKey::new(&bytes);
+        if PublicKey::from(&*private).to_bytes() != public {
             return Err(Error::Format(
                 "private key does not match public key".into(),
             ));
@@ -449,8 +452,8 @@ impl Vault {
     /// Re-encrypt the private key under a new master password. Entries are
     /// untouched: they are sealed to the unchanged key pair.
     pub fn change_master(&mut self, new_master: &str, params: KdfParams) -> Result<(), Error> {
-        let private = self.private.clone().ok_or(Error::Locked)?;
-        let (kdf, key) = Self::wrap_private(&private, new_master, params)?;
+        let private = self.private.as_ref().ok_or(Error::Locked)?;
+        let (kdf, key) = Self::wrap_private(private, new_master, params)?;
         let ours = self.record.key.public.clone();
         self.mutate(move |record| {
             if record.key.public != ours {
