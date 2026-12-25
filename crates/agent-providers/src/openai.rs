@@ -1220,6 +1220,18 @@ data: [DONE]\n";
             "{identified_ci}"
         );
 
+        // A service that takes no categories.
+        let (titled, titled_ci) = ask(Some(Attribution {
+            referer: "https://github.com/termide/termide",
+            title: "Termide",
+            categories: "",
+        }));
+        assert!(titled.contains("X-OpenRouter-Title: Termide"), "{titled}");
+        assert!(
+            !titled_ci.contains("x-openrouter-categories"),
+            "{titled_ci}"
+        );
+
         let (_, unattributed_ci) = ask(None);
         assert!(
             !unattributed_ci.contains("http-referer"),

@@ -333,15 +333,26 @@ impl Default for Connection {
 /// offers the switch only for the hosts listed here.
 ///
 /// The referer is the app's identifier at the service, so every user sending
-/// it is filed under one shared app page with usage open to the public.
-pub const ATTRIBUTION_HOSTS: &[(&str, termide_agent_core::Attribution)] = &[(
-    "openrouter.ai",
-    termide_agent_core::Attribution {
-        referer: "https://github.com/termide/termide",
-        title: "Termide",
-        categories: "cli-agent,programming-app",
-    },
-)];
+/// it is filed under one shared app, whose usage both services show in
+/// public.
+pub const ATTRIBUTION_HOSTS: &[(&str, termide_agent_core::Attribution)] = &[
+    (
+        "openrouter.ai",
+        termide_agent_core::Attribution {
+            referer: "https://github.com/termide/termide",
+            title: "Termide",
+            categories: "cli-agent,programming-app",
+        },
+    ),
+    (
+        "api.trustedrouter.com",
+        termide_agent_core::Attribution {
+            referer: "https://github.com/termide/termide",
+            title: "Termide",
+            categories: "",
+        },
+    ),
+];
 
 /// The attribution `url`'s host takes: a listed host, or one under it.
 #[must_use]

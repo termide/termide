@@ -15,7 +15,11 @@ pub(crate) fn apply(http: ureq::Request, attribution: Option<Attribution>) -> ur
     let Some(attribution) = attribution else {
         return http;
     };
-    http.set("HTTP-Referer", attribution.referer)
-        .set("X-OpenRouter-Title", attribution.title)
-        .set("X-OpenRouter-Categories", attribution.categories)
+    let http = http
+        .set("HTTP-Referer", attribution.referer)
+        .set("X-OpenRouter-Title", attribution.title);
+    if attribution.categories.is_empty() {
+        return http;
+    }
+    http.set("X-OpenRouter-Categories", attribution.categories)
 }
