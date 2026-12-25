@@ -32,6 +32,9 @@ const MAX_PENDING_CHARS: usize = 8000;
 /// Room for the verdict: two short lines, and some for a model that reasons
 /// even when asked not to.
 const VERDICT_TOKENS: u64 = 1024;
+/// Room for the second try after a reply without a verdict: a model that
+/// reasons whatever it is asked may spend all of the first on reasoning.
+const VERDICT_RETRY_TOKENS: u64 = 4096;
 
 /// One thing the reviewer knows about the session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -589,36 +592,54 @@ impl Classifier for ModelClassifier {
             };
         };
         model.thinking = ThinkingLevel::Off;
-        model.max_tokens = Some(VERDICT_TOKENS);
         let system_prompt = self.prompt.system_prompt(&ctx.cwd);
         let messages = [Message::User(UserMessage::text(
             self.prompt.user_turn(&intent, call),
         ))];
-        let request = Request {
-            model: &model,
-            system_prompt: &system_prompt,
-            messages: &messages,
-            tools: &[],
-            thinking: ThinkingLevel::Off,
+        let mut verdict = Verdict::Unavailable {
+            reason: String::new(),
         };
-        let reply = provider.stream(&request, &mut |_| {}, &self.cancel);
-        // Spent whatever the verdict, a failed call's prompt included.
-        // On the model that answered: an external agent names the one it
-        // picked, which the request may have left to it.
-        let on = if reply.model.is_empty() {
-            &model.id
-        } else {
-            &reply.model
-        };
-        self.spent.add_on(on, &reply.usage);
-        if matches!(reply.stop_reason, StopReason::Error | StopReason::Aborted) {
-            return Verdict::Unavailable {
-                reason: reply
-                    .error_message
-                    .unwrap_or_else(|| "the review call did not finish".into()),
+        for room in [VERDICT_TOKENS, VERDICT_RETRY_TOKENS] {
+            model.max_tokens = Some(room);
+            let request = Request {
+                model: &model,
+                system_prompt: &system_prompt,
+                messages: &messages,
+                tools: &[],
+                thinking: ThinkingLevel::Off,
             };
+            let reply = provider.stream(&request, &mut |_| {}, &self.cancel);
+            // Spent whatever the verdict, a failed call's prompt included.
+            // On the model that answered: an external agent names the one it
+            // picked, which the request may have left to it.
+            let on = if reply.model.is_empty() {
+                &model.id
+            } else {
+                &reply.model
+            };
+            self.spent.add_on(on, &reply.usage);
+            // The provider retried what is worth retrying.
+            if matches!(reply.stop_reason, StopReason::Error | StopReason::Aborted) {
+                return Verdict::Unavailable {
+                    reason: reply
+                        .error_message
+                        .unwrap_or_else(|| "the review call did not finish".into()),
+                };
+            }
+            verdict = parse_classification(&reply.plain_text());
+            let Verdict::Unavailable { reason } = &mut verdict else {
+                break;
+            };
+            reason.push_str(&format!(
+                " (stopped by {:?} after {} of {room} tokens, {} of them reasoning)",
+                reply.stop_reason, reply.usage.output, reply.usage.thinking
+            ));
+            log::info!("auto mode reviewer on {on}: {reason}");
+            if self.cancel.is_cancelled() {
+                break;
+            }
         }
-        parse_classification(&reply.plain_text())
+        verdict
     }
 }
 
@@ -810,6 +831,8 @@ mod tests {
     /// Answers every request with `reply` and records what it was sent.
     struct Canned {
         reply: AssistantMessage,
+        /// Answers the first request in place of `reply`.
+        first: Mutex<Option<AssistantMessage>>,
         seen: Mutex<Vec<Seen>>,
     }
 
@@ -830,6 +853,7 @@ mod tests {
                     failure: None,
                     timestamp: 0,
                 },
+                first: Mutex::new(None),
                 seen: Mutex::new(Vec::new()),
             })
         }
@@ -855,7 +879,8 @@ mod tests {
                 request.thinking,
                 request.model.max_tokens,
             ));
-            self.reply.clone()
+            let first = self.first.lock().unwrap().take();
+            first.unwrap_or_else(|| self.reply.clone())
         }
     }
 
@@ -945,5 +970,56 @@ mod tests {
         assert_eq!((meter.take().input, meter.take().input), (300, 0));
         assert_eq!(own.seen.lock().unwrap()[0].0, "reviewer-model");
         assert_eq!(session.seen.lock().unwrap().len(), 1);
+    }
+
+    /// A model that reasons whatever it is asked spends the room for the
+    /// verdict on it; asked once more with room for both, it answers.
+    #[test]
+    fn a_reply_without_a_verdict_is_asked_for_once_more_with_more_room() {
+        let pending = call("shell", json!({"command": "cargo build"}));
+        let intent = IntentLog::new();
+        intent.push(IntentEntry::User("build it".into()));
+        let provider = Canned::new("Builds the project.\nALLOW");
+        let mut cut = provider.reply.clone();
+        cut.content.clear();
+        cut.stop_reason = StopReason::Length;
+        *provider.first.lock().unwrap() = Some(cut);
+        let meter = SpentMeter::default();
+        let mut reviewer = ModelClassifier::new(ClassifyPrompt::default(), CancelToken::new())
+            .with_spent(meter.clone());
+        let ctx = session_ctx(provider.clone(), intent.clone());
+        assert!(matches!(
+            reviewer.classify(&pending, &ctx),
+            Verdict::Allow { .. }
+        ));
+        let rooms = |provider: &Canned| -> Vec<Option<u64>> {
+            provider.seen.lock().unwrap().iter().map(|s| s.3).collect()
+        };
+        assert_eq!(
+            rooms(&provider),
+            [Some(VERDICT_TOKENS), Some(VERDICT_RETRY_TOKENS)]
+        );
+        // Both calls were spent.
+        assert_eq!(meter.take().input, 600);
+
+        // Twice without a verdict: the user is asked, and the log says why.
+        let silent = Canned::new("");
+        let verdict = reviewer.classify(&pending, &session_ctx(silent.clone(), intent.clone()));
+        let Verdict::Unavailable { reason } = verdict else {
+            panic!("{verdict:?}");
+        };
+        assert!(reason.contains("of 4096 tokens"), "{reason}");
+        assert_eq!(rooms(&silent).len(), 2);
+
+        // A failed call is not asked again: the provider did that.
+        let failing = Canned::new("");
+        let mut failed = failing.reply.clone();
+        failed.stop_reason = StopReason::Error;
+        *failing.first.lock().unwrap() = Some(failed);
+        assert!(matches!(
+            reviewer.classify(&pending, &session_ctx(failing.clone(), intent)),
+            Verdict::Unavailable { .. }
+        ));
+        assert_eq!(rooms(&failing).len(), 1);
     }
 }

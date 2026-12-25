@@ -2228,7 +2228,9 @@ Some things are never left to the reviewer, and ask as in `configured`:
 - a call longer than 8000 characters: the reviewer is shown no more than that,
   and would allow the rest unseen;
 - a call the reviewer could not decide: the call failed, timed out or
-  answered something other than a verdict.
+  answered something other than a verdict twice — the second time with more
+  room, since a model that reasons whatever it is asked may spend the first
+  on reasoning.
 
 A rule's `deny` refuses as in every mode. The broad `allow` rules — a
 whole tool (`"*" = "allow"`), a wildcard after an interpreter, a script
