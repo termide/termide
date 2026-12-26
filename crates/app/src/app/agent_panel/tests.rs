@@ -323,6 +323,7 @@ fn hosted_apis_take_reasoning_effort_and_every_other_server_the_template() {
         "https://api.openai.com/v1",
         "https://openrouter.ai/api/v1",
         "https://api.trustedrouter.com/v1",
+        "https://api.martllm.com/v1",
         "https://generativelanguage.googleapis.com/v1beta/openai",
     ] {
         assert_eq!(
@@ -340,6 +341,7 @@ fn hosted_apis_take_reasoning_effort_and_every_other_server_the_template() {
         "http://[fd00::5]:8080/v1",
         "https://api.openai.com.evil.example/v1",
         "https://api.trustedrouter.com.evil.example/v1",
+        "https://api.martllm.com.evil.example/v1",
     ] {
         assert_eq!(
             at(server),

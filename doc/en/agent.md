@@ -107,10 +107,10 @@ Every server but the hosted APIs is asked for its prompt-processing progress
 others ignore; one that
 refuses the field is asked again without it.
 `app_attribution` identifies termide to an endpoint that keeps a breakdown of
-usage by the app that sent it — OpenRouter and TrustedRouter today; OpenRouter
+usage by the app that sent it — OpenRouter, TrustedRouter and MartLLM today; OpenRouter
 files the requests of an app that sends no such headers under `Unknown`. Termide
-names itself there: its name and address as the app, and, at OpenRouter, the
-categories it belongs to. It is **on
+names itself there: its name and address as the app, and, at OpenRouter and
+MartLLM, the categories it belongs to. It is **on
 by default**, because termide already sends its name in `User-Agent` to every
 endpoint it talks to — the headers only let an endpoint that tracks this file
 what it already sees under a name instead of `Unknown`. The switch appears on
@@ -118,9 +118,10 @@ the connection's page only for an endpoint that tracks this — it shows up as
 soon as you leave the base URL field on a host that does, without waiting for
 the settings to be saved, and goes away when the URL points elsewhere. A local
 llama.cpp, vLLM or Ollama has no per-app notion and ignores the headers, so
-there is nothing to switch there. At both services everyone's requests are
+there is nothing to switch there. At these services everyone's requests are
 filed under the one app, and its usage is public: OpenRouter gives the app a
-page, TrustedRouter lists it with its request and token counts. Turn the
+page, TrustedRouter lists it with its request and token counts, MartLLM ranks
+it on its apps page with its request and token counts. Turn the
 switch off to stay unattributed. The headers come from the
 endpoint's own entry, so an endpoint changed under a switch left on sends
 nothing — the switch alone never names termide anywhere.
@@ -144,7 +145,7 @@ the model decides the form: adaptive thinking with its effort on Claude 4.6
 and later (asking for the reasoning's summary, which the newer models
 otherwise leave out), a thinking budget on Claude 4.5 and older and on a
 gateway's own models. An OpenAI-compatible connection to OpenAI, OpenRouter,
-TrustedRouter or the Gemini API sends the level as `reasoning_effort` (OpenAI's models offer
+TrustedRouter, MartLLM or the Gemini API sends the level as `reasoning_effort` (OpenAI's models offer
 their own set of values, other models `low`, `medium` and `high`). Any other
 server — whatever its address: llama.cpp on a rented machine is as likely as one
 at home — gets `chat_template_kwargs.enable_thinking`, the on/off switch of the
@@ -284,7 +285,8 @@ For a hosted OpenAI-compatible endpoint, keep `provider = "openai_compatible"` a
 the connection's `base_url` and `api_key_env` at it, for example OpenAI itself
 (`https://api.openai.com/v1`, `OPENAI_API_KEY`), OpenRouter
 (`https://openrouter.ai/api/v1`, `OPENROUTER_API_KEY`), TrustedRouter
-(`https://api.trustedrouter.com/v1`, `TRUSTEDROUTER_API_KEY`), or the Gemini API
+(`https://api.trustedrouter.com/v1`, `TRUSTEDROUTER_API_KEY`), MartLLM
+(`https://api.martllm.com/v1`, `MARTLLM_API_KEY`), or the Gemini API
 (`https://generativelanguage.googleapis.com/v1beta/openai`, `GEMINI_API_KEY`).
 A tool call a model signs — Gemini's thought signature, in the call's
 `extra_content` — is kept in the session log and sent back with the call, as
