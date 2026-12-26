@@ -1,0 +1,1 @@
+- **A delegate runs on the connection and model you agreed to.** When an agent asked to hand a task over on another model than the role's own, answering **Run** started it on the role's model all the same; only **Remember for role** took effect.

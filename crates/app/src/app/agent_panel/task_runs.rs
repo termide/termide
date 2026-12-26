@@ -136,11 +136,13 @@ impl Subagents {
         let thread_agent = agent.clone();
         let (in_panel, report) = (task.panel, task.report);
         let focus = task.fork.map(|fork| fork.focus.map(str::to_string));
+        // The connection and model the user agreed to go with the task.
+        let route = task.route.clone();
         std::thread::Builder::new()
             .name(format!("background-{agent}"))
             .spawn(move || {
                 let task = SubagentTask {
-                    route: None,
+                    route,
                     agent: &thread_agent,
                     prompt: &prompt,
                     call: &call,
@@ -467,11 +469,13 @@ impl Subagents {
             task.call.to_string(),
         );
         let focus = task.fork.map(|fork| fork.focus.map(str::to_string));
+        // The connection and model the user agreed to go with the task.
+        let route = task.route.clone();
         let spawned = std::thread::Builder::new()
             .name(format!("task-{agent}"))
             .spawn(move || {
                 let task = SubagentTask {
-                    route: None,
+                    route,
                     agent: &agent,
                     prompt: &prompt,
                     call: &call,
