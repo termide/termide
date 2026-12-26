@@ -7,6 +7,8 @@
 //! nothing and names whose delegate it is, and the keys and menu entries
 //! that act on a session do nothing. `Esc` stops the task, `Ctrl+T` takes it over. Once the
 //! task is over the panel opens its session as any other, to go on with.
+//! A task left unfinished when termide closed is shown the same way, as it
+//! stopped, with a button that carries it on.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,7 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use termide_agent_core::{CancelToken, PauseGate, Session};
-use termide_core::{ConfirmAction, PanelEvent};
+use termide_core::{ConfirmAction, DelegateRestart, PanelEvent};
 
 use crate::runtime::push_steps;
 use crate::{AgentPanel, NoticeKind, Transcript, STOP_WATCHED_ACTION, TAKE_OVER_ACTION};
@@ -136,11 +138,20 @@ pub struct Watch {
     seen: Option<u64>,
     /// When the log was last looked at.
     looked: Option<Instant>,
+    /// The task was left unfinished when termide closed: it stands in its
+    /// log, and this carries it on.
+    unfinished: Option<DelegateRestart>,
+    /// When carrying it on was asked for; it is followed once it runs.
+    asked: Option<Instant>,
 }
 
 /// How often a watched log is looked at: a step of the task is seconds, so
 /// a stat a few times a second keeps up without work on every frame.
 const LOOK_EVERY: Duration = Duration::from_millis(250);
+
+/// How long a task asked to carry on is given to start before it can be asked
+/// again: one its panel could not take up never does.
+const START_WAIT: Duration = Duration::from_secs(10);
 
 impl Watch {
     /// The task the `start_session` call `call` of panel `by_panel`, an agent
@@ -168,7 +179,35 @@ impl Watch {
             call: call.into(),
             seen: None,
             looked: None,
+            unfinished: None,
+            asked: None,
         }
+    }
+
+    /// The task `delegate` that panel `by_panel`, an agent `from`'s, handed
+    /// over and termide closed on: it is shown as it stopped, and followed
+    /// once it is carried on.
+    #[must_use]
+    pub fn unfinished(from: impl Into<String>, delegate: DelegateRestart, by_panel: u64) -> Self {
+        let control = DelegateControl::new();
+        // Nothing runs: there is no task to stop or take over.
+        control.finish();
+        let mut watch = Self::new(
+            from,
+            &delegate.task,
+            delegate.session.clone(),
+            control,
+            by_panel,
+            delegate.call.clone(),
+        );
+        watch.unfinished = Some(delegate);
+        watch
+    }
+
+    /// Whether carrying the task on was asked for a moment ago: it is about
+    /// to run.
+    fn is_starting(&self) -> bool {
+        self.asked.is_some_and(|at| at.elapsed() < START_WAIT)
     }
 
     /// Whether the task is held at the pause of the panel that delegated it:
@@ -243,11 +282,21 @@ impl AgentPanel {
         let Some(watch) = &mut self.watch else {
             return false;
         };
+        // Carried on, from here or from its panel: followed as it runs.
+        if watch.unfinished.is_some() {
+            if let Some(running) = crate::live::watch(watch.by_panel, &watch.call) {
+                self.start_watch(running);
+                return true;
+            }
+        }
+        let Some(watch) = &mut self.watch else {
+            return false;
+        };
         let taken = watch.control.taken.load(Ordering::Acquire);
         // Over, its session opens here — but shown over the layout a task
         // that ended stays as it ended, to read, until the view moves into
         // a panel; one taken over moves there itself, to go on with.
-        let opens = watch.control.is_done() && (!self.in_overlay || taken);
+        let opens = watch.control.is_done() && (!self.in_overlay || taken) && !watch.is_starting();
         if !opens && watch.looked.is_some_and(|at| at.elapsed() < LOOK_EVERY) {
             return false;
         }
@@ -263,6 +312,20 @@ impl AgentPanel {
         let Some(watch) = self.watch.take() else {
             return changed;
         };
+        if watch.unfinished.is_some() {
+            // Its own card asks here whether to carry it on.
+            match Session::open_exclusive(&watch.session) {
+                Ok(session) => {
+                    self.held = None;
+                    if self.switch_session(Some(session)) {
+                        self.chat_focus = false;
+                        self.restore_unfinished();
+                    }
+                }
+                Err(error) => log::warn!("cannot open the delegate's session: {error}"),
+            }
+            return true;
+        }
         match Session::open(&watch.session) {
             Ok(session) => {
                 self.switch_session(Some(session));
@@ -286,6 +349,42 @@ impl AgentPanel {
             Some(watch) => vec![PanelEvent::FocusAgentPanel(watch.by_panel)],
             None => Vec::new(),
         }
+    }
+
+    /// Whether the panel shows a task left unfinished that can be carried on.
+    pub(crate) fn can_carry_on_watched(&self) -> bool {
+        self.watch
+            .as_ref()
+            .is_some_and(|watch| watch.unfinished.is_some() && !watch.is_starting())
+    }
+
+    /// Whether the panel shows a task left unfinished, not running yet.
+    pub(crate) fn watches_unfinished(&self) -> bool {
+        self.watch
+            .as_ref()
+            .is_some_and(|watch| watch.unfinished.is_some())
+    }
+
+    /// Carry on the task left unfinished: the panel that delegated it runs
+    /// it, as from its own card, and the view goes on to follow it.
+    pub(crate) fn carry_on_watched(&mut self) -> Vec<PanelEvent> {
+        if !self.can_carry_on_watched() {
+            return Vec::new();
+        }
+        let Some(watch) = &mut self.watch else {
+            return Vec::new();
+        };
+        let Some(item) = watch.unfinished.clone() else {
+            return Vec::new();
+        };
+        watch.asked = Some(Instant::now());
+        vec![
+            PanelEvent::RestartDelegates {
+                panel: watch.by_panel,
+                items: vec![item],
+            },
+            PanelEvent::NeedsRedraw,
+        ]
     }
 
     /// `[■]` while watching: ask before stopping the task; the answer comes

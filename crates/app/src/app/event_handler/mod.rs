@@ -439,6 +439,9 @@ impl App {
                     }
                 }
             }
+            PanelEvent::ViewUnfinishedDelegate { panel, delegate } => {
+                self.view_unfinished_delegate(panel, delegate);
+            }
             PanelEvent::DelegateAnswerToParent {
                 parent_session,
                 from,

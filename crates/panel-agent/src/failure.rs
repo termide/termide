@@ -320,9 +320,13 @@ impl AgentPanel {
             termide_i18n::t().agent_notice_unanswered_retry(),
             NoticeKind::Info,
         );
+        // No one is there to be asked about the delegates first: the request
+        // goes, and they are asked about beside it.
+        let unasked = std::mem::take(&mut self.delegates_unasked);
         if !self.retry_now() {
             self.give_up_after_failure();
         }
+        self.delegates_unasked = unasked;
         true
     }
 
@@ -336,7 +340,7 @@ impl AgentPanel {
     /// Whether a failed request is still in hand: asked about on a card, or
     /// waiting to be tried again.
     pub(crate) fn holds_failed_request(&self) -> bool {
-        self.retry_wait.is_some() || matches!(self.pending, Some(Pending::Failure { .. }))
+        self.held_failure().is_some()
     }
 
     /// Carry out a row of the failure card.
@@ -427,8 +431,12 @@ impl AgentPanel {
         }
     }
 
-    /// Try the failed request again now.
+    /// Try the failed request again now, or once the user has said what goes
+    /// on of the delegates a reopened session left unfinished.
     pub(crate) fn retry_now(&mut self) -> bool {
+        if self.ask_delegates_before_retry() {
+            return true;
+        }
         self.retry_wait = None;
         self.retry_ready = false;
         // The files the new try touches are kept for /undo, as a request's.

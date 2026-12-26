@@ -138,8 +138,11 @@ rust-analyzer on `PATH`), `delegate` (a background subagent's row and report, on
 `[ai.subagents]` names), `delegate-panel` (a subagent shown in a panel of
 its own, the focus staying put, its report going back too),
 `delegate-route` (a call naming a model off its role's route in
-`[ai.agents.default]`: the card naming both, **Remember for role** running
-the task on the model asked for and writing it into the configuration),
+`[ai.agents.default]`: the card naming both, **Run** and **Remember for role**
+running the task on the model asked for, the second writing it into the
+configuration), `delegate-restart` (termide killed while two delegates run:
+the card offering both or a choice, a row showing its task over the layout,
+`F5` there carrying it on, `F9` moving it into a panel),
 `feedback` (what an action answers: a bookmark added with `Alt+B` named in
 the status bar over the file manager's own text, which comes back after a
 few seconds, with no menu left open; `Alt+\` with one project saying so; the

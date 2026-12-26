@@ -746,6 +746,8 @@ enum RunButton {
 /// them in place of the prompt it could not type into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ViewButton {
+    /// Carry on a task left unfinished, as `F5` does.
+    CarryOn,
     /// Move the view into a panel of its own, as `F9` does.
     Dock,
     /// Take the task over, once confirmed, as `Ctrl+T` does.
@@ -1180,6 +1182,8 @@ pub struct AgentPanel {
     /// restarts them on its own runner, so they ask through its prompter and
     /// answer back here.
     restored_delegates: Vec<unfinished::RestoredDelegate>,
+    /// Those delegates are still to be asked about: another card came first.
+    delegates_unasked: bool,
     /// Set while the panel carries on a task another session delegated: its
     /// run's answer goes back to the panel holding that session, which is
     /// what the `start_session` call was made for.
@@ -1563,6 +1567,7 @@ impl AgentPanel {
             resuming: false,
             restored: None,
             restored_delegates: Vec::new(),
+            delegates_unasked: false,
             held_reports: Vec::new(),
             carry_back: None,
             held,

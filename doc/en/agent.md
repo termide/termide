@@ -813,13 +813,22 @@ carry-on card names each unfinished delegate of the session it reopens
 the one to carry them on, so it keeps the unfinished ones in view instead:
 each holds a row above the input
 (`& Delegating to · search · left unfinished  find the loader`), and clicking
-that row opens the delegate's session, where its own card asks; carried on
-there, it answers the panel that delegated it once its run is over, and with
-no panel holding that session it says the answer has nowhere to go. No panel
-of a delegate opens by itself.
+that row shows the task over the layout, as it stopped: `F5` or **Continue**
+under it carries it on, and the view then follows it as any running
+delegate's; `F9` moves it into a panel of its own, where its own card asks.
+Carried on in such a panel, it answers the panel that delegated it once its
+run is over, and with no panel holding that session it says the answer has
+nowhere to go. No panel of a delegate opens by itself.
 
 **Continue** on the carry-on card carries the panel's own work on and, with
-it, every delegate it left behind: each runs again out of sight under the
+it, the delegate it left behind. With several left, the card offers
+**Continue all** or **Choose which to continue…**, which lists them with a
+checkbox each: those checked go on, and the rest keep their rows. The
+delegates are started before the panel's agent goes on, so it finds them at
+work rather than handing the same tasks over again. A session that stopped on
+a failed request asks about the request first and, once it is to go again,
+about the delegates before it does; a request left to wait, or given up, is
+followed by the same question. Each delegate runs again out of sight under the
 `start_session` call that handed it over, taking its steps back from its own log —
 what it did before stands there, so it goes on rather than starts over — and
 answering the panel that delegated it when it is over. A delegate run by an
@@ -827,7 +836,7 @@ external agent goes on in the agent's own session, which its log names, or,
 when the agent no longer holds it, is told a recap of the log. Its permission requests
 come to that panel as cards, since a task run out of sight has none of its
 own. A panel with nothing of its own left unfinished asks about its delegates
-alone, and there **Continue** starts only those. **Decide later** leaves the
+alone, and the card starts only those. **Decide later** leaves the
 rows above the input and the tasks waiting in the session lists (`F6`), marked
 `⏸ &`; a delegate whose runner is gone — one that cannot be carried on here —
 says so in the panel that asked and stays in those lists.
@@ -2772,7 +2781,7 @@ gets `jobs` only by naming it. Subagents have neither.
 | A subagent waited for | the agent's `start_session`, a fork run out of sight among them | `& Delegating to · agent` | `✕`, `Esc` | its answer, as the call's result | 100 model calls (`max_turns`), then carried on with `continue` |
 | A task in the background | `start_session` with `reply` `later` or `none`, or `show` `panel` (shown in a panel of its own), or a message typed while a task was waited for | the same; `· paused` while the panel pauses | `✕`, `jobs`, `Esc`, closing the panel | its answer, later, as a message; nothing with `reply` `none` | the messages agents pass without you (`max_agent_messages`) |
 | A parked task | a limit that passes on its own | `↻ Parked at a limit · agent 21:50` | `✕`, `jobs` (both give it up) | its answer once it goes again and ends | six tries |
-| A task left unfinished | termide closing while it ran | `& Delegating to · agent · left unfinished` | its session's carry-on card | its answer once carried on | — |
+| A task left unfinished | termide closing while it ran | `& Delegating to · agent · left unfinished` | the panel's carry-on card, or its view (`F5` carries it on) | its answer once carried on | — |
 | A call moved to the background | an external agent, to take a message typed while it ran | `$ Running  cargo test` | `✕`, `jobs`, `Esc` | its result, to the agent, which goes on by itself | — |
 | A terminal | `shell` with `session` or `background` | `$ Terminal · name` | `✕`, `terminals close` | what it printed, when the agent reads it | 2 MiB in memory, 256 MiB of log |
 | A `/goal` | you | `◎ Heading for the goal` | `✕`, `/goal stop`, `Esc` | the judge's verdict | the judge; it pauses when the agent only talks |

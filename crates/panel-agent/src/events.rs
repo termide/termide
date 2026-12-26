@@ -1012,6 +1012,8 @@ impl AgentPanel {
             changed = true;
         }
         changed |= self.settle_restored();
+        changed |= self.drop_running_delegates();
+        changed |= self.poll_unasked_delegates();
         changed |= self.settle_watch();
         // The tasks handed over to show in panels of their own get them.
         for (call, session) in crate::live::take_wanted(self.panel_id) {

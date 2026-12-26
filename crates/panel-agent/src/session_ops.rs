@@ -207,6 +207,7 @@ impl AgentPanel {
             // The unfinished delegates and the answer owed to a delegating
             // panel were the session left's, not the next one's.
             self.restored_delegates.clear();
+            self.delegates_unasked = false;
             self.carry_back = None;
             self.held_reports.clear();
         }
@@ -307,9 +308,14 @@ impl AgentPanel {
         self.end_session_search();
         // What the failed request holds is kept over this rebuild: the switch
         // changes who answers, not what was asked. See [`Self::switch_session`].
+        let waiting = self.holds_failed_request();
         let held = self.pending.take();
         let (wait, attempts, ready) = (self.retry_wait, self.retry_attempts, self.retry_ready);
-        let waiting = matches!(held, Some(Pending::Failure { .. })) || wait.is_some();
+        // The question about work left unfinished is the session's too.
+        let asked = matches!(
+            held,
+            Some(Pending::Unfinished { .. } | Pending::PickDelegates { .. })
+        );
         // A paused run moves to the new agent where it stands, as a reopen
         // takes it up from the log: `/continue` carries it on there.
         let pause = self.paused.then_some(CarriedPause {
@@ -323,7 +329,7 @@ impl AgentPanel {
             (None, None)
         };
         let rebuilt = self.switch_keeping_prompt();
-        if rebuilt && waiting {
+        if rebuilt && (waiting || asked) {
             self.pending = held;
         }
         if rebuilt && (waiting || pause.is_some()) {

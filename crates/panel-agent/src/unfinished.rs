@@ -3,7 +3,8 @@
 //! unattended work is going, so a reopened session asks whether to carry it
 //! on. Nothing goes on by itself: the card's Continue (or `/continue`, `[▶]`)
 //! carries it on, Drop it (or `[■]`) gives it up, and Decide later leaves the
-//! panel waiting at the pause.
+//! panel waiting at the pause. Delegated tasks left unfinished are asked about
+//! before the panel's agent goes on, all at once or by picking them.
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -54,6 +55,44 @@ pub struct RestoredDelegate {
     pub call: String,
     /// The task's first line, for the card.
     pub task: String,
+}
+
+impl RestoredDelegate {
+    /// What the app needs to carry the task on.
+    pub(crate) fn restart(&self) -> DelegateRestart {
+        DelegateRestart {
+            agent: self.agent.clone(),
+            session: self.session.clone(),
+            call: self.call.clone(),
+            task: self.task.clone(),
+        }
+    }
+}
+
+/// What goes on once the card about the delegates left unfinished is
+/// answered. They come first: the agent then finds them at work, rather than
+/// handing the same tasks over again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AfterDelegates {
+    /// Nothing of the panel's own.
+    Nothing,
+    /// The panel's own work left unfinished.
+    Resume,
+    /// The failed request, tried again.
+    Retry(Failure),
+}
+
+/// What a row of the card about unfinished work does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnfinishedChoice {
+    /// Carry on the panel's own work and every delegate.
+    All,
+    /// Pick the delegates to carry on, on a card of their own.
+    Pick,
+    /// Give up the panel's own work; the delegates keep their rows.
+    Drop,
+    /// Leave the delegates for later.
+    Later,
 }
 
 /// How work taken up from the log goes on.
@@ -161,9 +200,20 @@ impl AgentPanel {
     /// The failed request the panel still holds: one a card asks about, or one
     /// waited on. `None` when neither — the request went, was retried or was
     /// given up.
-    fn held_failure(&self) -> Option<Failure> {
+    pub(crate) fn held_failure(&self) -> Option<Failure> {
         match &self.pending {
             Some(Pending::Failure { failure, .. }) => Some(*failure),
+            // Asked about the delegates first, the request goes after them.
+            Some(
+                Pending::Unfinished {
+                    after: AfterDelegates::Retry(failure),
+                    ..
+                }
+                | Pending::PickDelegates {
+                    after: AfterDelegates::Retry(failure),
+                    ..
+                },
+            ) => Some(*failure),
             _ => self.retry_wait.map(|wait| wait.failure),
         }
     }
@@ -342,9 +392,10 @@ impl AgentPanel {
             self.retry_attempts = 0;
             self.retry_ready = true;
             self.offer_failure(failure);
-            // The card asks about the request; the delegates hold rows above
-            // the input, where they can still be carried on.
+            // The card asks about the request; the delegates are asked about
+            // once it is answered, before the request goes again.
             self.adopt_unfinished_delegates();
+            self.delegates_unasked = !self.restored_delegates.is_empty();
             return;
         }
         let restored = match mark {
@@ -357,7 +408,7 @@ impl AgentPanel {
             _ => {
                 self.adopt_unfinished_delegates();
                 if !self.restored_delegates.is_empty() {
-                    self.ask_carrying_delegates();
+                    self.ask_carrying_delegates(AfterDelegates::Nothing);
                 }
                 return;
             }
@@ -458,41 +509,36 @@ impl AgentPanel {
         }
     }
 
-    /// Carry the unfinished delegated tasks on: each runs again out of sight
-    /// under the `start_session` call that handed it over, asking through this panel's
-    /// prompter and answering back here, as any background task does. The
-    /// rows they held go.
-    pub(crate) fn restart_delegates(&mut self) -> Vec<PanelEvent> {
-        let chosen = std::mem::take(&mut self.restored_delegates);
+    /// Carry the delegated tasks `calls` names on: each runs again out of
+    /// sight under the `start_session` call that handed it over, asking
+    /// through this panel's prompter and answering back here, as any
+    /// background task does. The rows they held go.
+    fn restart_delegates(&mut self, calls: &[String]) {
+        let (chosen, left) = std::mem::take(&mut self.restored_delegates)
+            .into_iter()
+            .partition::<Vec<_>, _>(|delegate| calls.contains(&delegate.call));
+        self.restored_delegates = left;
         if chosen.is_empty() {
-            return vec![PanelEvent::NeedsRedraw];
+            return;
         }
-        let items: Vec<DelegateRestart> = chosen
-            .iter()
-            .map(|delegate| DelegateRestart {
-                agent: delegate.agent.clone(),
-                session: delegate.session.clone(),
-                call: delegate.call.clone(),
-                task: delegate.task.clone(),
-            })
-            .collect();
-        vec![
-            PanelEvent::RestartDelegates {
-                panel: self.panel_id,
-                items,
-            },
-            PanelEvent::NeedsRedraw,
-        ]
+        self.pending_events.push(PanelEvent::RestartDelegates {
+            panel: self.panel_id,
+            items: chosen.iter().map(RestoredDelegate::restart).collect(),
+        });
     }
 
-    /// The panel is idle and has nothing of its own to carry on, but it left
-    /// delegated tasks unfinished: ask whether to carry those on. Continue
-    /// runs them out of sight, and their answers come back here; Later leaves
-    /// the rows, and the tasks wait in the session lists (`F6`), `⏸ &`.
-    fn ask_carrying_delegates(&mut self) {
+    /// The calls that handed over the delegates left unfinished.
+    fn restored_calls(&self) -> Vec<String> {
+        self.restored_delegates
+            .iter()
+            .map(|delegate| delegate.call.clone())
+            .collect()
+    }
+
+    /// The delegates left unfinished, a line each for the card.
+    fn delegate_lines(&self) -> Vec<String> {
         let t = termide_i18n::t();
-        let detail: Vec<String> = self
-            .restored_delegates
+        self.restored_delegates
             .iter()
             .map(|delegate| {
                 t.agent_unfinished_delegate_fmt(
@@ -500,17 +546,160 @@ impl AgentPanel {
                     &truncate_title(&single_line(&delegate.task)),
                 )
             })
-            .collect();
-        let form = ChoiceForm::new(
-            t.agent_unfinished_delegates_title(),
-            vec![
+            .collect()
+    }
+
+    /// The rows that carry the work on: with several delegates left, all of
+    /// them at once or those picked.
+    fn carry_on_rows(&self) -> Vec<(String, UnfinishedChoice)> {
+        let t = termide_i18n::t();
+        if self.restored_delegates.len() < 2 {
+            return vec![(
                 t.agent_unfinished_continue().to_string(),
-                t.agent_unfinished_later().to_string(),
-            ],
-        )
-        .with_detail(detail.join("\n"));
-        self.pending = Some(Pending::Unfinished { form });
+                UnfinishedChoice::All,
+            )];
+        }
+        vec![
+            (t.agent_unfinished_all().to_string(), UnfinishedChoice::All),
+            (
+                t.agent_unfinished_pick().to_string(),
+                UnfinishedChoice::Pick,
+            ),
+        ]
+    }
+
+    /// Ask about the delegated tasks left unfinished alone: the panel is
+    /// idle, or `after` waits for the answer. Those carried on run out of
+    /// sight and answer here; the rest keep their rows and wait in the
+    /// session lists (`F6`), `⏸ &`.
+    fn ask_carrying_delegates(&mut self, after: AfterDelegates) {
+        let t = termide_i18n::t();
+        self.delegates_unasked = false;
+        let mut rows = self.carry_on_rows();
+        rows.push((
+            t.agent_unfinished_later().to_string(),
+            UnfinishedChoice::Later,
+        ));
+        let (labels, choices) = rows.into_iter().unzip();
+        let form = ChoiceForm::new(t.agent_unfinished_delegates_title(), labels)
+            .with_detail(self.delegate_lines().join("\n"));
+        self.pending = Some(Pending::Unfinished {
+            form,
+            choices,
+            after,
+        });
         self.raise_attention(true);
+    }
+
+    /// Ask about the delegates before the failed request goes again, once a
+    /// reopened session: `true` when the request waits for the answer.
+    pub(crate) fn ask_delegates_before_retry(&mut self) -> bool {
+        if !self.delegates_unasked || self.restored_delegates.is_empty() {
+            return false;
+        }
+        let Some(failure) = self.held_failure().or(self.logged_retry.flatten()) else {
+            return false;
+        };
+        self.retry_wait = None;
+        self.ask_carrying_delegates(AfterDelegates::Retry(failure));
+        true
+    }
+
+    /// The delegates still to be asked about — the failure card ahead of
+    /// them was answered with a wait, or given up — are, once no card is up.
+    pub(crate) fn poll_unasked_delegates(&mut self) -> bool {
+        if !self.delegates_unasked || self.pending.is_some() {
+            return false;
+        }
+        self.delegates_unasked = false;
+        if self.restored_delegates.is_empty() {
+            return false;
+        }
+        self.ask_carrying_delegates(AfterDelegates::Nothing);
+        true
+    }
+
+    /// A delegate carried on from its own view leaves its row here, and a
+    /// card that asked about nothing else is answered.
+    pub(crate) fn drop_running_delegates(&mut self) -> bool {
+        let before = self.restored_delegates.len();
+        let panel = self.panel_id;
+        self.restored_delegates
+            .retain(|delegate| !crate::live::is_running(panel, &delegate.call));
+        if self.restored_delegates.len() == before {
+            return false;
+        }
+        if self.restored_delegates.is_empty() {
+            match self.pending {
+                Some(Pending::PickDelegates { after, .. }) => {
+                    self.pending = None;
+                    self.go_on_after_delegates(after);
+                }
+                Some(Pending::Unfinished { after, .. }) if after != AfterDelegates::Resume => {
+                    self.pending = None;
+                    self.go_on_after_delegates(after);
+                }
+                _ => {}
+            }
+        }
+        true
+    }
+
+    /// Carry out a row of the card about unfinished work.
+    pub(crate) fn choose_unfinished(&mut self, choice: UnfinishedChoice, after: AfterDelegates) {
+        match choice {
+            UnfinishedChoice::All => {
+                self.restart_delegates(&self.restored_calls());
+                self.go_on_after_delegates(after);
+            }
+            UnfinishedChoice::Pick => self.pick_delegates(after),
+            // The delegates' rows stay, and their tasks wait in the session
+            // lists (`F6`).
+            UnfinishedChoice::Drop => self.stop_paused(),
+            UnfinishedChoice::Later => self.go_on_after_delegates(after),
+        }
+    }
+
+    /// The card with a checkbox for each delegate left unfinished.
+    fn pick_delegates(&mut self, after: AfterDelegates) {
+        let t = termide_i18n::t();
+        let labels = self
+            .restored_delegates
+            .iter()
+            .map(|delegate| {
+                format!(
+                    "{} · {}",
+                    delegate.agent,
+                    truncate_title(&single_line(&delegate.task))
+                )
+            })
+            .collect();
+        let form = ChoiceForm::new(t.agent_unfinished_delegates_title(), labels)
+            .with_multi(t.agent_unfinished_continue())
+            .with_cancel(t.agent_unfinished_later());
+        self.pending = Some(Pending::PickDelegates {
+            form,
+            calls: self.restored_calls(),
+            after,
+        });
+    }
+
+    /// The delegates picked go on, the rest keep their rows, and what waited
+    /// for the answer follows.
+    pub(crate) fn carry_on_picked(&mut self, calls: &[String], after: AfterDelegates) {
+        self.restart_delegates(calls);
+        self.go_on_after_delegates(after);
+    }
+
+    /// What waited for the answer about the delegates goes on.
+    pub(crate) fn go_on_after_delegates(&mut self, after: AfterDelegates) {
+        match after {
+            AfterDelegates::Nothing => {}
+            AfterDelegates::Resume => self.resume(),
+            AfterDelegates::Retry(_) => {
+                self.retry_now();
+            }
+        }
     }
 
     /// Take the log's `/goal` and `/loop` back as the panel's tasks, their
@@ -604,14 +793,7 @@ impl AgentPanel {
     fn ask_carry_on(&mut self, mark: Option<RunMark>, autorun: &Autorun) {
         let t = termide_i18n::t();
         let now = now_millis();
-        let delegates = self.unfinished_delegates();
-        let mut detail: Vec<String> = Vec::new();
-        for delegate in &delegates {
-            detail.push(t.agent_unfinished_delegate_fmt(
-                &delegate.agent,
-                &truncate_title(&single_line(&delegate.task)),
-            ));
-        }
+        let mut detail = self.delegate_lines();
         if let Some(mark) = mark {
             let age = termide_i18n::relative_age(now.saturating_sub(mark.stopped) / 1000);
             detail.push(match mark.state {
@@ -644,16 +826,20 @@ impl AgentPanel {
             }
             detail.push(line);
         }
-        let form = ChoiceForm::new(
-            t.agent_unfinished_title(),
-            vec![
-                t.agent_unfinished_continue().to_string(),
-                t.agent_unfinished_drop().to_string(),
-            ],
-        )
-        .with_detail(detail.join("\n"))
-        .with_cancel(t.agent_unfinished_later());
-        self.pending = Some(Pending::Unfinished { form });
+        let mut rows = self.carry_on_rows();
+        rows.push((
+            t.agent_unfinished_drop().to_string(),
+            UnfinishedChoice::Drop,
+        ));
+        let (labels, choices) = rows.into_iter().unzip();
+        let form = ChoiceForm::new(t.agent_unfinished_title(), labels)
+            .with_detail(detail.join("\n"))
+            .with_cancel(t.agent_unfinished_later());
+        self.pending = Some(Pending::Unfinished {
+            form,
+            choices,
+            after: AfterDelegates::Resume,
+        });
         // Highlighted until seen, with the bell: the work stands still until
         // the user says, as at a restored failure card.
         self.raise_attention(true);
