@@ -787,6 +787,17 @@ impl AgentPanel {
                         call: call.id.clone(),
                     }];
                 }
+                // Left unfinished, it is shown as its row shows it.
+                if let Some(delegate) = self
+                    .restored_delegates
+                    .iter()
+                    .find(|delegate| delegate.call == call.id)
+                {
+                    return vec![PanelEvent::ViewUnfinishedDelegate {
+                        panel: self.panel_id,
+                        delegate: delegate.restart(),
+                    }];
+                }
                 // A delegated task's block opens the delegate's session.
                 if let Some(path) = result.as_ref().and_then(delegate_session) {
                     if path.exists() {
@@ -1248,6 +1259,7 @@ impl AgentPanel {
             KeyCode::Char('t') if ctrl && !alt => return Some(self.ask_take_over()),
             // Esc only steps away: back to the panel that delegated the task.
             KeyCode::Esc => return Some(self.leave_watched()),
+            KeyCode::F(5) if self.in_overlay => return Some(self.carry_on_watched()),
             KeyCode::F(9) if self.in_overlay => return Some(vec![PanelEvent::DockOverlay]),
             KeyCode::Char('s' | 'c' | 'o') if ctrl && !alt => true,
             KeyCode::F(3) => true,
@@ -1725,6 +1737,7 @@ impl AgentPanel {
             // The buttons under a delegate's view over the layout.
             if let Some(button) = self.view_button_at(event.column, event.row) {
                 return match button {
+                    ViewButton::CarryOn => self.carry_on_watched(),
                     ViewButton::Dock => vec![PanelEvent::DockOverlay],
                     ViewButton::TakeOver => self.ask_take_over(),
                     ViewButton::Stop => self.ask_stop_watched(),

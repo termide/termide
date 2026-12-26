@@ -912,10 +912,10 @@ fn a_finished_panel_opens_the_sessions_of_its_unfinished_delegates() {
     );
 }
 
-/// A delegate row above the input opens the session it waits in, where that
-/// session's own card asks to carry it on; `Later` leaves the rows there.
+/// A delegate row above the input shows the task over the layout, as it
+/// stopped; `Later` leaves the rows there.
 #[test]
-fn a_row_of_an_unfinished_delegate_opens_its_session_and_later_keeps_it() {
+fn a_row_of_an_unfinished_delegate_shows_it_and_later_keeps_it() {
     let dir = tempfile::tempdir().unwrap();
     let parent_path = {
         let log = Session::create(dir.path(), dir.path()).unwrap();
@@ -960,7 +960,7 @@ fn a_row_of_an_unfinished_delegate_opens_its_session_and_later_keeps_it() {
         "{events:?}"
     );
     assert_eq!(panel.restored_delegates.len(), 1, "the row waits on");
-    // A click on the row opens the session the delegate waits in.
+    // A click on the row shows the task where it stands.
     let rows = render_text(&mut panel, 80, 30);
     let row = strip_row(&panel, crate::strip::StripTarget::DelegateSession(0));
     let line = &rows[row as usize];
@@ -979,10 +979,199 @@ fn a_row_of_an_unfinished_delegate_opens_its_session_and_later_keeps_it() {
     );
     assert!(
         events.iter().any(
-            |event| matches!(event, PanelEvent::OpenAgentSession(path) if path == &delegate_path)
+            |event| matches!(event, PanelEvent::ViewUnfinishedDelegate { delegate, .. }
+                if delegate.session == delegate_path && delegate.call == "call-1")
         ),
         "{events:?}"
     );
+}
+
+/// The log of a task the session `parent` handed over under `call`, cut off.
+fn cut_off_delegate(dir: &Path, parent: &Path, call: &str, task: &str) -> std::path::PathBuf {
+    let parent = termide_agent_core::SessionParent {
+        session: Some(Session::open_read_only(parent).unwrap().id().to_string()),
+        agent: "default".into(),
+        call: call.into(),
+        silent: false,
+    };
+    let mut log = Session::create_delegate(dir, dir, parent).unwrap();
+    log.append_message(&Message::User(UserMessage::text(task)))
+        .unwrap();
+    log.append_agent_change("search").unwrap();
+    log.append_run_start().unwrap();
+    log.path().to_path_buf()
+}
+
+/// The calls of the delegates the events ask to carry on.
+fn carried_on(events: &[PanelEvent]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            PanelEvent::RestartDelegates { items, .. } => Some(items),
+            _ => None,
+        })
+        .flatten()
+        .map(|item| item.call.clone())
+        .collect()
+}
+
+/// With several delegates left, the card about the work offers them all at
+/// once or by picking; those not picked keep their rows, and the panel's own
+/// run goes on with the ones picked.
+#[test]
+fn several_unfinished_delegates_are_carried_on_all_or_as_picked() {
+    let dir = tempfile::tempdir().unwrap();
+    let parent = {
+        let mut log = Session::create(dir.path(), dir.path()).unwrap();
+        log.append_message(&Message::User(UserMessage::text("build it")))
+            .unwrap();
+        log.append_run_start().unwrap();
+        log.path().to_path_buf()
+    };
+    cut_off_delegate(dir.path(), &parent, "call-1", "find the loader");
+    cut_off_delegate(dir.path(), &parent, "call-2", "count the tests");
+    let mut panel = reopen(&parent, dir.path(), vec![reply("done")]);
+    let t = termide_i18n::t();
+    carry_on_card(&panel);
+    assert_eq!(
+        panel.pending.as_ref().unwrap().form().options(),
+        [
+            t.agent_unfinished_all(),
+            t.agent_unfinished_pick(),
+            t.agent_unfinished_drop()
+        ]
+    );
+    // Picking: nothing goes on until the picks are confirmed.
+    panel.apply_form_action(ChoiceAction::Chosen(1));
+    assert!(!panel.is_busy());
+    let Some(Pending::PickDelegates { calls, .. }) = &panel.pending else {
+        panic!("no card to pick on");
+    };
+    let row = calls.iter().position(|call| call == "call-2").unwrap();
+    panel.apply_form_action(ChoiceAction::Submitted {
+        chosen: vec![row],
+        custom: None,
+    });
+    assert!(panel.is_busy(), "the panel's own run goes on");
+    assert_eq!(carried_on(&panel.tick()), ["call-2"]);
+    assert_eq!(panel.restored_delegates.len(), 1);
+    assert_eq!(panel.restored_delegates[0].call, "call-1");
+}
+
+/// A reopened session held at a failed request asks about its delegates once
+/// the request is to go again, and before it does: the agent then finds them
+/// at work instead of handing the tasks over again.
+#[test]
+fn a_restored_retry_asks_about_the_delegates_before_the_request_goes() {
+    let dir = tempfile::tempdir().unwrap();
+    let parent = {
+        let mut log = Session::create(dir.path(), dir.path()).unwrap();
+        log.append_message(&Message::User(UserMessage::text("build it")))
+            .unwrap();
+        log.append_run_start().unwrap();
+        log.append_run_end(false).unwrap();
+        log.append_retry(Some(termide_agent_core::Failure {
+            kind: termide_agent_core::FailureKind::Transient,
+            resets_at: None,
+        }))
+        .unwrap();
+        log.path().to_path_buf()
+    };
+    cut_off_delegate(dir.path(), &parent, "call-1", "find the loader");
+    cut_off_delegate(dir.path(), &parent, "call-2", "count the tests");
+    let mut panel = reopen(&parent, dir.path(), vec![reply("done")]);
+    panel.tick();
+    let Some(Pending::Failure { choices, .. }) = &panel.pending else {
+        panic!("the request is asked about first");
+    };
+    let now = choices
+        .iter()
+        .position(|choice| *choice == crate::failure::FailureChoice::RetryNow)
+        .unwrap();
+    panel.apply_form_action(ChoiceAction::Chosen(now));
+    panel.tick();
+    assert!(!panel.is_busy(), "the request waits for the answer");
+    assert!(matches!(panel.pending, Some(Pending::Unfinished { .. })));
+    assert!(
+        panel.session.as_ref().unwrap().pending_retry().is_some(),
+        "termide closing here still finds the request held"
+    );
+    panel.apply_form_action(ChoiceAction::Chosen(0));
+    assert!(panel.is_busy(), "the request goes");
+    let mut carried = carried_on(&panel.tick());
+    carried.sort();
+    assert_eq!(carried, ["call-1", "call-2"]);
+    assert!(panel.restored_delegates.is_empty());
+}
+
+/// Given up, the failed request leaves the delegates to be asked about.
+#[test]
+fn a_request_given_up_still_asks_about_the_delegates() {
+    let dir = tempfile::tempdir().unwrap();
+    let parent = {
+        let mut log = Session::create(dir.path(), dir.path()).unwrap();
+        log.append_message(&Message::User(UserMessage::text("build it")))
+            .unwrap();
+        log.append_retry(Some(termide_agent_core::Failure {
+            kind: termide_agent_core::FailureKind::Transient,
+            resets_at: None,
+        }))
+        .unwrap();
+        log.path().to_path_buf()
+    };
+    cut_off_delegate(dir.path(), &parent, "call-1", "find the loader");
+    let mut panel = reopen(&parent, dir.path(), vec![]);
+    panel.apply_form_action(ChoiceAction::Cancelled);
+    panel.tick();
+    assert!(matches!(panel.pending, Some(Pending::Unfinished { .. })));
+    // Later: asked once, the row stays.
+    panel.apply_form_action(ChoiceAction::Chosen(1));
+    panel.tick();
+    assert!(panel.pending.is_none() && !panel.is_busy());
+    assert_eq!(panel.restored_delegates.len(), 1);
+}
+
+/// The view of a task left unfinished only reads its log, and `F5` has the
+/// panel that delegated it carry it on, once.
+#[test]
+fn a_view_of_an_unfinished_delegate_carries_it_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let parent = {
+        let log = Session::create(dir.path(), dir.path()).unwrap();
+        log.path().to_path_buf()
+    };
+    let path = cut_off_delegate(dir.path(), &parent, "call-un", "find the loader");
+    let mut view = AgentPanel::new(AgentPanelSetup {
+        session: Some(Session::open_read_only(&path).unwrap()),
+        ..setup(vec![])
+    });
+    view.set_in_overlay(true);
+    view.start_watch(Watch::unfinished(
+        "lead",
+        termide_core::DelegateRestart {
+            agent: "search".into(),
+            session: path.clone(),
+            call: "call-un".into(),
+            task: "find the loader".into(),
+        },
+        4,
+    ));
+    view.tick();
+    let text = render_text(&mut view, 100, 30).join("\n");
+    let t = termide_i18n::t();
+    let button = format!("[ {} F5 ]", t.agent_unfinished_continue());
+    assert!(text.contains(&button), "{text}");
+    assert!(text.contains("find the loader"), "{text}");
+    assert!(!text.contains(t.agent_view_take_over()), "{text}");
+    assert!(
+        !Session::is_open(&path),
+        "the panel can still take the log up"
+    );
+    let f5 = || chord(KeyCode::F(5), KeyModifiers::NONE);
+    assert_eq!(carried_on(&view.handle_key(f5())), ["call-un"]);
+    assert!(carried_on(&view.handle_key(f5())).is_empty());
+    let text = render_text(&mut view, 100, 30).join("\n");
+    assert!(!text.contains(&button), "{text}");
 }
 
 /// A delegate's session reopened and carried on answers the panel that

@@ -956,11 +956,17 @@ impl AgentPanel {
         }
         // Held at its panel's pause: the view says so where it stands still,
         // since nothing else on screen tells why the log stopped growing.
-        if self.watch.as_ref().is_some_and(|watch| watch.is_paused()) {
+        let paused = self.watch.as_ref().is_some_and(|watch| watch.is_paused());
+        if paused || self.watches_unfinished() {
+            let t = termide_i18n::t();
             let held = format!(
                 " {} {} ",
                 transcript::PAUSED_GLYPH,
-                termide_i18n::t().agent_strip_paused()
+                if paused {
+                    t.agent_strip_paused()
+                } else {
+                    t.agent_strip_left_unfinished()
+                }
             );
             let line = Line::from(Span::styled(
                 held,
@@ -979,7 +985,14 @@ impl AgentPanel {
             return;
         }
         let t = termide_i18n::t();
-        let mut buttons = vec![(ViewButton::Dock, format!("{} F9", t.agent_view_dock()))];
+        let mut buttons = Vec::new();
+        if self.can_carry_on_watched() {
+            buttons.push((
+                ViewButton::CarryOn,
+                format!("{} F5", t.agent_unfinished_continue()),
+            ));
+        }
+        buttons.push((ViewButton::Dock, format!("{} F9", t.agent_view_dock())));
         if !self.watched_task_over() {
             buttons.push((
                 ViewButton::TakeOver,

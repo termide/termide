@@ -1,0 +1,1 @@
+- **A delegate left unfinished shows over the layout.** A click on its row shows the task as it stopped, as a running delegate's row does, instead of opening a panel; `F5` or **Continue** carries it on and the same view follows it, `F9` moves it into a panel.

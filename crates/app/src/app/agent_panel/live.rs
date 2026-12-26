@@ -110,6 +110,42 @@ impl App {
         true
     }
 
+    /// Show the task `delegate` that panel `panel` handed over and termide
+    /// closed on over the layout, as it stopped, to read and carry on. A
+    /// panel already on its session, or running it, comes forward instead.
+    pub(in crate::app) fn view_unfinished_delegate(
+        &mut self,
+        panel: u64,
+        delegate: termide_core::DelegateRestart,
+    ) {
+        let open = self.layout_manager.focus_panel_where(|candidate| {
+            candidate
+                .downcast_ref::<AgentPanel>()
+                .is_some_and(|agent| agent.session_path() == Some(delegate.session.as_path()))
+        });
+        self.state.needs_redraw = true;
+        if open || self.watch_delegate(panel, &delegate.call) {
+            return;
+        }
+        let from = self
+            .layout_manager
+            .iter_all_panels_mut()
+            .find_map(|candidate| {
+                candidate
+                    .downcast_ref::<AgentPanel>()
+                    .filter(|agent| agent.panel_id() == panel)
+                    .map(|agent| agent.agent().to_string())
+            })
+            .unwrap_or_default();
+        self.close_overlay();
+        let mut view = self.delegate_view(&delegate.session);
+        view.set_in_overlay(true);
+        view.start_watch(termide_panel_agent::Watch::unfinished(
+            from, delegate, panel,
+        ));
+        self.layout_manager.overlay = Some(Box::new(view));
+    }
+
     /// An agent panel to follow a delegated task in. On the default agent
     /// until the task is over: it only reads the log, and the delegate's own
     /// agent — an external one would start a process of its own — comes with

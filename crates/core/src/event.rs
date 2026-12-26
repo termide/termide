@@ -1045,6 +1045,14 @@ pub enum PanelEvent {
         panel: u64,
         items: Vec<DelegateRestart>,
     },
+    /// Show the unfinished delegated task of the agent panel `panel` over the
+    /// layout, as it stopped, with a button that carries it on: the panel
+    /// already on its session comes to the front instead. Emitted by the
+    /// agent panel for the task's row.
+    ViewUnfinishedDelegate {
+        panel: u64,
+        delegate: DelegateRestart,
+    },
     /// A delegated task carried on in a panel of its own after termide closed
     /// is over: its answer goes back to the panel holding the session that
     /// delegated it. `parent_session` names that session, since panel numbers

@@ -853,7 +853,13 @@ impl AgentPanel {
                 let Some(delegate) = self.restored_delegates.get(index).cloned() else {
                     return vec![PanelEvent::NeedsRedraw];
                 };
-                return vec![PanelEvent::OpenAgentSession(delegate.session)];
+                return vec![
+                    PanelEvent::NeedsRedraw,
+                    PanelEvent::ViewUnfinishedDelegate {
+                        panel: self.panel_id,
+                        delegate: delegate.restart(),
+                    },
+                ];
             }
             // `✕` stops a command in the background, once confirmed.
             StripTarget::Background(index) if on_stop => {

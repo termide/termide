@@ -1686,7 +1686,7 @@ fn reopen(path: &Path, dir: &Path, replies: Vec<AssistantMessage>) -> AgentPanel
 /// The carry-on card's detail, failing when no such card is up.
 fn carry_on_card(panel: &AgentPanel) -> String {
     match &panel.pending {
-        Some(Pending::Unfinished { form }) => {
+        Some(Pending::Unfinished { form, .. }) => {
             assert_eq!(form.title(), termide_i18n::t().agent_unfinished_title());
             form.detail().unwrap_or_default().to_string()
         }

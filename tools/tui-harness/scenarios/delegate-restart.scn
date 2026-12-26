@@ -1,0 +1,69 @@
+# termide killed while an agent waits on two delegates: the restored panel
+# asks about its run and both of them, all at once or by picking; a row of
+# one left unfinished shows it over the layout, where it is carried on and
+# followed.
+config side-models.toml
+mock-llm
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+type "ask the delegates"
+key Enter
+wait "Two delegates at once." 20
+wait "default: QTASK: ask the user" 15
+type "1"
+wait "default: SUBTASK: list the items" 10
+type "1"
+wait "Which store first?" 30
+restart --kill
+
+# Killed, termide had not noted which session the panel was on: it is
+# opened from the list.
+wait "ask the delegates" 20
+# The first click brings the focus to the panel.
+click "ask the delegates"
+sleep 1
+click "ask the delegates"
+wait "Work was left unfinished" 20
+expect "Continue all"
+expect "Choose which to continue"
+expect "Drop it"
+expect "│& default · SUBTASK"
+expect "│& default · QTASK"
+snapshot asked
+type "2"
+wait "1. [ ] default" 5
+snapshot pick
+# Decide later: the run stays at its pause and both rows stay.
+key Esc
+wait-gone "Decide later" 5
+expect-re "left unfinished +SUBTASK"
+expect-re "left unfinished +QTASK"
+
+# The row shows the task over the layout, as it stopped.
+click "SUBTASK: list the items" -1
+wait "[ Continue F5 ]" 5
+snapshot view
+key F5
+# Carried on, the same view follows it.
+wait "[ Take over Ctrl+T ]" 10
+expect-not "[ Continue F5 ]"
+snapshot running
+wait "SUBREPORT: 3 items" 30
+key Esc
+wait-gone "[ In a panel F9 ]" 5
+expect-not "left unfinished  SUBTASK"
+expect-re "left unfinished +QTASK"
+snapshot back
+
+# F9 moves the view into a panel, whose own card asks to carry it on.
+click "QTASK: ask the user" -1
+wait "[ Continue F5 ]" 5
+key F9
+wait "Work was left unfinished" 10
+expect "Drop it"
+expect-not "Continue all"
+snapshot docked
+quit --force

@@ -75,6 +75,11 @@ impl AgentPanel {
     /// it up if it did: the agent starts on the log as it now stands, and its
     /// unfinished work is offered. Whether anything changed.
     pub(crate) fn check_held(&mut self) -> bool {
+        // A delegate's log followed here is only read: taken up, it could not
+        // be carried on by the panel that delegated the task.
+        if self.watch.is_some() {
+            return false;
+        }
         let Some(held) = self.held.as_mut() else {
             return false;
         };

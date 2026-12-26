@@ -14,6 +14,7 @@ use termide_ui::{ChoiceAction, ChoiceForm};
 
 use crate::failure::FailureChoice;
 use crate::rewind::{RewindPoint, RewindScope};
+use crate::unfinished::{AfterDelegates, UnfinishedChoice};
 use crate::{millis, AgentPanel, Item, NoticeKind};
 
 /// What a card in the panel is asking: the agent's permission request, the
@@ -92,6 +93,17 @@ pub(crate) enum Pending {
     /// it, or decide later at the pause.
     Unfinished {
         form: ChoiceForm,
+        /// What each row does, in their order.
+        choices: Vec<UnfinishedChoice>,
+        /// What goes on once the delegates are answered for.
+        after: AfterDelegates,
+    },
+    /// Which of the delegates left unfinished to carry on.
+    PickDelegates {
+        form: ChoiceForm,
+        /// The `start_session` call of each row's delegate, in their order.
+        calls: Vec<String>,
+        after: AfterDelegates,
     },
     /// A delegated task parked at a limit that passes on its own: try it
     /// again now, keep waiting for the reset its row names, or give it up.
@@ -114,7 +126,8 @@ impl Pending {
             | Pending::Handoff { form, .. }
             | Pending::Suggestion { form, .. }
             | Pending::Failure { form, .. }
-            | Pending::Unfinished { form } => form,
+            | Pending::Unfinished { form, .. }
+            | Pending::PickDelegates { form, .. } => form,
             Pending::DelegateLimit { form, .. } => form,
         }
     }
@@ -130,7 +143,8 @@ impl Pending {
             | Pending::Handoff { form, .. }
             | Pending::Suggestion { form, .. }
             | Pending::Failure { form, .. }
-            | Pending::Unfinished { form } => form,
+            | Pending::Unfinished { form, .. }
+            | Pending::PickDelegates { form, .. } => form,
             Pending::DelegateLimit { form, .. } => form,
         }
     }
@@ -1084,6 +1098,29 @@ impl AgentPanel {
             }
             (Some(Pending::Question { .. }), ChoiceAction::Back) => self.step_question(false),
             (Some(Pending::Question { .. }), ChoiceAction::Forward) => self.step_question(true),
+            // The delegates checked go on, the rest keep their rows.
+            (Some(Pending::PickDelegates { .. }), ChoiceAction::Submitted { chosen, .. }) => {
+                if let Some(Pending::PickDelegates { calls, after, .. }) = self.pending.take() {
+                    let picked: Vec<String> = chosen
+                        .iter()
+                        .filter_map(|&index| calls.get(index).cloned())
+                        .collect();
+                    self.carry_on_picked(&picked, after);
+                }
+            }
+            // None picked: they wait, and so does work left at a pause. A
+            // request asked to go again goes.
+            (Some(Pending::PickDelegates { after, .. }), ChoiceAction::Cancelled) => {
+                let after = *after;
+                self.pending = None;
+                if after != AfterDelegates::Resume {
+                    self.go_on_after_delegates(after);
+                }
+            }
+            (
+                Some(Pending::PickDelegates { .. }),
+                ChoiceAction::Chosen(_) | ChoiceAction::Custom(_),
+            ) => {}
             // Only a question's card lets several rows be picked, or steps.
             (_, ChoiceAction::Submitted { .. } | ChoiceAction::Back | ChoiceAction::Forward) => {}
             (Some(Pending::Command { .. }), ChoiceAction::Chosen(index)) => {
@@ -1210,31 +1247,25 @@ impl AgentPanel {
                 self.pending = None;
                 self.give_up_after_failure();
             }
-            (Some(Pending::Unfinished { .. }), ChoiceAction::Chosen(index)) => {
+            (Some(Pending::Unfinished { choices, after, .. }), ChoiceAction::Chosen(index)) => {
+                let (choice, after) = (choices.get(index).copied(), *after);
                 self.pending = None;
-                if index == 0 {
-                    // Continue: the panel's own run, and with it whatever it
-                    // left delegated tasks unfinished — a panel idle at a
-                    // delegates-only card has no run to resume, so there the
-                    // tasks go alone.
-                    if self.restored.is_some() {
-                        self.resume();
-                    }
-                    let events = self.restart_delegates();
-                    self.pending_events.extend(events);
-                } else if self.restored.is_some() {
-                    // Give up the panel's own run; the delegates' rows stay,
-                    // and their tasks wait in the session lists (`F6`).
-                    self.stop_paused();
+                if let Some(choice) = choice {
+                    self.choose_unfinished(choice, after);
                 }
             }
             // Later: the pause stays, with `/continue`, `[▶]` and `[■]`, and
-            // so do the rows of the delegates left unfinished.
+            // so do the rows of the delegates left unfinished; a request
+            // asked to go again goes.
             (
-                Some(Pending::Unfinished { .. }),
+                Some(Pending::Unfinished { after, .. }),
                 ChoiceAction::Cancelled | ChoiceAction::Custom(_),
             ) => {
+                let after = *after;
                 self.pending = None;
+                if after != AfterDelegates::Resume {
+                    self.go_on_after_delegates(after);
+                }
             }
             // A parked delegate: the first row sends it again now, the second
             // gives its task up; leaving the card lets it wait out its limit,
