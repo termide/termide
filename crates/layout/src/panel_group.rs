@@ -14,9 +14,11 @@
 //! resizes it, which pins the panel to the cache like any other.
 //!
 //! In a column too short to give every free panel [`READABLE_PANEL_HEIGHT`]
-//! rows, only as many as fit stay open, the focused one first; the others
+//! rows, only as many as fit stay open, those focused last first; the others
 //! collapse to their title until the column grows or they get the focus.
-//! This is worked out for each frame and never written to the cache.
+//! Focus moving between open panels moves no row: the click that moved it
+//! must land where it was aimed. This is worked out for each frame and never
+//! written to the cache.
 
 use termide_core::{HeightMode, Panel, PanelCommand};
 
@@ -58,6 +60,9 @@ pub struct PanelGroup {
     /// longer applies and the cached height does. Same length as `panels`;
     /// not persisted — a restored panel starts unpinned.
     height_pinned: Vec<bool>,
+    /// Per panel: when it last got the focus, counted in focus changes; 0
+    /// when it never did. Same length as `panels`, not persisted.
+    focused_at: Vec<u64>,
 }
 
 impl PanelGroup {
@@ -70,6 +75,7 @@ impl PanelGroup {
             split_heights: None,
             fullscreen_cache: None,
             height_pinned: vec![false],
+            focused_at: vec![1],
         }
     }
 
@@ -93,10 +99,12 @@ impl PanelGroup {
             split_heights: None,
             fullscreen_cache: None,
             height_pinned: vec![false; n],
+            focused_at: vec![0; n],
         };
         if n > 0 && group.expanded_index >= n {
             group.expanded_index = n - 1;
         }
+        group.note_focus();
         if let Some(heights) = split_heights {
             if heights.len() == n {
                 group.split_heights = Some(heights);
@@ -114,6 +122,7 @@ impl PanelGroup {
     pub fn add_panel(&mut self, panel: Box<dyn Panel>) {
         self.panels.push(panel);
         self.height_pinned.push(false);
+        self.focused_at.push(0);
         self.on_panels_changed_insert(self.panels.len() - 1);
     }
 
@@ -131,6 +140,7 @@ impl PanelGroup {
             index
         };
         self.height_pinned.insert(pos, false);
+        self.focused_at.insert(pos, 0);
         self.on_panels_changed_insert(pos);
     }
 
@@ -154,6 +164,7 @@ impl PanelGroup {
         }
         let panel = self.panels.remove(index);
         self.height_pinned.remove(index);
+        self.focused_at.remove(index);
 
         if self.panels.is_empty() {
             self.expanded_index = 0;
@@ -164,6 +175,7 @@ impl PanelGroup {
         } else if self.expanded_index >= self.panels.len() {
             self.expanded_index = self.panels.len() - 1;
         }
+        self.note_focus();
 
         self.on_panels_changed_remove(index);
         Some(panel)
@@ -175,6 +187,7 @@ impl PanelGroup {
     pub fn set_expanded(&mut self, index: usize) {
         if index < self.panels.len() {
             self.expanded_index = index;
+            self.note_focus();
             self.refresh_fullscreen_if_active();
             self.panels[index].handle_command(PanelCommand::RefreshIfStale);
         }
@@ -190,6 +203,7 @@ impl PanelGroup {
     pub fn next_panel(&mut self) {
         if !self.panels.is_empty() {
             self.expanded_index = (self.expanded_index + 1) % self.panels.len();
+            self.note_focus();
             self.refresh_fullscreen_if_active();
             self.panels[self.expanded_index].handle_command(PanelCommand::RefreshIfStale);
         }
@@ -204,6 +218,7 @@ impl PanelGroup {
             } else {
                 self.expanded_index - 1
             };
+            self.note_focus();
             self.refresh_fullscreen_if_active();
             self.panels[self.expanded_index].handle_command(PanelCommand::RefreshIfStale);
         }
@@ -254,6 +269,7 @@ impl PanelGroup {
         }
         self.panels.swap(index - 1, index);
         self.height_pinned.swap(index - 1, index);
+        self.focused_at.swap(index - 1, index);
         if self.expanded_index == index {
             self.expanded_index = index - 1;
         } else if self.expanded_index == index - 1 {
@@ -279,6 +295,7 @@ impl PanelGroup {
         }
         self.panels.swap(index, index + 1);
         self.height_pinned.swap(index, index + 1);
+        self.focused_at.swap(index, index + 1);
         if self.expanded_index == index {
             self.expanded_index = index + 1;
         } else if self.expanded_index == index + 1 {
@@ -377,8 +394,15 @@ impl PanelGroup {
         }
         let fitting = room.saturating_sub(count * MIN_PANEL_HEIGHT)
             / (READABLE_PANEL_HEIGHT - MIN_PANEL_HEIGHT);
-        open.sort_by_key(|&i| (i != self.expanded_index, std::cmp::Reverse(heights[i]), i));
+        // Latest focus first, so the focus moving to an open panel keeps the
+        // same ones open.
+        open.sort_by_key(|&i| {
+            use std::cmp::Reverse;
+            (Reverse(self.focused_at[i]), Reverse(heights[i]), i)
+        });
         let collapsed = open.split_off(usize::from(fitting.max(1)));
+        // The rows left over go by place in the column, not by focus.
+        open.sort_unstable();
         for &i in &collapsed {
             heights[i] = MIN_PANEL_HEIGHT;
         }
@@ -657,6 +681,14 @@ impl PanelGroup {
     }
 
     // ----- Internal helpers -----
+
+    /// Record that the panel at `expanded_index` has the focus now.
+    fn note_focus(&mut self) {
+        let latest = self.focused_at.iter().copied().max().unwrap_or(0);
+        if let Some(at) = self.focused_at.get_mut(self.expanded_index) {
+            *at = latest + 1;
+        }
+    }
 
     fn refresh_fullscreen_if_active(&mut self) {
         if self.fullscreen_cache.is_some() {
@@ -986,6 +1018,27 @@ mod tests {
         assert_eq!(g.effective_split_heights(6), vec![1, 1, 1, 3]);
         // The column grown back, so do the panels.
         assert_eq!(g.effective_split_heights(40), vec![10; 4]);
+    }
+
+    #[test]
+    fn focus_moving_between_open_panels_moves_no_row() {
+        for panels in 2..=6 {
+            for area in 4..=7 * panels as u16 {
+                for first in 0..panels {
+                    let mut g = stack(panels);
+                    g.set_expanded(first);
+                    let before = g.effective_split_heights(area);
+                    for next in (0..panels).filter(|&i| before[i] >= 2) {
+                        g.set_expanded(next);
+                        assert_eq!(
+                            g.effective_split_heights(area),
+                            before,
+                            "{panels} panels, {area} rows, {first} then {next}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

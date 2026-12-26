@@ -1,0 +1,34 @@
+# A click in an open panel of a short column selects the row under the
+# pointer: the focus it moves shifts no panel (doc/en/ui.md, "Panels"). The
+# column has room for three of its four panels; the first file manager is the
+# one collapsed.
+size 78x26
+project empty
+start
+run "for i in 1 2 3 4 5 6 7 8 9; do echo $i > file-$i.txt; done"
+wait "file-1.txt"
+key Alt+L
+wait "Journal"
+key Alt+F
+wait-re "Journal(.*\n)+.*file-1\.txt"
+key Alt+T
+wait "demo$"
+expect-row 10 "project"
+expect-row 18 "demo@"
+snapshot terminal-focused
+
+# From the terminal to the file manager above it, to the journal and back:
+# the panels stay where they are, the terminal open.
+click "file-3.txt" -1
+wait "File: file-3.txt"
+expect-row 10 "project"
+expect-row 18 "demo@"
+click "[TRACE]"
+wait "Follow new"
+expect-row 10 "project"
+expect-row 18 "demo@"
+click "file-4.txt" -1
+wait "File: file-4.txt"
+expect-row 18 "demo@"
+snapshot clicked
+quit --force
