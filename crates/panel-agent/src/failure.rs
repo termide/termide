@@ -312,7 +312,7 @@ impl AgentPanel {
             &self.pending,
             Some(Pending::Failure { auto_at: Some(at), .. }) if *at <= now_secs()
         );
-        if !due || self.is_busy() {
+        if !due || !self.can_retry() {
             return false;
         }
         self.pending = None;
@@ -324,6 +324,19 @@ impl AgentPanel {
             self.give_up_after_failure();
         }
         true
+    }
+
+    /// Whether a failed request can go again now: no request's run is on. A
+    /// command the agent left running holds a run open for as long as it
+    /// lasts, which is no reason to put the try off.
+    fn can_retry(&self) -> bool {
+        !self.is_busy() || self.runtime.works_by_itself()
+    }
+
+    /// Whether a failed request is still in hand: asked about on a card, or
+    /// waiting to be tried again.
+    pub(crate) fn holds_failed_request(&self) -> bool {
+        self.retry_wait.is_some() || matches!(self.pending, Some(Pending::Failure { .. }))
     }
 
     /// Carry out a row of the failure card.
@@ -480,7 +493,7 @@ impl AgentPanel {
         let due = self
             .retry_wait
             .filter(|wait| wait.at <= Instant::now() || wait.wall <= now_secs());
-        if let Some(wait) = due.filter(|_| !self.is_busy() && self.pending.is_none()) {
+        if let Some(wait) = due.filter(|_| self.can_retry() && self.pending.is_none()) {
             if wait.restart {
                 self.restart_and_retry();
             } else {

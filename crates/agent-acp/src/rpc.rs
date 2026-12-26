@@ -11,16 +11,17 @@ impl Shared {
         params: Value,
         timeout: Duration,
     ) -> Result<Value, String> {
-        self.request_classified(method, params, timeout)
+        self.request_classified(method, params, Some(timeout))
             .map_err(|failure| failure.text)
     }
 
-    /// [`Self::request`], its failure classified.
+    /// [`Self::request`], its failure classified; with no `timeout` it waits
+    /// until the agent answers or hangs up.
     pub(crate) fn request_classified(
         &self,
         method: &str,
         params: Value,
-        timeout: Duration,
+        timeout: Option<Duration>,
     ) -> Result<Value, RpcFailure> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel();
@@ -38,17 +39,16 @@ impl Shared {
                 self.connection_closed(method)
             });
         }
-        let deadline = Instant::now() + timeout;
+        let started = Instant::now();
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
+            if let Some(timeout) = timeout.filter(|timeout| started.elapsed() >= *timeout) {
                 self.pending.lock_ok().remove(&id);
                 return Err(RpcFailure::new(
                     format!("{method}: no reply within {} s", timeout.as_secs()),
                     FailureKind::Transient,
                 ));
             }
-            match rx.recv_timeout(left.min(Duration::from_millis(100))) {
+            match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(reply) => {
                     return reply.map_err(|failure| RpcFailure {
                         text: format!("{method}: {}", failure.text),

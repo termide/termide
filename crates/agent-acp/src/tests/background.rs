@@ -201,3 +201,45 @@ fn stopping_the_agent_working_by_itself_ends_its_run() {
     events_until(&runtime, |e| matches!(e, AgentEvent::AgentEnd));
     assert!(!runtime.is_busy());
 }
+
+/// A failed turn's retry does not wait for the agent's own run to end: a
+/// command it left running would put it off for as long as it lasts.
+#[test]
+fn a_retry_takes_over_from_the_agent_working_by_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut prompted = 0;
+    let Running { runtime, seen, .. } = FakeAgent::new(dir.path())
+        .on("session/prompt", move |peer, _| {
+            prompted += 1;
+            if prompted > 1 {
+                peer.out.chunk("s1", "done");
+                return Reply::Result(json!({ "stopReason": "end_turn" }));
+            }
+            let later = peer.out.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(150));
+                later.chunk("s1", "working");
+            });
+            Reply::Error(json!({ "code": -32603, "message": "overloaded" }))
+        })
+        .start();
+    runtime
+        .shared
+        .quiet_after_text_ms
+        .store(60_000, Ordering::Release);
+    runtime.prompt(UserMessage::text("first")).unwrap();
+    events_until(&runtime, |e| matches!(e, AgentEvent::AgentEnd));
+    events_until(
+        &runtime,
+        |e| matches!(e, AgentEvent::MessageUpdate(StreamEvent::TextDelta(t)) if t == "working"),
+    );
+    assert!(runtime.is_busy() && runtime.works_by_itself());
+
+    runtime.retry().unwrap();
+    let events = events_until(&runtime, |e| matches!(e, AgentEvent::AgentEnd));
+    assert_eq!(logged(&events), ["assistant:working", "assistant:done"]);
+    assert_eq!(
+        seen_where(&seen, |m| m["method"] == "session/prompt").len(),
+        2
+    );
+}

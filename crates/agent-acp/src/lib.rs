@@ -549,7 +549,16 @@ impl Backend for AcpRuntime {
         }
         {
             // Claimed under the queue's lock, as in `prompt`.
-            let _queue = self.shared.queue.lock_ok();
+            let queue = self.shared.queue.lock_ok();
+            // The agent working by itself gives way, as to a message (see
+            // `steer`): its run ends, and the `kick` that ends it finds the
+            // retry — set under the lock, so a run just ending finds it too.
+            if self.works_by_itself() {
+                self.shared.retry_pending.store(true, Ordering::Release);
+                drop(queue);
+                self.shared.finish_unsolicited(StopReason::Stop, None);
+                return Ok(());
+            }
             if self
                 .shared
                 .busy
@@ -642,6 +651,10 @@ impl Backend for AcpRuntime {
 
     fn is_busy(&self) -> bool {
         self.shared.busy.load(Ordering::Acquire)
+    }
+
+    fn works_by_itself(&self) -> bool {
+        self.shared.unsolicited.load(Ordering::Acquire)
     }
 
     fn background_calls(&self) -> Vec<BackgroundCall> {

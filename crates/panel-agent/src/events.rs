@@ -419,6 +419,9 @@ impl AgentPanel {
                 self.retry_ready = true;
                 self.on_run_failed(failure)
             }
+            // A run of the agent's own ended beside a failed request, which
+            // it neither answers nor gives up.
+            None if self.holds_failed_request() => true,
             None => {
                 if !self.run_failed {
                     self.retry_attempts = 0;
