@@ -233,7 +233,10 @@ impl Shared {
                 "sessionId": session_id,
                 "prompt": prompt
             }),
-            Duration::from_secs(60 * 60 * 24),
+            // A turn lasts as long as its work: one that takes its messages
+            // as it goes may run for days. The user's stop, or the agent's
+            // end, is what cuts it short.
+            None,
         );
         self.turn_running.store(false, Ordering::Release);
         if result.is_ok() {

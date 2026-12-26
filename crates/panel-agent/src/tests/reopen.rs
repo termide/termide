@@ -1272,3 +1272,43 @@ fn the_sign_in_card_fits_what_refused() {
         "{codex}"
     );
 }
+
+/// An external agent going on by itself, which takes a retry all the same.
+#[derive(Default)]
+struct WorksByItself(Arc<std::sync::atomic::AtomicUsize>);
+
+impl Backend for WorksByItself {
+    termide_agent_core::null_backend!(except is_busy);
+    fn is_busy(&self) -> bool {
+        true
+    }
+    fn works_by_itself(&self) -> bool {
+        true
+    }
+    fn retry(&self) -> Result<(), PromptError> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+/// A command the agent left running holds a run of its own open: the card's
+/// time comes all the same, and that run's end does not take the card away.
+#[test]
+fn an_unanswered_card_tries_again_over_the_agents_own_run() {
+    let mut panel = panel(vec![limited()]);
+    panel.on_limit = LimitPolicy::AskElseWait;
+    panel.send("do it".to_string());
+    settle(&mut panel);
+    let backend = WorksByItself::default();
+    let retries = Arc::clone(&backend.0);
+    panel.runtime = Box::new(backend);
+
+    panel.apply(AgentEvent::AgentStart);
+    panel.apply(AgentEvent::AgentEnd);
+    assert!(panel.retry_ready, "the failed request is still in hand");
+    panel.apply(AgentEvent::AgentStart);
+    set_auto_at(&mut panel, termide_agent_core::now_secs());
+    panel.tick();
+    assert!(panel.pending.is_none());
+    assert_eq!(retries.load(std::sync::atomic::Ordering::SeqCst), 1);
+}

@@ -316,6 +316,13 @@ pub trait Backend: Send {
         Err(PromptError::Unsupported)
     }
     fn is_busy(&self) -> bool;
+    /// Whether what keeps the backend busy is no request's run but an
+    /// external agent going on by itself, or a command it left running: a
+    /// message or a [`Self::retry`] is taken at once. The built-in loop
+    /// never does.
+    fn works_by_itself(&self) -> bool {
+        false
+    }
     /// Whether the backend takes no more requests: an external agent whose
     /// process ended. What it still holds queued is only to be taken back
     /// with [`Self::take_queued`]. The built-in loop never stops.
