@@ -181,6 +181,25 @@ jobs:
       - name: Translated docs keep the English structure
         run: tools/docs/headings.sh
 
+  nix:
+    name: Nix flake
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+
+      # A Rust pin newer than the locked rust-overlay breaks every package
+      # at evaluation. Evaluating them all costs seconds; building the
+      # source package would take as long as a release build.
+      - name: Evaluate the flake for every system
+        run: nix flake check --no-build --all-systems
+
+      - name: Run the release binary's package
+        run: nix run .#termide-bin -- --version
+
   deny:
     name: Supply-chain audit
     runs-on: ubuntu-latest

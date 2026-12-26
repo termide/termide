@@ -86,10 +86,15 @@ The project includes a `flake.nix` in the root directory for Nix users.
 nix build
 ```
 
-**Run without installing:**
+**Run the release binary without compiling:**
 ```bash
-nix run github:termide/termide
+nix run github:termide/termide#termide-bin
 ```
+
+`termide-bin` (`packaging/nix/`) takes the version and checksums from
+`release.json`. The release workflow updates it on `main` once a release is
+out; after replacing a release's archives by hand, run
+`tools/release/nix-release.sh <version>` and commit the result.
 
 ## Notes
 

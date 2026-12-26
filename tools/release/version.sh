@@ -53,6 +53,8 @@ check() {
         fi
     done
     # A file not in the list that names the version is a new copy to add.
+    # packaging/nix/release.json names the last published release, which the
+    # release workflow writes (nix-release.sh).
     while IFS= read -r file; do
         local listed=0
         for entry in "${EXPECTED[@]}"; do
@@ -63,7 +65,7 @@ check() {
             failed=1
         fi
     done < <(git grep -l "$escaped" -- ':!CHANGELOG.md' ':!changelog.d' ':!Cargo.lock' \
-        ':!packaging/crates-io-redirect' ':!*.rs' ':!tools/release/version.sh' || true)
+        ':!packaging/crates-io-redirect' ':!packaging/nix/release.json' ':!*.rs' ':!tools/release/version.sh' || true)
     check_toolchain || failed=1
     [ "$failed" -eq 0 ] && printf 'version: %s everywhere\n' "$version"
     return "$failed"

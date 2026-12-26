@@ -141,7 +141,7 @@ Or with a package manager:
 ```bash
 brew tap termide/termide && brew install termide   # macOS / Linux
 yay -S termide-bin                                 # Arch Linux (AUR)
-nix run github:termide/termide                     # Nix, without installing
+nix run github:termide/termide#termide-bin         # Nix, without installing
 ```
 
 On a server, copy the [static musl binary](#portable-static-binary) and run it — nothing else needs installing.
@@ -285,9 +285,12 @@ Install using Nix flakes:
 
 ```bash
 # Run without installing
-nix run github:termide/termide
+nix run github:termide/termide#termide-bin
 
 # Install to user profile
+nix profile install github:termide/termide#termide-bin
+
+# Or build the current main from source (takes long)
 nix profile install github:termide/termide
 
 # Or add to NixOS configuration.nix
@@ -295,7 +298,7 @@ nix profile install github:termide/termide
   nixpkgs.overlays = [
     (import (builtins.fetchTarball "https://github.com/termide/termide/archive/main.tar.gz")).overlays.default
   ];
-  environment.systemPackages = [ pkgs.termide ];
+  environment.systemPackages = [ pkgs.termide-bin ];
 }
 ```
 

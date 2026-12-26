@@ -2,7 +2,9 @@
   description = "Termide - All-in-one terminal workspace: editor, file manager, terminal, git and coding agent";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # The last release with x86_64-darwin. Its rustc, which termide-static
+    # builds with, must not be older than rust-version in Cargo.toml.
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
     rust-overlay.url = "github:oxalica/rust-overlay";
     flake-utils.url = "github:numtide/flake-utils";
     # Used by ./default.nix to expose the flake's overlay to legacy
@@ -95,6 +97,10 @@
           # GCC miscompiles tree-sitter's array.h under strict aliasing; the
           # deb, rpm, AUR and install.sh builds pass the same flag.
           env.NIX_CFLAGS_COMPILE = "-fno-strict-aliasing";
+
+          # CI runs the tests; here they would be linked with the release
+          # profile's LTO on every user's machine.
+          doCheck = false;
         };
 
       in
@@ -121,6 +127,9 @@
           });
 
           termide = self.packages.${system}.default;
+
+          # The latest release's binary, for installing without compiling.
+          termide-bin = pkgs.callPackage ./packaging/nix/termide-bin.nix { };
         } // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
           # Fully static musl build — a single self-contained binary
           # that runs on any Linux distro, including Alpine.
@@ -133,9 +142,7 @@
           # on x86_64 and aarch64 alike. It takes nixpkgs' own compiler:
           # the pinned rust-overlay toolchain's build scripts segfault in
           # pkgsStatic's cross setup.
-          termide-static = pkgs.pkgsStatic.rustPlatform.buildRustPackage (packageArgs // {
-            doCheck = false;
-          });
+          termide-static = pkgs.pkgsStatic.rustPlatform.buildRustPackage packageArgs;
         };
 
         apps = {
@@ -164,6 +171,7 @@
       }) // {
         overlays.default = final: prev: {
           termide = self.packages.${final.system}.default;
+          termide-bin = self.packages.${final.system}.termide-bin;
         };
       };
 }

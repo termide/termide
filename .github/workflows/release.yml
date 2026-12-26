@@ -585,6 +585,40 @@ jobs:
             GIT_SSH_COMMAND="ssh -i ~/.ssh/homebrew_tap" git push
           fi
 
+  # Point the flake's termide-bin at this release
+  update-nix:
+    name: Update Nix package
+    needs: release
+    runs-on: ubuntu-latest
+    # A skipped sign-windows, which release tolerates, would skip this job
+    # too: a job's implicit success() covers every job upstream of it.
+    if: >-
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+      && !cancelled() && needs.release.result == 'success'
+    steps:
+      # The checksums exist only now, so they go to main, not into the tag.
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Write the release's checksums
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          tools/release/nix-release.sh "$VERSION"
+          git config user.email "github-actions@termide.dev"
+          git config user.name "GitHub Actions"
+          git add packaging/nix/release.json
+          if git diff --cached --quiet; then
+            echo "termide-bin already up to date for ${VERSION}"
+          else
+            git commit -m "chore(nix): point termide-bin at ${VERSION}"
+            # main may have moved since the checkout
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
+
   # Refresh the website: the version, the download size, the generated pages
   update-site:
     name: Update website

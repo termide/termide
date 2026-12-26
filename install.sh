@@ -223,8 +223,18 @@ install_cargo() {
 
 # Install using Nix
 install_nix() {
-    info "Installing via Nix..."
-    nix profile install "github:termide/termide/$VERSION" --refresh
+    # The flake's termide-bin takes the release binary. Its checksums reach
+    # main only after a release, so a tag's own flake has the previous one's:
+    # main serves the latest version, and any other is built from its tag.
+    BIN_VERSION=$(curl -fsSL "https://raw.githubusercontent.com/$REPO/main/packaging/nix/release.json" |
+        sed -n 's/.*"version": "\([^"]*\)".*/\1/p')
+    if [ "$BIN_VERSION" = "$VERSION" ]; then
+        info "Installing the release binary via Nix..."
+        nix profile install "github:$REPO#termide-bin" --refresh
+    else
+        warn "The flake has no binary of $VERSION: compiling from source, which takes long."
+        nix profile install "github:$REPO/$VERSION" --refresh
+    fi
 }
 
 # Show menu and get choice

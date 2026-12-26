@@ -156,11 +156,17 @@ brew install termide
 
 ```bash
 # Run without installing
-nix run github:termide/termide
+nix run github:termide/termide#termide-bin
 
 # Install to user profile
+nix profile install github:termide/termide#termide-bin
+
+# Or build the current main from source (takes long)
 nix profile install github:termide/termide
 ```
+
+`termide-bin` is the binary of the latest release: static musl on Linux, the
+regular build on macOS. Nothing is compiled.
 
 ## Build from Source
 

@@ -9,7 +9,8 @@
 #     tools/release/rust-toolchain.sh bump       # pin the latest stable
 #     tools/release/rust-toolchain.sh bump 1.100.0
 #
-# The bump rewrites every copy of the pin, then checks them with
+# The bump rewrites every copy of the pin, updates the flake's rust-overlay,
+# which must know the version, then checks the copies with
 # tools/release/version.sh --check. It leaves the MSRV (rust-version in
 # Cargo.toml) alone: packagers build with their own rustc, and clippy keeps
 # the code within it. What the new clippy objects to is the caller's to fix:
@@ -57,6 +58,11 @@ bump() {
     perl -pi -e "s/^channel = \"$escaped\"/channel = \"$new\"/" rust-toolchain.toml
     perl -pi -e "s/rust:$escaped-/rust:$new-/" tools/screenshots/Dockerfile
     perl -pi -e "s/\b$escaped\b/$new/g" tools/bench/build.sh
+    if command -v nix >/dev/null 2>&1; then
+        nix --extra-experimental-features 'nix-command flakes' flake update rust-overlay
+    else
+        printf 'rust-toolchain: nix is not installed; run `nix flake update rust-overlay`, or the flake will not find %s\n' "$new" >&2
+    fi
     printf 'rust-toolchain: %s -> %s\n' "$old" "$new"
     tools/release/version.sh --check
 }
@@ -64,6 +70,6 @@ bump() {
 case "${1:-}" in
     "") status ;;
     bump) bump "${2:-}" ;;
-    -h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+    -h | --help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) printf 'rust-toolchain: unknown command %s\n' "$1" >&2; exit 1 ;;
 esac

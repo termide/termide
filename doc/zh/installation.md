@@ -145,11 +145,16 @@ brew install termide
 
 ```bash
 # 无需安装直接运行
-nix run github:termide/termide
+nix run github:termide/termide#termide-bin
 
 # 安装到用户配置文件
+nix profile install github:termide/termide#termide-bin
+
+# 或从源码构建当前 main（耗时较长）
 nix profile install github:termide/termide
 ```
+
+`termide-bin` 是最新发布版的二进制文件：Linux 上为静态 musl 构建，macOS 上为常规构建，无需编译。
 
 ## 从源码构建
 

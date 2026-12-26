@@ -141,7 +141,7 @@ curl -fsSL https://raw.githubusercontent.com/termide/termide/main/install.sh | s
 ```bash
 brew tap termide/termide && brew install termide   # macOS / Linux
 yay -S termide-bin                                 # Arch Linux（AUR）
-nix run github:termide/termide                     # Nix，无需安装
+nix run github:termide/termide#termide-bin         # Nix，无需安装
 ```
 
 在服务器上，只需复制[静态 musl 二进制文件](#portable-static-binary)并运行，无需安装其他任何东西。
@@ -285,9 +285,12 @@ brew install termide
 
 ```bash
 # 无需安装直接运行
-nix run github:termide/termide
+nix run github:termide/termide#termide-bin
 
 # 安装到用户配置
+nix profile install github:termide/termide#termide-bin
+
+# 或从源码构建当前 main（耗时较长）
 nix profile install github:termide/termide
 
 # 或添加到 NixOS configuration.nix
@@ -295,7 +298,7 @@ nix profile install github:termide/termide
   nixpkgs.overlays = [
     (import (builtins.fetchTarball "https://github.com/termide/termide/archive/main.tar.gz")).overlays.default
   ];
-  environment.systemPackages = [ pkgs.termide ];
+  environment.systemPackages = [ pkgs.termide-bin ];
 }
 ```
 

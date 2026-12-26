@@ -157,11 +157,17 @@ brew install termide
 
 ```bash
 # Запуск без установки
-nix run github:termide/termide
+nix run github:termide/termide#termide-bin
 
 # Установка в профиль пользователя
+nix profile install github:termide/termide#termide-bin
+
+# Или сборка текущей main из исходников (долго)
 nix profile install github:termide/termide
 ```
+
+`termide-bin` — бинарный файл последнего релиза: статический musl в Linux,
+обычная сборка в macOS. Компилировать ничего не нужно.
 
 ## Сборка из исходников
 
