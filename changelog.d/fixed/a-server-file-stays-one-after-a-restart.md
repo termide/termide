@@ -1,1 +1,0 @@
-- **A file opened from a server is still saved to the server after a restart**: its editor came back as one of the local temporary copy, so saving said it was saved while the server never got the changes. The editor now keeps the file's address and unsaved changes, and the first save connects again.

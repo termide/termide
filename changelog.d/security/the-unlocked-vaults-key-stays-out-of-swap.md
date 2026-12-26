@@ -1,1 +1,0 @@
-- **The unlocked password vault's private key stays out of swap**, and on Linux out of core dumps. It was in ordinary memory, which the system may write to disk. Where the system refuses to lock the memory, the vault unlocks as before. Passwords already handed out are not covered ([#70](https://github.com/termide/termide/issues/70)).

@@ -1,1 +1,0 @@
-- **`Shift+Home` and `Shift+End` move the terminal at once.** The jump to the top of the history or back to the prompt could stay unseen until the program wrote something; so could the return to the prompt on typing into a scrolled terminal.

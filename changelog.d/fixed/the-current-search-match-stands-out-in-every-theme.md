@@ -1,1 +1,0 @@
-- **The current search match stands out in every theme.** In Windows XP, Gruvbox, Norton Commander, Far Manager and DOS Navigator it had the color of all the other matches in the editor and the terminal; it is now drawn on the theme's text color there.

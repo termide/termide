@@ -1,1 +1,0 @@
-- **An agent switched to from or to an external one runs on its own model.** The model named in its definition or its route was dropped on such a switch, and the session went on with the model it had, or an external agent with its default one.

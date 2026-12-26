@@ -1,1 +1,0 @@
-- **The database viewer shows values of every type**: numeric, dates, UUID, JSON, arrays, enums and unsigned integers looked like `NULL` on PostgreSQL and MySQL, in copied rows too, and a row with such a key could not be edited. They are now shown and edited as the server's text of them, and a long number is saved with all its digits.

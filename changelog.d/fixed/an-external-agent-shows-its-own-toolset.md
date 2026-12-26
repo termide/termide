@@ -1,1 +1,0 @@
-- **Switching to an external agent and back shows that agent's own tools.** The toolset list and its count kept the tools, skills and MCP servers of the agent left, and an external agent was told of that agent's skills instead of its own.

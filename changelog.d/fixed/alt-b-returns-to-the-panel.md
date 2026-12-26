@@ -1,1 +1,0 @@
-- **`Alt+B` goes back to the panel.** Adding a bookmark by its key or from the command palette, or cancelling it, left the Bookmarks menu open, and the menu then swallowed the next hotkeys. The status bar now confirms the bookmark; from the menu, adding one still returns to the menu.

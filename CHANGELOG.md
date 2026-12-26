@@ -5,6 +5,136 @@ All notable changes to Termide will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.54.0] - 2026-12-26
+
+[0.54.0]: https://github.com/termide/termide/releases/tag/0.54.0
+
+### Added
+
+- **`Ctrl+F` searches the conversation in the agent panel.** The bar of the
+  editor and the terminal takes the prompt's place and looks through messages,
+  answers, reasoning, commands and their output. A match in a folded block
+  unfolds it, and the block folds back when you move on; what you had typed in
+  the prompt comes back when the search ends.
+
+### Changed
+
+- **A click beside a window closes it, as `Esc` does.** The command palette, the project and directory switchers, the directory picker, the choice and file info windows now follow the rule lists and confirmations already did. A form being filled in stays open, and so does a question an operation is waiting on.
+- **The key that opened a window closes it.** `Ctrl+P`, `Alt+\` and `Alt+P` close the command palette, the project switcher and the settings again, as `F1` does the help.
+- **Confirmations that lose something start on "No".** Reverting in git, dropping a stash, replacing a file or text across files, deleting a bookmark, command, project or agent session, closing a panel or quitting with work running, and running a command the project brings no longer go ahead on a stray `Enter`; press `Y`. The question is now always in the window's text.
+- **A short column collapses panels instead of squeezing them.** When a column cannot give each panel seven rows, as many as fit stay open, those focused last first, and the others show only their title until they get the focus or the column grows. Heights set by hand hold until a restart.
+- **The status bar tells about the row under the cursor.** Git status, the git log, diagnostics, the outline, the debug panel and the journal repeated their title there; now they show what their lists cut off: a file's full path with its changed lines (`+12 −3`), a commit's author and whole subject, the full text of an error, a symbol with its parents, a variable's full value, how many journal entries the filter leaves. The disk indicator stands at the right in these panels too.
+- **A key means the same from panel to panel.** `Backspace` no longer reverts a file in git status or cancels an operation; `Delete` and `F8` do, and also discard in the git diff panel beside `D`. In git diff `S` stages and `U` unstages, as in git status, and `Ctrl+Z` brings back a discard (`U` before). In the git log `F3` opens the diff beside `Enter`, in place of `D`, and `F12` shows the details beside `Space`. Git status views with `V` and edits with `E`, like the file manager. In diagnostics `F` switches the severity filter, in place of `Ctrl+F`. The references list takes `j`/`k` in vim mode only. Keys set in your own config stay as they are.
+- **A long command copied from the agent's conversation is one line again.**
+  Text selected with the mouse in messages, reasoning, commands and their
+  output joins the lines the panel wrapped, as answers already did.
+- **Renaming a session starts from the title it shows.** `F2` on a session with
+  no name of its own opens the field filled with its first prompt instead of
+  empty, in the agent panel and in the banner's list; `Enter` keeps it as the
+  name, and an emptied field goes back to following the first prompt.
+- **A command runs again in its own terminal.** A `terminal` command from `commands.toml` returns to the panel it opened before instead of adding another on every run. If that terminal is busy, holds an unsent line or was moved to another directory, a new one opens; other parameter values start a new shell in the same panel, or in a new one while the old shell has background or suspended jobs. `reuse = "idle"` lets a command take any idle terminal of its directory, `reuse = "never"` brings back a new panel each time.
+- **A click on the agent's figures opens the session info.** The session's token totals and the context gauge at the right of the status bar lead to the same window as `F3`, which breaks them down.
+- **A window that asks for a line of text is titled by what it asks for.**
+  Renaming a session says **Session name** on its border instead of **Input**
+  with the question below, and so do the model id, the path to open, renaming a
+  symbol and evaluating an expression in the debugger.
+- **The subagents' and the reviewer's model are picked from a list.** **Subagent model** and **Reviewer model** on a connection's settings page took only a typed id; they now open the models of the connection they run on, and an id can still be typed.
+- **TrustedRouter takes the reasoning level.** An OpenAI-compatible connection to `https://api.trustedrouter.com/v1` sends the level as `reasoning_effort`, as one to OpenRouter does, so its **Reasoning** chip offers `low`, `medium` and `high`; it was taken for a server with a chat template and got only `off` and `high`. Termide also names itself there, with its name and address, as it does at OpenRouter. TrustedRouter lists such apps publicly, with their request and token counts; **Identify as Termide** on the connection's page turns that off.
+- **A subagent is told of its step limit.** It used to be cut off without
+  warning, often before it wrote its result down. Its task now names the limit,
+  and near the end it is told how many steps are left, to save what it has and
+  answer; Claude Code reads this in the results of its tools.
+- **A finished subagent can be asked for more.** `start_session` with `continue`
+  carries on a task that finished, not only one stopped at its step limit, and
+  the answer names the id it takes. A `send_message` to such a task is no longer
+  left in a log nobody opens: the agent is told to use `continue`.
+- **A delegate left unfinished shows over the layout.** A click on its row shows the task as it stopped, as a running delegate's row does, instead of opening a panel; `F5` or **Continue** carries it on and the same view follows it, `F9` moves it into a panel.
+- **Delegates left unfinished go on all at once or as you pick them, before their agent does.** A session reopened with several delegated tasks unfinished offers **Continue all** or a list to check the ones to continue. It asks before the agent goes on, and now also when the session had stopped on a failed request, where trying again used to leave the delegates behind in their rows and the agent handed the same tasks over a second time.
+
+### Fixed
+
+- **`Shift+Home` and `Shift+End` move the terminal at once.** The jump to the top of the history or back to the prompt could stay unseen until the program wrote something; so could the return to the prompt on typing into a scrolled terminal.
+- **The current search match stands out in every theme.** In Windows XP, Gruvbox, Norton Commander, Far Manager and DOS Navigator it had the color of all the other matches in the editor and the terminal; it is now drawn on the theme's text color there.
+- **The command palette shows every keybinding.** A long command name pushed its category out of the column and its keybinding off the window. The window is now as wide as its columns need, and on a narrow terminal the name is cut instead.
+- **`Alt+B` goes back to the panel.** Adding a bookmark by its key or from the command palette, or cancelling it, left the Bookmarks menu open, and the menu then swallowed the next hotkeys. The status bar now confirms the bookmark; from the menu, adding one still returns to the menu.
+- **The outcome of an action shows in the status bar of every panel.** "File saved", the number of items deleted or how a git operation ended went only to the journal while the editor, the file manager, a terminal or the agent had the focus. They now take the place of the panel's own text for five seconds, or until a key or a click. `Alt+\` with no other project to switch to says so instead of doing nothing.
+- **A narrow menu bar keeps the clock, CPU and RAM.** On an 80-column terminal
+  the indicators ran off the right edge, and the memory, the battery and the
+  clock were cut off or missing. The bar now leaves out whole indicators, the
+  network speed first and the clock last, and shows RAM as a percentage where
+  the amounts don't fit.
+- **Counts agree with their words.** The file info, the diagnostics panel,
+  folded blocks of the agent's transcript and copy notes said `1 items` or
+  `1 more lines`, and in Russian "3 элементов"; the word now takes the form its
+  number asks for.
+- **Modal buttons are clicked where they are drawn, in every language.** In
+  Russian and other non-Latin languages the buttons of the input, command
+  parameters and command settings modals answered clicks some columns beside
+  themselves, as did the command's mode selector in any language. The disk
+  indicator and the column headers of wide scripts had the same fault.
+- **Cancelling with the mouse leads where `Esc` does.** Clicking Cancel or beside a window returns to the menu or the conflict question it came from, instead of dropping it.
+- **`Esc` closes the settings from their fields.** It took two presses there, the first only going back to the list of sections; `Shift+Tab` still does that.
+- **A command still running no longer spills into the next agent session.** The output of a slow `$` command or a `/name` command script came to whichever session was open when it ended, and a script's output was even sent to the agent there as a request. Leaving the session now stops the `$` command and drops the script's output.
+- **Switching to an external agent and back shows that agent's own tools.** The toolset list and its count kept the tools, skills and MCP servers of the agent left, and an external agent was told of that agent's skills instead of its own.
+- **An agent runs on its own model across external agents.** The model named in its definition or its route was dropped on a switch from or to an external agent, and an external agent went back to its default one once it was restarted or its session was opened later.
+- **A file the agent read shows its line numbers apart from the text.** Tabs in
+  the output of the agent's tools are drawn as spaces instead of vanishing,
+  which glued each number to its line and lost the indent of tab-indented code,
+  and the first line keeps its indent.
+- **Auto mode no longer takes a new call for a repeat.** The reviewer was shown
+  the call it judged twice, as pending and as already made, and could block it
+  as a duplicate: an agent handing work to another was told that one was
+  already running. The call now shows only as pending, and those made in the
+  same reply after it are marked as such.
+- **`/undo` no longer loses the original of a file it cannot put back**: when a file could not be written (a full disk, no permission), its copy was deleted with the checkpoint and the panel reported success. It now names the file and the folder where the original is kept; rewinding to a message does the same.
+- **"Save and close" of a file on a server no longer loses text typed during the upload**: the editor closed as soon as the upload ended, with whatever had been typed meanwhile. It now stays open with those changes unsaved, and the status bar says why.
+- **A crash no longer loses unsaved changes**: an internal error ended termide on the spot with everything not saved. It now keeps the changes as an end by a signal does, and while termide runs they are backed up a few seconds after you stop typing, so `kill -9` or a power cut costs seconds. The next start opens the files with the changes on top; "Quit anyway" still discards them.
+- **A file opened from a server is still saved to the server after a restart**: its editor came back as one of the local temporary copy, so saving said it was saved while the server never got the changes. The editor now keeps the file's address and unsaved changes, and the first save connects again.
+- **Undo takes back a run of typing in any script**: text in Cyrillic, Chinese or any other non-ASCII letters was undone one character at a time, where Latin text went as one step. Erasing with Backspace is one step in every script, too.
+- **The database viewer shows values of every type**: numeric, dates, UUID, JSON, arrays, enums and unsigned integers looked like `NULL` on PostgreSQL and MySQL, in copied rows too, and a row with such a key could not be edited. They are now shown and edited as the server's text of them, and a long number is saved with all its digits.
+- **Changing a setting or a bookmark keeps the comments in `config.toml` and `bookmarks.toml`**: every save wrote the file anew, dropping comments, their order and any key termide did not know. Only what changed is rewritten now, in the global files and in a project's.
+- **The agent sees rustc's errors after its edit even on a busy machine**: the edit's result waits for the `cargo check` rust-analyzer runs on save to begin, where a clean first report used to pass for the answer. An error the file already had is no longer called new when rustc reports it after rust-analyzer did, or when the edit came before the server was through with the file.
+- **Auto mode asks a reviewer that gave no verdict once more.** A local model
+  that reasons even when asked not to could spend the whole reply on reasoning,
+  and the call stopped at a card with no one there to answer it. The reviewer is
+  now asked again with four times the room before the question goes to you, and
+  the log says how the reply ended.
+- **An agent with `shell` can close its terminals.** `shell` told an agent whose
+  `tools` list left `terminals` out to use it, so a terminal it opened could only
+  be killed. `terminals` now comes with `shell`, as `jobs` does with
+  `start_session`.
+- **A long command of the agent reaches a terminal session whole**: sent to a session just opened, or right after another command, one longer than about 1 KB on macOS was cut and never ran, and the agent waited out its timeout. It is now typed once the shell takes it, and its timeout counts from there.
+- **The `auto` reviewer reads your limits as you meant them.** "Change only
+  `docs/TESTS.md`" no longer stops a build or a test run, whose products are not
+  edits, and "don't write the code yourself", said to the agent that delegates,
+  no longer stops the subagent it hands the code to. What you forbade outright
+  holds in both.
+- **The errors of a long `cargo check` reach the agent**: when the language server was still checking the file 5 seconds after an edit, the agent was told nothing. The edit's result now says the check goes on, and the errors it finds are added to the result of the agent's next tool call after that.
+- **An external agent's turn may last longer than a day**: termide gave up on a turn after 24 hours and showed "Model unavailable" while the agent was still at work. A turn now lasts until the agent ends it or you stop it. The card's countdown also no longer stands at zero while a command the agent left running goes on: the request is tried again on time, and a `/goal` survives the wait.
+- **Nix installs termide again, and without compiling it.** `nix run` and
+  `nix profile install` stopped with `attribute '"1.100.1"' missing`, as the
+  flake's Rust overlay was older than the compiler it asked for. The new
+  package `github:termide/termide#termide-bin` takes the release binary, and
+  the install script uses it for the latest version. Building from source no
+  longer compiles and runs the tests.
+- **A delegate runs on the connection and model you agreed to.** When an agent asked to hand a task over on another model than the role's own, answering **Run** started it on the role's model all the same; only **Remember for role** took effect.
+
+### Security
+
+- **The SSH key passphrase does not linger in memory.** The passphrase kept for the session, so that git does not ask for it again, is wiped when git refuses it or termide quits; it stayed behind in freed memory before.
+- **Opening a folder of someone else's repository no longer runs a program from it.** A clone can carry a directory laid out as a bare git repository, whose `config` names a program for git to start; walking into it in the file manager was enough to run it. termide now has git refuse such a directory, so the Git panels stay empty in a bare repository, your own included, though not in its worktrees. `core.fsmonitor` is no longer used for termide's own calls either.
+- **In auto mode a call too long for the reviewer to see whole asks you**: the reviewer was shown the first 8000 characters and its verdict covered the rest, so a command could be allowed for a harmless beginning.
+- **The agent no longer gets a command past the permission question by its spelling**: a quote in a `#` comment hid the line after it, `find . -{depth,exec} …` hid `-exec` in braces, `$'\''` hid what followed, and `git config key value --get`, which sets the key, counted as a read. Each now asks, as does `git` in a directory of the project laid out as a bare repository. A comment by itself no longer asks: `ls # all of them` runs like `ls`.
+- **The unlocked password vault's private key stays out of swap**, and on Linux out of core dumps. It was in ordinary memory, which the system may write to disk. Where the system refuses to lock the memory, the vault unlocks as before. Passwords already handed out are not covered ([#70](https://github.com/termide/termide/issues/70)).
+
+### Performance
+
+- **Long changed lines no longer freeze the editor.** With word wrap off, a rewritten line of tens of thousands of characters (minified JSON or JavaScript) was compared with git's version character by character on every frame, which could take seconds each time. The comparison is now bounded in time and made once per change of the line; a long line that differs too much for it keeps its mark in the gutter and is drawn without the inline changes.
+- **An open search no longer slows a terminal with a long history.** Every frame went through all the matches in the history and redrew the panel even when nothing had changed; now only the matches in view are looked at, and an unchanged frame is reused.
+- **Git in the background no longer stalls the interface on macOS.** Each git command termide ran for its panels copied the whole process first, which in a long session held up everything else, drawing included, for tens of milliseconds at a time and made the interface stutter while a build or an agent kept changing files. Git is now started without the copy.
+- **A build's ignored files cost the interface less.** For every file a build wrote, `target/` and other ignored directories included, termide asked the disk whether it was a directory, on the thread that draws the interface. It now asks only when the ignore rules depend on the answer.
+- **Reading the battery no longer holds up drawing.** The battery indicator asked the system for the charge every five seconds on the thread that draws the interface, which waited for the answer on a busy machine. It is now read in the background and appears a moment after the start.
+
 ## [0.53.0] - 2026-12-20
 
 [0.53.0]: https://github.com/termide/termide/releases/tag/0.53.0

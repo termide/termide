@@ -1,1 +1,0 @@
-- **The key that opened a window closes it.** `Ctrl+P`, `Alt+\` and `Alt+P` close the command palette, the project switcher and the settings again, as `F1` does the help.

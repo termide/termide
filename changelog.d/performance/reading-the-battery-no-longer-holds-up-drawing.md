@@ -1,1 +1,0 @@
-- **Reading the battery no longer holds up drawing.** The battery indicator asked the system for the charge every five seconds on the thread that draws the interface, which waited for the answer on a busy machine. It is now read in the background and appears a moment after the start.

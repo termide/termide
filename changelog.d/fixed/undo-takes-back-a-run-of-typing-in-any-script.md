@@ -1,1 +1,0 @@
-- **Undo takes back a run of typing in any script**: text in Cyrillic, Chinese or any other non-ASCII letters was undone one character at a time, where Latin text went as one step. Erasing with Backspace is one step in every script, too.

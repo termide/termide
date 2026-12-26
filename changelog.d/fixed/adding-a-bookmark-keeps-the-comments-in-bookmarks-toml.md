@@ -1,1 +1,0 @@
-- **Adding or removing a bookmark keeps the comments in `bookmarks.toml`**: every save wrote the file anew, dropping comments and any key termide did not know. Only the bookmarks that changed are rewritten now, in the global file and in a project's.

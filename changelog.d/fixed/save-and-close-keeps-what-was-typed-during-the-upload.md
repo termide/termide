@@ -1,1 +1,0 @@
-- **"Save and close" of a file on a server no longer loses text typed during the upload**: the editor closed as soon as the upload ended, with whatever had been typed meanwhile. It now stays open with those changes unsaved, and the status bar says why.

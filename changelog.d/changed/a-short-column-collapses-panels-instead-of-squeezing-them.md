@@ -1,1 +1,0 @@
-- **A short column collapses panels instead of squeezing them.** When a column cannot give each panel seven rows, as many as fit stay open, those focused last first, and the others show only their title until they get the focus or the column grows. Heights set by hand hold until a restart.
