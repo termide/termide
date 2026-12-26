@@ -352,6 +352,14 @@ pub const ATTRIBUTION_HOSTS: &[(&str, termide_agent_core::Attribution)] = &[
             categories: "",
         },
     ),
+    (
+        "api.martllm.com",
+        termide_agent_core::Attribution {
+            referer: "https://github.com/termide/termide",
+            title: "Termide",
+            categories: "cli-agent,programming-app",
+        },
+    ),
 ];
 
 /// The attribution `url`'s host takes: a listed host, or one under it.

@@ -453,6 +453,12 @@ fn a_connection_identifies_termide_only_where_the_endpoint_files_by_app() {
     assert!(attribution_of("https://eu.openrouter.ai/api/v1").is_some());
     let trusted = attribution_of("https://api.trustedrouter.com/v1").unwrap();
     assert_eq!((trusted.title, trusted.categories), ("Termide", ""));
+    let martllm = attribution_of("https://api.martllm.com/v1").unwrap();
+    assert_eq!(
+        (martllm.title, martllm.categories),
+        ("Termide", "cli-agent,programming-app")
+    );
+    assert!(attribution_of("https://api.martllm.com.evil.example/v1").is_none());
     // A server with no such notion, and a host that only holds the name:
     // neither is offered the switch.
     assert!(attribution_of("http://127.0.0.1:10000/v1").is_none());
