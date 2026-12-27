@@ -266,15 +266,15 @@ next step`. The new endpoint holds no cache of the conversation, so that step
 reads the whole of it anew. The `auto` reviewer and the side models move with
 it. A paused run, or one whose delegated tasks still run in the background, moves where it stands and
 goes on there. A switch onto or off a CLI agent restarts the session, which
-cannot happen in the middle of a step. Picked during a task of termide's own
-loop, a card asks when: **From the next step** lets the step under way finish,
-pauses the run at its end, restarts the session there and carries the task on
-with the new agent unasked; **After the current task** waits for the task to
-end, a `/goal` or `/loop` carrying on. Either way the chip shows `→ codex` and
-the notice says when until then. A CLI agent runs its own loop, with no step
-termide can stop it at, so a switch off one during its task waits for the
-task's end without a card. `Esc` leaves the connection as it is, and picking
-the one in use drops a switch that waits, and the pause asked for it. A paused run outlives the restart: the pause
+cannot happen in the middle of a step. Picked during a task, it lets the step
+under way finish, stops the run at its end, restarts the session there and
+carries the task on with the new agent, a `/goal` or `/loop` and the messages
+still queued with it. Until then the chip shows `→ codex` and the notice says
+`— from the next step`. A CLI agent runs its own loop, so termide takes its
+step as over once every call it made has its result, and cancels its turn
+there; a command it moved to the background is waited for, and an answer it is
+already writing with no more calls to make ends the task first. Picking the
+connection in use drops a switch that waits, and the pause asked for it. A paused run outlives the restart: the pause
 stands and goes on counting, a `/goal` or `/loop` with it, and `/continue`
 carries the run on with the new agent — a CLI agent is told to go on, and
 termide's own loop resumes it where it stopped. Background tasks still hold such a switch back
@@ -2485,8 +2485,8 @@ restarts the session, which a run cannot be handed over to, so a card asks
 when, as for a connection: **From the next step** pauses the run at the end
 of the step under way and carries it on with the new agent, and **After the
 current task** switches once the run is over; the chip shows `→ outside`
-until then. Off an external agent, which cannot pause at a step, the switch
-waits for the run's end unasked.
+until then. It is asked off an external agent as well, whose turn is cut once
+its calls have their results.
 A reopened session comes back as the agent it last ran as, and a saved layout
 remembers it too.
 

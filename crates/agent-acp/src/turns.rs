@@ -203,14 +203,21 @@ impl Shared {
     /// conversation, when a restarted agent has not been told it yet.
     pub(crate) fn retry_blocks(&self) -> Vec<Value> {
         let last = self.last_prompt.lock_ok().take();
-        if let Some(prompt) = last.filter(|_| !self.turn_acted.load(Ordering::Acquire)) {
+        let carry_on = self.carry_on_pending.swap(false, Ordering::AcqRel);
+        if let Some(prompt) = last.filter(|_| !carry_on && !self.turn_acted.load(Ordering::Acquire))
+        {
             return prompt;
         }
         let mut blocks = Vec::new();
         if let Some(recap) = self.take_recap() {
             blocks.push(json!({ "type": "text", "text": recap }));
         }
-        blocks.push(json!({ "type": "text", "text": RETRY_NOTE }));
+        let note = if carry_on {
+            pause::CARRY_ON_NOTE
+        } else {
+            RETRY_NOTE
+        };
+        blocks.push(json!({ "type": "text", "text": note }));
         blocks
     }
 
@@ -242,11 +249,23 @@ impl Shared {
         if result.is_ok() {
             *self.last_prompt.lock_ok() = None;
         }
+        // Cut at a step boundary: neither an answer nor a failure, whatever
+        // the agent says of it.
+        let cut = self.was_cut(
+            matches!(&result, Ok(value) if value["stopReason"].as_str() != Some("cancelled")),
+        );
+        if cut {
+            if let Err(failure) = &result {
+                log::debug!("acp {}: paused turn ended: {}", self.name, failure.text);
+            }
+            self.drop_partial_reply();
+        }
         let (stop, error) = match &result {
+            _ if cut => (StopReason::Stop, None),
             Ok(value) => turn_stop(value["stopReason"].as_str()),
             Err(failure) => (StopReason::Error, Some(failure.text.clone())),
         };
-        let failure = result.as_ref().err().map(|failure| {
+        let failure = result.as_ref().err().filter(|_| !cut).map(|failure| {
             let mut class = failure.class;
             // The reset Claude Code reported is exact; one read from the
             // text is not (a time of day without its zone).
@@ -273,7 +292,12 @@ impl Shared {
         // it as a made-up call never ends it then.
         self.end_compaction("cancelled", None, None);
         self.close_unfinished_calls();
-        self.close_message_with(stop, error, failure, usage);
+        if cut {
+            // No message is left to carry what the turn spent.
+            self.report_spent(Spender::Main, usage);
+        } else {
+            self.close_message_with(stop, error, failure, usage);
+        }
         self.flush_steered();
         let _ = self.events.send(AgentEvent::TurnEnd);
         if self.cancel.is_cancelled() {
@@ -284,7 +308,11 @@ impl Shared {
             steering: queued + self.in_flight(),
             follow_up: 0,
         });
-        self.kick();
+        if cut {
+            self.settle_cut();
+        } else if !self.pause_between_turns() {
+            self.kick();
+        }
     }
 
     /// Note what the agent streams; output with no run on starts one of the
@@ -352,6 +380,10 @@ impl Shared {
     /// the agent quiet long enough with no call open, its own or one
     /// termide's MCP server still runs for it.
     pub(crate) fn begin_unsolicited(self: &Arc<Self>) {
+        // What still trickles in from a turn cut at a pause starts nothing.
+        if self.is_paused() {
+            return;
+        }
         if self
             .busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -406,7 +438,9 @@ impl Shared {
             self.queue.lock_ok().clear();
         }
         self.report_queue();
-        self.kick();
+        if !self.pause_between_turns() {
+            self.kick();
+        }
     }
 
     /// Tell the panel how many messages wait.
@@ -423,7 +457,7 @@ impl Shared {
         let running = self.busy.load(Ordering::Acquire);
         // While the session is starting, the first message is the run's own;
         // once the agent is gone, every message only waits to be taken back.
-        let own = !running && queued > 0 && !self.failed();
+        let own = !running && queued > 0 && !self.failed() && !self.is_paused();
         queued.saturating_sub(usize::from(own)) + self.in_flight()
     }
 

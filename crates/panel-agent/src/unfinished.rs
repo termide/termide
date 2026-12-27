@@ -27,7 +27,7 @@ use crate::{single_line, truncate_title, AgentPanel, GoalTask, LoopTask, LOOP_MA
 const CUT_OFF_CALL: &str = "Not finished: termide closed during this run, while this call ran or before it started. It may have run in part — check its effects before running it again.";
 
 /// The message that carries on a run an external agent was cut off in.
-const CARRY_ON_PROMPT: &str = "termide closed while you were working on the request above, so your last run was cut off. Carry on from where you stopped; check the effects of any step that may have run only in part before repeating it.";
+const CARRY_ON_PROMPT: &str = "Your last run on the request above was cut off before it finished: termide closed, or the session moved to another agent or connection. Carry on from where you stopped; check the effects of any step that may have run only in part before repeating it.";
 
 /// The run a reopened delegate's session carries on answers a task another
 /// session delegated: the answer goes back there once the run is over, as a
