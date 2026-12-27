@@ -44,6 +44,7 @@ use termide_agent_mcp::{McpServer, SERVER_NAME};
 mod calls;
 mod choices;
 mod compaction;
+mod pause;
 mod provider;
 mod rpc;
 mod serve;
@@ -248,6 +249,11 @@ struct Shared {
     /// A retry waits for the session like a message; its blocks are made
     /// when it goes, once a new agent's handshake has settled the recap.
     retry_pending: AtomicBool,
+    /// The retry that waits carries on a turn cut at a step boundary, not a
+    /// failed one.
+    carry_on_pending: AtomicBool,
+    /// Where a stop at a step boundary stands.
+    pause: Mutex<pause::Pause>,
     /// When the account's limit resets (Unix seconds), as Claude Code last
     /// reported it rejected.
     limit_reset: Mutex<Option<u64>>,
@@ -497,6 +503,8 @@ impl AcpRuntime {
             last_prompt: Mutex::new(None),
             turn_acted: AtomicBool::new(false),
             retry_pending: AtomicBool::new(false),
+            carry_on_pending: AtomicBool::new(false),
+            pause: Mutex::default(),
             limit_reset: Mutex::new(None),
             unsolicited: AtomicBool::new(false),
             last_update: Mutex::new(Instant::now()),
@@ -533,6 +541,7 @@ impl Backend for AcpRuntime {
             {
                 return Err(PromptError::Busy);
             }
+            self.shared.clear_pause();
             self.shared.cancel.reset();
             let _ = self.shared.events.send(AgentEvent::AgentStart);
             queue.insert(0, message);
@@ -567,6 +576,7 @@ impl Backend for AcpRuntime {
             {
                 return Err(PromptError::Busy);
             }
+            self.shared.clear_pause();
             self.shared.retry_pending.store(true, Ordering::Release);
             self.shared.cancel.reset();
             let _ = self.shared.events.send(AgentEvent::AgentStart);
@@ -591,13 +601,16 @@ impl Backend for AcpRuntime {
         if self.shared.steering.load(Ordering::Acquire)
             && self.shared.turn_running.load(Ordering::Acquire)
             && !self.shared.compacting()
+            && !self.shared.is_cutting()
         {
             self.shared.steer_now(message);
         }
     }
 
     fn take_queued(&self) -> Vec<UserMessage> {
-        let failed = self.shared.failed();
+        // At a pause nothing takes the queue either: the session goes on
+        // elsewhere, with all of it.
+        let failed = self.shared.failed() || self.shared.is_paused();
         let mut queue = self.shared.queue.lock_ok();
         // While the session is starting, the first message is the run's own
         // prompt, not one waiting; it stays. Once the agent is gone nothing
@@ -778,6 +791,8 @@ impl Backend for AcpRuntime {
     /// - `takes_mcp_tools`: Codex and Gemini CLI, on the same terms as
     ///   `runs_host_tools`, and only when they take an MCP server over HTTP.
     /// - `can_pause`: never, as the agent runs its own loop.
+    /// - `stops_at_step`: always, its turn cancelled once its calls have
+    ///   their results (see [`pause`]).
     ///
     /// Whether the server is up changes as it starts or fails, so it is
     /// looked up on every call.
@@ -793,7 +808,20 @@ impl Backend for AcpRuntime {
             takes_system_prompt: claude && !shared.system_prompt.is_empty(),
             takes_mcp_tools: mcp && serving,
             can_pause: false,
+            stops_at_step: true,
         }
+    }
+
+    fn pause(&self) {
+        self.shared.ask_pause();
+    }
+
+    fn cancel_pause(&self) {
+        self.shared.withdraw_pause();
+    }
+
+    fn resume(&self) -> Result<(), PromptError> {
+        self.shared.resume_paused()
     }
 
     fn host_tools_settled(&self) {

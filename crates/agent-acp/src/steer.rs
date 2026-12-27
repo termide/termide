@@ -109,6 +109,7 @@ impl Shared {
     pub(crate) fn run_queued(self: &Arc<Self>) {
         let waiting = !self.queue.lock_ok().is_empty();
         if waiting
+            && !self.is_paused()
             && self
                 .busy
                 .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)

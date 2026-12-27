@@ -758,13 +758,10 @@ impl AgentPanel {
                 .and_then(|profile| profile.backend)
         });
         let in_place = holding && !self.external && backend.is_none();
-        // One that restarts the session cannot take over a run in flight:
-        // asked whether it waits for the run's end or stops the run.
-        if !in_place && self.is_busy() {
-            self.ask_when_to_switch(RunSwitch::Connection(name.to_string()), name);
-            return false;
-        }
-        if !in_place && self.rebuild_refused() {
+        // One that restarts the session cannot take over a run in flight as
+        // it stands: the run stops at its next step for it.
+        let restarts_run = !in_place && self.is_busy();
+        if !in_place && !restarts_run && self.rebuild_refused() {
             return false;
         }
         let change = CacheLoss::Connection {
@@ -772,6 +769,10 @@ impl AgentPanel {
             retry: self.switch.retries(),
         };
         if self.hold_for_cache(change, name) {
+            return false;
+        }
+        if restarts_run {
+            self.defer_switch(RunSwitch::Connection(name.to_string()), true);
             return false;
         }
         connections.activate(&choice);
@@ -885,11 +886,12 @@ impl AgentPanel {
 
     /// Ask when `switch` to `name`, which restarts the session, takes over
     /// the run in flight: at its next step, which pauses the run for the
-    /// restart and carries it on there, or once it is over. A run that
-    /// cannot pause — an external agent's, which runs its own loop — has
-    /// no step to take it at: the switch waits for its end unasked.
+    /// restart and carries it on there, or once it is over. For a run that
+    /// has no step to stop at, the switch waits for its end unasked. A
+    /// connection is not asked about: it is picked to leave the one in use,
+    /// and takes over at the next step.
     fn ask_when_to_switch(&mut self, switch: RunSwitch, name: &str) {
-        if !self.runtime.capabilities().can_pause {
+        if !self.runtime.capabilities().stops_at_step {
             self.defer_switch(switch, false);
             return;
         }
@@ -1008,7 +1010,7 @@ impl AgentPanel {
         }
         // A pause the user asked for already is theirs: the switch is made
         // on it, and the run waits for their `/continue` as it would.
-        if at_step && !self.pause_requested && self.request_pause() {
+        if at_step && !self.pause_requested && self.request_switch_stop() {
             self.switch.resume_run_after();
         }
         let at_step = at_step && self.pause_requested;
@@ -1036,8 +1038,12 @@ impl AgentPanel {
     /// A switch waiting for the run dropped by a pick back: the pause asked
     /// for it is withdrawn, and the run goes on where it is.
     fn drop_step_switch(&mut self) {
-        if self.switch.drop_idle_pause() && self.pause_requested {
-            self.cancel_pause();
+        if self.switch.drop_idle_pause() {
+            if self.pause_requested {
+                self.cancel_pause();
+            } else {
+                self.runtime.cancel_pause();
+            }
         }
     }
 
@@ -1050,6 +1056,10 @@ impl AgentPanel {
             return false;
         }
         let (goal, task) = (self.goal_task.take(), self.loop_task.take());
+        // What was typed for the run and not taken yet goes on with it: the
+        // restart drops the runtime that holds it.
+        let texts = std::mem::take(&mut self.queued_texts);
+        let queued = self.runtime.take_queued();
         let mut switched = false;
         if let Some(name) = self.switch.take_deferred_connection() {
             switched |= self.switch_connection(&name);
@@ -1071,7 +1081,20 @@ impl AgentPanel {
         // over with it: the run carries on, on the new connection or agent,
         // or on the old one when the switch was refused. A run that ended
         // before reaching the pause has nothing to carry on.
-        if self.switch.take_resume_run() && self.paused {
+        let resume = self.switch.take_resume_run() && self.paused;
+        // The built-in loop reads its queue as it resumes; an external agent
+        // is told to carry on first.
+        if resume && self.external {
+            self.resume();
+        }
+        if !queued.is_empty() {
+            for message in queued {
+                self.runtime.steer(message);
+            }
+            self.queued_texts = texts;
+            self.set_queued(self.runtime.queue_lens());
+        }
+        if resume && !self.external {
             self.resume();
         }
         true

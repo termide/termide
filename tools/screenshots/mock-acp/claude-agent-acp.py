@@ -76,7 +76,7 @@ SCRIPT = [
     },
 ]
 
-state = {"model": "default", "effort": "high", "mcp": None}
+state = {"model": "default", "effort": "high", "mcp": None, "cancelled": False}
 
 
 def config_options():
@@ -141,6 +141,9 @@ def run_task(session_id, request_id):
     used = 18_400
     for step, entry in enumerate(SCRIPT):
         time.sleep(0.5)
+        if state["cancelled"]:
+            _acp.reply(request_id, {"stopReason": "cancelled"})
+            return
         if entry["thought"]:
             stream(session_id, "agent_thought_chunk", entry["thought"])
         stream(session_id, "agent_message_chunk", entry["text"] + ("\n\n" if entry["tool"] else ""))
@@ -219,7 +222,11 @@ def handle(method, request_id, params):
     elif method == "session/set_model":
         state["model"] = params.get("modelId")
         _acp.reply(request_id, {})
+    elif method == "session/cancel":
+        note("session/cancel")
+        state["cancelled"] = True
     elif method == "session/prompt":
+        state["cancelled"] = False
         for block in params.get("prompt", []):
             if block.get("type") == "text":
                 note("prompt: " + block.get("text", ""))

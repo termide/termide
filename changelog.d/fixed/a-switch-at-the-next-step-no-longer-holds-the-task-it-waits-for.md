@@ -1,0 +1,1 @@
+- **A switch at the next step no longer stalls on a delegated task.** The pause taken for the switch also held the task the agent was waiting on, so the step never ended until the switch was withdrawn; that task now finishes first. Messages queued before the switch are no longer lost with the restart.

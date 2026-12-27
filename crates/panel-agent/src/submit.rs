@@ -1175,16 +1175,31 @@ impl AgentPanel {
         if !self.is_busy() || !self.runtime.capabilities().can_pause {
             return false;
         }
-        // The state strip shows the pending pause until the run reaches a
-        // step boundary.
-        self.runtime.pause();
-        self.pause_requested = true;
-        self.pause_requested_at = Instant::now();
+        self.mark_pause_asked();
         // The work handed to delegates waits with the run: the tasks in the
         // background, and the one the run waits on, which then holds the
         // run's pause with it until it is let go.
         crate::live::pause_all(self.panel_id);
         true
+    }
+
+    /// Ask the run to stop at its next step boundary for a switch to be made
+    /// there. The tasks it handed over are not held as by a user's pause: the
+    /// one the run waits on is part of the step, which would never end.
+    pub(crate) fn request_switch_stop(&mut self) -> bool {
+        if !self.is_busy() || !self.runtime.capabilities().stops_at_step {
+            return false;
+        }
+        self.mark_pause_asked();
+        true
+    }
+
+    /// The state strip shows the pending pause until the run reaches a step
+    /// boundary.
+    fn mark_pause_asked(&mut self) {
+        self.runtime.pause();
+        self.pause_requested = true;
+        self.pause_requested_at = Instant::now();
     }
 
     /// Withdraw a pause asked for that the run has not reached yet: the

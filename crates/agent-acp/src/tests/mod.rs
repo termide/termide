@@ -13,6 +13,7 @@ mod choices;
 mod compaction;
 mod files;
 mod flavors;
+mod pause;
 mod permissions;
 mod process;
 mod sessions;
