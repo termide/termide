@@ -266,6 +266,11 @@ pub struct Capabilities {
     /// Whether a run can pause at a step boundary: the built-in loop can; an
     /// external agent, which runs its own loop, cannot.
     pub can_pause: bool,
+    /// Whether [`Backend::pause`] stops a run at a step boundary for the
+    /// session to be restarted there on another agent or connection: the
+    /// built-in loop's pause, or an external agent's turn cut once its calls
+    /// have their results.
+    pub stops_at_step: bool,
 }
 
 /// What the panel drives: the built-in agent on its worker thread, or an
@@ -301,7 +306,8 @@ pub trait Backend: Send {
         Capabilities::default()
     }
     /// Ask the active run to pause gracefully at the next step boundary; the
-    /// default is a no-op (an external agent has no such control).
+    /// default is a no-op. An external agent takes it only for a switch, see
+    /// [`Capabilities::stops_at_step`].
     fn pause(&self) {}
     /// Withdraw a pause asked for that the run has not reached yet; the
     /// default is a no-op, like [`Self::pause`].
@@ -512,6 +518,7 @@ impl Backend for AgentRuntime {
             takes_system_prompt: true,
             takes_mcp_tools: false,
             can_pause: true,
+            stops_at_step: true,
         }
     }
     fn steer(&self, message: UserMessage) {

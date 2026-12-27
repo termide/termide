@@ -1513,13 +1513,20 @@ channels, no longer stop the switch. A switch onto or off an external agent
 still rebuilds the runtime, which a run in flight cannot survive: the panel
 keeps the pick as `deferred_connection` (the chip's `→`), and the tick takes
 it once neither the run nor a goal or loop judge is under way, carrying the
-goal or loop over the rebuild. A run of the built-in loop is asked whether
-the switch waits for its end or comes at its next step: the latter asks the
-run to pause at its step boundary (`resume_after_switch`), the rebuild keeps
+goal or loop over the rebuild. A connection comes at the run's next step
+unasked; for an agent a card asks whether it does or waits for the run's end.
+At the next step the run is asked to pause at its step boundary
+(`resume_run_after`) without holding its delegates, since the one the run waits
+on is part of the step; the messages still queued move over, the rebuild keeps
 the pause as it keeps any, and the tick that made the switch resumes it —
 for an external agent, the carry-on prompt. A pause the user had asked for
-already is theirs and is not resumed. An external agent's run cannot pause,
-so a switch off it waits for its end unasked.
+already is theirs and is not resumed. An external agent has no pause, but
+`Capabilities::stops_at_step` says its run can be cut (`agent-acp/src/pause.rs`):
+once no call is open, announced or still served and no steered message is on its
+way, termide sends `session/cancel`, leaves what the model wrote past the
+boundary out of the log, and reports `Paused`, so the log ends on tool results
+as the built-in loop's does. A switch refused there resumes the same session
+with a note to carry on.
 
 Steering: Claude Code's and Codex's adapters announce `_meta.steering.supported`
 and take `_session/steering` (`{sessionId, prompt}`, answered `injected`,
@@ -1590,8 +1597,8 @@ back the current turn's only — the answers after the last user message, which
 a tool round needs — as the Qwen and DeepSeek templates themselves keep it, so
 earlier turns cost no input tokens. The OpenAI-compatible provider sends it as
 `reasoning_content` and `reasoning` with `preserve_thinking`, to every server
-but the hosted APIs known to take `reasoning_effort` (OpenAI, OpenRouter,
-TrustedRouter, MartLLM, Gemini); every other server gets `enable_thinking` for the level.
+but the hosted APIs known to take `reasoning_effort` (`is_hosted_api`
+lists them); every other server gets `enable_thinking` for the level.
 
 No setting chooses any of it, and the address decides nothing beyond that
 list of hosted APIs: a server's address tells where it runs, not what it is —

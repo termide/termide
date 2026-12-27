@@ -75,6 +75,7 @@ impl Shared {
                 self.start_tool_call(tool_call_of(update));
                 if is_finished(update) {
                     self.finish_tool_call(update);
+                    self.pause_at_boundary();
                 }
             }
             "tool_call_update" => {
@@ -97,6 +98,7 @@ impl Shared {
                 }
                 if is_finished(update) {
                     self.finish_tool_call(update);
+                    self.pause_at_boundary();
                 }
             }
             "usage_update" => {

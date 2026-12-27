@@ -107,21 +107,20 @@ Every server but the hosted APIs is asked for its prompt-processing progress
 others ignore; one that
 refuses the field is asked again without it.
 `app_attribution` identifies termide to an endpoint that keeps a breakdown of
-usage by the app that sent it — OpenRouter, TrustedRouter and MartLLM today; OpenRouter
-files the requests of an app that sends no such headers under `Unknown`. Termide
-names itself there: its name and address as the app, and, at OpenRouter and
-MartLLM, the categories it belongs to. It is **on
+usage by the app that sent it, as the gateways listed under `reasoning` below
+do. Termide
+names itself there: its name and address as the app and, where the endpoint
+takes them, the categories it belongs to. It is **on
 by default**, because termide already sends its name in `User-Agent` to every
 endpoint it talks to — the headers only let an endpoint that tracks this file
-what it already sees under a name instead of `Unknown`. The switch appears on
+what it already sees under a name. The switch appears on
 the connection's page only for an endpoint that tracks this — it shows up as
 soon as you leave the base URL field on a host that does, without waiting for
 the settings to be saved, and goes away when the URL points elsewhere. A local
 llama.cpp, vLLM or Ollama has no per-app notion and ignores the headers, so
-there is nothing to switch there. At these services everyone's requests are
-filed under the one app, and its usage is public: OpenRouter gives the app a
-page, TrustedRouter lists it with its request and token counts, MartLLM ranks
-it on its apps page with its request and token counts. Turn the
+there is nothing to switch there. Everyone's requests are filed under the one
+app, and such an endpoint may show its usage in public, with request and token
+counts. Turn the
 switch off to stay unattributed. The headers come from the
 endpoint's own entry, so an endpoint changed under a switch left on sends
 nothing — the switch alone never names termide anywhere.
@@ -144,9 +143,12 @@ and `max` on a model that tops out at `high` gets `high`. On the Messages API
 the model decides the form: adaptive thinking with its effort on Claude 4.6
 and later (asking for the reasoning's summary, which the newer models
 otherwise leave out), a thinking budget on Claude 4.5 and older and on a
-gateway's own models. An OpenAI-compatible connection to OpenAI, OpenRouter,
-TrustedRouter, MartLLM or the Gemini API sends the level as `reasoning_effort` (OpenAI's models offer
-their own set of values, other models `low`, `medium` and `high`). Any other
+gateway's own models. Termide knows these hosted OpenAI-compatible
+APIs: `api.openai.com`, `generativelanguage.googleapis.com`, and the gateways
+`api.martllm.com`, `api.trustedrouter.com` and `openrouter.ai`. They get the level as
+`reasoning_effort` (OpenAI's models offer their own set of values, other models
+`low`, `medium` and `high`), and at the gateways termide also names itself
+(`app_attribution`). Any other
 server — whatever its address: llama.cpp on a rented machine is as likely as one
 at home — gets `chat_template_kwargs.enable_thinking`, the on/off switch of the
 Qwen3, GLM and DeepSeek chat templates on vLLM or llama.cpp, and so a
@@ -267,15 +269,15 @@ next step`. The new endpoint holds no cache of the conversation, so that step
 reads the whole of it anew. The `auto` reviewer and the side models move with
 it. A paused run, or one whose delegated tasks still run in the background, moves where it stands and
 goes on there. A switch onto or off a CLI agent restarts the session, which
-cannot happen in the middle of a step. Picked during a task of termide's own
-loop, a card asks when: **From the next step** lets the step under way finish,
-pauses the run at its end, restarts the session there and carries the task on
-with the new agent unasked; **After the current task** waits for the task to
-end, a `/goal` or `/loop` carrying on. Either way the chip shows `→ codex` and
-the notice says when until then. A CLI agent runs its own loop, with no step
-termide can stop it at, so a switch off one during its task waits for the
-task's end without a card. `Esc` leaves the connection as it is, and picking
-the one in use drops a switch that waits, and the pause asked for it. A paused run outlives the restart: the pause
+cannot happen in the middle of a step. Picked during a task, it lets the step
+under way finish, stops the run at its end, restarts the session there and
+carries the task on with the new agent, a `/goal` or `/loop` and the messages
+still queued with it. Until then the chip shows `→ codex` and the notice says
+`— from the next step`. A CLI agent runs its own loop, so termide takes its
+step as over once every call it made has its result, and cancels its turn
+there; a command it moved to the background is waited for, and an answer it is
+already writing with no more calls to make ends the task first. Picking the
+connection in use drops a switch that waits, and the pause asked for it. A paused run outlives the restart: the pause
 stands and goes on counting, a `/goal` or `/loop` with it, and `/continue`
 carries the run on with the new agent — a CLI agent is told to go on, and
 termide's own loop resumes it where it stopped. Background tasks still hold such a switch back
@@ -283,10 +285,7 @@ until they finish.
 
 For a hosted OpenAI-compatible endpoint, keep `provider = "openai_compatible"` and point
 the connection's `base_url` and `api_key_env` at it, for example OpenAI itself
-(`https://api.openai.com/v1`, `OPENAI_API_KEY`), OpenRouter
-(`https://openrouter.ai/api/v1`, `OPENROUTER_API_KEY`), TrustedRouter
-(`https://api.trustedrouter.com/v1`, `TRUSTEDROUTER_API_KEY`), MartLLM
-(`https://api.martllm.com/v1`, `MARTLLM_API_KEY`), or the Gemini API
+(`https://api.openai.com/v1`, `OPENAI_API_KEY`) or the Gemini API
 (`https://generativelanguage.googleapis.com/v1beta/openai`, `GEMINI_API_KEY`).
 A tool call a model signs — Gemini's thought signature, in the call's
 `extra_content` — is kept in the session log and sent back with the call, as
@@ -2487,8 +2486,8 @@ restarts the session, which a run cannot be handed over to, so a card asks
 when, as for a connection: **From the next step** pauses the run at the end
 of the step under way and carries it on with the new agent, and **After the
 current task** switches once the run is over; the chip shows `→ outside`
-until then. Off an external agent, which cannot pause at a step, the switch
-waits for the run's end unasked.
+until then. It is asked off an external agent as well, whose turn is cut once
+its calls have their results.
 A reopened session comes back as the agent it last ran as, and a saved layout
 remembers it too.
 

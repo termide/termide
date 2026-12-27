@@ -1,0 +1,35 @@
+# The mock model's connection picked while Claude Code's task (its stand-in)
+# waits on its permission card: the step under way goes on — the command
+# allowed runs — then the turn is cancelled at the step's end, the session
+# restarts on the mock model and the task carries on there.
+size 200x36
+config agent-switch-connection-mid-run.toml
+mock-llm
+mock-acp claude_code agent
+setup "sed -i.bak -e 's/provider = \"codex\"/provider = \"claude_code\"/' -e 's/^connection = \"local\"/connection = \"codex\"/' \"$TERMIDE_CONFIG/config.toml\""
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+type "flag critical low-stock items in the reorder report"
+key Enter
+wait "Agent wants to run shell" 40
+click "Connection: codex" -1
+wait "spare — OpenAI Compatible · spare-model" 10
+# codex, local, spare: the cursor starts on the first.
+key Down Down Enter
+wait "Switch to spare? The prompt cache is lost" 10
+expect-not "After the current task"
+key Enter
+wait "Connection: → spare"
+expect "connection: spare — from the next step"
+snapshot waiting
+# The step under way is not stopped: the command allowed runs, and only then
+# is Claude Code's turn cancelled and the spare connection asked.
+type "1"
+mock-acp-got "session/cancel" 20
+mock-llm-asked spare-model 20
+wait "Connection: spare" 20
+snapshot switched
+quit --force

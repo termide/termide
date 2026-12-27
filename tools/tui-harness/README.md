@@ -107,11 +107,12 @@ as `→ other-model` until the next step asks for it),
 name alone, and the picked model's name on the Model chip),
 `agent-switch-connection-mid-run` (a second connection picked the same way,
 the run not refused, its next step asking that connection's model),
-`agent-switch-connection-after-run` (the Codex stand-in's connection picked
-then: the card asking when, the session going on in Codex once the task is
-over), `agent-switch-connection-next-step` (the same pick taken from the next
-step: the step under way finishing, the session restarting in Codex on the
-pause and Codex carrying the task on), `agent-failure-other-connection` (a connection whose key the mock
+`agent-switch-connection-next-step` (the Codex stand-in's connection picked
+then: the step under way finishing, the session restarting in Codex on the
+pause and Codex carrying the task on), `agent-switch-connection-from-cli` (the
+way back: the mock model's connection picked during the Claude Code stand-in's
+task, its turn cancelled once the command allowed has run and the task going on
+on the mock model), `agent-failure-other-connection` (a connection whose key the mock
 model refuses: the failure card's **Another connection…** opening the list,
 `Esc` there keeping the card, the connection picked taking the request),
 `agent-switch-agent-mid-run` (a user's agent picked the same way during the
