@@ -107,7 +107,8 @@ Every server but the hosted APIs is asked for its prompt-processing progress
 others ignore; one that
 refuses the field is asked again without it.
 `app_attribution` identifies termide to an endpoint that keeps a breakdown of
-usage by the app that sent it, as some gateways do. Termide
+usage by the app that sent it, as the gateways listed under `reasoning` below
+do. Termide
 names itself there: its name and address as the app and, where the endpoint
 takes them, the categories it belongs to. It is **on
 by default**, because termide already sends its name in `User-Agent` to every
@@ -142,9 +143,12 @@ and `max` on a model that tops out at `high` gets `high`. On the Messages API
 the model decides the form: adaptive thinking with its effort on Claude 4.6
 and later (asking for the reasoning's summary, which the newer models
 otherwise leave out), a thinking budget on Claude 4.5 and older and on a
-gateway's own models. An OpenAI-compatible connection to OpenAI, the
-Gemini API or a hosted gateway termide knows sends the level as `reasoning_effort` (OpenAI's models offer
-their own set of values, other models `low`, `medium` and `high`). Any other
+gateway's own models. Termide knows these hosted OpenAI-compatible
+APIs: `api.openai.com`, `generativelanguage.googleapis.com`, and the gateways
+`api.trustedrouter.com` and `openrouter.ai`. They get the level as
+`reasoning_effort` (OpenAI's models offer their own set of values, other models
+`low`, `medium` and `high`), and at the gateways termide also names itself
+(`app_attribution`). Any other
 server — whatever its address: llama.cpp on a rented machine is as likely as one
 at home — gets `chat_template_kwargs.enable_thinking`, the on/off switch of the
 Qwen3, GLM and DeepSeek chat templates on vLLM or llama.cpp, and so a
