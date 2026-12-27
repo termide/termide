@@ -1597,8 +1597,8 @@ back the current turn's only — the answers after the last user message, which
 a tool round needs — as the Qwen and DeepSeek templates themselves keep it, so
 earlier turns cost no input tokens. The OpenAI-compatible provider sends it as
 `reasoning_content` and `reasoning` with `preserve_thinking`, to every server
-but the hosted APIs known to take `reasoning_effort` (OpenAI, OpenRouter,
-TrustedRouter, Gemini); every other server gets `enable_thinking` for the level.
+but the hosted APIs known to take `reasoning_effort` (`is_hosted_api`
+lists them); every other server gets `enable_thinking` for the level.
 
 No setting chooses any of it, and the address decides nothing beyond that
 list of hosted APIs: a server's address tells where it runs, not what it is —
