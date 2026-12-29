@@ -1,6 +1,6 @@
 # Termide Packaging
 
-This directory contains packaging configurations for various Linux and macOS package managers.
+This directory contains packaging configurations for various Linux, macOS and Windows package managers.
 
 ## Debian/Ubuntu (.deb)
 
@@ -59,6 +59,15 @@ brew install termide
 
 > **Note:** Homebrew formula is automatically updated via GitHub Actions when a new release is tagged.
 
+## WinGet (Windows)
+
+The package is `Termide.Termide` in [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs): a portable install of `termide.exe` from the release's `.zip`.
+
+The release workflow opens a pull request there for each new version, once this is set up:
+1. The first version is submitted to `winget-pkgs` by hand and merged.
+2. An account forks `winget-pkgs`; its classic token with the `public_repo` and `workflow` scopes becomes the `WINGET_TOKEN` secret. The token can write to every public repository of its account, so prefer an account without access to this one.
+3. The repository variable `WINGET_FORK_USER` names that account. Until it is set, the job is skipped.
+
 ## GitHub Actions
 
 Automated packaging is configured in `.github/workflows/release.yml`.
@@ -70,11 +79,13 @@ On each tag push, the workflow automatically:
 4. Uploads all artifacts to GitHub Releases
 5. Updates AUR packages (termide and termide-bin)
 6. Updates the Homebrew tap formula
-7. Updates the website
+7. Opens a pull request to `winget-pkgs`, when `WINGET_FORK_USER` is set
+8. Updates the website
 
 **Required secrets for automation:**
 - `AUR_SSH_KEY` - Private SSH key for pushing to AUR
 - `HOMEBREW_TAP_SSH_KEY` - Deploy key with write access to the homebrew-termide repo
+- `WINGET_TOKEN` - Token of the account that holds the `winget-pkgs` fork
 - `SITE_DEPLOY_KEY` - Deploy key with write access to the website repository
 
 ## NixOS
