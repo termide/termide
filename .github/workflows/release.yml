@@ -619,6 +619,33 @@ jobs:
             git push origin HEAD:main
           fi
 
+  # Open the pull request that adds this release to microsoft/winget-pkgs
+  update-winget:
+    name: Update WinGet
+    needs: release
+    runs-on: ubuntu-latest
+    # Off until WINGET_FORK_USER names the account holding the winget-pkgs
+    # fork: the action updates a package that is already in winget-pkgs, so the
+    # first version is submitted by hand (packaging/README.md).
+    # A skipped sign-windows, which release tolerates, would skip this job
+    # too: a job's implicit success() covers every job upstream of it.
+    if: >-
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+      && !cancelled() && needs.release.result == 'success'
+      && vars.WINGET_FORK_USER != ''
+    # The action works with its own token.
+    permissions:
+      contents: read
+    steps:
+      # Pinned to a commit: the action is given a personal access token.
+      - name: Submit the manifest
+        uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54
+        with:
+          identifier: Termide.Termide
+          installers-regex: '-x86_64-pc-windows-msvc\.zip$'
+          fork-user: ${{ vars.WINGET_FORK_USER }}
+          token: ${{ secrets.WINGET_TOKEN }}
+
   # Refresh the website: the version, the download size, the generated pages
   update-site:
     name: Update website

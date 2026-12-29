@@ -209,7 +209,7 @@ On ARM64 Windows 11, the x64 build runs under emulation.
 
 **Manual:** download `termide-0.54.0-x86_64-pc-windows-msvc.zip` from [GitHub Releases](https://github.com/termide/termide/releases), extract and run `termide.exe`.
 
-Windows binaries are signed through SignPath Foundation: see the [Code signing policy](doc/en/code-signing.md).
+Windows binaries are not signed yet: signing through SignPath Foundation is being set up, and the notes of each release say whether its binaries are signed. See the [Code signing policy](doc/en/code-signing.md).
 
 Configuration, project layouts and logs live under `%APPDATA%\termide\`.
 

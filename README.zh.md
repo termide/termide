@@ -209,7 +209,7 @@ irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
 
 **手动安装：** 从 [GitHub Releases](https://github.com/termide/termide/releases) 下载 `termide-0.54.0-x86_64-pc-windows-msvc.zip`，解压后运行 `termide.exe`。
 
-Windows 二进制文件通过 SignPath Foundation 签名：参见 [Code signing policy](doc/zh/code-signing.md)。
+Windows 二进制文件目前尚未签名：通过 SignPath Foundation 的签名正在配置中，每个版本的发布说明都会注明其二进制文件是否已签名。参见[代码签名政策](doc/zh/code-signing.md)。
 
 配置、项目布局和日志均位于 `%APPDATA%\termide\`。
 
