@@ -38,6 +38,7 @@ silences it; it is on by default.
 |--------------------------------|---------------------------------------------------|
 | `↑` / `↓` (or `k` / `j`)       | Move the cursor between operations                |
 | `Home` / `End` (or `g` / `G`)  | Jump to the first / last operation                |
+| `Enter`                        | Show the output of the selected background command |
 | `Space`                        | Pause or resume the selected operation            |
 | `Esc` / `Delete` / `F8`        | Cancel the selected operation (asks to confirm)   |
 | Mouse wheel                    | Scroll the cards when they do not all fit         |
@@ -55,6 +56,7 @@ Clicking the bracketed type icon (`[↑]`, `[↓]`, `[⧉]`, `[➜]`, …) in
 an operation card's border opens a popup menu scoped to that
 operation:
 
+- **Show output** — same as `Enter`; background commands only.
 - **Pause** / **Resume** — same effect as `Space`. Toggles the paused
   state of the operation.
 - **Cancel** — same as `Esc` / `Delete`; asks for confirmation first.
@@ -62,6 +64,24 @@ operation:
 While an operation is paused a small `⏸` indicator appears between
 the bracketed type icon and the label (for example
 `[↑] ⏸ Copy (upload) 23%`).
+
+## Output of a background command
+
+A click on the card of a command with `mode = "background"`, or `Enter`
+on it, opens its output in a terminal panel: live, in color, with the
+scrollback. What you type there goes to the command, `Ctrl+C` included.
+Closing the panel does not stop the command, so nothing is asked, and
+the next click shows the output again. To stop the command, cancel it
+on its card.
+
+The card of a command that succeeded disappears as before. One that
+failed stays, with `✗`, its exit code and how long it ran, and still
+shows its output; `Esc` / `Delete` or **Close** in its menu takes it off
+the panel without asking. An output panel that is open when the command
+ends stays open with the last output until you close it.
+
+Quitting termide stops the background commands still running; the quit
+question names them. Closing a project does not stop them.
 
 ## Cancel cleanup
 

@@ -227,47 +227,23 @@ impl App {
             cwd,
             env,
         } = launch;
-        let mut cmd = build_command_command(&line, &cwd, direnv_env.as_ref());
-        cmd.envs(env);
         if command.mode == CommandMode::Report {
+            let mut cmd = build_command_command(&line, &cwd, direnv_env.as_ref());
+            cmd.envs(env);
             if let Err(e) = self.run_report_command_with_cmd(&command, cmd) {
                 log::error!("Failed to run report command '{}': {}", command.name, e);
             }
             return;
         }
-        match cmd
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .stdin(std::process::Stdio::null())
-            .spawn()
-        {
-            Ok(mut child) => {
-                let pid = child.id();
-                let op_id = self.state.next_synthetic_operation_id();
-                self.state.track_operation(
-                    op_id,
-                    crate::state::TrackedOperation {
-                        op_type: termide_state::OperationType::CommandBackground,
-                        source: command_label(&command),
-                        dest: String::new(),
-                        total_files: 0,
-                        total_bytes: 0,
-                    },
-                );
-                // Track completion in a background thread, polled
-                // from the main loop.
-                let (tx, rx) = std::sync::mpsc::channel::<()>();
-                std::thread::spawn(move || {
-                    let _ = child.wait();
-                    let _ = tx.send(());
-                });
-                self.state.bg_command_handles.push((op_id, rx, pid));
-                let _ = self.open_operations_panel();
-            }
-            Err(e) => {
-                log::error!("Failed to run background command '{}': {}", command.name, e);
-                self.show_error_modal(termide_i18n::t().command_run_failed_fmt(&e.to_string()));
-            }
+        // The command's own variables take precedence over direnv's.
+        let env: Vec<(String, Option<String>)> = direnv_env
+            .into_iter()
+            .flatten()
+            .chain(env.into_iter().map(|(name, value)| (name, Some(value))))
+            .collect();
+        if let Err(e) = self.start_background_command(&command_label(&command), &line, &cwd, &env) {
+            log::error!("Failed to run background command '{}': {}", command.name, e);
+            self.show_error_modal(termide_i18n::t().command_run_failed_fmt(&e.to_string()));
         }
     }
 

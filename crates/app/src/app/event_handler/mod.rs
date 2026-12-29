@@ -350,22 +350,35 @@ impl App {
                 self.event_toggle_operation_pause(op_id);
             }
 
+            PanelEvent::ShowOperationOutput(op_id) => {
+                self.show_operation_output(op_id);
+            }
+
+            PanelEvent::DismissOperation(op_id) => {
+                self.drop_background_command(op_id);
+            }
+
             PanelEvent::OpenOperationActionMenu {
                 op_id,
                 anchor_x,
                 anchor_y,
             } => {
-                let (is_paused, is_command) = self
+                let flags = self
                     .state
                     .active_operations
                     .get(&op_id)
-                    .map(|op| (op.is_paused, op.op_type.is_command()))
-                    .unwrap_or((false, false));
+                    .map(|op| termide_state::OperationMenuFlags {
+                        is_paused: op.is_paused,
+                        is_command: op.op_type.is_command(),
+                        has_output: op.op_type.has_live_output(),
+                        ended: op.ended.is_some(),
+                    })
+                    .unwrap_or_default();
                 self.state.ui.close_all_submenus();
                 self.state
                     .ui
                     .operation_action_menu
-                    .open(op_id.0, anchor_x, anchor_y, is_paused, is_command);
+                    .open(op_id.0, anchor_x, anchor_y, flags);
                 self.state.needs_redraw = true;
             }
 

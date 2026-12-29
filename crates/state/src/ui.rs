@@ -163,6 +163,19 @@ impl ProjectActionMenuState {
     }
 }
 
+/// What decides the items of an operation's popup menu.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct OperationMenuFlags {
+    /// Resume is offered rather than Pause.
+    pub is_paused: bool,
+    /// A command run: an external process cannot be paused.
+    pub is_command: bool,
+    /// Its output can be shown.
+    pub has_output: bool,
+    /// It has ended, and only its card is left to close.
+    pub ended: bool,
+}
+
 /// State for the per-operation popup menu opened from the type icon
 /// on an operation card in the Operations panel (Pause/Resume/Cancel).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -181,32 +194,19 @@ pub struct OperationActionMenuState {
     pub anchor_x: u16,
     /// Screen Y of the clicked icon
     pub anchor_y: u16,
-    /// Cached "is paused" snapshot — controls the label of the first
-    /// item (Pause vs Resume).
-    pub is_paused: bool,
-    /// Cached "is a command/script run" snapshot. Such operations can't be
-    /// paused (no way to suspend an external process), so the menu omits
-    /// Pause/Resume and offers only Cancel for them.
-    pub is_command: bool,
+    /// What the operation was when the menu opened: decides the items.
+    pub flags: OperationMenuFlags,
 }
 
 impl OperationActionMenuState {
-    pub fn open(
-        &mut self,
-        op_id: u64,
-        anchor_x: u16,
-        anchor_y: u16,
-        is_paused: bool,
-        is_command: bool,
-    ) {
+    pub fn open(&mut self, op_id: u64, anchor_x: u16, anchor_y: u16, flags: OperationMenuFlags) {
         self.open = true;
         self.selected = 0;
         self.chosen = false;
         self.op_id = op_id;
         self.anchor_x = anchor_x;
         self.anchor_y = anchor_y;
-        self.is_paused = is_paused;
-        self.is_command = is_command;
+        self.flags = flags;
     }
 
     pub fn close(&mut self) {

@@ -16,10 +16,10 @@ pub use batch::{
     SourceLocation,
 };
 pub use operations::{
-    ActiveOperation, OperationProgress, OperationType, SpeedTracker, TrackedOperation,
+    ActiveOperation, CommandEnd, OperationProgress, OperationType, SpeedTracker, TrackedOperation,
 };
 pub use pending_action::{PendingAction, ProjectsOrigin, UnpackPlan, WorkerConflict};
 pub use ui::{
-    DragState, PanelActionMenuState, PanelDragSource, PanelDragState, ProjectActionMenuState,
-    SubmenuState, TerminalState, UiState,
+    DragState, OperationMenuFlags, PanelActionMenuState, PanelDragSource, PanelDragState,
+    ProjectActionMenuState, SubmenuState, TerminalState, UiState,
 };

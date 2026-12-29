@@ -52,21 +52,27 @@ impl App {
         self.state.operations_panel_dirty = true;
         // Redraw on the ticking timer's cadence while an operation runs, so
         // its spinner turns; once a second while all are paused, for the
-        // elapsed time alone.
+        // elapsed time alone. The card of a command that ended is still.
         let interval = if self
             .state
             .active_operations
             .values()
-            .any(|op| !op.is_paused)
+            .any(|op| !op.is_paused && op.ended.is_none())
         {
             termide_config::constants::TICK_REDRAW
         } else {
             std::time::Duration::from_secs(1)
         };
-        let should_redraw = self
+        let ticking = self
             .state
-            .last_operations_elapsed_redraw
-            .is_none_or(|t| t.elapsed() >= interval);
+            .active_operations
+            .values()
+            .any(|op| op.ended.is_none());
+        let should_redraw = ticking
+            && self
+                .state
+                .last_operations_elapsed_redraw
+                .is_none_or(|t| t.elapsed() >= interval);
         if should_redraw {
             self.state.last_operations_elapsed_redraw = Some(std::time::Instant::now());
             self.state.needs_redraw = true;
@@ -150,19 +156,12 @@ impl App {
         // Check if this is a command operation (not managed by OperationManager)
         if let Some(op) = self.state.active_operations.get(&op_id) {
             if op.op_type.is_command() {
+                if op.op_type.has_live_output() {
+                    self.drop_background_command(op_id);
+                    return;
+                }
                 // Kill the process and remove from tracking
                 use crate::state::kill_process_tree;
-
-                // Kill bg_command process if present
-                if let Some(pos) = self
-                    .state
-                    .bg_command_handles
-                    .iter()
-                    .position(|(id, _, _)| *id == op_id)
-                {
-                    let (_, _, pid) = self.state.bg_command_handles.remove(pos);
-                    kill_process_tree(pid);
-                }
 
                 // Kill report command process if it matches
                 if let Some(pos) = self
