@@ -9,8 +9,9 @@ use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
 use termide_ui_render::{
-    get_menu_item_x_position, get_project_action_menu_items, get_projects_items, project_button_of,
-    DropdownItem, ProjectButton, PROJECTS_MENU_INDEX, PROJECTS_SUBMENU_ITEM_COUNT,
+    get_menu_item_x_position, get_project_action_menu_items, get_projects_items, menu_bar_layout,
+    project_button_of, DropdownItem, MenuBarLayout, MenuRenderParams, ProjectButton,
+    PROJECTS_MENU_INDEX, PROJECTS_SUBMENU_ITEM_COUNT, PROJECT_OVERFLOW_INDEX,
 };
 
 use crate::open_projects::OpenProjectView;
@@ -266,9 +267,41 @@ impl AppState {
             rows,
             items,
             selected: self.ui.projects_submenu.selected,
-            x: get_menu_item_x_position(PROJECTS_MENU_INDEX),
+            x: self.projects_menu_x(),
             y: 1,
         }
+    }
+
+    /// Where the Projects menu opens: under `+N▾` when that opened it,
+    /// under its title otherwise.
+    fn projects_menu_x(&self) -> u16 {
+        (self.ui.selected_menu_item == Some(PROJECT_OVERFLOW_INDEX))
+            .then(|| self.menu_bar().project_overflow())
+            .flatten()
+            .map_or_else(
+                || get_menu_item_x_position(PROJECTS_MENU_INDEX),
+                |button| button.start,
+            )
+    }
+
+    /// The menu bar's layout as it is drawn now.
+    pub fn menu_bar(&self) -> MenuBarLayout {
+        let (ram_value, ram_unit) = self.system_monitor.format_ram();
+        let project_buttons = self.project_buttons();
+        let params = MenuRenderParams {
+            theme: self.theme,
+            selected_menu_item: self.ui.selected_menu_item,
+            menu_open: self.is_menu_open(),
+            cpu_usage: self.system_monitor.cpu_usage(),
+            ram_percent: self.system_monitor.ram_usage_percent(),
+            ram_value,
+            ram_unit,
+            net_down_rate: self.system_monitor.net_download_rate(),
+            net_up_rate: self.system_monitor.net_upload_rate(),
+            battery: self.system_monitor.battery_cached(),
+            projects: &project_buttons,
+        };
+        menu_bar_layout(self.terminal.width, &params)
     }
 
     /// Select row `selection` of a freshly loaded menu. A row past the end

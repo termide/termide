@@ -599,6 +599,24 @@ impl App {
             return Ok(());
         }
 
+        // `+N▾`, the hidden projects: the Projects menu opens under it, and
+        // a second click closes it.
+        if bar.project_overflow().is_some_and(|b| b.contains(&x)) {
+            use termide_ui_render::PROJECT_OVERFLOW_INDEX;
+            let was_open = self.state.is_menu_open()
+                && self.state.ui.selected_menu_item == Some(PROJECT_OVERFLOW_INDEX);
+            if let Some(original_name) = self.state.ui.theme_preview_original.take() {
+                self.state.theme = Theme::get_by_name(&original_name);
+            }
+            self.state.close_indicator_modal();
+            self.state.close_menu();
+            if !was_open {
+                self.state.open_menu(Some(PROJECT_OVERFLOW_INDEX));
+                self.execute_menu_action()?;
+            }
+            return Ok(());
+        }
+
         // Check network/CPU/RAM/clock indicator clicks (right side of menu bar)
         use termide_ui_render::{
             INDICATOR_CLOCK_INDEX, INDICATOR_CPU_INDEX, INDICATOR_NET_INDEX, INDICATOR_RAM_INDEX,

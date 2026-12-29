@@ -1,0 +1,43 @@
+# Projects the menu bar has no room for (doc/en/ui.md, Project buttons): the
+# current one keeps its whole name, the others drop out, and +N▾ in their
+# place opens the Projects menu, by mouse and by walking onto it.
+size 100x30
+project empty
+start
+wait-re "Projects  project "
+
+# Two copies open in the background beside the current project.
+key F9 Right Right Right Right Right
+wait "New project"
+key Up F5
+wait "Copy 'project' to"
+type "-storefront"
+key Enter
+wait-gone "Copy 'project' to"
+key F9 Right Right Right Right Right
+wait "New project"
+key Up F5
+wait "Copy 'project"
+type "-newsletter"
+key Enter
+wait-gone "Copy 'project"
+wait-re "Projects  project .*\+[12]▾"
+snapshot bar
+
+click "▾"
+wait "New project"
+expect "project-storefront"
+snapshot by-mouse
+click "▾"
+wait-gone "New project"
+
+# From the first menu Left wraps to the disk; from Projects, Right walks the
+# buttons shown, then +N▾.
+key F9 Right Right Right Right Right Right
+wait "Copy project…"
+key Right
+wait "New project"
+snapshot by-keys
+key Esc
+wait-gone "New project"
+quit

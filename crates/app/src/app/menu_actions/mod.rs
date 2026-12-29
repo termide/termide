@@ -32,7 +32,7 @@ use termide_ui_render::menu::{
     project_button_of, AI_MENU_INDEX, BOOKMARKS_MENU_INDEX, COMMANDS_MENU_INDEX,
     INDICATOR_CLOCK_INDEX, INDICATOR_CPU_INDEX, INDICATOR_DISK_INDEX, INDICATOR_NET_INDEX,
     INDICATOR_RAM_INDEX, OPTIONS_MENU_INDEX, PROJECTS_MENU_INDEX, PROJECT_BUTTON_BASE,
-    WINDOWS_MENU_INDEX,
+    PROJECT_OVERFLOW_INDEX, WINDOWS_MENU_INDEX,
 };
 use termide_ui_render::{OPTIONS_SUBMENU_LANGUAGE, OPTIONS_SUBMENU_THEMES};
 
@@ -180,7 +180,7 @@ impl App {
     pub(super) fn execute_menu_action(&mut self) -> Result<()> {
         if let Some(menu_index) = self.state.ui.selected_menu_item {
             match menu_index {
-                PROJECTS_MENU_INDEX => {
+                PROJECTS_MENU_INDEX | PROJECT_OVERFLOW_INDEX => {
                     self.state.open_projects_submenu();
                 }
                 WINDOWS_MENU_INDEX => {

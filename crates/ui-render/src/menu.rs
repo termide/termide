@@ -181,11 +181,15 @@ pub const INDICATOR_CLOCK_INDEX: usize = MENU_ITEM_COUNT + 3;
 /// Virtual navigation index for the disk indicator (status bar)
 pub const INDICATOR_DISK_INDEX: usize = MENU_ITEM_COUNT + 4;
 
+/// Navigation index of `+N▾`, the button that stands for the projects the
+/// bar has no room for and opens the Projects menu.
+pub const PROJECT_OVERFLOW_INDEX: usize = MENU_TOTAL_COUNT;
+
 /// Navigation index of the first project button; project button `i` (in
 /// the order of [`MenuRenderParams::projects`]) is `PROJECT_BUTTON_BASE + i`.
 /// Placed after the fixed positions so their indices never move; the order
 /// they are walked in is [`MenuBarLayout::nav_order`].
-pub const PROJECT_BUTTON_BASE: usize = MENU_TOTAL_COUNT;
+pub const PROJECT_BUTTON_BASE: usize = PROJECT_OVERFLOW_INDEX + 1;
 
 /// The project button a navigation index stands for.
 pub fn project_button_of(menu_index: usize) -> Option<usize> {
@@ -469,8 +473,9 @@ pub struct MenuBarLayout {
 
 impl MenuBarLayout {
     /// The navigation indices in the order Left/Right walk them: the menu
-    /// titles, the project buttons on screen, then the indicators shown and
-    /// the disk one of the status bar.
+    /// titles, the project buttons on screen and the one for the hidden
+    /// projects, then the indicators shown and the disk one of the status
+    /// bar.
     pub fn nav_order(&self) -> Vec<usize> {
         let hidden = |index: &usize| match *index {
             INDICATOR_NET_INDEX => self.net.is_empty(),
@@ -488,6 +493,12 @@ impl MenuBarLayout {
                     .iter()
                     .map(|button| PROJECT_BUTTON_BASE + button.index),
             )
+            .chain(
+                self.projects
+                    .overflow
+                    .as_ref()
+                    .map(|_| PROJECT_OVERFLOW_INDEX),
+            )
             .chain((MENU_ITEM_COUNT..MENU_TOTAL_COUNT).filter(|index| !hidden(index)))
             .collect()
     }
@@ -499,6 +510,14 @@ impl MenuBarLayout {
             .iter()
             .find(|button| button.range().contains(&x))
             .map(|button| button.index)
+    }
+
+    /// The columns of `+N▾`, when some projects are hidden.
+    pub fn project_overflow(&self) -> Option<std::ops::Range<u16>> {
+        self.projects
+            .overflow
+            .as_ref()
+            .map(|(x, text)| *x..*x + text.width() as u16)
     }
 
     /// The first column of project button `index`, when it is shown.
@@ -636,10 +655,12 @@ pub fn render_menu(frame: &mut Frame, area: Rect, params: &MenuRenderParams) {
     }
     if let Some((x, text)) = &bar.projects.overflow {
         pad(&mut spans, column, *x as usize);
-        spans.push(Span::styled(
-            text.clone(),
-            Style::default().fg(params.theme.disabled),
-        ));
+        let style = if is_selected(PROJECT_OVERFLOW_INDEX) {
+            selected_style
+        } else {
+            Style::default().fg(params.theme.disabled)
+        };
+        spans.push(Span::styled(text.clone(), style));
         column = column.max(*x as usize) + text.width();
     }
     pad(&mut spans, column, bar.net.start as usize);
@@ -863,6 +884,35 @@ mod tests {
         assert!(narrow.projects.buttons.is_empty());
         assert!(narrow.projects_marked);
         assert_eq!(narrow.nav_order().len(), MENU_TOTAL_COUNT);
+    }
+
+    #[test]
+    fn the_hidden_projects_button_is_walked_to_after_the_shown_ones() {
+        let theme = Theme::default();
+        let projects = [
+            project("storefront", true, false),
+            project("newsletter", false, false),
+            project("dashboards", false, false),
+        ];
+        let wide = menu_bar_layout(200, &params(&theme, &projects));
+        assert_eq!(wide.project_overflow(), None);
+        assert!(!wide.nav_order().contains(&PROJECT_OVERFLOW_INDEX));
+
+        let all = IndicatorTexts::fitting(&params(&theme, &projects), 200).width();
+        let titles = 1 + MenuLayout::with_mark(false).total_width;
+        let bar = menu_bar_layout((titles + all + 16) as u16, &params(&theme, &projects));
+        assert_eq!(bar.projects.buttons.len(), 1);
+        let button = bar.project_overflow().expect("two projects are hidden");
+        assert!(button.end < bar.net.start, "clear of the indicators");
+        assert_eq!(bar.project_at(button.start), None);
+        assert_eq!(
+            bar.nav_order()[MENU_ITEM_COUNT..MENU_ITEM_COUNT + 3],
+            [
+                PROJECT_BUTTON_BASE,
+                PROJECT_OVERFLOW_INDEX,
+                INDICATOR_NET_INDEX
+            ]
+        );
     }
 
     /// Regression: the indicators ran off the right edge of a narrow bar, the

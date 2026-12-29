@@ -7,9 +7,10 @@
 //! after the menu titles, so it reads as a block of its own. When the
 //! names do not fit, they lose their start, and the room is shared fairly:
 //! a short name keeps what it needs and the long ones split what is left.
-//! When even cut names do not fit, buttons drop out — the one the user acts
-//! on, the current project and the ones that wait stay longest — and `+N`
-//! counts the hidden ones.
+//! No name is cut to a scrap that names nothing: buttons drop out first — the
+//! one the user acts on, the current project and the ones that wait stay
+//! longest — and `+N▾`, a button of its own that opens the Projects menu,
+//! counts the hidden ones. The current project's name is the last to be cut.
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -29,6 +30,13 @@ pub struct ProjectButton {
     /// Selected in the open menu or held by the mouse: the user acts on it,
     /// so it never drops out while another can.
     pub selected: bool,
+}
+
+impl ProjectButton {
+    /// Nothing about the button asks for it to stay when room runs out.
+    fn can_drop_first(&self) -> bool {
+        !(self.selected || self.current || self.attention)
+    }
 }
 
 /// A button placed in the bar.
@@ -54,17 +62,13 @@ impl PlacedButton {
 pub struct ProjectStrip {
     /// The buttons shown, in list order.
     pub buttons: Vec<PlacedButton>,
-    /// `+N` for the buttons that did not fit, and its first column.
+    /// `+N▾` for the buttons that did not fit, and its first column.
     pub overflow: Option<(u16, String)>,
 }
 
-/// A cut name keeps at least this many columns: `…` and one character.
-const MIN_NAME_WIDTH: usize = 2;
-
-/// The only button left keeps at least this many columns of its name, or is
-/// not shown: a scrap such as `…ry` names no project and only crowds the
-/// titles.
-const MIN_LONE_NAME_WIDTH: usize = 6;
+/// A cut name keeps at least this many columns, or its button is not shown:
+/// a scrap such as `…ry` names no project and only crowds the bar.
+const MIN_NAME_WIDTH: usize = 6;
 
 /// What precedes the name of a project that waits, as icons precede text
 /// elsewhere.
@@ -98,7 +102,9 @@ fn cut_start(name: &str, width: usize) -> String {
 pub const SEPARATOR: &str = " | ";
 
 /// Name widths for `buttons` (indices into `all`) to fit `avail` columns,
-/// or `None` when they do not fit even cut to the minimum.
+/// or `None` when they do not fit even cut to the minimum. The current
+/// project's name gives way after the others, and not at all while a button
+/// that could drop out instead is among them.
 fn share(all: &[ProjectButton], buttons: &[usize], avail: usize) -> Option<Vec<usize>> {
     let needs: Vec<usize> = buttons.iter().map(|&i| all[i].name.width()).collect();
     let fixed: usize = buttons
@@ -110,27 +116,35 @@ fn share(all: &[ProjectButton], buttons: &[usize], avail: usize) -> Option<Vec<u
     if needs.iter().sum::<usize>() <= budget {
         return Some(needs);
     }
-    let floor: usize = needs.iter().map(|&n| n.min(MIN_NAME_WIDTH)).sum();
-    if floor > budget {
-        return None;
+    let mut floors: Vec<usize> = needs.iter().map(|&n| n.min(MIN_NAME_WIDTH)).collect();
+    let mut spare = budget.checked_sub(floors.iter().sum())?;
+    if let Some(at) = buttons.iter().position(|&i| all[i].current) {
+        let grow = (needs[at] - floors[at]).min(spare);
+        floors[at] += grow;
+        spare -= grow;
+        if floors[at] < needs[at] && buttons.iter().any(|&i| all[i].can_drop_first()) {
+            return None;
+        }
     }
     // The widest cap every name can share: names shorter than it keep their
     // width, the rest are cut to it.
-    let used = |cap: usize| needs.iter().map(|&n| n.min(cap)).sum::<usize>();
+    let budget = spare + floors.iter().sum::<usize>();
+    let width = |at: usize, cap: usize| needs[at].min(cap).max(floors[at]);
+    let used = |cap: usize| (0..needs.len()).map(|at| width(at, cap)).sum::<usize>();
     let mut cap = MIN_NAME_WIDTH;
     while used(cap + 1) <= budget {
         cap += 1;
     }
     let mut spare = budget - used(cap);
     Some(
-        needs
-            .iter()
-            .map(|&n| {
-                if n > cap && spare > 0 {
+        (0..needs.len())
+            .map(|at| {
+                let shown = width(at, cap);
+                if width(at, cap + 1) > shown && spare > 0 {
                     spare -= 1;
-                    cap + 1
+                    shown + 1
                 } else {
-                    n.min(cap)
+                    shown
                 }
             })
             .collect(),
@@ -158,15 +172,11 @@ pub fn fit_project_strip(buttons: &[ProjectButton], start: u16, width: usize) ->
     let mut kept: Vec<usize> = (0..buttons.len()).collect();
     loop {
         let hidden = buttons.len() - kept.len();
-        let overflow = (hidden > 0).then(|| format!("+{hidden}"));
+        let overflow = (hidden > 0).then(|| format!("+{hidden}▾"));
         let overflow_width = overflow.as_ref().map_or(0, |text| 1 + text.width());
         let fitted = width
             .checked_sub(overflow_width)
-            .and_then(|avail| share(buttons, &kept, avail))
-            .filter(|names| match (kept.as_slice(), names.as_slice()) {
-                (&[only], &[shown]) => shown >= buttons[only].name.width().min(MIN_LONE_NAME_WIDTH),
-                _ => true,
-            });
+            .and_then(|avail| share(buttons, &kept, avail));
         if let Some(names) = fitted {
             let mut x = start;
             let mut placed = Vec::with_capacity(kept.len());
@@ -238,10 +248,9 @@ mod tests {
         assert_eq!(labels(&strip), ["termide"]);
         assert_eq!(strip.buttons[0].x, 4);
 
-        // 3 for the separator, 6 for the names.
-        let strip = fit_project_strip(&[current, button("web")], 0, 9);
-        assert_eq!(labels(&strip), ["…de", "web"]);
-        assert_eq!(strip.buttons[1].x, 6);
+        let strip = fit_project_strip(&[current, button("web")], 0, 13);
+        assert_eq!(labels(&strip), ["termide", "web"]);
+        assert_eq!(strip.buttons[1].x, 10);
     }
 
     #[test]
@@ -274,9 +283,9 @@ mod tests {
 
     #[test]
     fn spare_columns_go_to_the_first_cut_names() {
-        let strip = fit_project_strip(&[button("abcdef"), button("ghijkl")], 0, 12);
-        // 3 for the separator, 9 for names: 5 + 4.
-        assert_eq!(labels(&strip), ["…cdef", "…jkl"]);
+        let strip = fit_project_strip(&[button("abcdefghi"), button("jklmnopqr")], 0, 18);
+        // 3 for the separator, 15 for names: 8 + 7.
+        assert_eq!(labels(&strip), ["…cdefghi", "…mnopqr"]);
     }
 
     #[test]
@@ -296,11 +305,50 @@ mod tests {
         let mut waiting = button("wait");
         waiting.attention = true;
         let buttons = [button("aaaa"), current, button("bbbb"), waiting];
-        // Room for two short buttons and "+2", not for three and "+1".
+        // Room for two short buttons and "+2▾", not for three and "+1▾".
         let strip = fit_project_strip(&buttons, 0, 16);
         let shown: Vec<usize> = strip.buttons.iter().map(|b| b.index).collect();
         assert_eq!(shown, [1, 3]);
-        assert_eq!(strip.overflow.as_ref().map(|(_, t)| t.as_str()), Some("+2"));
+        assert_eq!(
+            strip.overflow.as_ref().map(|(_, t)| t.as_str()),
+            Some("+2▾")
+        );
+    }
+
+    #[test]
+    fn a_button_drops_out_rather_than_be_cut_to_a_scrap() {
+        let buttons = ["storefront", "newsletter", "dashboards"].map(button);
+        // Three names of six columns and two separators.
+        let strip = fit_project_strip(&buttons, 0, 24);
+        assert_eq!(labels(&strip), ["…front", "…etter", "…oards"]);
+        assert_eq!(strip.overflow, None);
+        let strip = fit_project_strip(&buttons, 0, 23);
+        assert_eq!(labels(&strip), ["…refront", "…sletter"]);
+        assert_eq!(strip.overflow, Some((20, "+1▾".to_string())));
+    }
+
+    #[test]
+    fn the_current_name_is_cut_after_the_others() {
+        let mut current = button("storefront");
+        current.current = true;
+        let mut other = button("newsletter");
+        let fit = |other: &ProjectButton, width| {
+            let buttons = [current.clone(), other.clone()];
+            let strip = fit_project_strip(&buttons, 0, width);
+            labels(&strip)
+                .iter()
+                .map(|l| l.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(fit(&other, 20), ["storefront", "…letter"]);
+        assert_eq!(fit(&other, 19), ["storefront", "…etter"]);
+        // The other drops out before the current name is touched …
+        assert_eq!(fit(&other, 18), ["storefront"]);
+        // … unless it waits: then the current name gives way to it.
+        other.attention = true;
+        let mark = mark(true);
+        let waiting = format!("{mark}…etter");
+        assert_eq!(fit(&other, 18 + mark.width()), ["…orefront", &waiting]);
     }
 
     #[test]
@@ -310,7 +358,7 @@ mod tests {
         let mut selected = button("sel");
         selected.selected = true;
         let buttons = [current, button("aaaa"), selected];
-        // Room for one short button and "+2" only.
+        // Room for one short button and "+2▾" only.
         let strip = fit_project_strip(&buttons, 0, 8);
         let shown: Vec<usize> = strip.buttons.iter().map(|b| b.index).collect();
         assert_eq!(shown, [2]);
@@ -320,7 +368,7 @@ mod tests {
     fn no_room_even_for_the_current_project_shows_nothing() {
         let mut current = button("cur");
         current.current = true;
-        // "+1" leaves no column for a name cut to the minimum.
+        // "+1▾" leaves no column for a name cut to the minimum.
         let strip = fit_project_strip(&[current, button("other")], 0, 3);
         assert_eq!(strip, ProjectStrip::default());
     }

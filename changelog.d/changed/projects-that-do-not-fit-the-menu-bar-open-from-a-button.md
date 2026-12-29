@@ -1,0 +1,1 @@
+- **Projects that don't fit the menu bar are one click away.** On a narrow terminal, or with many projects open, names are no longer cut to a letter or two: buttons drop out instead, the current project's name staying whole the longest, and `+N▾` in their place opens the `Projects` menu by mouse or with `←`/`→`.

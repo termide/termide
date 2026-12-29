@@ -9,7 +9,7 @@ use crate::state::ActiveModal;
 use termide_i18n as i18n;
 use termide_modal as modal;
 use termide_ui::path_utils::{pad_end, pad_start};
-use termide_ui_render::{menu_bar_layout, MenuBarLayout, MenuRenderParams};
+use termide_ui_render::MenuBarLayout;
 
 /// Pad or truncate `s` to exactly `width` display columns.
 fn fit_name(s: &str, width: usize) -> String {
@@ -68,22 +68,7 @@ fn pct_to_style(pct: u8, theme: &termide_theme::Theme) -> termide_modal::info::S
 impl App {
     /// The menu bar's layout as it is drawn now.
     pub(in crate::app) fn menu_bar(&self) -> MenuBarLayout {
-        let (ram_value, ram_unit) = self.state.system_monitor.format_ram();
-        let project_buttons = self.state.project_buttons();
-        let params = MenuRenderParams {
-            theme: self.state.theme,
-            selected_menu_item: self.state.ui.selected_menu_item,
-            menu_open: self.state.is_menu_open(),
-            cpu_usage: self.state.system_monitor.cpu_usage(),
-            ram_percent: self.state.system_monitor.ram_usage_percent(),
-            ram_value,
-            ram_unit,
-            net_down_rate: self.state.system_monitor.net_download_rate(),
-            net_up_rate: self.state.system_monitor.net_upload_rate(),
-            battery: self.state.system_monitor.battery_cached(),
-            projects: &project_buttons,
-        };
-        menu_bar_layout(self.state.terminal.width, &params)
+        self.state.menu_bar()
     }
 
     /// Get disk space info from the active panel (if available).

@@ -14,7 +14,7 @@ use termide_ui_render::{
     get_tools_items, render_collapsed_panel, render_dividers, render_expanded_panel, render_menu,
     render_v_divider_ghost, Dropdown, ExpandedPanelParams, LanguageDropdown, MenuRenderParams,
     ThemeDropdown, AI_MENU_INDEX, BOOKMARKS_MENU_INDEX, COMMANDS_MENU_INDEX, OPTIONS_MENU_INDEX,
-    PROJECTS_MENU_INDEX, TOOLS_SUBMENU_TERMINAL, WINDOWS_MENU_INDEX,
+    PROJECTS_MENU_INDEX, PROJECT_OVERFLOW_INDEX, TOOLS_SUBMENU_TERMINAL, WINDOWS_MENU_INDEX,
 };
 
 use termide_ui_render::{StatusBar, StatusBarParams};
@@ -29,7 +29,10 @@ fn render_dropdowns_and_modals(
 
     // Render Projects submenu if open
     if state.ui.menu_open
-        && state.ui.selected_menu_item == Some(PROJECTS_MENU_INDEX)
+        && matches!(
+            state.ui.selected_menu_item,
+            Some(PROJECTS_MENU_INDEX | PROJECT_OVERFLOW_INDEX)
+        )
         && state.ui.projects_submenu.open
     {
         let menu = state.projects_menu();
