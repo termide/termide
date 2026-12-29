@@ -1,0 +1,1 @@
+- **A folder opened at the bottom of a folder tree shows what is in it.** In the path prompts and the folder picker, a folder expanded on the last visible row only turned its arrow, as if it were empty; the tree now scrolls its subfolders into view.

@@ -77,7 +77,7 @@ fn lexically_normal(path: &Path) -> PathBuf {
     normal
 }
 
-fn with_slash(dir: String) -> String {
+pub(super) fn with_slash(dir: String) -> String {
     if dir.ends_with('/') {
         dir
     } else {

@@ -21,9 +21,11 @@ use std::sync::Arc;
 use anyhow::Result;
 use termide_file_ops::{OperationId, OperationPath, OperationRequest, OperationResult};
 use termide_i18n as i18n;
+use termide_modal::{DestinationKind, QuickDestination};
 
 use super::agent_panel::session_dir_of;
 use super::parked_projects::{display_root, open_elsewhere_message, project_root_of};
+use super::recent_destinations::with_slash;
 use super::App;
 use crate::state::{ActiveModal, OperationType, PendingAction, ProjectsOrigin};
 
@@ -77,7 +79,7 @@ impl App {
             title,
             prompt,
             default,
-            self.destination_roots(),
+            project_destinations(&root, self.open_projects.roots(), self.destination_roots()),
         )
         .with_keybindings(&self.state.config.file_manager.keybindings)
         .with_base_dir(base)
@@ -508,6 +510,36 @@ impl App {
     }
 }
 
+/// The quick destinations of moving or copying the project at `root`: the
+/// directory it is in, those the `open` projects are in, then `others`.
+/// Left out are the project itself and what is inside it, where it cannot
+/// go, and remote places.
+fn project_destinations<'a>(
+    root: &'a Path,
+    open: impl Iterator<Item = &'a Path>,
+    others: Vec<QuickDestination>,
+) -> Vec<QuickDestination> {
+    let homes = std::iter::once(root)
+        .chain(open)
+        .filter_map(Path::parent)
+        .map(|dir| {
+            QuickDestination::new(
+                with_slash(dir.display().to_string()),
+                DestinationKind::Panel,
+            )
+        });
+    let mut destinations: Vec<QuickDestination> = Vec::new();
+    for destination in homes.chain(others) {
+        if !termide_vfs::is_vfs_url(&destination.path)
+            && !Path::new(&destination.path).starts_with(root)
+            && !destinations.iter().any(|d| d.path == destination.path)
+        {
+            destinations.push(destination);
+        }
+    }
+    destinations
+}
+
 /// Carry what termide keeps of the project at `from` to `to`: its agent
 /// sessions, filed in `sessions_dir`, for a move Claude Code's sessions of
 /// it, then the saved layouts naming them.
@@ -593,5 +625,31 @@ fn run_git_worktree_repair(root: &Path) {
         ),
         Err(e) => log::warn!("Could not run git worktree repair in {root:?}: {e}"),
         Ok(_) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_project_is_offered_the_directories_projects_are_in_and_not_itself() {
+        let open = ["/w/shop", "/w/shop/api", "/src/tool", "/w/site"];
+        let others = [
+            ("/w/shop/", DestinationKind::Panel),
+            ("/w/shop/docs/", DestinationKind::Panel),
+            ("/w/shop2/", DestinationKind::Panel),
+            ("sftp://u@h/srv/", DestinationKind::Panel),
+            ("/src/", DestinationKind::Recent),
+            ("/", DestinationKind::Mount),
+        ]
+        .map(|(path, kind)| QuickDestination::new(path, kind));
+        let offered = project_destinations(
+            Path::new("/w/shop"),
+            open.into_iter().map(Path::new),
+            others.to_vec(),
+        );
+        let paths: Vec<&str> = offered.iter().map(|d| d.path.as_str()).collect();
+        assert_eq!(paths, ["/w/", "/src/", "/w/shop2/", "/"]);
     }
 }
