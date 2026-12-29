@@ -370,9 +370,31 @@ impl DirTree {
         self.recompute_visible();
     }
 
-    /// Expand the directory under the cursor.
+    /// Expand the directory under the cursor, scrolling what is in it into
+    /// view.
     pub(crate) fn expand(&mut self) {
         self.expand_dir(self.cursor.selected);
+        self.reveal_children();
+    }
+
+    /// Scroll down until the rows under the expanded directory at the cursor
+    /// are shown, or as many as fit with the directory's own row still in
+    /// view: opened on the last row it would otherwise look empty.
+    fn reveal_children(&mut self) {
+        let selected = self.cursor.selected;
+        let Some(&tree_idx) = self.visible_indices.get(selected) else {
+            return;
+        };
+        if self.entries[tree_idx].expanded != Some(true) {
+            return;
+        }
+        let depth = self.entries[tree_idx].depth;
+        let end = self.visible_indices[selected + 1..]
+            .iter()
+            .position(|&i| self.entries[i].depth <= depth)
+            .map_or(self.visible_indices.len(), |n| selected + 1 + n);
+        let offset = end.saturating_sub(self.max_visible).min(selected);
+        self.cursor.offset = self.cursor.offset.max(offset);
     }
 
     /// Collapse the directory under the cursor, or else step to the
@@ -726,7 +748,7 @@ impl DirTree {
         }
         if self.cursor.selected == clicked {
             match self.entries[self.visible_indices[clicked]].expanded {
-                Some(false) => self.expand_dir(clicked),
+                Some(false) => self.expand(),
                 Some(true) => self.collapse_dir(clicked),
                 None => self.go_parent(),
             }
@@ -1073,6 +1095,39 @@ mod tests {
         std::os::unix::fs::symlink(dir.join("none"), dir.join("dangling")).unwrap();
         let tree = DirTree::new(dir.clone(), 10);
         assert_eq!(names(&tree), ["..", "link", "real"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A directory opened on the last row shown scrolls its children in,
+    /// keeping its own row.
+    #[test]
+    fn expanding_scrolls_the_children_into_view() {
+        let dir = scratch("reveal");
+        for name in [
+            "a", "b", "c", "d/1", "d/2", "e/1", "e/2", "e/3", "e/4", "e/5",
+        ] {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+        }
+        // Rows: `..`, a, b, c, d, e; the window shows four.
+        let mut tree = DirTree::new(dir.clone(), 4);
+        tree.cursor.selected = 4;
+        tree.adjust_scroll();
+        assert_eq!(tree.cursor.offset, 1, "`d` is the last row shown");
+        tree.expand();
+        assert_eq!(tree.cursor.offset, 3, "both children are shown");
+        tree.collapse_or_parent();
+
+        // More children than fit: the directory goes to the top row.
+        tree.cursor_down();
+        tree.expand();
+        assert_eq!((tree.cursor.selected, tree.cursor.offset), (5, 5));
+        tree.collapse_or_parent();
+
+        // Clicked open, it scrolls as well.
+        tree.cursor.offset = 2;
+        tree.last_list_area = Some(Rect::new(0, 0, 20, 4));
+        assert!(tree.click(3, 3));
+        assert_eq!((tree.cursor.selected, tree.cursor.offset), (5, 5));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
