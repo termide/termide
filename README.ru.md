@@ -208,7 +208,7 @@ irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
 
 **Вручную:** скачайте `termide-0.54.0-x86_64-pc-windows-msvc.zip` с [GitHub Releases](https://github.com/termide/termide/releases), распакуйте и запустите `termide.exe`.
 
-Сборки для Windows подписываются через SignPath Foundation: см. [Code signing policy](doc/ru/code-signing.md).
+Сборки для Windows пока не подписаны: подпись через SignPath Foundation настраивается, а в описании каждого релиза указано, подписаны ли его сборки. См. [политику подписи кода](doc/ru/code-signing.md).
 
 Конфигурация, раскладки проектов и логи хранятся в `%APPDATA%\termide\`.
 

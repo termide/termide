@@ -1,7 +1,10 @@
 # Code Signing Policy
 
-The Windows release binaries of Termide are signed to prevent security
-warnings on Windows (SmartScreen, Smart App Control).
+This policy covers the Windows release binaries of Termide, signed to prevent
+security warnings on Windows (SmartScreen, Smart App Control).
+
+Signing is still being set up, and the binaries published so far are not
+signed. The notes of each release say whether its binaries are.
 
 Free code signing provided by [SignPath.io](https://about.signpath.io/),
 certificate by [SignPath Foundation](https://signpath.org/).
