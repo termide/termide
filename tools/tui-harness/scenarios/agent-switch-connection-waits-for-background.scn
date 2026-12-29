@@ -1,0 +1,37 @@
+# A Codex connection picked while the step hands a task over to the
+# background: the step ends with the task still running, so the run waits at
+# its pause, the pick kept, and once the task is over the session restarts in
+# Codex and the work carries on there by itself.
+size 200x36
+config agent-switch-connection-mid-run.toml
+mock-llm
+mock-acp codex agent
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+type "delegate the stock scan"
+key Enter
+wait "Agent wants to run start_session" 20
+click "Connection: local" -1
+wait "codex — Codex" 10
+key Enter
+wait "Switch to codex? The prompt cache is lost" 10
+key Enter
+wait "Connection: → codex"
+type "1"
+# The task holds the switch back: said, and the pick still stands.
+wait "finish or stop the delegated tasks still running first (1)" 10
+expect "Connection: → codex"
+expect-not "The scan runs in the background."
+snapshot waiting
+# The task over, the switch is made and the work goes on.
+wait "Connection: codex" 30
+expect "Model: gpt-6.1-sol"
+expect-not "The scan runs in the background."
+wait "Agent wants to run shell" 20
+snapshot switched
+type "1"
+wait "now returns a fifth column" 30
+quit --force

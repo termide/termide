@@ -1041,6 +1041,9 @@ impl AgentPanel {
         if self.switch.drop_idle_pause() {
             if self.pause_requested {
                 self.cancel_pause();
+            } else if self.paused && !self.is_busy() {
+                // Already at the pause, waiting for background tasks.
+                self.resume();
             } else {
                 self.runtime.cancel_pause();
             }
@@ -1049,11 +1052,16 @@ impl AgentPanel {
 
     /// Take the switches of connection and agent left for the run's end,
     /// once nothing is under way: the run, and a `/goal` or `/loop` judging
-    /// it. A goal or loop carries on on the new connection and agent.
+    /// it. A goal or loop carries on on the new connection and agent. Tasks
+    /// still running in the background hold the switch until they finish, the
+    /// run waiting at its pause meanwhile.
     pub(crate) fn apply_deferred_switches(&mut self) -> bool {
         let judging = self.loop_judging || self.goal_task.as_ref().is_some_and(|t| t.judging);
         if !self.switch.has_deferred() || self.is_busy() || judging {
             return false;
+        }
+        if !crate::live::background_of(self.panel_id).is_empty() {
+            return self.switch.tell_wait() && self.delegates_refuse_rebuild();
         }
         let (goal, task) = (self.goal_task.take(), self.loop_task.take());
         // What was typed for the run and not taken yet goes on with it: the
@@ -1098,6 +1106,12 @@ impl AgentPanel {
             self.resume();
         }
         true
+    }
+
+    /// Whether the run stands at a pause taken only for a switch, which is
+    /// still to be made: it carries on by itself once it is.
+    pub(crate) fn waits_to_switch(&self) -> bool {
+        self.paused && self.switch.has_deferred() && self.switch.resumes_run()
     }
 
     /// Move the built-in loop to `choice`'s endpoint without restarting

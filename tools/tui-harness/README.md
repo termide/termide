@@ -109,7 +109,10 @@ name alone, and the picked model's name on the Model chip),
 the run not refused, its next step asking that connection's model),
 `agent-switch-connection-next-step` (the Codex stand-in's connection picked
 then: the step under way finishing, the session restarting in Codex on the
-pause and Codex carrying the task on), `agent-switch-connection-from-cli` (the
+pause and Codex carrying the task on),
+`agent-switch-connection-waits-for-background` (the same with a task still in
+the background as the step ends: the run waits for it at the pause, then
+switches), `agent-switch-connection-from-cli` (the
 way back: the mock model's connection picked during the Claude Code stand-in's
 task, its turn cancelled once the command allowed has run and the task going on
 on the mock model), `agent-failure-other-connection` (a connection whose key the mock

@@ -743,12 +743,18 @@ impl Reconnecting {
 }
 
 impl Backend for Reconnecting {
-    termide_agent_core::null_backend!(except prompt, abort, is_busy, update, compact);
+    termide_agent_core::null_backend!(except prompt, steer, queue_lens, abort, is_busy, update, compact);
     fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
         Err(PromptError::Busy)
     }
     fn take_queued(&self) -> Vec<UserMessage> {
         std::mem::take(&mut *self.queue.lock().unwrap())
+    }
+    fn steer(&self, message: UserMessage) {
+        self.queue.lock().unwrap().push(message);
+    }
+    fn queue_lens(&self) -> (usize, usize) {
+        (self.queue.lock().unwrap().len(), 0)
     }
     fn abort(&self) {
         self.stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -1044,29 +1050,91 @@ fn a_step_switch_does_not_hold_the_task_the_run_waits_on() {
     drop(waited);
 }
 
-/// A switch onto a CLI agent refused at the step boundary — a task in the
-/// background holds the restart back — leaves the run going on where it was
-/// rather than paused.
-#[test]
-fn a_step_switch_refused_at_the_pause_carries_the_run_on() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut panel, runtime) = running_panel(dir.path());
-    let background = crate::live::register(crate::live::LiveTask {
+/// A task handed over in the background, for as long as it is held.
+fn background_task(panel: &AgentPanel, call: &str) -> crate::live::Registration {
+    crate::live::register(crate::live::LiveTask {
         panel: Some(panel.panel_id()),
-        call: "call-bg-step",
+        call,
         from: "default",
         agent: "search",
         task: "find the loader",
         session: None,
         background: true,
         in_panel: false,
-    });
+    })
+}
+
+/// A run stopped at its step boundary for a switch onto a CLI agent, which a
+/// task in the background holds back.
+fn held_switch(
+    dir: &std::path::Path,
+    call: &str,
+) -> (AgentPanel, Reconnecting, crate::live::Registration) {
+    let (mut panel, runtime) = running_panel(dir);
+    let background = background_task(&panel, call);
     assert!(!panel.switch_connection("cli"));
     panel.apply(AgentEvent::Paused);
     runtime.end_run();
     panel.apply(AgentEvent::AgentEnd);
     panel.tick();
+    panel.tick();
+    (panel, runtime, background)
+}
+
+/// A task in the background holds the switch at the step boundary: the run
+/// waits at its pause, the pick is kept, and the switch is made once the task
+/// is over. A message that comes meanwhile goes on with the run.
+#[test]
+fn a_step_switch_waits_at_the_pause_for_background_tasks() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime, background) = held_switch(dir.path(), "call-bg-step");
     assert_eq!(panel.connection, "local");
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "→ cli");
+    assert!(panel.paused);
+    assert_eq!(runtime.resumes.load(std::sync::atomic::Ordering::SeqCst), 0);
+    let told = notices(&panel)
+        .iter()
+        .filter(|n| n.contains("delegated tasks still running"))
+        .count();
+    assert_eq!(told, 1, "said once");
+
+    // The stand-in refuses a request: a message sent as one would not queue.
+    panel.send_message(UserMessage::text("and the tests"));
+    assert!(panel.paused);
+    assert_eq!(panel.queued_texts.len(), 1);
+
+    drop(background);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+    assert!(panel.external);
+    assert!(!panel.paused, "the run carries on on the new connection");
+}
+
+/// `/continue` before the task is over lets the run go on where it is; the
+/// switch then waits for the run's end.
+#[test]
+fn a_run_continued_before_its_switch_takes_it_at_its_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime, background) = held_switch(dir.path(), "call-bg-continue");
+    panel.resume();
+    assert_eq!(runtime.resumes.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(!panel.paused);
+    drop(background);
+    panel.tick();
+    assert_eq!(panel.connection, "local");
+    runtime.end_run();
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+}
+
+/// A pick back while the switch waits for a task lets the run go on.
+#[test]
+fn a_pick_back_at_the_pause_carries_the_run_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime, background) = held_switch(dir.path(), "call-bg-back");
+    assert!(panel.switch_connection("local"));
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "local");
     assert!(!panel.paused);
     assert_eq!(runtime.resumes.load(std::sync::atomic::Ordering::SeqCst), 1);
     drop(background);
