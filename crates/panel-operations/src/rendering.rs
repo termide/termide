@@ -22,6 +22,8 @@ pub struct CardColors {
     pub accent: Color,
     /// Other cards' borders and dimmed text.
     pub disabled: Color,
+    /// A command that failed.
+    pub error: Color,
 }
 
 /// Get icon for operation type
@@ -75,6 +77,7 @@ fn render_snapshot_card(
         fg: fg_color,
         accent: accent_color,
         disabled: disabled_color,
+        error: error_color,
     } = colors;
     let border_color = if is_selected {
         accent_color
@@ -114,10 +117,18 @@ fn render_snapshot_card(
 
     let title = if is_command {
         // Command: show command name in title instead of generic "Command" label
-        Line::from(Span::styled(
-            format!(" {} {}{} ", icon_button, pause_prefix, op.source),
-            title_style,
-        ))
+        if op.ended.is_some() {
+            Line::from(vec![
+                Span::styled(format!(" {icon_button} "), title_style),
+                Span::styled("\u{2717} ", title_style.fg(error_color)), // ✗
+                Span::styled(format!("{} ", op.source), title_style),
+            ])
+        } else {
+            Line::from(Span::styled(
+                format!(" {} {}{} ", icon_button, pause_prefix, op.source),
+                title_style,
+            ))
+        }
     } else {
         let percent = format!("{}%", op.progress.percent());
         Line::from(vec![
@@ -252,6 +263,22 @@ fn render_snapshot_card(
             inner.width,
         );
         y += 1;
+    }
+
+    // A command that failed: its exit code and how long it ran.
+    if let Some(ended) = op.ended {
+        let text = format!(
+            "{} · {}",
+            t.debug_status_exited_fmt(&ended.exit_code.to_string()),
+            termide_i18n::duration(ended.ran)
+        );
+        buf.set_line(
+            inner.x,
+            y,
+            &Line::from(Span::styled(text, Style::default().fg(error_color))),
+            inner.width,
+        );
+        return;
     }
 
     // Elapsed time (for all operations): the ticking timer every running

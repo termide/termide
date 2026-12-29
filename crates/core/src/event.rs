@@ -991,6 +991,12 @@ pub enum PanelEvent {
     /// Toggle pause/resume for a file operation
     ToggleOperationPause(crate::OperationId),
 
+    /// Show the output of a background command in a terminal panel
+    ShowOperationOutput(crate::OperationId),
+
+    /// Take the card of a command that has ended off the panel
+    DismissOperation(crate::OperationId),
+
     /// Open the per-operation popup menu (Pause/Resume/Cancel) anchored
     /// at the operation type icon on its card.
     OpenOperationActionMenu {

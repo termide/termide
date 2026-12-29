@@ -81,8 +81,9 @@ impl App {
         let terminal_width = self.state.terminal.width;
 
         // Close active panel (LayoutManager handles active panel tracking);
-        // an agent's terminal goes back to the agent, still running.
-        if !self.collapse_agent_terminal() {
+        // an agent's terminal goes back to the agent, a background command's
+        // to the command, still running.
+        if !self.collapse_agent_terminal() && !self.collapse_background_command() {
             let _ = self.layout_manager.close_active_panel(terminal_width);
         }
         // Release the watch the closed panel held.

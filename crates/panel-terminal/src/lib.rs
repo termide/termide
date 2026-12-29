@@ -1,4 +1,5 @@
 pub mod agent_shell;
+mod background_command;
 mod clipboard;
 mod closing;
 mod commands;
@@ -20,6 +21,7 @@ mod terminal_info;
 #[cfg(windows)]
 mod windows_proc;
 
+pub use background_command::CommandExit;
 pub use reuse::CommandOrigin;
 pub use shell_integration::set_shell_integration;
 pub use tap::{OutputTap, TapChunk};
@@ -178,6 +180,9 @@ pub struct Terminal {
     /// it back to the agent rather than ending it, so nothing asks first,
     /// and a reopened project has no panel for it.
     agent_shell: bool,
+    /// The background command the terminal runs, by its operation's id: a
+    /// panel only shows it, as an agent's.
+    background_command: Option<u64>,
     /// Events raised outside the event-returning handlers (a refused
     /// [`Terminal::send_command`]), handed over on the next tick.
     pending_events: Vec<PanelEvent>,
@@ -490,6 +495,7 @@ impl Terminal {
             shell_kind: shell_utils::ShellKind::default(),
             shell_name: "sh".to_string(),
             agent_shell: false,
+            background_command: None,
             pending_events: Vec::new(),
             command_origin: None,
             marks_expected: false,
@@ -1401,8 +1407,10 @@ impl Panel for Terminal {
 
     fn handle_key(&mut self, chord: termide_core::KeyChord) -> Vec<PanelEvent> {
         let key = chord.raw;
-        // If process exited, don't handle input
-        if !self.is_alive() {
+        // If process exited, don't handle input; the output a background
+        // command left is still scrolled and searched.
+        let ended = !self.is_alive();
+        if ended && self.background_command.is_none() {
             return vec![];
         }
 
@@ -1478,6 +1486,10 @@ impl Panel for Terminal {
         }
         if self.hotkeys.matches("scroll_bottom", &key) {
             self.write_screen().reset_scroll();
+            return vec![];
+        }
+
+        if ended {
             return vec![];
         }
 
@@ -1734,8 +1746,9 @@ impl Panel for Terminal {
     }
 
     fn should_auto_close(&self) -> bool {
-        // Automatically close panel if process exited
-        !self.is_alive()
+        // Automatically close panel if process exited; what a background
+        // command printed last stays to be read.
+        !self.is_alive() && self.background_command.is_none()
     }
 
     fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult {
@@ -1823,8 +1836,8 @@ impl Panel for Terminal {
     }
 
     fn needs_close_confirmation(&self) -> Option<String> {
-        // Closing an agent's session hands it back; nothing ends.
-        if self.agent_shell {
+        // Closing the panel hands the terminal back; nothing ends.
+        if self.is_borrowed() {
             return None;
         }
         // If process is alive and has child processes - request confirmation
@@ -1845,8 +1858,8 @@ impl Panel for Terminal {
     }
 
     fn to_state(&self, _project_dir: &std::path::Path) -> Option<PanelState> {
-        // An agent's session lives with the agent's, not the layout.
-        if self.agent_shell {
+        // It lives with its agent or its command, not the layout.
+        if self.is_borrowed() {
             return None;
         }
         // Save where the shell was last working, not where the panel was
@@ -1865,6 +1878,10 @@ impl Panel for Terminal {
     }
 
     fn has_running_processes(&self) -> bool {
+        // The command itself runs here, with no shell waiting under it.
+        if self.background_command.is_some() {
+            return self.is_alive();
+        }
         if let Some(pid) = self.shell_pid {
             // Asked on close and quit for every terminal, so every branch
             // below stays at a single kernel query — no scan over all pids.

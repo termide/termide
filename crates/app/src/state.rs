@@ -281,8 +281,9 @@ pub struct AppState {
     pub git_ssh_passphrase: Option<termide_core::SecretText>,
     /// Handles for background command operations (.report. commands)
     pub command_operation_handles: Vec<CommandOperationHandle>,
-    /// Handles for background commands (.bg.) tracked in Operations panel: (op_id, receiver, pid)
-    pub bg_command_handles: Vec<(termide_file_ops::OperationId, mpsc::Receiver<()>, u32)>,
+    /// Background commands (`mode = "background"`), from their start until
+    /// their card leaves the Operations panel
+    pub background_commands: Vec<crate::app::BackgroundCommand>,
     /// Commands waiting for their directory's first direnv environment
     pub pending_command_launches: Vec<PendingCommandLaunch>,
     /// Pending editor download via OperationManager, for a remote file opened in an editor
@@ -477,7 +478,7 @@ impl AppState {
             remote_move_deletes: Vec::new(),
             git_ssh_passphrase: None,
             command_operation_handles: Vec::new(),
-            bg_command_handles: Vec::new(),
+            background_commands: Vec::new(),
             pending_command_launches: Vec::new(),
             pending_editor_download: None,
             batch: BatchOperationState {

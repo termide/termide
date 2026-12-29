@@ -7,16 +7,20 @@ use crossterm::event::{KeyCode, KeyEvent};
 use termide_core::PanelEvent;
 use termide_ui_render::{
     get_operation_action_menu_items, operation_action_dropdown_position, DropdownItem,
-    OPERATION_ACTION_CANCEL, OPERATION_ACTION_PAUSE, OPERATION_ACTION_RESUME,
+    OPERATION_ACTION_CANCEL, OPERATION_ACTION_OUTPUT, OPERATION_ACTION_PAUSE,
+    OPERATION_ACTION_RESUME,
 };
 
 use super::super::App;
 
 impl App {
     fn operation_action_menu_items(&self) -> Vec<DropdownItem> {
+        let flags = self.state.ui.operation_action_menu.flags;
         get_operation_action_menu_items(
-            self.state.ui.operation_action_menu.is_paused,
-            self.state.ui.operation_action_menu.is_command,
+            flags.is_paused,
+            flags.is_command,
+            flags.has_output,
+            flags.ended,
         )
     }
 
@@ -113,6 +117,19 @@ impl App {
         match key.as_str() {
             OPERATION_ACTION_PAUSE | OPERATION_ACTION_RESUME => {
                 self.process_panel_events(vec![PanelEvent::ToggleOperationPause(op_id)])?;
+            }
+            OPERATION_ACTION_OUTPUT => {
+                self.process_panel_events(vec![PanelEvent::ShowOperationOutput(op_id)])?;
+            }
+            // It may have ended while the menu was open.
+            OPERATION_ACTION_CANCEL
+                if self
+                    .state
+                    .active_operations
+                    .get(&op_id)
+                    .is_some_and(|op| op.ended.is_some()) =>
+            {
+                self.process_panel_events(vec![PanelEvent::DismissOperation(op_id)])?;
             }
             OPERATION_ACTION_CANCEL => {
                 // Cancelling always asks for confirmation first, same as the

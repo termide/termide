@@ -827,6 +827,12 @@ impl App {
     /// over, as when a panel is closed, and the language servers forget its
     /// files. With `save` its layout is saved first.
     fn retire_layout(&mut self, root: &Path, layout: &mut LayoutManager, save: bool) {
+        // Background commands outlive the project they were shown in.
+        super::background_commands::reclaim(
+            &mut self.state.background_commands,
+            layout,
+            self.state.terminal.width,
+        );
         for panel in layout.iter_all_panels_mut() {
             if let Some(agent) = panel.downcast_ref::<termide_panel_agent::AgentPanel>() {
                 termide_panel_agent::live::stop_all(agent.panel_id());
@@ -951,7 +957,7 @@ impl App {
 
     /// What to ask before quitting, if anything: the current project's
     /// panels hold running processes or unsaved changes, or a parked
-    /// project's do.
+    /// project's do, or background commands run, which quitting ends.
     pub(super) fn quit_confirmation(&self) -> Option<String> {
         let background: Vec<String> = self
             .open_projects
@@ -959,14 +965,21 @@ impl App {
             .filter(|(_, parked)| parked.requires_confirmation())
             .map(|(root, _)| display_root(root))
             .collect();
-        if background.is_empty() && !self.has_panels_requiring_confirmation() {
-            return None;
-        }
         let t = i18n::t();
+        let commands = self.running_background_commands();
+        let commands =
+            (!commands.is_empty()).then(|| t.app_quit_commands_fmt(&commands.join(", ")));
+        if background.is_empty() && !self.has_panels_requiring_confirmation() {
+            return commands;
+        }
         let mut message = t.app_quit_confirm().to_string();
         if !background.is_empty() {
             message.push('\n');
             message.push_str(&t.app_quit_background_fmt(&background.join(", ")));
+        }
+        if let Some(commands) = commands {
+            message.push('\n');
+            message.push_str(&commands);
         }
         Some(message)
     }

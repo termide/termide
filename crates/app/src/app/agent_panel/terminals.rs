@@ -531,13 +531,13 @@ impl crate::app::App {
     }
 }
 
-/// Whether closing a panel ends what runs in it. An agent's terminal is only
-/// shown in a panel — closing that one hands it back to the agent, still
-/// running — so a close that kills the panel's processes must skip it.
+/// Whether closing a panel ends what runs in it. An agent's terminal, or
+/// a background command's, is only shown in a panel — closing that one hands
+/// it back, still running — so a close that kills the panel's processes must skip it.
 pub(crate) fn ends_on_close(panel: &dyn termide_core::Panel) -> bool {
     !panel
         .downcast_ref::<Terminal>()
-        .is_some_and(Terminal::is_agent_shell)
+        .is_some_and(Terminal::is_borrowed)
 }
 
 impl crate::app::App {

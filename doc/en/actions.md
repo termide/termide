@@ -2,7 +2,7 @@
 
 > **Note:** this document covers **user-defined commands** in the `Commands` menu. For keyboard shortcuts and UI actions, see [ui.md](ui.md#keyboard-navigation-and-panel-management).
 
-A command is a named shell command line that Termide can run from the `Commands` menu or by its own hotkey: in a terminal panel, silently in the background, or in the background with its output shown in a window when it finishes. Commands are defined in `commands.toml` files, either by hand or through the `Add command...` form.
+A command is a named shell command line that Termide can run from the `Commands` menu or by its own hotkey: in a terminal panel, in the background with its output a click away, or in the background with its output shown in a window when it finishes. Commands are defined in `commands.toml` files, either by hand or through the `Add command...` form.
 
 ## Where commands live
 
@@ -116,7 +116,7 @@ A command with a `debugger` runs in the debug panel or a terminal panel, whateve
 | Mode | How it runs | Output |
 |------|-------------|--------|
 | `terminal` | The command line is typed into the shell of a terminal panel: the one the command opened before if it is idle, else a new one | In the terminal; the shell stays open after the command ends |
-| `background` | `sh -c "<command>"` without a panel | Discarded |
+| `background` | `sh -c "<command>"` in a terminal without a panel | Shown on demand in a terminal panel, from the command's card in [Operations](operations.md#output-of-a-background-command) |
 | `report` | `sh -c "<command>"` without a panel | Captured and shown in a window when the command ends |
 
 ### Which terminal a command runs in
@@ -131,7 +131,7 @@ A terminal is idle when its shell waits at an empty prompt; jobs in the backgrou
 
 `reuse = "idle"` also takes any other idle terminal in the same directory, with whatever its shell has set: an activated virtual environment, exported variables. A command with parameters or `env` does not go into another's terminal. A project's command set to `idle` asks for approval again. `reuse = "never"` opens a new panel on every run. A terminal reopened with the project no longer counts as the command's own.
 
-Background and report commands appear in the [Operations](operations.md) panel, which opens when such a command starts. The entry disappears when the process exits; cancelling it there kills the process together with its children. A background command gives no other signal on completion, so redirect its output to a file if you need it. On Unix, when `direnv` is installed, background and report commands also get the environment that `direnv export json` returns for the working directory; the command's `env` and parameters take precedence over it.
+Background and report commands appear in the [Operations](operations.md) panel, which opens when such a command starts. The entry disappears when the process exits; cancelling it there kills the process together with its children. The card of a background command shows its output, while it runs and, when it failed, afterwards: a failed command's card stays with `✗` and the exit code until you dismiss it; see [Output of a background command](operations.md#output-of-a-background-command). A background command runs in a terminal of its own, so a program that asks for input waits for it there; pagers are off (`PAGER=cat`) unless the command's `env` or `direnv` sets one. Quitting Termide stops the background commands still running, after asking. On Unix, when `direnv` is installed, background and report commands also get the environment that `direnv export json` returns for the working directory; the command's `env` and parameters take precedence over it.
 
 ### Report window
 
@@ -345,5 +345,5 @@ By default (`console = "terminal"`) the program runs in a terminal panel of its 
 ## Tips
 
 - Commands run through `sh -c` (or the terminal's shell), so pipes, `&&`, redirections and environment variables work as in a shell. On Windows, `background` and `report` commands need `sh` on `PATH`.
-- Use `report` for short checks whose result you want to read (`git status`, a linter), `background` for processes whose output you don't need, and `terminal` for anything interactive or long-running that you want to watch.
+- Use `report` for short checks whose result you want to read (`git status`, a linter), `background` for processes whose output you look at only now and then, and `terminal` for anything interactive.
 - Keep project-specific commands in `.termide/commands.toml` in the repository and personal ones in the global file.

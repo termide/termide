@@ -186,20 +186,6 @@ impl App {
             self.state.needs_redraw = true;
         }
     }
-
-    /// Check for completed background commands (.bg.) and remove from Operations panel.
-    pub(super) fn check_bg_command_completion(&mut self) {
-        self.state.bg_command_handles.retain(|(op_id, rx, _pid)| {
-            match rx.try_recv() {
-                Ok(()) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.state.active_operations.remove(op_id);
-                    self.state.needs_redraw = true;
-                    false // remove from list
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => true, // keep polling
-            }
-        });
-    }
 }
 
 /// The lines a report window shows: stdout, then stderr, each as printed —
