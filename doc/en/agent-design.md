@@ -1519,7 +1519,10 @@ At the next step the run is asked to pause at its step boundary
 (`resume_run_after`) without holding its delegates, since the one the run waits
 on is part of the step; the messages still queued move over, the rebuild keeps
 the pause as it keeps any, and the tick that made the switch resumes it —
-for an external agent, the carry-on prompt. A pause the user had asked for
+for an external agent, the carry-on prompt. Tasks in the background run on the
+runtime the switch ends, so while any is left the pick stays deferred and the
+run stays at the pause (`waits_to_switch`), where messages are steered into the
+queue that moves over rather than starting a run. A pause the user had asked for
 already is theirs and is not resumed. An external agent has no pause, but
 `Capabilities::stops_at_step` says its run can be cut (`agent-acp/src/pause.rs`):
 once no call is open, announced or still served and no steered message is on its

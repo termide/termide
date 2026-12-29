@@ -394,7 +394,10 @@ impl AgentPanel {
         // and an agent session resumed in plan mode is told it is off later.
         self.log_mode(mode);
         self.count_hops(&message);
-        if self.is_busy() {
+        // A run standing at a pause for a switch goes on by itself once the
+        // switch is made: the message waits for it there, rather than start a
+        // run on the connection being left.
+        if self.is_busy() || self.waits_to_switch() {
             let from_user = message.origin.is_none();
             // The message waits in the state strip until the agent takes it,
             // then shows as a user block.
@@ -1215,6 +1218,9 @@ impl AgentPanel {
     /// Resume the paused run. Its clock goes on from the request, and the
     /// pause's line keeps how long the pause lasted.
     pub(crate) fn resume(&mut self) {
+        // Told to go on before the switch it paused for could be made, the
+        // run goes on as it is, and the switch waits for its end.
+        self.switch.take_resume_run();
         // A pause taken up from the log that is not a run to resume here:
         // the external agent is told to go on, or the goal or loop steps.
         if self.carry_on_restored() {
@@ -1244,6 +1250,13 @@ impl AgentPanel {
     /// abort; the pause ends where it stood, and so do a loop or goal it was
     /// part of. The calls it left unrun are closed by the next request.
     pub(crate) fn stop_paused(&mut self) {
+        // What waited for a switch at the pause comes back to the input, as
+        // with any stop.
+        if self.waits_to_switch() {
+            self.history_pos = None;
+            self.unqueue();
+            self.switch.take_resume_run();
+        }
         // The pause is over with the run, and so is the work it held.
         crate::live::stop_with_run(self.panel_id);
         self.paused = false;

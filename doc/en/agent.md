@@ -280,8 +280,11 @@ already writing with no more calls to make ends the task first. Picking the
 connection in use drops a switch that waits, and the pause asked for it. A paused run outlives the restart: the pause
 stands and goes on counting, a `/goal` or `/loop` with it, and `/continue`
 carries the run on with the new agent — a CLI agent is told to go on, and
-termide's own loop resumes it where it stopped. Background tasks still hold such a switch back
-until they finish.
+termide's own loop resumes it where it stopped. Background tasks hold such a switch back
+until they finish: the run waits for them at its pause, a notice says how many
+are left, messages sent meanwhile queue for the new agent, and the switch is
+then made by itself. `/continue` lets the run go on without waiting, and the
+switch comes at its end; stopping the tasks makes it at once.
 
 For a hosted OpenAI-compatible endpoint, keep `provider = "openai_compatible"` and point
 the connection's `base_url` and `api_key_env` at it, for example OpenAI itself
