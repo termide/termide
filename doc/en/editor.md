@@ -120,7 +120,9 @@ anything when termide was started with file arguments.
 
 On the next start the file reopens with your changes on top of it: the buffer
 shows as modified and the file on disk is untouched until you save, so undo
-goes back to the disk version. If the file is gone, the changes open in an
+goes back to the disk version. If another
+program wrote the file in between, the title shows `[changed on disk]` and
+saving is refused, as for a file changed while it is open. If the file is gone, the changes open in an
 editor of their own. The **Journal** lists what was kept and what was
 restored. Started with file arguments (as `$EDITOR`), termide saves no layout,
 so the changes are recovered as separate editors the next time termide opens
