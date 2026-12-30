@@ -352,8 +352,8 @@ mod tests {
             fs::create_dir_all(module).unwrap();
         }
         let json = format!(
-            r#"{{"Go":"1.22","Use":[{{"DiskPath":"./a"}},{{"DiskPath":"{}"}}]}}"#,
-            b.display()
+            r#"{{"Go":"1.22","Use":[{{"DiskPath":"./a"}},{{"DiskPath":{}}}]}}"#,
+            serde_json::json!(b)
         );
         assert!(go_work_uses(&json, dir.path(), &a));
         assert!(go_work_uses(&json, dir.path(), &b));

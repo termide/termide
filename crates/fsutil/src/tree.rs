@@ -131,7 +131,10 @@ mod tests {
         paths.sort();
         paths
             .iter()
-            .map(|p| p.strip_prefix(base).unwrap().display().to_string())
+            .map(|p| {
+                let rest = p.strip_prefix(base).unwrap().display().to_string();
+                rest.replace(std::path::MAIN_SEPARATOR, "/")
+            })
             .collect()
     }
 

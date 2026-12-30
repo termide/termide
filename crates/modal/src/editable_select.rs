@@ -724,6 +724,12 @@ mod tests {
         termide_core::KeyChord::identity(KeyEvent::new(code, KeyModifiers::NONE))
     }
 
+    /// `path` with `/` alone between its names: the tree joins with the
+    /// platform's separator, while a test may write either.
+    fn slashed(path: impl Into<String>) -> String {
+        path.into().replace(std::path::MAIN_SEPARATOR, "/")
+    }
+
     fn press(modal: &mut EditableSelectModal, code: KeyCode) -> Option<ModalResult<String>> {
         modal.handle_key(key(code)).unwrap()
     }
@@ -1077,14 +1083,17 @@ mod tests {
         // Right opens the root in place; Down steps into it.
         press(&mut modal, KeyCode::Right);
         press(&mut modal, KeyCode::Down);
-        assert_eq!(modal.value(), format!("{}/docs/", b.path().display()));
+        assert_eq!(
+            slashed(modal.value()),
+            slashed(format!("{}/docs/", b.path().display()))
+        );
 
         // Enter closes the tree keeping the path; a second one confirms.
         assert!(press(&mut modal, KeyCode::Enter).is_none());
         assert!(!modal.field.is_open());
         let result = press(&mut modal, KeyCode::Enter);
         assert!(
-            matches!(result, Some(ModalResult::Confirmed(ref v)) if *v == format!("{}/docs/", b.path().display()))
+            matches!(result, Some(ModalResult::Confirmed(ref v)) if slashed(v) == slashed(format!("{}/docs/", b.path().display())))
         );
     }
 
@@ -1147,8 +1156,8 @@ mod tests {
         press(&mut modal, KeyCode::Down);
         press(&mut modal, KeyCode::Down);
         assert_eq!(
-            modal.value(),
-            format!("{}/docs/report.pdf", a.path().display())
+            slashed(modal.value()),
+            slashed(format!("{}/docs/report.pdf", a.path().display()))
         );
     }
 
@@ -1170,7 +1179,10 @@ mod tests {
         press(&mut modal, KeyCode::Enter);
         let out = a.path().join("docs/out");
         assert!(out.is_dir());
-        assert_eq!(modal.value(), format!("{}/", out.display()));
+        assert_eq!(
+            slashed(modal.value()),
+            slashed(format!("{}/", out.display()))
+        );
         // Delete takes the empty directory away again.
         press(&mut modal, KeyCode::Delete);
         assert!(!out.exists());

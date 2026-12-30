@@ -30,7 +30,7 @@ fn write(dir: &Path, name: &str, image: &[u8]) -> PathBuf {
 fn keys(index: &ArchiveIndex) -> Vec<String> {
     index
         .subtree(Path::new("/"))
-        .map(|(key, _)| key.display().to_string())
+        .map(|(key, _)| key.display().to_string().replace('\\', "/"))
         .collect()
 }
 

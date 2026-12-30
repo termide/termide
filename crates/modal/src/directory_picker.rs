@@ -721,7 +721,8 @@ mod tests {
 
         assert!(screen.contains("▶ newdir"), "{screen}");
         // The path line (cut on the left when long) ends in the typed name.
-        assert!(screen.contains("/newdir"), "{screen}");
+        let typed = format!("{}newdir", std::path::MAIN_SEPARATOR);
+        assert!(screen.contains(&typed), "{screen}");
         assert!(screen.contains("[ Go ]"));
         assert!(screen.contains("[ New folder ]"));
         assert!(screen.contains("[ Cancel ]"));
