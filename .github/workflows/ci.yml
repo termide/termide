@@ -7,8 +7,9 @@ name: CI
 # release time.
 #
 # The gates run on Linux and macOS, the two platforms with day-to-day
-# developers. Windows gets clippy alone, which compiles its code paths and
-# catches what only its cfgs see; the MSRV job builds with the oldest
+# developers. Windows gets clippy, which compiles its code paths and catches
+# what only its cfgs see, and the tests of the crates that deal with paths,
+# programs and shells; the MSRV job builds with the oldest
 # toolchain packagers use. Cross-platform *binary* builds (Windows, musl,
 # aarch64 cross) stay in release.yml; they only matter at release time and
 # would burn minutes here on every iteration.
@@ -49,8 +50,9 @@ jobs:
         # Linux and macOS take genuinely different code paths — process
         # and mount-table introspection, clipboard, keyboard enhancement
         # flags — and release.yml only builds macOS at tag time, which is
-        # far too late to learn a PR broke it. Windows runs no tests here,
-        # having no daily developer on it, only clippy (the `windows` job).
+        # far too late to learn a PR broke it. Windows, having no daily
+        # developer on it, has jobs of its own below: clippy, and the tests
+        # of a few crates.
         os: [ubuntu-latest, macos-latest]
     steps:
       - name: Checkout
@@ -122,6 +124,33 @@ jobs:
       # tests included, without the minutes a test run would add.
       - name: Run clippy (strict mode)
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+  # Apart from `windows`, so that a failure here leaves clippy's result be.
+  windows-tests:
+    name: test (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: ./.github/actions/rust-toolchain
+
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
+      # Where Windows differs at run time and clippy cannot tell: the
+      # separator `Path::join` adds, the names of programs, the shells.
+      - name: Run tests of the platform-dependent crates
+        run: >-
+          cargo nextest run --profile ci
+          -p termide-fsutil -p termide-lsp -p termide-modal
+          -p termide-panel-terminal -p termide-plugins -p termide-vfs
 
   msrv:
     name: MSRV build
