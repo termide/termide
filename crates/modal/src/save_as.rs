@@ -553,6 +553,44 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// The open tree starts right under the text, where the closed field has
+    /// its border: a click there is the tree's.
+    #[test]
+    fn a_click_on_the_first_row_of_the_open_tree_picks_it() {
+        let dir = std::env::temp_dir().join(format!("termide-save-as-row-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("notes")).unwrap();
+        for at_right_end in [false, true] {
+            let mut modal = SaveAsModal::new("Save As", format!("{}/page.md", dir.display()));
+            let tab = crossterm::event::KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE);
+            let down = crossterm::event::KeyEvent::new(KeyCode::Down, KeyModifiers::NONE);
+            for key in [tab, down, down] {
+                modal
+                    .handle_key(termide_core::KeyChord::identity(key))
+                    .unwrap();
+            }
+            assert!(modal.field.text().ends_with("/notes/page.md"));
+            rerender(&mut modal, 80);
+            let text = modal.field.text_area().unwrap();
+            let event = MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                // The right end is under the field's arrow.
+                column: if at_right_end {
+                    text.right()
+                } else {
+                    text.x + 3
+                },
+                row: text.y + 1,
+                modifiers: KeyModifiers::NONE,
+            };
+            modal.handle_mouse(event, Rect::default()).unwrap();
+            assert!(modal.field.is_open());
+            // `..` stands for the listed directory itself.
+            assert_eq!(modal.field.text(), format!("{}/page.md", dir.display()));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn paste_goes_into_the_field() {
         let mut modal = SaveAsModal::new("Save As", "a");
