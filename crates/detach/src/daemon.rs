@@ -363,23 +363,17 @@ fn run_daemon(
     cmd.env(SOCKET_ENV, paths::socket_path(id)?);
     cmd.env(ID_ENV, id);
 
-    // Block SIGUSR1 before spawning: the mask is inherited across fork and
-    // exec, so the hosted termide starts with the reattach signal blocked
-    // rather than fatal. Without this, a client attaching during the first
-    // second of startup would kill the instance it just connected to.
-    crate::reattach::block_signal()?;
+    // Ignored before spawning, the reattach signal is ignored in the hosted
+    // termide too until it installs its handler, rather than fatal: a client
+    // often attaches while it is still starting. The daemon itself has no use
+    // for SIGUSR1.
+    crate::reattach::ignore_signal()?;
 
     let mut child = pair
         .slave
         .spawn_command(cmd)
         .context("Failed to start termide inside the instance PTY")?;
 
-    // The daemon itself has no use for SIGUSR1.
-    {
-        let mut mask = nix::sys::signal::SigSet::empty();
-        mask.add(nix::sys::signal::Signal::SIGUSR1);
-        let _ = mask.thread_unblock();
-    }
     // The daemon must not hold the slave open: with it open, the PTY never
     // reports EOF when the hosted process exits and the pump would block for
     // ever on an instance that is already over.
