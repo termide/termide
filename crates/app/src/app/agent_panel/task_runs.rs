@@ -244,10 +244,7 @@ impl Subagents {
             return false;
         };
         // The task's own words, asked again of where its run stopped.
-        let carried = format!(
-            "Carry this task on from where you stopped. What you did before is in your log; \
-             do not start it over.\n\n{task}"
-        );
+        let carried = carried_words(task);
         let parent_session = log
             .header()
             .parent
@@ -367,11 +364,7 @@ impl Subagents {
             )
             .into();
         }
-        let prompt = format!(
-            "Carry this task on from where you stopped. What you did is in your log; do not \
-             start it over.\n\n{}",
-            request.prompt
-        );
+        let prompt = carried_words(request.prompt);
         let ctx = ToolContext {
             resume: Some(session),
             ..ctx.clone()
@@ -567,10 +560,8 @@ impl Subagents {
             // stop of the panel's run from here on keeps its answer for the
             // next request rather than dropping it.
             termide_panel_agent::live::move_to_background(parent, task.call);
-            let let_go = waiting.lock_ok().take();
-            drop(let_go);
             // It ended just before the call let go: its answer is the call's.
-            if let Ok(outcome) = done.try_recv() {
+            if let Some(outcome) = let_go(&waiting, &done) {
                 for update in updates.try_iter() {
                     on_update(update);
                 }
@@ -622,6 +613,30 @@ impl Subagents {
     }
 }
 
+/// What a task carried on is told before its own words.
+const CARRY_ON: &str = "Carry this task on from where you stopped. What you did before is in \
+                        your log; do not start it over.\n\n";
+
+/// `task` asked again of a run that stopped.
+fn carried_words(task: &str) -> String {
+    format!("{CARRY_ON}{task}")
+}
+
+/// Stop waiting for a task's outcome: from here on it is reported as a
+/// background task's. The outcome, when the task's thread took the sender
+/// first: it is being sent then, if it is not in the channel yet, and would
+/// be lost with the receiver.
+pub(super) fn let_go(
+    waiting: &std::sync::Mutex<Option<std::sync::mpsc::Sender<SubagentOutcome>>>,
+    done: &std::sync::mpsc::Receiver<SubagentOutcome>,
+) -> Option<SubagentOutcome> {
+    let taken = waiting.lock_ok().take();
+    match taken {
+        Some(_) => None,
+        None => done.recv().ok(),
+    }
+}
+
 /// What a delegated run's end means for the task. A limit that passes on its
 /// own is not its answer: the task is parked, and goes again when its wait is
 /// over — at the reset it named, or, when it ran on the panel's connection
@@ -667,7 +682,13 @@ pub(super) fn park_or_answer(
         termide_panel_agent::live::Parked {
             call: task.call.to_string(),
             agent: task.agent.to_string(),
-            task: task.prompt.to_string(),
+            // As it was handed over: a try that carried it on asked it in
+            // more words, and would add them again at each limit.
+            task: task
+                .prompt
+                .strip_prefix(CARRY_ON)
+                .unwrap_or(task.prompt)
+                .to_string(),
             session: session.map(Path::to_path_buf).or(outcome.session.clone()),
             failure,
             wake_at: wake,

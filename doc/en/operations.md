@@ -64,7 +64,8 @@ operation:
 
 - **Show output** — same as `Enter`; background commands only.
 - **Pause** / **Resume** — same effect as `Space`. Toggles the paused
-  state of the operation.
+  state of the operation. A command cannot be paused: its menu has no
+  **Pause**, and `Space` on its card does nothing.
 - **Cancel** — same as `Esc` / `Delete`; asks for confirmation first.
 
 While an operation is paused a small `⏸` indicator appears between

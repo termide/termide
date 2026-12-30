@@ -2566,6 +2566,97 @@ fn a_stopped_policy_ends_a_parked_task_with_words_that_point_forward() {
     assert!(termide_panel_agent::live::parked_of(panel).is_empty());
 }
 
+/// A task that stops at a limit again as it is carried on keeps the words it
+/// was handed over in, not those that carried it on.
+#[test]
+fn a_task_parked_again_keeps_its_own_words() {
+    let panel = 7312;
+    let tmp = tempfile::tempdir().unwrap();
+    let limited = || {
+        let mut reply = AssistantMessage::failed(
+            "m",
+            "m",
+            termide_agent_core::StopReason::Error,
+            "You've hit your usage limit",
+        );
+        reply.failure = Some(Failure::new(FailureKind::QuotaExhausted));
+        reply
+    };
+    let provider = Arc::new(ScriptedProvider::new(vec![limited(), limited()]));
+    let subagents = subagents_on(tmp.path(), provider);
+    let log = Session::create_delegate(
+        &tmp.path().join("sessions"),
+        tmp.path(),
+        SessionParent {
+            session: Some("lead-session".into()),
+            agent: "lead".into(),
+            call: "k7".into(),
+            silent: true,
+        },
+    )
+    .unwrap();
+    let session = log.path().to_path_buf();
+    drop(log);
+    let mut task = "cut the release".to_string();
+    for attempts in 1..=2 {
+        assert!(subagents.restart_background(
+            panel,
+            "lead",
+            &termide_core::DelegateRestart {
+                agent: DEFAULT_AGENT.into(),
+                session: session.clone(),
+                call: "k7".into(),
+                task: task.clone(),
+            },
+            termide_panel_agent::HandedDown {
+                inherited: None,
+                asker: None,
+                session: None,
+            },
+        ));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let parked = loop {
+            let parked = termide_panel_agent::live::parked_of(panel);
+            if let Some(parked) = parked.into_iter().find(|p| p.attempts == attempts) {
+                break parked;
+            }
+            assert!(std::time::Instant::now() < deadline, "it never parked");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        assert_eq!(parked.task, "cut the release");
+        task = parked.task;
+        // The try holds the log until its thread is done with it.
+        while Session::is_open(&session) {
+            assert!(std::time::Instant::now() < deadline, "the log stays open");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    termide_panel_agent::live::unpark(panel, "k7");
+}
+
+/// A task that ends as its call lets go of it, its thread about to send the
+/// outcome, still answers the call.
+#[test]
+fn an_outcome_on_its_way_as_the_call_lets_go_is_not_lost() {
+    let outcome = || SubagentOutcome::from(Ok("found it".to_string()));
+    let (tx, done) = std::sync::mpsc::channel();
+    let waiting = std::sync::Mutex::new(Some(tx));
+    // Still at work: nothing to wait for, and nobody to send to.
+    assert!(let_go(&waiting, &done).is_none());
+    assert!(waiting.lock().unwrap().is_none());
+
+    let (tx, done) = std::sync::mpsc::channel();
+    let waiting = std::sync::Mutex::new(Some(tx));
+    let sender = waiting.lock().unwrap().take().unwrap();
+    let thread = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        sender.send(outcome()).is_ok()
+    });
+    let got = let_go(&waiting, &done).expect("the call has its answer");
+    assert_eq!(got.answer.as_deref(), Ok("found it"));
+    assert!(thread.join().unwrap());
+}
+
 /// A failure waiting does not cure — a sign-in, a refused request — is
 /// the task's own end: parking it would wait out a moment that never
 /// comes.

@@ -582,7 +582,11 @@ impl PathField {
             .border_style(border);
         let inner = block.inner(box_area);
         block.render(box_area, buf);
-        self.last_box_area = Some(box_area);
+        // Open, the box has no bottom border: the tree's first row is there.
+        self.last_box_area = Some(Rect {
+            height: if open { 2 } else { 3 },
+            ..box_area
+        });
 
         let text_area = Rect::new(inner.x, inner.y, inner.width.saturating_sub(2), 1);
         render_text_input(

@@ -457,13 +457,7 @@ impl AgentPanel {
                     }
                     // The answers of the delegates stopped with the last run
                     // go with this one, as messages queued to it.
-                    let held = std::mem::take(&mut self.held_reports);
-                    if !held.is_empty() {
-                        self.log_held_reports();
-                    }
-                    for report in held {
-                        self.send_message(report);
-                    }
+                    self.send_held_reports();
                 }
                 Err(error) => self.notice(
                     termide_i18n::t()
@@ -1175,10 +1169,18 @@ impl AgentPanel {
     /// Ask the running agent to pause at its next step boundary. Returns
     /// whether a run was there to pause.
     pub(crate) fn request_pause(&mut self) -> bool {
-        if !self.is_busy() || !self.runtime.capabilities().can_pause {
+        // A run standing at the pause of a switch still to be made would go
+        // on by itself after it.
+        let at_switch = self.waits_to_switch();
+        if !(self.is_busy() || at_switch) || !self.runtime.capabilities().can_pause {
             return false;
         }
-        self.mark_pause_asked();
+        // The pause is the user's from here on: a switch waiting for the
+        // step's end is made on it, and the run waits for their `/continue`.
+        self.switch.take_resume_run();
+        if !at_switch {
+            self.mark_pause_asked();
+        }
         // The work handed to delegates waits with the run: the tasks in the
         // background, and the one the run waits on, which then holds the
         // run's pause with it until it is let go.
@@ -1238,6 +1240,8 @@ impl AgentPanel {
                 self.paused = false;
                 self.resuming = true;
                 self.end_pause();
+                // The answers that came during the pause.
+                self.send_held_reports();
             }
             Err(error) => self.notice(
                 termide_i18n::t().agent_notice_cannot_continue_fmt(&Self::prompt_error_text(error)),

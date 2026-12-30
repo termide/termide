@@ -1143,12 +1143,18 @@ pub fn get_operation_action_menu_items(
     }
     if !is_command {
         if is_paused {
-            items.push(DropdownItem::new("Resume", OPERATION_ACTION_RESUME));
+            items.push(DropdownItem::new(
+                t.operation_resume(),
+                OPERATION_ACTION_RESUME,
+            ));
         } else {
-            items.push(DropdownItem::new("Pause", OPERATION_ACTION_PAUSE));
+            items.push(DropdownItem::new(
+                t.operation_pause(),
+                OPERATION_ACTION_PAUSE,
+            ));
         }
     }
-    let cancel = if ended { t.ui_close() } else { "Cancel" };
+    let cancel = if ended { t.ui_close() } else { t.ui_cancel() };
     items.push(DropdownItem::new(cancel, OPERATION_ACTION_CANCEL));
     items
 }

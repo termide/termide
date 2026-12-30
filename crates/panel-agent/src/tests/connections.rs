@@ -1212,6 +1212,75 @@ fn a_step_switch_keeps_a_pause_the_user_asked_for() {
     assert!(panel.pause_start.is_some());
 }
 
+/// A pause the user asks for once a switch waits for the step's end is
+/// theirs as well: the switch does not carry the run on.
+#[test]
+fn a_pause_asked_for_after_a_step_switch_keeps_the_run_paused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime) = running_panel(dir.path());
+    assert!(!panel.switch_connection("cli"));
+    assert!(panel.request_pause());
+    panel.apply(AgentEvent::Paused);
+    runtime.end_run();
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+    assert!(panel.paused, "it waits for the user's /continue");
+}
+
+/// Paused by the user while a background task holds the switch, the task is
+/// held with the run, and `/continue` lets both go on: the switch then comes
+/// at the run's end.
+#[test]
+fn a_pause_asked_for_while_a_switch_waits_for_a_task_holds_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime, background) = held_switch(dir.path(), "call-bg-pause");
+    assert!(panel.request_pause());
+    assert!(crate::live::is_paused(panel.panel_id(), "call-bg-pause"));
+    panel.tick();
+    assert!(panel.paused);
+    assert_eq!(panel.connection, "local");
+
+    panel.resume();
+    assert!(!panel.paused);
+    assert!(!crate::live::is_paused(panel.panel_id(), "call-bg-pause"));
+    drop(background);
+    runtime.end_run();
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+}
+
+/// A task that ends all the same during the user's pause lets the switch be
+/// made, and its answer waits for `/continue` with the run.
+#[test]
+fn an_answer_during_a_users_pause_does_not_carry_the_run_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, _runtime, background) = held_switch(dir.path(), "call-bg-answer");
+    assert!(panel.request_pause());
+    drop(background);
+    let answer = UserMessage::text("The background task is over").with_origin(
+        termide_agent_core::MessageOrigin {
+            session: String::new(),
+            agent: "search".into(),
+            kind: termide_agent_core::OriginKind::Reply,
+            panel: None,
+            hops: 1,
+        },
+    );
+    panel.deliver(answer).unwrap();
+    assert!(panel.paused, "the answer starts no turn");
+    assert_eq!(panel.held_reports.len(), 1);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+    assert!(panel.paused);
+    assert_eq!(panel.held_reports.len(), 1, "kept through the restart");
+
+    panel.resume();
+    assert!(!panel.paused);
+    assert!(panel.held_reports.is_empty(), "gone on with the run");
+}
+
 /// A pick back to the connection in use drops a switch waiting for the next
 /// step, and the pause asked for it: the run goes on.
 #[test]

@@ -113,7 +113,14 @@ fn the_status_bar_reads_a_file_once_per_listing() {
     fm.load_directory().unwrap();
     wait_for_local_listing(&mut fm);
     fm.selected = fm.find_entry_index("a.txt").unwrap();
-    let size = || fm.get_current_file_info().unwrap().size;
+    let size = || {
+        // A loaded machine may take longer than drawing waits.
+        wait_until(WORKER_WAIT, "the file is read", || {
+            fm.poll_local_info();
+            fm.get_current_file_info().unwrap().mode != "…"
+        });
+        fm.get_current_file_info().unwrap().size
+    };
     let first = size();
 
     std::fs::write(&file, "x".repeat(4096)).unwrap();
@@ -122,7 +129,52 @@ fn the_status_bar_reads_a_file_once_per_listing() {
     fm.load_directory().unwrap();
     wait_for_local_listing(&mut fm);
     fm.selected = fm.find_entry_index("a.txt").unwrap();
+    wait_until(WORKER_WAIT, "the file is read again", || {
+        fm.poll_local_info();
+        fm.get_current_file_info().unwrap().mode != "…"
+    });
     assert_ne!(fm.get_current_file_info().unwrap().size, first);
+}
+
+/// A folder on a mount that does not answer holds neither the frame nor its
+/// info window, and what it answers at last is not shown for another file.
+#[test]
+fn a_folder_that_does_not_answer_holds_nothing() {
+    use file_info::{LocalInfoMemo, LocalRead};
+
+    let temp_dir = TempDir::new().unwrap();
+    std::fs::create_dir(temp_dir.path().join("hung")).unwrap();
+    std::fs::write(temp_dir.path().join("a.txt"), "x").unwrap();
+    let mut fm = FileManager::new_with_path(temp_dir.path().to_path_buf());
+    fm.load_directory().unwrap();
+    wait_for_local_listing(&mut fm);
+    fm.selected = fm.find_entry_index("hung").unwrap();
+    let path = fm.tree_entry_at(fm.selected).unwrap().full_path.clone();
+    let (tx, answer) = std::sync::mpsc::channel();
+    *fm.local_info_memo.borrow_mut() = Some(LocalInfoMemo {
+        path,
+        read: LocalRead::Pending {
+            answer,
+            outdated: false,
+        },
+    });
+
+    let info = fm.get_current_file_info().unwrap();
+    assert_eq!((info.name.as_str(), info.mode.as_str()), ("hung", "…"));
+    assert!(info.target_is_dir);
+    fm.show_file_info();
+    assert!(matches!(
+        fm.modal_request.take(),
+        Some((_, ActiveModal::Info(_)))
+    ));
+    // A listing read again waits for the same answer, not for another.
+    fm.forget_file_info_memo();
+    assert!(!fm.poll_local_info());
+    assert_eq!(fm.get_current_file_info().unwrap().mode, "…");
+
+    fm.selected = fm.find_entry_index("a.txt").unwrap();
+    assert_eq!(fm.get_current_file_info().unwrap().name, "a.txt");
+    assert!(tx.send(None).is_err(), "nobody waits for the folder now");
 }
 
 fn wait_for_local_listing(fm: &mut FileManager) {

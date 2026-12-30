@@ -96,7 +96,7 @@ use {
         run_error, subagent_mode, subagent_target, SessionStarter, SubagentReport, SubagentTarget,
         MAX_PARK_ATTEMPTS, SUBAGENT_MAX_TURNS,
     },
-    task_runs::park_or_answer,
+    task_runs::{let_go, park_or_answer},
 };
 
 impl App {
