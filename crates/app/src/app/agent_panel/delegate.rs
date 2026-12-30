@@ -18,6 +18,7 @@ use super::connections::{applied_ai_settings, resolve_model, reviewer_setup};
 use super::delegate_log::{DelegateLog, DelegateRun};
 use super::panel_tasks::{noting, register_live};
 use super::providers::{cli_acp_config, connection_provider};
+use super::routing::{choice_of_logged, logged_route};
 use super::steps::StepBudget;
 use super::subagents::{
     discard_copy, run_error, subagent_mode, subagent_target, SubagentReport, SubagentTarget,
@@ -174,7 +175,7 @@ impl Subagents {
         let forked = task.fork.is_some()
             || resumed
                 .as_ref()
-                .is_some_and(|session| session.header().copied.is_some());
+                .is_some_and(|session| session.header().copied.unwrap_or(0) > 0);
         if forked {
             if definition.spec.acp.is_some() {
                 return Err("an external agent's session cannot run out of sight".into());
@@ -200,6 +201,7 @@ impl Subagents {
                         model: "",
                         context_window: None,
                         agent: name,
+                        route: None,
                     },
                 ),
             };
@@ -221,19 +223,25 @@ impl Subagents {
                 asker,
                 prompter,
                 panel: ctx.panel,
+                follows_panel: true,
             };
             return self.run_cli(run, message, log, &budget, cancel, caller, task, on_update);
         }
 
-        // A fresh task runs where its agent is routed, or where the user
-        // agreed for this one; a copy runs where its conversation did.
+        // A task runs where its agent is routed, or where the user agreed
+        // for this one, which its log keeps for when it is carried on; a
+        // copy runs where its conversation did.
+        let agreed = task.route.clone().or_else(|| {
+            let logged = resumed.as_ref()?.header().route.as_ref()?;
+            Some(choice_of_logged(logged))
+        });
         let (target, route) = if forked {
             (
                 SubagentTarget::Session(Some(active.model.clone())),
                 AgentRoute::default(),
             )
         } else {
-            let route = task_route(&settings, &definition, &active.connection, task)?;
+            let route = task_route(&settings, &definition, &active.connection, agreed.as_ref())?;
             (subagent_target(&settings, &active, &route)?, route)
         };
         let (provider, requested, context_window, connection_name, kind, reasoning_budget) =
@@ -253,6 +261,9 @@ impl Subagents {
                                 model: connection.model.trim(),
                                 context_window: None,
                                 agent: name,
+                                route: agreed
+                                    .as_ref()
+                                    .map(|choice| logged_route(choice, &connection_name)),
                             },
                         ),
                     };
@@ -273,6 +284,7 @@ impl Subagents {
                         asker,
                         prompter,
                         panel: ctx.panel,
+                        follows_panel: connection_name == active.connection,
                     };
                     return self
                         .run_cli(run, message, log, &budget, cancel, caller, task, on_update);
@@ -330,6 +342,9 @@ impl Subagents {
                     model: &model.id,
                     context_window: Some(model.context_window),
                     agent: name,
+                    route: agreed
+                        .as_ref()
+                        .map(|choice| logged_route(choice, &connection_name)),
                 },
             ),
         };
@@ -461,7 +476,14 @@ impl Subagents {
             _ => report.into_outcome(cancel.is_cancelled()),
         };
         ended.spent.add(&log.note_reviews(&reviews));
-        let outcome = self.after_run(ctx.panel, task, ended, &connection_name, session.as_deref());
+        let outcome = self.after_run(
+            ctx.panel,
+            task,
+            ended,
+            &connection_name,
+            connection_name == active.connection,
+            session.as_deref(),
+        );
         // Held at its panel's pause, or parked at a limit that will pass: the
         // reopened session asks to carry the task on. One that answered is
         // over, whatever pause or limit came after its last step.
@@ -558,7 +580,7 @@ impl Subagents {
         };
         let session = log.path();
         let panel = run.panel;
-        let connection = run.connection.clone();
+        let (connection, follows_panel) = (run.connection.clone(), run.follows_panel);
         // The process goes with the runtime, once the task is over.
         let outcome = drive.run(
             &runtime,
@@ -570,7 +592,14 @@ impl Subagents {
         let outcome = match outcome {
             Ok(mut outcome) => {
                 outcome.spent.add(&log.note_reviews(&reviews));
-                Ok(self.after_run(panel, task, outcome, &connection, session.as_deref()))
+                Ok(self.after_run(
+                    panel,
+                    task,
+                    outcome,
+                    &connection,
+                    follows_panel,
+                    session.as_deref(),
+                ))
             }
             Err(error) => {
                 if let Some(panel) = panel {
@@ -589,17 +618,17 @@ impl Subagents {
     }
 }
 
-/// Where a fresh task delegated to `definition`'s agent from a session on
+/// Where a task delegated to `definition`'s agent from a session on
 /// connection `session` runs: the agent's route, under what the user agreed
 /// for this task when the call asked for another.
 pub(super) fn task_route(
     settings: &AiSettings,
     definition: &termide_agent_core::AgentDefinition,
     session: &str,
-    task: &SubagentTask,
+    agreed: Option<&termide_agent_tools::RouteChoice>,
 ) -> Result<AgentRoute, String> {
     let routed = settings.route_of(&definition.name, &defined_route(definition), session)?;
-    let Some(choice) = &task.route else {
+    let Some(choice) = agreed else {
         return Ok(routed);
     };
     let chosen = super::routing::route_of_choice(choice);

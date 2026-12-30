@@ -523,6 +523,10 @@ impl AcpRuntime {
 }
 
 impl Backend for AcpRuntime {
+    fn session_view(&self) -> Option<termide_agent_core::SessionView> {
+        Some(self.shared.session_view())
+    }
+
     fn prompt(&self, message: UserMessage) -> Result<(), PromptError> {
         if matches!(*self.shared.conn.lock_ok(), Conn::Failed(_)) {
             return Err(PromptError::Stopped);

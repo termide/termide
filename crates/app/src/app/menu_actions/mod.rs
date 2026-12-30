@@ -304,22 +304,13 @@ impl App {
             }
         }
 
-        // Check if there's an active batch file operation
-        #[expect(
-            clippy::collapsible_match,
-            reason = "the match lists the pending actions that count; a collapsed pattern reads worse"
-        )]
-        if let Some(pending) = &self.state.pending_action {
-            match pending {
-                PendingAction::BatchFileOperation { .. }
-                | PendingAction::ContinueBatchOperation { .. } => {
-                    return true;
-                }
-                _ => {}
-            }
-        }
-
-        false
+        // A batch copy or move, under way or waiting for its turn.
+        self.state.batch_is_busy()
+            || !self.state.batch.waiting.is_empty()
+            || matches!(
+                self.state.pending_action,
+                Some(PendingAction::BatchFileOperation { .. })
+            )
     }
 
     // =========================================================================

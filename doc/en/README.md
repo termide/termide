@@ -9,7 +9,7 @@ Welcome to the Termide documentation! This guide covers installation, usage, and
 - [Installation Guide](installation.md) - How to install Termide on your system
 - [Application Window Overview](ui.md) - Understanding the UI layout
 - [File Manager](file-manager.md) - File navigation and operations
-- [Operations Panel](operations.md) - Background transfers: pause, resume, cancel, partial-upload cleanup
+- [Operations Panel](operations.md) - Background transfers: pause, resume, cancel, cleanup
 - [Remote Filesystems (VFS)](vfs.md) - Browsing and transferring files over SFTP / FTP / FTPS / SMB / NFS
 - [Database Viewer](database.md) - Browsing and editing SQLite / PostgreSQL / MySQL tables
 - [Password Vault](passwords.md) - Encrypted storage of connection passwords under a master password

@@ -343,6 +343,59 @@ fn a_new_session_keeps_what_the_last_switched_off() {
     assert_eq!(session.current_toolset(), Some(vec!["shell".to_string()]));
 }
 
+/// A delegate carried on before the panel ran anything — a session reopened
+/// after a restart — is held to the session as one its call starts: the user's
+/// earlier words, what is switched off, the snapshots `/undo` restores.
+#[test]
+fn a_reopened_session_hands_its_limits_down_before_its_first_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("work");
+    let mut panel = asked(&dir, &["never touch the config"], &[]);
+    panel.toolset.offer_tools(&["read", "shell"]);
+    panel.apply_toolset(&["read".to_string()]);
+    let path = panel.session_path().unwrap().to_path_buf();
+    drop(panel);
+
+    let mut panel = AgentPanel::new(AgentPanelSetup {
+        cwd: dir.clone(),
+        session_dir: Some(dir.join("sessions")),
+        session: Some(Session::open(&path).unwrap()),
+        ..setup(vec![])
+    });
+    panel.toolset.offer_tools(&["read", "shell"]);
+    let handed = panel.handed_down();
+    let view = handed.session.expect("the session as it stands");
+    assert!(
+        format!("{:?}", view.intent).contains("never touch the config"),
+        "{view:?}"
+    );
+    assert!(handed.asker.is_some(), "the user can be asked");
+
+    let file = dir.join("kept.txt");
+    std::fs::write(&file, "before").unwrap();
+    let mut hooks = (handed.inherited.expect("the session's guards").0)();
+    assert_eq!(hooks.len(), 2, "the switched-off tools and the snapshots");
+    // A tool switched off after the hand-over is refused just the same.
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    panel.apply_toolset(&[]);
+    let call = ToolCall {
+        id: "t1".into(),
+        name: "read".into(),
+        arguments: serde_json::json!({ "path": "kept.txt" }),
+        extra_content: None,
+    };
+    let ctx = ToolContext::new(dir);
+    assert!(hooks.iter_mut().any(|hook| matches!(
+        hook.before_tool_call(&call, &ctx),
+        termide_agent_core::ToolDecision::Block { .. }
+    )));
+}
+
 #[test]
 fn switching_off_mid_session_refuses_until_a_compaction_takes_it_out() {
     let mut panel = panel(vec![]);

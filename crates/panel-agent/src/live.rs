@@ -461,9 +461,12 @@ pub struct Parked {
     pub failure: Failure,
     /// When it goes again on its own, Unix seconds.
     pub wake_at: u64,
-    /// The connection it stopped on: a switch off it is the way past a spent
-    /// subscription, so it wakes the task at once.
+    /// The connection it stopped on.
     pub connection: String,
+    /// That connection was its panel's own: a switch off it is the way past
+    /// a spent subscription, so it wakes the task at once. One sent to a
+    /// connection of its own waits for that one, wherever the panel is.
+    pub follows_panel: bool,
     /// How many tries it has been through; the backoff grows with them.
     pub attempts: u32,
     /// When it was parked, Unix seconds, for the row's clock.
@@ -472,6 +475,14 @@ pub struct Parked {
     pub asked: bool,
     /// A try of it is under way: it is not to be started twice.
     pub launching: bool,
+}
+
+impl Parked {
+    /// Whether the panel's move to `connection` is a way past the limit.
+    #[must_use]
+    pub fn got_past_on(&self, connection: &str) -> bool {
+        self.follows_panel && self.connection != connection
+    }
 }
 
 /// The tasks parked at a limit, by the panel and the `start_session` call that handed
@@ -886,6 +897,17 @@ mod tests {
         drop(background);
     }
 
+    /// A task sent to a connection of its own waits for that one: the panel
+    /// being on another is no way past its limit.
+    #[test]
+    fn only_a_task_on_the_panels_connection_goes_again_when_the_panel_moves() {
+        let mut task = parked("a", 1, 500);
+        assert!(!task.got_past_on("claude-code"));
+        assert!(task.got_past_on("local"));
+        task.follows_panel = false;
+        assert!(!task.got_past_on("local"));
+    }
+
     /// A task parked at a usage limit resetting at `wake_at`.
     fn parked(call: &str, since: u64, wake_at: u64) -> Parked {
         Parked {
@@ -896,6 +918,7 @@ mod tests {
             failure: Failure::new(FailureKind::QuotaExhausted).with_reset(Some(wake_at)),
             wake_at,
             connection: "claude-code".into(),
+            follows_panel: true,
             attempts: 0,
             since,
             asked: false,

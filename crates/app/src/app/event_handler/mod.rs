@@ -423,15 +423,21 @@ impl App {
                         candidate
                             .downcast_mut::<termide_panel_agent::AgentPanel>()
                             .filter(|agent| agent.panel_id() == panel)
-                            .map(|agent| (agent.catalog(), agent.agent().to_string()))
+                            .map(|agent| {
+                                (
+                                    agent.catalog(),
+                                    agent.agent().to_string(),
+                                    agent.handed_down(),
+                                )
+                            })
                     });
-                let Some((catalog, caller)) = catalog else {
+                let Some((catalog, caller, handed)) = catalog else {
                     log::warn!("panel {panel} is gone: its delegates stay unfinished");
                     return Ok(());
                 };
                 let mut failed: Vec<String> = Vec::new();
                 for item in &items {
-                    if !catalog.restart_delegate(panel, &caller, item) {
+                    if !catalog.restart_delegate(panel, &caller, item, handed.clone()) {
                         failed.push(item.agent.clone());
                     }
                 }

@@ -1,0 +1,49 @@
+# Several files copied together, driven from their card: paused, the batch
+# stops, resumed it goes on, and a cancel — whose own question is a dialog
+# over the batch — ends it: it says so, the file not reached yet is not
+# sent, and the card is gone. Each upload takes three seconds.
+project empty
+ftp slow 3
+setup "echo new-a > a.txt && echo new-b > b.txt && echo new-c > c.txt && echo old > ../slow/a.txt"
+start
+wait "c.txt"
+key Alt+Right
+key Ctrl+G
+wait "Go to Path"
+key Ctrl+A
+type "{ftp:slow}/"
+key Enter
+wait-gone "Go to Path"
+wait-re "││   a\.txt"
+key Alt+Left
+key Home Down Shift+Down Shift+Down Shift+Down
+key F5
+wait "Copy 3"
+key Enter
+wait "Conflict"
+key Enter
+wait-gone "Conflict"
+
+# Paused while a.txt goes up: b.txt does not follow.
+key Alt+Right
+key Space
+wait "⏸"
+sleep 6
+run "test ! -e ../slow/b.txt"
+key Space
+wait-gone "⏸"
+file-contains ../slow/a.txt "new-a" 20
+
+# The cancel, answered while b.txt goes up.
+wait-re "Files: 1/3"
+key Esc
+wait "[ Yes ]"
+snapshot ask
+key Enter
+wait "[ OK ]"
+snapshot cancelled
+key Enter
+wait-gone "Files:"
+sleep 5
+run "test ! -e ../slow/b.txt && test ! -e ../slow/c.txt"
+quit --force

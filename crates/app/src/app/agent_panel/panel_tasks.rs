@@ -5,10 +5,14 @@ use std::sync::Arc;
 
 use termide_agent_core::{now_secs, ToolContext, ToolUpdate};
 use termide_agent_tools::{OwnTasks, SubagentOutcome, SubagentTask};
-use termide_panel_agent::{AgentCatalog, AgentPanel};
+use termide_panel_agent::{AgentCatalog, AgentPanel, HandedDown};
 
 use super::delegate_log::DelegateLog;
 use crate::app::App;
+
+/// What a panel's parked delegates go again with: its id, its agent, the
+/// connection it is on, the runner behind it and what it hands down.
+type WakingPanel = (u64, String, String, Arc<dyn AgentCatalog>, HandedDown);
 
 impl App {
     /// The parked delegates whose wait is over go again: at the reset their
@@ -23,7 +27,7 @@ impl App {
         let now = now_secs();
         // The panels are taken first: a restart reaches the runner behind the
         // panel, not the panel itself.
-        let panels: Vec<(u64, String, String, Arc<dyn AgentCatalog>)> = self
+        let panels: Vec<WakingPanel> = self
             .layout_manager
             .iter_all_panels_mut()
             .filter_map(|panel| {
@@ -33,16 +37,17 @@ impl App {
                     agent.agent_name().to_string(),
                     agent.connection_name().to_string(),
                     agent.catalog(),
+                    agent.handed_down(),
                 ))
             })
             .collect();
         let mut woke = false;
-        for (panel, caller, connection, catalog) in panels {
+        for (panel, caller, connection, catalog, handed) in panels {
             for parked in termide_panel_agent::live::parked_of(panel) {
                 let due = parked.wake_at <= now || parked.asked;
-                // The connection it stopped on is not the one in use: waiting
+                // The panel moved off the connection it stopped on: waiting
                 // for its reset would wait out a limit that no longer applies.
-                let switched = parked.connection != connection;
+                let switched = parked.got_past_on(&connection);
                 if !(due || switched) {
                     continue;
                 }
@@ -61,7 +66,7 @@ impl App {
                     call: entry.call.clone(),
                     task: entry.task.clone(),
                 };
-                if !catalog.restart_delegate(panel, &caller, &item) {
+                if !catalog.restart_delegate(panel, &caller, &item, handed.clone()) {
                     // The log is open elsewhere or unreadable: it asks again
                     // shortly, rather than every tick.
                     termide_panel_agent::live::sleep_until(panel, &parked.call, now + 60);

@@ -75,11 +75,10 @@ impl App {
         };
         let modal =
             termide_modal::ConflictModal::new(&conflict.source, &shown, conflict.remaining_items);
-        self.state.set_pending_action(
+        self.state.ask_behind_dialogs(
             PendingAction::ResolveOperationConflict { conflict, renamed },
             ActiveModal::Conflict(Box::new(modal)),
         );
-        self.state.needs_redraw = true;
     }
 
     /// Handle the conflict dialog's answer for a running worker. Rename asks

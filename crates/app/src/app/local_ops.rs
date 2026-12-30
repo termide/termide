@@ -1,15 +1,11 @@
-//! Local file operation handlers.
-//!
-//! Contains handlers for local file system operations:
-//! - Batch operation scheduling
-
-use crate::state::PendingAction;
+//! Batch operation scheduling, between the items of a batch and between
+//! batches.
 
 use super::App;
 
 impl App {
-    /// Check if there's a pending local batch operation that needs to start
-    /// (after progress modal has been rendered)
+    /// Go on with the running batch, or start the next one waiting, once
+    /// nothing is in flight.
     pub(super) fn check_pending_batch_operation(&mut self) {
         // Don't start new operation if OperationManager already has active operations
         if self.state.has_pending_operations() {
@@ -19,19 +15,10 @@ impl App {
         if self.destination_resolves.holds_batch() {
             return;
         }
-
-        // Proceed once Operations-panel batch tracking has been set up.
-        if self.state.batch.tracking_id.is_some() {
-            // Don't consume the pending batch while a user-interactive modal is
-            // open (e.g. Conflict, RenamePattern).
-            if self.state.has_modal() {
-                return;
-            }
-
-            if let Some(PendingAction::ContinueBatchOperation { operation }) =
-                self.state.pending_action.take()
-            {
-                // UI has been rendered, now start the actual batch operation
+        if let Some(operation) = self.state.batch.running.take() {
+            self.process_batch_operation(operation);
+        } else if !self.state.batch_is_busy() {
+            if let Some(operation) = self.state.batch.waiting.pop_front() {
                 self.process_batch_operation(operation);
             }
         }

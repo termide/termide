@@ -212,13 +212,15 @@ impl Subagents {
 
     /// Carry an unfinished delegated task on: run `agent` again out of its
     /// own session log, out of sight, under the `start_session` call `call`, asking
-    /// through the panel `parent` and answering it when done. False when the
+    /// through the panel `parent` and answering it when done, and held to what
+    /// that panel hands its delegates (`handed`). False when the
     /// log cannot be read: the task then stays where it is, in the lists.
     pub(super) fn restart_background(
         self: &Arc<Self>,
         parent: u64,
         caller: &str,
         delegate: &termide_core::DelegateRestart,
+        handed: termide_panel_agent::HandedDown,
     ) -> bool {
         let termide_core::DelegateRestart {
             agent,
@@ -284,9 +286,13 @@ impl Subagents {
                     prompter: Some(prompter),
                     panel: Some(parent),
                     resume: Some(session),
+                    asker: handed.asker,
+                    inherited: handed.inherited,
+                    session: handed.session,
                     ..ToolContext::new(cwd)
                 };
                 let task = SubagentTask {
+                    // The one its log names, if the user agreed to one.
                     route: None,
                     agent: &thread_agent,
                     prompt: &carried,
@@ -371,6 +377,7 @@ impl Subagents {
             ..ctx.clone()
         };
         let task = SubagentTask {
+            // The one its log names, if the user agreed to one.
             route: None,
             agent: &agent,
             prompt: &prompt,
@@ -600,16 +607,26 @@ impl Subagents {
         task: &SubagentTask,
         outcome: SubagentOutcome,
         connection: &str,
+        follows_panel: bool,
         session: Option<&Path>,
     ) -> SubagentOutcome {
-        park_or_answer(self.on_limit(), panel, task, outcome, connection, session)
+        park_or_answer(
+            self.on_limit(),
+            panel,
+            task,
+            outcome,
+            connection,
+            follows_panel,
+            session,
+        )
     }
 }
 
 /// What a delegated run's end means for the task. A limit that passes on its
 /// own is not its answer: the task is parked, and goes again when its wait is
-/// over — at the reset it named, or at once when the panel moves to another
-/// connection, which is how a spent subscription is got past. An answer, a stop
+/// over — at the reset it named, or, when it ran on the panel's connection
+/// (`follows_panel`), at once when the panel moves to another one, which is how
+/// a spent subscription is got past. An answer, a stop
 /// and a failure waiting does not cure end the task, and the park it was in
 /// with them.
 pub(super) fn park_or_answer(
@@ -618,6 +635,7 @@ pub(super) fn park_or_answer(
     task: &SubagentTask,
     mut outcome: SubagentOutcome,
     connection: &str,
+    follows_panel: bool,
     session: Option<&Path>,
 ) -> SubagentOutcome {
     let parking = panel.filter(|_| {
@@ -654,6 +672,7 @@ pub(super) fn park_or_answer(
             failure,
             wake_at: wake,
             connection: connection.to_string(),
+            follows_panel,
             attempts,
             since: now,
             asked: false,

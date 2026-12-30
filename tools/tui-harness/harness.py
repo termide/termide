@@ -250,6 +250,7 @@ class Run:
         self.mock_llm = None
         self.mock_acp = None
         self.mock_acp_connection = False
+        self.ftp = {}
         self.lsp = False
         self.term = None
         self.helpers = []
@@ -287,6 +288,16 @@ class Run:
 
     def v_mock_llm(self, flavor="default"):
         self.mock_llm = flavor
+
+    def v_ftp(self, name, delay="0"):
+        self.ftp[name] = (free_port(), delay)
+
+    def with_places(self, text):
+        if self.project:
+            text = text.replace("{project}", str(self.project))
+        for name, (port, _) in self.ftp.items():
+            text = text.replace(f"{{ftp:{name}}}", f"ftp://demo@127.0.0.1:{port}")
+        return text
 
     def v_lsp(self):
         # Language servers run: no `--no-lsp`, and a rustup-installed server
@@ -390,6 +401,15 @@ class Run:
                 )
             )
             wait_for_port(port)
+        for name, (ftp_port, delay) in self.ftp.items():
+            root = self.project.parent / name
+            root.mkdir()
+            self.helpers.append(
+                subprocess.Popen(
+                    [sys.executable, str(HERE / "ftp-server.py"), str(ftp_port), str(root), delay]
+                )
+            )
+            wait_for_port(ftp_port)
         config = self.config.read_text().replace("{mock_llm_port}", str(port))
         if self.mock_acp_connection:
             name = {"claude_code": "claude", "codex": "codex", "gemini_cli": "gemini"}[
@@ -642,7 +662,7 @@ class Run:
                 line = raw.strip()
                 if not line or line.startswith("#"):
                     continue
-                words = shlex.split(line, comments=True)
+                words = shlex.split(self.with_places(line), comments=True)
                 verb = getattr(self, "v_" + words[0].replace("-", "_"), None)
                 if verb is None:
                     raise Failure(f"unknown step {words[0]!r}")
@@ -700,7 +720,7 @@ def wait_for_port(port, timeout=5.0):
             return
         except OSError:
             time.sleep(0.05)
-    raise Failure(f"mock model did not listen on {port}")
+    raise Failure(f"the mock server did not listen on {port}")
 
 
 def main():

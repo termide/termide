@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
 
+use termide_state::BatchOperation;
 use termide_vfs::{VfsManager, VfsPath};
 
 /// Which resource modal is open (for auto-refresh in tick handler).
@@ -181,6 +182,12 @@ impl std::fmt::Debug for PendingEditorDownload {
 /// they move as a group and easy to forget to reset one on completion.
 #[derive(Debug, Default)]
 pub struct BatchOperationState {
+    /// The batch being worked through, between two items or with one in
+    /// flight. While its conflict question waits for an answer the question
+    /// carries it instead (`PendingAction::ContinueBatchOperation`).
+    pub running: Option<BatchOperation>,
+    /// Batches asked for while another was under way, run after it in turn.
+    pub waiting: std::collections::VecDeque<BatchOperation>,
     /// Queued upload state for batch uploads via `OperationManager`.
     pub pending_upload: Option<PendingBatchUpload>,
     /// Queued remote delete (used by move operations — delete source after download).
@@ -316,10 +323,6 @@ pub struct PendingBatchUpload {
     /// Current source path being uploaded (for move delete)
     pub current_source: PathBuf,
     /// Exact remote destination of the file *currently* being uploaded.
-    /// Used by the cancel-cleanup modal so we delete the right partial
-    /// file even on multi-file uploads (only the last file in flight
-    /// is incomplete; previously-completed files in the batch are
-    /// already on the server and must not be touched).
     pub current_remote_target: Option<termide_vfs::VfsPath>,
     /// The operation uploading the current file, once started: only its
     /// end moves the batch on

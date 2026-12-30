@@ -23,7 +23,7 @@ impl DelegateLog {
         let Some(dir) = dir else {
             return Self(None);
         };
-        let mut session = match Session::create_delegate(dir, cwd, parent) {
+        let mut session = match Session::create_delegate_on(dir, cwd, parent, run.route.clone()) {
             Ok(session) => session,
             Err(error) => {
                 log::warn!("cannot start a delegate's session log: {error}");
@@ -166,4 +166,7 @@ pub(super) struct DelegateRun<'a> {
     pub(super) model: &'a str,
     pub(super) context_window: Option<u64>,
     pub(super) agent: &'a str,
+    /// Where the user agreed to have it run, when that is not its agent's
+    /// own route.
+    pub(super) route: Option<termide_agent_core::DelegateRoute>,
 }

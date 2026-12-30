@@ -344,6 +344,18 @@ impl Editor {
         Ok(())
     }
 
+    /// Tell whether the file is still the `base` the unsaved changes put
+    /// back were made to; when another program has written it since, show
+    /// the conflict, as for a file changed while it is open. The editor goes
+    /// on from `base`, so the conflict outlives another restart.
+    pub fn check_restored_base(&mut self, base: termide_project::FileStamp) {
+        if self.buffer_is_modified() && self.file_state.stamp() != Some(base) {
+            self.file_state.mtime = Some(base.modified);
+            self.file_state.disk_size = Some(base.size);
+            self.file_state.external_change_detected = true;
+        }
+    }
+
     /// Check if buffer has unsaved modifications
     pub fn buffer_is_modified(&self) -> bool {
         self.buffer.is_modified()

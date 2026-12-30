@@ -133,8 +133,9 @@ pub enum PauseState {
 /// Where the sources of a batch operation live.
 #[derive(Debug, Clone, Default)]
 pub enum SourceLocation {
-    /// Not recorded, as for a clipboard paste: a source that does not exist
-    /// locally is taken from the panel showing a remote location.
+    /// Not recorded, as for paths pasted from outside termide: a source that
+    /// does not exist locally is taken from the server open in a panel, if
+    /// there is only one.
     #[default]
     Unknown,
     /// The local filesystem.

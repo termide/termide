@@ -794,8 +794,13 @@ impl Panel for Editor {
                         }
                     }
                 });
+            let base = unsaved_buffer_file
+                .is_some()
+                .then(|| self.file_state.stamp())
+                .flatten();
             Some(PanelState::Editor {
                 path: Some(path.to_path_buf()),
+                base,
                 unsaved_buffer_file,
                 remote: self
                     .file_state
@@ -829,6 +834,7 @@ impl Panel for Editor {
                 path: None,
                 unsaved_buffer_file: Some(filename),
                 remote: None,
+                base: None,
             })
         } else {
             // Unnamed buffer without changes - don't save

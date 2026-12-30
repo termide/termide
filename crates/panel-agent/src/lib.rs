@@ -91,7 +91,7 @@ use crate::toolset_state::{OfferedLists, Toolset};
 pub use failure::clock;
 pub use peers::PeerState;
 pub use pending::Card;
-pub use runtime::local_minute;
+pub use runtime::{local_minute, HandedDown};
 pub use slash::user_skill_description;
 pub use spending::{usage_report_lines, UsageReportLine};
 pub use transcript::{FoldMode, Item, NoticeKind, Transcript};
@@ -623,13 +623,15 @@ pub trait AgentCatalog: Send + Sync {
     /// Carry an unfinished delegated task on: run its delegate again out of
     /// its own session log, out of sight, under the `start_session` call that handed
     /// it over, answering the panel `parent` when it is done. Its permission
-    /// requests come to that panel as cards, since it has none of its own.
+    /// requests come to that panel as cards, since it has none of its own,
+    /// and it is held to what that panel hands down (`handed`).
     /// False when this catalog runs no subagents or the log is gone.
     fn restart_delegate(
         &self,
         _parent: u64,
         _caller: &str,
         _delegate: &termide_core::DelegateRestart,
+        _handed: HandedDown,
     ) -> bool {
         false
     }
@@ -913,6 +915,9 @@ pub struct AgentPanel {
     permission_rx: Receiver<PermissionEnvelope>,
     /// The model's questions to the user, from the `question` tool.
     question_rx: Receiver<QuestionEnvelope>,
+    /// What the delegates this panel carries on are held to, see
+    /// [`Self::handed_down`].
+    handed: HandedDown,
     /// Commands the `suggest_command` tool offers, awaiting a card.
     suggestion_rx: Receiver<SuggestionEnvelope>,
     /// A command the user ran by hand, on a thread: the command with what it
@@ -1318,6 +1323,16 @@ impl AgentPanel {
         Arc::clone(&self.catalog)
     }
 
+    /// What a delegate carried on after its call is held to, taken as it
+    /// starts: the session as it stands now.
+    #[must_use]
+    pub fn handed_down(&self) -> HandedDown {
+        HandedDown {
+            session: self.runtime.session_view(),
+            ..self.handed.clone()
+        }
+    }
+
     /// The connection the panel runs on now: a parked delegate wakes on it
     /// when it is no longer the one the delegate stopped on.
     #[must_use]
@@ -1421,6 +1436,7 @@ impl AgentPanel {
             transcript,
             mode,
             external,
+            handed,
         } = spawn_runtime(
             &runtime_config,
             SpawnRequest {
@@ -1461,6 +1477,7 @@ impl AgentPanel {
             permission_rx,
             question_rx,
             suggestion_rx,
+            handed,
             shell_job: None,
             shell_cancel: None,
             shell_mode: false,

@@ -81,6 +81,13 @@ pub struct RemoteFile {
     pub modified: Option<std::time::SystemTime>,
 }
 
+/// What a file on disk was when an editor last read or wrote it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileStamp {
+    pub modified: std::time::SystemTime,
+    pub size: u64,
+}
+
 /// Panel data for serialization
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
@@ -103,6 +110,10 @@ pub enum PanelState {
         /// The file on a server `path` is the local copy of
         #[serde(default, skip_serializing_if = "Option::is_none")]
         remote: Option<RemoteFile>,
+        /// The file the unsaved changes were made to, as it was then: another
+        /// one on disk by the next start is a conflict
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<FileStamp>,
     },
     /// Terminal panel
     #[serde(rename = "terminal")]

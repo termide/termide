@@ -2576,8 +2576,10 @@ named, or after a wait that doubles with each try when none was stated — and
 **at once when the panel moves to another connection**, which is how a spent
 subscription is got past: switch to a local or second connection in the status
 strip and every parked task of that panel starts again there on the spot, out
-of its own log, without repeating what it already did. `on_limit` governs them
-too: `ask` and `ask_else_wait` raise a card over the parked tasks (`Try again
+of its own log, without repeating what it already did. A task that ran on a
+connection of its own, by its agent's route or by your choice, waits for that
+one instead: the panel's move does not free it. `on_limit` governs them too:
+`ask` and `ask_else_wait` raise a card over the parked tasks (`Try again
 now` / `Give up the task`, with `Keep waiting` to leave them be), `wait` asks
 nothing, `stop` ends the task as any other failure does. A card left unanswered
 under `ask_else_wait` goes again at the moment its row already names. Six
@@ -2706,8 +2708,9 @@ role** runs it there and writes what the call named into
 **Don't start** refuses it, telling the agent its route. Where no one is
 there to answer — `termide --prompt`, a subagent, a `/loop` or a `/goal`
 going — a route off the agent's own is refused. A fork runs on the session's
-connection and model, and a task carried on with `continue` where it ran, so
-neither takes these arguments.
+connection and model, and a task carried on with `continue` where it ran — on
+the connection, model and level you agreed to, if it was off the agent's
+route — so neither takes these arguments.
 
 #### In the background
 

@@ -113,10 +113,11 @@ impl AgentCatalog for FsCatalog {
         parent: u64,
         caller: &str,
         delegate: &termide_core::DelegateRestart,
+        handed: termide_panel_agent::HandedDown,
     ) -> bool {
         self.subagents
             .as_ref()
-            .is_some_and(|runner| runner.restart_background(parent, caller, delegate))
+            .is_some_and(|runner| runner.restart_background(parent, caller, delegate, handed))
     }
 
     fn set_mode(&self, mode: Mode) {

@@ -179,6 +179,18 @@ pub(crate) struct Spawned {
     pub(crate) transcript: Transcript,
     pub(crate) mode: ModeHandle,
     pub(crate) external: bool,
+    pub(crate) handed: HandedDown,
+}
+
+/// What a delegate carried on after its call is held to, as the calls of the
+/// panel's agent hold the ones they start: the guards of the panel's session,
+/// its user to ask, and the session itself, whose user's words the reviewer
+/// judges the delegate's calls by.
+#[derive(Debug, Clone, Default)]
+pub struct HandedDown {
+    pub inherited: Option<termide_agent_core::InheritedHooks>,
+    pub asker: Option<termide_agent_core::UserAsker>,
+    pub session: Option<termide_agent_core::SessionView>,
 }
 
 /// The configuration every agent a panel spawns runs with, the same from one
@@ -337,6 +349,27 @@ pub(crate) fn spawn_runtime(config: &RuntimeConfig, request: SpawnRequest<'_>) -
         chain
     };
 
+    let inherited = {
+        // A delegate is held to what the session switched off, and what it
+        // changes is kept for the panel's `/undo`, as the panel's own calls.
+        let blocked = Arc::clone(blocked);
+        let checkpoints = checkpoints.clone();
+        termide_agent_core::InheritedHooks(Arc::new(move || {
+            let mut hooks: Vec<Box<dyn Hooks>> = vec![Box::new(ToolsetGuard {
+                blocked: Arc::clone(&blocked),
+            })];
+            if let Some(store) = &checkpoints {
+                hooks.push(Box::new(CheckpointHooks::new(Arc::clone(store))));
+            }
+            hooks
+        }))
+    };
+    let handed = HandedDown {
+        inherited: Some(inherited.clone()),
+        asker: Some(asker.clone()),
+        session: None,
+    };
+
     let mut transcript = Transcript::default();
     transcript.set_fold(fold);
     if let Some(session) = session {
@@ -393,6 +426,7 @@ pub(crate) fn spawn_runtime(config: &RuntimeConfig, request: SpawnRequest<'_>) -
                 context: ToolContext {
                     asker: Some(asker.clone()),
                     prompter: Some(external_prompter),
+                    inherited: Some(inherited.clone()),
                     suggester: Some(suggester.clone()),
                     shell_run: shell_run.clone(),
                     panel: Some(panel),
@@ -416,6 +450,7 @@ pub(crate) fn spawn_runtime(config: &RuntimeConfig, request: SpawnRequest<'_>) -
                     transcript,
                     mode,
                     external: true,
+                    handed,
                 };
             }
             Err(error) => transcript.push(Item::Notice {
@@ -445,21 +480,7 @@ pub(crate) fn spawn_runtime(config: &RuntimeConfig, request: SpawnRequest<'_>) -
     .with_asker(asker)
     .with_prompter(delegate_prompter)
     .with_suggester(suggester)
-    .with_inherited_hooks({
-        // A delegate is held to what the session switched off, and what it
-        // changes is kept for the panel's `/undo`, as the panel's own calls.
-        let blocked = Arc::clone(blocked);
-        let checkpoints = checkpoints.clone();
-        termide_agent_core::InheritedHooks(Arc::new(move || {
-            let mut hooks: Vec<Box<dyn Hooks>> = vec![Box::new(ToolsetGuard {
-                blocked: Arc::clone(&blocked),
-            })];
-            if let Some(store) = &checkpoints {
-                hooks.push(Box::new(CheckpointHooks::new(Arc::clone(store))));
-            }
-            hooks
-        }))
-    });
+    .with_inherited_hooks(inherited);
     if let Some(run) = shell_run {
         // A command the user confirms on the card runs through this, in the
         // middle of the call that asked.
@@ -485,6 +506,7 @@ pub(crate) fn spawn_runtime(config: &RuntimeConfig, request: SpawnRequest<'_>) -
         transcript,
         mode,
         external: false,
+        handed,
     }
 }
 

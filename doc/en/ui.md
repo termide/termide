@@ -62,8 +62,10 @@ project, set it here with `Stored: Project`.
 repository, so it may not name a program termide starts, a file it writes or
 where a key is sent, nor loosen the agent: the terminal's default shell, the
 log file, the web tools' browser, an LSP server's or a debugger's command and
-arguments, a connection's base URL and API key variable, and the agent's
-permission mode; nor lift a limit the user set: the cap on an agent's messages
+arguments, a connection's base URL and API key variable, the agent's
+permission mode, which model reviews its calls in `auto` mode
+(`ai.auto_reviewer` and a connection's `reviewer`) and where the agents run
+(`ai.agents`); nor lift a limit the user set: the cap on an agent's messages
 to other agents (`ai.max_agent_messages`) and the vault's auto-lock
 (`vault.lock_after_mins`). A plugin's mode is the user's too: a project only
 switches the plugin within it. Stored in the project, these fields show their

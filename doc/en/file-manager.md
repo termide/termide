@@ -98,6 +98,8 @@ copy next to it named `name (1).ext` (the next free number) instead of
 asking to overwrite the original; moving an item onto itself does nothing.
 A directory cannot be copied or moved into itself or any of its
 subdirectories — the operation is refused before anything is written.
+The same holds between two places on one server; there the paths are compared
+by name, so a link on the server leading back to the item is not noticed.
 
 A local copy is written next to its destination under a hidden temporary
 name and replaces the destination only once it is complete. Overwriting
@@ -264,7 +266,10 @@ Three consequences are worth knowing:
   away from fixed and a deleted original is not. The move itself happens
   inside termide, where the panel remembers what it cut.
 - **Remote and in-archive items stay text.** A `file://` URL cannot name an
-  SFTP or archive entry, so those panels keep copying path strings.
+  SFTP or archive entry, so those panels keep copying path strings. Pasted
+  in a file manager of the same termide, they are taken from the server they
+  were copied on while a panel is connected to it. Pasting in a remote panel
+  puts the files on its server; an archive refuses a paste.
 - **Symlinks stay text.** The file flavor asks the OS for the real path, so
   publishing a link would deliver its *target*, under the target's name. A
   selection holding a symlink therefore copies paths as text, and the link

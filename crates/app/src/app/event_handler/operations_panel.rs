@@ -3,7 +3,6 @@
 use anyhow::Result;
 
 use crate::app::App;
-use crate::state::PendingAction;
 
 impl App {
     // ========================================================================
@@ -134,12 +133,10 @@ impl App {
         // Update batch tracking paused state (UI card)
         self.state.set_batch_paused(!is_paused);
 
-        // Also sync pause state into the pending BatchOperation so that
+        // Also sync pause state into the running BatchOperation so that
         // process_batch_operation() won't start the next sub-op while paused.
         if self.state.batch.tracking_id == Some(op_id) {
-            if let Some(PendingAction::ContinueBatchOperation { ref mut operation }) =
-                self.state.pending_action
-            {
+            if let Some(operation) = &mut self.state.batch.running {
                 operation.pause_state = if !is_paused {
                     termide_state::PauseState::Paused
                 } else {
@@ -184,6 +181,13 @@ impl App {
 
         // Resolve batch tracking ID to actual OperationManager sub-operation ID
         let real_id = if self.state.batch.tracking_id == Some(op_id) {
+            // Paused between two items, or waiting to ask: no worker is
+            // there to end it.
+            if let Some(operation) = self.state.take_idle_batch() {
+                self.drop_batch_resolve();
+                self.finish_cancelled_batch(operation);
+                return;
+            }
             self.state.batch.sub_operation_id.unwrap_or(op_id)
         } else {
             op_id

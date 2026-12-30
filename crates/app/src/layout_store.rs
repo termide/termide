@@ -287,11 +287,14 @@ fn restored_width(saved: Option<u16>, term_width: u16) -> Option<u16> {
 
 /// Reopen the file of a saved editor, with the unsaved changes kept in the
 /// backup `unsaved_buffer_file` when there is one (left by a termide that was
-/// ended without asking). Should the file be gone, the changes still open,
+/// ended without asking). When the file is not the `base` they were made to
+/// any more, the editor shows the conflict instead of saving over it. Should
+/// the file be gone, the changes still open,
 /// in an editor of their own.
 fn restore_file_editor(
     file_path: PathBuf,
     unsaved_buffer_file: Option<String>,
+    base: Option<termide_project::FileStamp>,
     project_dir: &Path,
     editor_config: EditorConfig,
 ) -> Option<Editor> {
@@ -308,6 +311,9 @@ fn restore_file_editor(
     };
     let restored = opened.and_then(|mut editor| {
         editor.restore_unsaved_changes(&changes)?;
+        if let Some(base) = base {
+            editor.check_restored_base(base);
+        }
         Ok(editor)
     });
     let mut editor = match restored {
@@ -429,6 +435,7 @@ fn construct_panel(
             path,
             unsaved_buffer_file,
             remote,
+            base,
         } => {
             let remote = remote.and_then(|remote| {
                 let path = termide_vfs::parse_vfs_url(&remote.url)
@@ -447,8 +454,14 @@ fn construct_panel(
                 )
                 .map(|e| Box::new(e) as Box<dyn Panel + Send>)
             } else if let Some(file_path) = path {
-                restore_file_editor(file_path, unsaved_buffer_file, project_dir, editor_config)
-                    .map(|e| Box::new(e) as Box<dyn Panel + Send>)
+                restore_file_editor(
+                    file_path,
+                    unsaved_buffer_file,
+                    base,
+                    project_dir,
+                    editor_config,
+                )
+                .map(|e| Box::new(e) as Box<dyn Panel + Send>)
             } else if let Some(ref buffer_file) = unsaved_buffer_file {
                 match load_unsaved_buffer(project_dir, buffer_file) {
                     Ok(content) => {
@@ -636,6 +649,7 @@ mod tests {
             path: None,
             unsaved_buffer_file: None,
             remote: None,
+            base: None,
         };
         let layout = ProjectLayout {
             panel_groups: vec![
@@ -702,6 +716,7 @@ mod tests {
             restore_file_editor(
                 path.to_path_buf(),
                 Some("unsaved-1.txt".into()),
+                None,
                 &project_dir,
                 EditorConfig::default(),
             )
@@ -719,6 +734,54 @@ mod tests {
         assert_eq!(editor.file_path(), None);
         assert_eq!(editor.buffer().text(), "edited\n");
         assert_eq!(editor.unsaved_buffer_file(), Some("unsaved-1.txt"));
+    }
+
+    /// Unsaved changes put back over a file another program wrote since they
+    /// were backed up are a conflict, not something a save may write over it;
+    /// so they are after one more restart.
+    #[test]
+    fn unsaved_changes_to_a_file_changed_since_are_a_conflict() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("notes.txt");
+        std::fs::write(&file, "on disk\n").unwrap();
+        let project_dir = tmp.path().join("state");
+        let reopen = |state: PanelState| {
+            // Through the file, as a restart reads it.
+            let text = toml::to_string(&state).unwrap();
+            let panel = construct_panel(
+                toml::from_str(&text).unwrap(),
+                &project_dir,
+                tmp.path(),
+                24,
+                80,
+                EditorConfig::default(),
+                &AiSettings::default(),
+            );
+            *(panel.unwrap() as Box<dyn std::any::Any>)
+                .downcast::<Editor>()
+                .unwrap()
+        };
+
+        let mut editor =
+            Editor::open_file_with_config(file.clone(), EditorConfig::default()).unwrap();
+        editor.restore_unsaved_changes("edited\n").unwrap();
+        assert!(editor.ensure_unsaved_changes_backup());
+        let state = editor.to_state(&project_dir).unwrap();
+        let editor = reopen(state.clone());
+        assert!(!editor.has_external_change(), "nothing else wrote the file");
+
+        std::fs::write(&file, "from another program\n").unwrap();
+        let mut editor = reopen(state);
+        for _ in 0..2 {
+            assert_eq!(editor.buffer().text(), "edited\n");
+            assert!(editor.has_external_change());
+            assert!(editor.save().is_err());
+            editor = reopen(editor.to_state(&project_dir).unwrap());
+        }
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "from another program\n"
+        );
     }
 
     /// An editor of a file on a server is one again after a restart: a save
@@ -757,6 +820,7 @@ mod tests {
                 url: url.into(),
                 modified: Some(modified),
             }),
+            base: None,
         };
 
         let mut editor = reopen(state(&copy, None)).unwrap();

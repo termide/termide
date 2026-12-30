@@ -418,7 +418,7 @@ pub struct AppState {
     pub terminal: TerminalState,                  // 宽度、高度
     pub active_modal: Option<ActiveModal>,        // 当前模态框
     pub pending_action: Option<PendingAction>,    // 模态框的回答要做什么
-    pub batch: BatchOperationState,               // 进行中的批量上传/删除
+    pub batch: BatchOperationState,               // 运行中和等待中的批次、上传
     pub operation_manager: Option<OperationManager>, // 后台文件操作
     pub theme: &'static Theme,                    // 当前主题
     pub config: Arc<Config>,                      // 用户配置
@@ -615,8 +615,8 @@ OpenSSL 或 libssh——SFTP 运行在 `russh` + `russh-sftp` 上，FTPS 运行�
   （`id_ed25519` / `id_rsa` / `id_ecdsa` / `id_dsa`）→ 密码；这四种都可作为显式的
   `AuthMethod` 变体选择，供不想使用自动链的用户。
 
-**取消安全：** 传输在分块之间取消；部分文件会弹出“删除部分上传？”模态框，使
-服务器不会留下滞留的字节。同连接内的重命名保持在服务器端（无需先下载再上传）。
+**取消安全：** 传输在分块之间取消；上传先写入目标旁的临时文件，完整后再
+重命名覆盖目标（`remote_part.rs`，由所有远程 provider 共用），因此取消后只留下旧文件。同连接内的重命名保持在服务器端（无需先下载再上传）。
 用户视角见 `doc/zh/vfs.md`，取消流程见 `doc/zh/operations.md`。
 
 ### 10. 密码库
@@ -813,7 +813,7 @@ actor（见 `crates/vfs/src/sftp/`）。同步工作线程驱动分块循环，�
 
 **不受信任的项目：**
 项目的文件随仓库而来，因此其中的任何内容都不能决定 termide 运行什么、密钥发往何处，或代理行事的自由程度。
-- `.termide/config.toml` 经过 `config::layer_rules`：其中的程序（调试器、LSP 服务器、shell、浏览器）、日志文件、连接的地址和密钥变量、代理的模式和 `allow` 规则、代理之间消息数的上限以及密码库的锁定时间都会被丢弃；设置模态框将这些字段显示为仅限全局
+- `.termide/config.toml` 经过 `config::layer_rules`：其中的程序（调试器、LSP 服务器、shell、浏览器）、日志文件、连接的地址和密钥变量、代理的模式和 `allow` 规则、`auto` 模式的审查者、代理的运行位置、代理之间消息数的上限以及密码库的锁定时间都会被丢弃；设置模态框将这些字段显示为仅限全局
 - 插件只存在于全局插件目录中；项目只能在全局配置给定的模式范围内开关插件
 - 项目的 MCP 服务器、钩子和 `commands.toml` 命令只有在按其当前配置获得批准后才会启动（`agent_core::approvals`），其代理只能以 `plan` 或 `ask` 启动，且绝不是外部代理
 - 用户为项目作出的决定——批准、“始终允许”规则——保存在 termide 数据目录中该项目的 `trust.toml` 里，绝不保存在项目中

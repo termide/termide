@@ -1,12 +1,13 @@
 //! Cross-protocol copy/move worker.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc;
 
 use termide_vfs::{VfsManager, VfsPath};
 
-use super::{DownloadWorker, OperationWorker, UploadWorker};
+use super::conflict::unique_path_where;
+use super::{DestinationOverlap, DownloadWorker, OperationWorker, UploadWorker};
 use crate::retry::RetryPolicy;
 use crate::types::{
     OperationControl, OperationError, OperationPath, OperationPhase, OperationProgress,
@@ -203,21 +204,38 @@ impl CrossProtocolWorker {
             _ => return OperationResult::Failed("Source must be remote".to_string()),
         };
 
-        let dest_path = match &self.destination {
+        let mut dest_path = match &self.destination {
             OperationPath::Remote(p) => p.clone(),
             _ => return OperationResult::Failed("Destination must be remote".to_string()),
         };
+
+        // As `LocalCopyWorker` does. Without it a move whose rename the
+        // server refuses would upload the item onto itself, then delete it.
+        match remote_overlap(&source_path, &dest_path) {
+            DestinationOverlap::None => {}
+            DestinationOverlap::InsideSource => {
+                return OperationResult::Failed(
+                    OperationError::DestinationInsideSource(source_path.path).to_string(),
+                );
+            }
+            DestinationOverlap::SameAsSource if self.is_move => return OperationResult::Success,
+            DestinationOverlap::SameAsSource => {
+                let source = source_path.with_path(normalized(&source_path.path));
+                let free = unique_path_where(&source.path, |path| {
+                    self.vfs_manager.exists(&source.with_path(path)).recv()
+                });
+                match free {
+                    Ok(path) => dest_path = source.with_path(path),
+                    Err(e) => return OperationResult::Failed(e.to_string()),
+                }
+            }
+        }
 
         // Fast path: same connection move = server-side rename, no
         // bytes transferred. Renaming a 5 GB file shouldn't take any
         // longer than renaming a 5-byte one, so try this first whenever
         // it applies — fall back to download+upload only on error.
-        if self.is_move
-            && source_path.protocol == dest_path.protocol
-            && source_path.host == dest_path.host
-            && source_path.port == dest_path.port
-            && source_path.username == dest_path.username
-        {
+        if self.is_move && source_path.same_connection(&dest_path) {
             let _ = progress_tx.send(OperationProgress {
                 phase: OperationPhase::Transferring,
                 current_item: Some(format!(
@@ -233,6 +251,11 @@ impl CrossProtocolWorker {
             });
             match self.vfs_manager.rename(&source_path, &dest_path).recv() {
                 Ok(()) => return OperationResult::Success,
+                // On a server that ignores case both names may be one file,
+                // which the copy and delete below would lose.
+                Err(e) if same_but_for_case(&source_path.path, &dest_path.path) => {
+                    return OperationResult::Failed(e.to_string());
+                }
                 Err(e) => {
                     log::warn!(
                         "Server-side rename failed ({}), falling back to copy+delete",
@@ -345,6 +368,42 @@ impl CrossProtocolWorker {
     }
 }
 
+/// `path` without `.`, `..` and trailing slashes, from its spelling alone:
+/// the server is not asked about links on the way.
+fn normalized(path: &Path) -> PathBuf {
+    let mut result = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                result.pop();
+            }
+            other => result.push(other),
+        }
+    }
+    result
+}
+
+/// Classify `dest` against `source` on a server, by name.
+fn remote_overlap(source: &VfsPath, dest: &VfsPath) -> DestinationOverlap {
+    if !source.same_connection(dest) {
+        return DestinationOverlap::None;
+    }
+    let (source, dest) = (normalized(&source.path), normalized(&dest.path));
+    if source == dest {
+        DestinationOverlap::SameAsSource
+    } else if dest.starts_with(&source) {
+        DestinationOverlap::InsideSource
+    } else {
+        DestinationOverlap::None
+    }
+}
+
+fn same_but_for_case(a: &Path, b: &Path) -> bool {
+    let folded = |path: &Path| normalized(path).to_string_lossy().to_lowercase();
+    folded(a) == folded(b)
+}
+
 /// A fresh, private (0700 on Unix), unpredictably named directory for one
 /// remote-to-remote transfer. The manager runs several operations at
 /// once, so a directory shared per process would be removed under the
@@ -362,6 +421,11 @@ fn transfer_temp_dir() -> std::io::Result<tempfile::TempDir> {
 
 #[cfg(test)]
 mod tests {
+    use termide_vfs::{
+        ConnectOptions, ConnectionState, LocalFileSystem, VfsEntry, VfsError, VfsMetadata,
+        VfsOperation, VfsProtocol, VfsProvider,
+    };
+
     use super::*;
 
     #[test]
@@ -378,5 +442,169 @@ mod tests {
         let kept = b.path().to_path_buf();
         drop(a);
         assert!(kept.is_dir(), "dropping one leaves the other alone");
+    }
+
+    /// A server without a working rename whose files are local ones, at the
+    /// same paths.
+    struct NoRename;
+
+    fn at(path: &VfsPath) -> VfsPath {
+        VfsPath::local(&path.path)
+    }
+
+    impl VfsProvider for NoRename {
+        fn name(&self) -> &'static str {
+            "no-rename"
+        }
+        fn connection_state(&self) -> ConnectionState {
+            ConnectionState::Connected
+        }
+        fn connect(&mut self, _: ConnectOptions) -> VfsOperation<()> {
+            VfsOperation::ready(Ok(()))
+        }
+        fn disconnect(&mut self) {}
+        fn list_dir(&self, p: &VfsPath) -> VfsOperation<Vec<VfsEntry>> {
+            LocalFileSystem::new().list_dir(&at(p))
+        }
+        fn create_dir(&self, p: &VfsPath) -> VfsOperation<()> {
+            LocalFileSystem::new().create_dir(&at(p))
+        }
+        fn create_dir_all(&self, p: &VfsPath) -> VfsOperation<()> {
+            LocalFileSystem::new().create_dir_all(&at(p))
+        }
+        fn exists(&self, p: &VfsPath) -> VfsOperation<bool> {
+            LocalFileSystem::new().exists(&at(p))
+        }
+        fn metadata(&self, p: &VfsPath) -> VfsOperation<VfsMetadata> {
+            LocalFileSystem::new().metadata(&at(p))
+        }
+        fn read_file(&self, p: &VfsPath) -> VfsOperation<Vec<u8>> {
+            LocalFileSystem::new().read_file(&at(p))
+        }
+        fn write_file(&self, p: &VfsPath, data: &[u8]) -> VfsOperation<()> {
+            LocalFileSystem::new().write_file(&at(p), data)
+        }
+        fn create_file(&self, p: &VfsPath) -> VfsOperation<()> {
+            LocalFileSystem::new().create_file(&at(p))
+        }
+        fn delete(&self, p: &VfsPath) -> VfsOperation<()> {
+            LocalFileSystem::new().delete(&at(p))
+        }
+        fn delete_recursive(&self, p: &VfsPath) -> VfsOperation<()> {
+            LocalFileSystem::new().delete_recursive(&at(p))
+        }
+        fn rename(&self, _: &VfsPath, _: &VfsPath) -> VfsOperation<()> {
+            VfsOperation::error(VfsError::NotSupported("rename".into()))
+        }
+        fn copy(&self, from: &VfsPath, to: &VfsPath) -> VfsOperation<()> {
+            LocalFileSystem::new().copy(&at(from), &at(to))
+        }
+        fn download(&self, p: &VfsPath, local: &Path) -> VfsOperation<PathBuf> {
+            LocalFileSystem::new().download(&at(p), local)
+        }
+        fn upload(&self, local: &Path, p: &VfsPath) -> VfsOperation<()> {
+            LocalFileSystem::new().upload(local, &at(p))
+        }
+    }
+
+    /// A transfer between two spellings of paths under `dir` on [`NoRename`].
+    fn transfer(source: VfsPath, dest: VfsPath, is_move: bool) -> OperationResult {
+        let manager = std::sync::Arc::new(VfsManager::new());
+        manager.insert_provider(&source, Box::new(NoRename));
+        let mut worker = CrossProtocolWorker::with_retry_policy(
+            manager,
+            OperationPath::Remote(source),
+            OperationPath::Remote(dest),
+            is_move,
+            RetryPolicy::no_retry(),
+        )
+        .unwrap();
+        worker.execute(&OperationControl::new(), &mpsc::channel().0)
+    }
+
+    fn remote(path: impl AsRef<Path>) -> VfsPath {
+        VfsPath::remote(VfsProtocol::Sftp, "host", path.as_ref()).with_username("me")
+    }
+
+    #[test]
+    fn a_move_onto_itself_leaves_the_item_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        fs::write(&file, "data").unwrap();
+        let source = remote(&file);
+        let mut spelled_out = source.clone();
+        spelled_out.port = Some(22);
+        spelled_out.host = Some("HOST".into());
+        let mut no_user = source.clone();
+        no_user.username = None;
+        for dest in [
+            source.clone(),
+            remote(dir.path().join("./a.txt")),
+            remote(dir.path().join("sub/../a.txt")),
+            remote(format!("{}/", file.display())),
+            spelled_out,
+            no_user,
+        ] {
+            let result = transfer(source.clone(), dest.clone(), true);
+            assert!(matches!(result, OperationResult::Success), "{dest:?}");
+            assert_eq!(fs::read(&file).unwrap(), b"data", "{dest:?}");
+        }
+    }
+
+    #[test]
+    fn nothing_goes_into_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("folder");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("a.txt"), "data").unwrap();
+        for is_move in [true, false] {
+            for dest in ["folder/folder", "x/../folder/./sub/folder"] {
+                let result = transfer(remote(&folder), remote(dir.path().join(dest)), is_move);
+                let expected = OperationError::DestinationInsideSource(folder.clone()).to_string();
+                assert!(
+                    matches!(&result, OperationResult::Failed(e) if *e == expected),
+                    "{dest}: {result:?}"
+                );
+                assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_copy_onto_itself_takes_the_next_free_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        fs::write(&file, "data").unwrap();
+        fs::write(dir.path().join("a (1).txt"), "other").unwrap();
+        let result = transfer(remote(&file), remote(&file), false);
+        assert!(result.is_success(), "{result:?}");
+        assert_eq!(fs::read(&file).unwrap(), b"data");
+        assert_eq!(fs::read(dir.path().join("a (1).txt")).unwrap(), b"other");
+        assert_eq!(fs::read(dir.path().join("a (2).txt")).unwrap(), b"data");
+    }
+
+    /// `A.txt` may be `a.txt` to the server: a rename it refuses is an
+    /// error, not a copy over the file and its deletion.
+    #[test]
+    fn a_refused_change_of_case_is_not_copied_and_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        fs::write(&file, "data").unwrap();
+        let result = transfer(remote(&file), remote(dir.path().join("A.txt")), true);
+        assert!(matches!(result, OperationResult::Failed(_)), "{result:?}");
+        assert_eq!(fs::read(&file).unwrap(), b"data");
+    }
+
+    /// Neighbours sharing a prefix are different items: the move falls back
+    /// to a copy and a delete.
+    #[test]
+    fn a_move_elsewhere_still_goes_without_a_rename() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        fs::write(&file, "data").unwrap();
+        let result = transfer(remote(&file), remote(dir.path().join("a.txt.old")), true);
+        assert!(result.is_success(), "{result:?}");
+        assert!(!file.exists());
+        assert_eq!(fs::read(dir.path().join("a.txt.old")).unwrap(), b"data");
     }
 }

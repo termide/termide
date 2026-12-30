@@ -5,7 +5,9 @@ use std::sync::Arc;
 use termide_file_ops::{
     BackgroundOperationSummary, OperationEvent, OperationManager, OperationRequest,
 };
-use termide_state::{ActiveOperation, OperationType, TrackedOperation};
+use termide_state::{
+    ActiveOperation, BatchOperation, OperationType, PendingAction, TrackedOperation,
+};
 use termide_vfs::VfsManager;
 
 use crate::state::AppState;
@@ -202,6 +204,36 @@ impl AppState {
         self.batch.size_scan = None;
     }
 
+    /// Whether a batch is under way: worked through, or stopped at a
+    /// question. Another one waits for it.
+    pub fn batch_is_busy(&self) -> bool {
+        self.batch.running.is_some()
+            || self.pending_action.as_ref().is_some_and(asks_for_batch)
+            || self
+                .queued_questions
+                .iter()
+                .any(|(action, _)| asks_for_batch(action))
+    }
+
+    /// Take the batch under way when none of its items is in flight: between
+    /// two of them, or its question still waiting behind another dialog.
+    pub fn take_idle_batch(&mut self) -> Option<BatchOperation> {
+        if self.batch.sub_operation_id.is_some() {
+            return None;
+        }
+        if let Some(operation) = self.batch.running.take() {
+            return Some(operation);
+        }
+        let at = self
+            .queued_questions
+            .iter()
+            .position(|(action, _)| asks_for_batch(action))?;
+        match self.queued_questions.remove(at) {
+            Some((PendingAction::ContinueBatchOperation { operation }, _)) => Some(operation),
+            _ => None,
+        }
+    }
+
     /// Update batch tracked operation file-level progress.
     /// Only updates file counts; byte-level progress is managed by poll_operation_manager.
     pub fn update_batch_progress(&mut self, files_completed: usize, total_files: usize) {
@@ -224,4 +256,13 @@ impl AppState {
             }
         }
     }
+}
+
+/// Whether `action` is a batch's question about a taken name, or the prompt
+/// for a new one, and so holds the batch.
+fn asks_for_batch(action: &PendingAction) -> bool {
+    matches!(
+        action,
+        PendingAction::ContinueBatchOperation { .. } | PendingAction::RenameWithPattern { .. }
+    )
 }

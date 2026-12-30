@@ -8,9 +8,7 @@ use std::path::PathBuf;
 use super::super::App;
 use super::batch_handler::{make_copy_or_move_request, name_is_not_utf8, source_name};
 use super::remote_destination::{AfterResolve, RemoteToRemoteCopy};
-use crate::state::{
-    ActiveModal, BatchOperation, BatchOperationType, PendingAction, SourceLocation,
-};
+use crate::state::{BatchOperation, BatchOperationType, SourceLocation};
 use crate::PanelExt;
 use termide_file_ops::{OperationPath, OperationRequest};
 use termide_modal::ConflictModal;
@@ -42,25 +40,6 @@ impl App {
         ))
     }
 
-    /// Where the entries selected in the active panel live.
-    fn active_panel_source_location(&self) -> SourceLocation {
-        let Some(fm) = self
-            .layout_manager
-            .active_panel()
-            .and_then(|p| p.downcast_ref::<termide_panel_file_manager::FileManager>())
-        else {
-            return SourceLocation::Unknown;
-        };
-        if fm.is_remote() {
-            SourceLocation::Vfs {
-                manager: fm.vfs_state().manager_arc(),
-                directory: fm.vfs_state().current_path().clone(),
-            }
-        } else {
-            SourceLocation::Local
-        }
-    }
-
     /// Parse a VFS URL, logging and setting error on failure.
     fn parse_remote_url(&mut self, remote_url: &str) -> Option<VfsPath> {
         match termide_vfs::parse_vfs_url(remote_url) {
@@ -78,18 +57,10 @@ impl App {
         &mut self,
         operation_type: BatchOperationType,
         sources: Vec<PathBuf>,
+        source_location: SourceLocation,
         target_directory: Option<PathBuf>,
         value: termide_modal::ModalOutput,
     ) -> Result<()> {
-        // A typed destination answers the copy/move prompt of the active
-        // panel, the one the sources were selected in. A bare confirmation
-        // answers a paste, which runs in the destination panel instead.
-        let source_location = if value.get::<String>().is_some() {
-            self.active_panel_source_location()
-        } else {
-            SourceLocation::Unknown
-        };
-
         // Extract destination string first to check if it's a remote URL
         let destination_str: Option<String> = if let Some(confirmed) = value.get::<bool>() {
             if !confirmed {
@@ -126,27 +97,14 @@ impl App {
 
         // Check if destination is a remote VFS URL (e.g., sftp://user@host/path)
         if termide_vfs::is_vfs_url(&dest_str) {
-            // Check if the ACTIVE panel (source) is remote — that means same-server copy.
-            // Use active panel, not find_remote_file_manager_info() which searches ALL panels
-            // and would incorrectly match the destination panel for local→remote uploads.
-            let active_is_remote = self
-                .layout_manager
-                .active_panel()
-                .and_then(|p| p.downcast_ref::<termide_panel_file_manager::FileManager>())
-                .map(|fm| fm.is_remote())
-                .unwrap_or(false);
-
-            if active_is_remote {
-                if let Some((vfs_manager, vfs_current_path)) = self.find_remote_file_manager_info()
-                {
-                    return self.start_remote_to_remote_operation(
-                        operation_type,
-                        sources,
-                        &dest_str,
-                        vfs_manager,
-                        vfs_current_path,
-                    );
-                }
+            if let SourceLocation::Vfs { manager, directory } = source_location {
+                return self.start_remote_to_remote_operation(
+                    operation_type,
+                    sources,
+                    &dest_str,
+                    manager,
+                    directory,
+                );
             }
             // Local-to-remote upload
             return self.start_upload_operation(operation_type, sources, &dest_str);
@@ -182,7 +140,7 @@ impl App {
             return Ok(());
         }
 
-        self.process_batch_operation(batch_op);
+        self.start_batch_operation(batch_op);
         Ok(())
     }
 
@@ -277,11 +235,9 @@ impl App {
                 &PathBuf::from(final_remote.to_url_string()),
                 remaining,
             );
-            self.state.pending_action = Some(PendingAction::ContinueBatchOperation {
-                operation: BatchOperation::new(operation_type, sources, PathBuf::from(remote_url))
-                    .with_source_location(SourceLocation::Local),
-            });
-            self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
+            let operation = BatchOperation::new(operation_type, sources, PathBuf::from(remote_url))
+                .with_source_location(SourceLocation::Local);
+            self.start_batch_at_conflict(operation, modal);
             return;
         }
 
@@ -295,13 +251,7 @@ impl App {
         // Extract display strings before moving values
         let source_display = source.display().to_string();
         let dest_display = final_remote.to_url_string();
-        // Snapshot the exact remote destination — we need it later if
-        // the user cancels and we have to ask whether to delete the
-        // partial file. Cloning here is cheaper than reconstructing
-        // the URL post-cancel (and avoids the double-filename bug
-        // when remote_url already ends with the filename for single
-        // source uploads).
-        let cancel_target = final_remote.clone();
+        let current_target = final_remote.clone();
 
         // Create upload operation request
         let request = OperationRequest::upload(source.clone(), final_remote);
@@ -314,7 +264,7 @@ impl App {
             vfs_manager: vfs_manager.clone(),
             is_move,
             current_source: source,
-            current_remote_target: Some(cancel_target),
+            current_remote_target: Some(current_target),
             operation_id: None,
         });
 
@@ -373,9 +323,7 @@ impl App {
             .len()
             .saturating_sub(operation.current_index + 1);
         let modal = ConflictModal::new(&source, &PathBuf::from(remote.to_url_string()), remaining);
-        self.state.close_modal();
-        self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
-        self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
+        self.start_batch_at_conflict(operation, modal);
     }
 
     /// The next file of a batch upload, the one before it done: ask the
@@ -404,8 +352,6 @@ impl App {
         next_source: PathBuf,
         final_remote: VfsPath,
     ) {
-        // Keep an exact copy of the next-file destination so the
-        // cancel-cleanup modal targets the right partial.
         let next_remote_target = final_remote.clone();
         let request = OperationRequest::upload(next_source.clone(), final_remote);
         upload.current_source = next_source;
@@ -422,25 +368,25 @@ impl App {
             }
             Err(e) => {
                 log::error!("Failed to start next upload: {}", e);
-                self.state.close_modal();
                 self.show_error_modal(termide_i18n::t().op_upload_failed_fmt(&e.to_string()));
             }
         }
     }
 
-    /// Start a remote-to-remote copy/move on the same server.
+    /// Start a copy/move between servers, or on one.
     ///
-    /// Sources are server-side absolute paths (from `get_selected_paths()` where
-    /// `current_path` is `/`). The destination is a VFS URL like `sftp://user@host/path/`.
-    /// We construct proper VFS paths for both source and destination and use
-    /// `CrossProtocolWorker::RemoteToRemote` which downloads to temp then uploads.
+    /// Sources are server-side absolute paths on the connection of
+    /// `source_directory`, reached through `source_manager`. The destination
+    /// is a VFS URL like `sftp://user@host/path/`, on that connection or on
+    /// the one of another open panel. `CrossProtocolWorker::RemoteToRemote`
+    /// downloads to temp then uploads.
     fn start_remote_to_remote_operation(
         &mut self,
         operation_type: BatchOperationType,
         sources: Vec<PathBuf>,
         remote_url: &str,
-        vfs_manager: std::sync::Arc<termide_vfs::VfsManager>,
-        vfs_current_path: termide_vfs::VfsPath,
+        source_manager: std::sync::Arc<termide_vfs::VfsManager>,
+        source_directory: termide_vfs::VfsPath,
     ) -> Result<()> {
         if sources.is_empty() {
             return Ok(());
@@ -451,25 +397,28 @@ impl App {
             None => return Ok(()),
         };
 
-        // Normalize destination to use connection info from the connected panel
-        // (user URL may omit username/port that were resolved from SSH config)
-        let remote_dest = Self::vfs_path_with_connection(&vfs_current_path, parsed_dest.path);
+        let Some((vfs_manager, remote_dest)) =
+            self.destination_beside_source(&source_manager, &source_directory, parsed_dest)
+        else {
+            self.show_error_modal(termide_i18n::t().remote_no_connection().to_string());
+            return Ok(());
+        };
 
         // The request below carries one entry; several go one by one through
         // the batch, which asks the server about each destination.
         if sources.len() > 1 {
             let operation = BatchOperation::new(operation_type, sources, PathBuf::from(remote_url))
                 .with_source_location(SourceLocation::Vfs {
-                    manager: vfs_manager,
-                    directory: vfs_current_path,
+                    manager: source_manager,
+                    directory: source_directory,
                 });
-            self.process_batch_operation(operation);
+            self.start_batch_operation(operation);
             return Ok(());
         }
 
         // Build VFS source path from the server-side PathBuf
         let src_name = source_name(&sources[0]);
-        let vfs_source = vfs_current_path.join(&src_name);
+        let vfs_source = source_directory.with_path(&sources[0]);
 
         // Where it lands is asked of the server in the background;
         // `continue_remote_to_remote_operation` carries on.
@@ -483,7 +432,8 @@ impl App {
                 sources,
                 remote_url: remote_url.to_string(),
                 vfs_manager,
-                vfs_current_path,
+                source_manager,
+                source_directory,
                 vfs_source,
             }),
         );
@@ -503,7 +453,8 @@ impl App {
             sources,
             remote_url,
             vfs_manager,
-            vfs_current_path,
+            source_manager,
+            source_directory,
             vfs_source,
         } = copy;
         let remote_url = remote_url.as_str();
@@ -513,19 +464,18 @@ impl App {
         let total_files = sources.len();
         let source = &sources[0];
 
-        if dest_exists {
+        // Onto itself is no conflict: the worker gives a copy a fresh name.
+        if dest_exists && vfs_dest != vfs_source {
             // Show conflict modal
             let remaining = sources.len().saturating_sub(1);
             let modal =
                 ConflictModal::new(source, &PathBuf::from(vfs_dest.to_url_string()), remaining);
-            self.state.pending_action = Some(PendingAction::ContinueBatchOperation {
-                operation: BatchOperation::new(operation_type, sources, PathBuf::from(remote_url))
-                    .with_source_location(SourceLocation::Vfs {
-                        manager: vfs_manager,
-                        directory: vfs_current_path,
-                    }),
-            });
-            self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
+            let operation = BatchOperation::new(operation_type, sources, PathBuf::from(remote_url))
+                .with_source_location(SourceLocation::Vfs {
+                    manager: source_manager,
+                    directory: source_directory,
+                });
+            self.start_batch_at_conflict(operation, modal);
             return;
         }
 
@@ -567,8 +517,30 @@ impl App {
         }
     }
 
-    /// Find VFS manager from an existing connected FileManager panel.
-    /// Returns None if no panel is connected to the target remote.
+    /// Where a transfer from `source` to `destination` goes: a manager that
+    /// reaches both, and the destination on the connection it is reached
+    /// through (the typed URL may omit a user or port resolved from the SSH
+    /// config). None when no panel is connected to the destination.
+    pub(in crate::app::modal) fn destination_beside_source(
+        &self,
+        source_manager: &std::sync::Arc<termide_vfs::VfsManager>,
+        source: &VfsPath,
+        destination: VfsPath,
+    ) -> Option<(std::sync::Arc<termide_vfs::VfsManager>, VfsPath)> {
+        let panel = self.find_connected_vfs_manager(&destination);
+        let reached = reach_both(source_manager, source, &destination, panel);
+        if reached.is_none() {
+            log::error!(
+                "No active connection to remote host: {}",
+                destination.log_safe_key()
+            );
+        }
+        reached
+    }
+
+    /// Find VFS manager from an existing connected FileManager panel: the
+    /// one on that very connection, else one it may stand for with its user
+    /// left out. Returns None if no panel is connected to the target remote.
     /// Also returns the panel's VfsPath for connection info normalization.
     pub(in crate::app::modal) fn find_connected_vfs_manager(
         &self,
@@ -577,26 +549,31 @@ impl App {
         std::sync::Arc<termide_vfs::VfsManager>,
         termide_vfs::VfsPath,
     )> {
-        for group in &self.layout_manager.panel_groups {
-            for panel in group.panels() {
-                if let Some(fm) = panel.downcast_ref::<termide_panel_file_manager::FileManager>() {
-                    if fm.is_remote() {
-                        let fm_path = fm.vfs_state().current_path();
-                        // Check if same connection (protocol + host + username)
-                        if fm_path.connection_key() == remote_path.connection_key() {
-                            return Some((fm.vfs_state().manager_arc(), fm_path.clone()));
-                        }
-                    }
-                }
-            }
-        }
-        None
+        let panels = || {
+            self.layout_manager
+                .panel_groups
+                .iter()
+                .flat_map(|group| group.panels())
+                .filter_map(|panel| panel.downcast_ref::<termide_panel_file_manager::FileManager>())
+                .filter(|fm| fm.is_remote())
+        };
+        let key = remote_path.connection_key();
+        let on = |fm: &&termide_panel_file_manager::FileManager| {
+            fm.vfs_state().current_path().connection_key() == key
+        };
+        let like = |fm: &&termide_panel_file_manager::FileManager| {
+            fm.vfs_state().current_path().same_connection(remote_path)
+        };
+        let fm = panels().find(on).or_else(|| panels().find(like))?;
+        let vfs = fm.vfs_state();
+        Some((vfs.manager_arc(), vfs.current_path().clone()))
     }
 
     /// Handle file copying
     pub(in crate::app) fn handle_copy_path(
         &mut self,
         sources: Vec<PathBuf>,
+        source_location: SourceLocation,
         target_directory: Option<PathBuf>,
         create_symlink: bool,
         create_relative_symlink: bool,
@@ -610,16 +587,98 @@ impl App {
                 value,
             );
         }
-        self.handle_file_operation(BatchOperationType::Copy, sources, target_directory, value)
+        self.handle_file_operation(
+            BatchOperationType::Copy,
+            sources,
+            source_location,
+            target_directory,
+            value,
+        )
     }
 
     /// Handle file moving
     pub(in crate::app) fn handle_move_path(
         &mut self,
         sources: Vec<PathBuf>,
+        source_location: SourceLocation,
         target_directory: Option<PathBuf>,
         value: termide_modal::ModalOutput,
     ) -> Result<()> {
-        self.handle_file_operation(BatchOperationType::Move, sources, target_directory, value)
+        self.handle_file_operation(
+            BatchOperationType::Move,
+            sources,
+            source_location,
+            target_directory,
+            value,
+        )
+    }
+}
+
+/// What `destination_beside_source` finds, `panel` being the connection a
+/// panel holds to `destination`. The source's own connection serves when it
+/// is the very one named, or may be and no panel is on the one named.
+fn reach_both(
+    source_manager: &std::sync::Arc<termide_vfs::VfsManager>,
+    source: &VfsPath,
+    destination: &VfsPath,
+    panel: Option<(std::sync::Arc<termide_vfs::VfsManager>, VfsPath)>,
+) -> Option<(std::sync::Arc<termide_vfs::VfsManager>, VfsPath)> {
+    let exact = |path: &VfsPath| path.connection_key() == destination.connection_key();
+    let panel_is_exact = panel.as_ref().is_some_and(|(_, path)| exact(path));
+    if exact(source) || (source.same_connection(destination) && !panel_is_exact) {
+        let destination = source.with_path(&destination.path);
+        return Some((source_manager.clone(), destination));
+    }
+    let (manager, connection) = panel?;
+    let joined = termide_vfs::VfsManager::joined(source_manager, &manager);
+    Some((
+        std::sync::Arc::new(joined),
+        connection.with_path(&destination.path),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use termide_vfs::{VfsManager, VfsProtocol};
+
+    use super::*;
+
+    /// A copy from one server to another goes to the server its URL names,
+    /// never to the same path on the one it comes from.
+    #[test]
+    fn a_destination_stays_on_the_server_it_names() {
+        let at = |host: &str, path: &str| VfsPath::remote(VfsProtocol::Sftp, host, path);
+        let source = at("one", "/src").with_username("me");
+        let (here, there) = (Arc::new(VfsManager::new()), Arc::new(VfsManager::new()));
+        let other = at("two", "/open").with_username("root");
+
+        let (_, dest) = reach_both(
+            &here,
+            &source,
+            &at("two", "/dst"),
+            Some((there.clone(), other.clone())),
+        )
+        .unwrap();
+        assert_eq!(dest, other.with_path("/dst"));
+        assert!(reach_both(&here, &source, &at("two", "/dst"), None).is_none());
+
+        // The source's own server, its user left out of the URL.
+        let (manager, dest) = reach_both(&here, &source, &at("one", "/dst"), None).unwrap();
+        assert!(Arc::ptr_eq(&manager, &here));
+        assert_eq!(dest, source.with_path("/dst"));
+
+        // Another user there is another connection.
+        let admin = at("one", "/").with_username("root");
+        let (manager, dest) = reach_both(
+            &here,
+            &source,
+            &admin.with_path("/dst"),
+            Some((there, admin.clone())),
+        )
+        .unwrap();
+        assert!(!Arc::ptr_eq(&manager, &here));
+        assert_eq!(dest, admin.with_path("/dst"));
     }
 }
