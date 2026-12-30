@@ -23,12 +23,7 @@ impl App {
                     }
                 }
             }
-            PendingAction::DbRowEdit {
-                row,
-                tsv,
-                json,
-                insert,
-            } => {
+            PendingAction::DbRowEdit { tsv, json, insert } => {
                 use termide_modal::DbRowEditResult;
                 if let Some(result) = value.get::<DbRowEditResult>() {
                     // A copy button reports itself instead of changes; the
@@ -51,7 +46,7 @@ impl App {
                         }
                     } else if let Some(panel) = self.layout_manager.active_panel_mut() {
                         if let Some(db) = panel.downcast_mut::<termide_panel_db::DbPanel>() {
-                            db.apply_row_edit(row, result.clone());
+                            db.apply_row_edit(result.clone());
                         }
                     }
                 }

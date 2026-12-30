@@ -16,7 +16,7 @@ mod filter;
 mod format;
 mod render;
 
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 
 use ratatui::buffer::Buffer;
@@ -146,27 +146,43 @@ pub struct DbPanel {
 
     /// In-place cell edit in progress, if any.
     edit: Option<CellEdit>,
-    /// Value handed to the in-flight UPDATE, applied to the grid once the
-    /// server confirms it — avoids refetching the page for a single cell.
-    pending_value: Option<termide_db::DbValue>,
     /// Message about the last edit, drained by `tick` into a status update.
     edit_status: Option<(String, bool)>,
     /// Good news about the last edit ("Saved"), shown after the status
     /// summary until the next key, so it is seen rather than flashed.
     notice: Option<String>,
-    /// Remaining column updates from the row editor, applied one at a time —
-    /// the connection runs one statement at a time, and in-order application
-    /// means a failure stops the rest instead of half-writing a row.
-    edit_queue: std::collections::VecDeque<(String, termide_db::DbValue)>,
-    /// Row and key the queued updates address.
-    edit_row: Option<usize>,
-    edit_key: Option<Vec<(String, termide_db::DbValue)>>,
-    /// Column of the update currently in flight, so its value can be written
-    /// into the grid when the server confirms it.
-    edit_column: Option<String>,
+    /// Cell updates waiting for the one in flight, sent one at a time: a
+    /// failure stops the rest of its row instead of half-writing it.
+    writes: std::collections::VecDeque<CellWrite>,
+    /// The update `update_rx` answers.
+    writing: Option<CellWrite>,
+    /// The row the open row editor was opened for.
+    row_target: Option<RowTarget>,
+    /// Counts the connections made, so an update meant for an earlier one
+    /// (another database) is not sent over the next.
+    connection: u64,
+    /// The page still shows the table selected before this one.
+    page_stale: bool,
 
     /// Pending modal request, polled by the app via `take_modal_request`.
     modal_request: Option<(PendingAction, ActiveModal)>,
+}
+
+/// A row an edit addresses, wherever the panel has moved to since: its
+/// table, its primary key and the connection it was read over.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RowTarget {
+    connection: u64,
+    table: String,
+    key: Vec<(String, termide_db::DbValue)>,
+}
+
+/// One cell to write.
+#[derive(Debug, Clone)]
+pub(crate) struct CellWrite {
+    pub(crate) target: RowTarget,
+    pub(crate) column: String,
+    pub(crate) value: termide_db::DbValue,
 }
 
 /// An in-place cell edit: the text being typed — edited like any other text
@@ -251,13 +267,13 @@ impl DbPanel {
             selector_y: 0,
             table_selector_x: 0,
             edit: None,
-            pending_value: None,
             edit_status: None,
             notice: None,
-            edit_queue: std::collections::VecDeque::new(),
-            edit_row: None,
-            edit_key: None,
-            edit_column: None,
+            writes: std::collections::VecDeque::new(),
+            writing: None,
+            row_target: None,
+            connection: 0,
+            page_stale: false,
             modal_request: None,
         }
     }
@@ -301,6 +317,7 @@ impl DbPanel {
     /// Re-establish the connection to the current URL with a fresh handle,
     /// dropping any stale async receivers. Driven by the recovery dialog.
     pub fn reconnect(&mut self) {
+        self.connection += 1;
         self.conn = ConnState::Connecting(spawn_connect(self.connect_url(&self.url)));
         self.query_error = None;
         self.databases_rx = None;
@@ -452,6 +469,7 @@ impl DbPanel {
         }
         let new_url = url_with_database(&self.url, &db);
         self.selected_db = Some(db);
+        self.connection += 1;
         self.conn = ConnState::Connecting(spawn_connect(self.connect_url(&new_url)));
         // Reset catalog/grid state for the new database.
         self.tables.clear();
@@ -473,6 +491,7 @@ impl DbPanel {
         // Row indices and the key belong to the old table; an edit in progress
         // would address the wrong row.
         self.edit = None;
+        self.page_stale = true;
         self.primary_key.clear();
         self.offset = 0;
         self.grid.reset();
@@ -517,105 +536,102 @@ impl DbPanel {
         }
     }
 
-    /// Send the next queued row-editor update, if any.
-    pub(crate) fn send_next_row_update(&mut self) {
-        let (Some(table), Some(key)) = (self.selected_table.clone(), self.edit_key.clone()) else {
-            self.edit_queue.clear();
-            return;
-        };
-        let Some((column, value)) = self.edit_queue.pop_front() else {
-            // Queue drained: report once for the whole row.
-            if self.edit_row.take().is_some() {
-                self.edit_key = None;
-                self.edit_status = Some((termide_i18n::t().db_edit_saved().to_string(), false));
+    /// Queue `writes` behind the updates already on their way.
+    pub(crate) fn queue_writes(&mut self, writes: impl IntoIterator<Item = CellWrite>) {
+        self.writes.extend(writes);
+        self.send_next_write();
+    }
+
+    /// Send the next queued update, if none is in flight.
+    fn send_next_write(&mut self) {
+        while self.writing.is_none() {
+            let Some(write) = self.writes.pop_front() else {
+                return;
+            };
+            match &self.conn {
+                ConnState::Connected(conn) if write.target.connection == self.connection => {
+                    self.update_rx = Some(conn.update_cell(
+                        write.target.table.clone(),
+                        write.target.key.clone(),
+                        write.column.clone(),
+                        write.value.clone(),
+                    ));
+                    self.writing = Some(write);
+                }
+                _ => self.fail_write(
+                    &write,
+                    termide_i18n::t().db_edit_failed_fmt(&DbError::Closed.to_string()),
+                ),
             }
-            return;
-        };
-        let rx = match &self.conn {
-            ConnState::Connected(conn) => {
-                Some(conn.update_cell(table, key, column.clone(), value.clone()))
-            }
-            _ => None,
-        };
-        if let Some(rx) = rx {
-            self.edit_column = Some(column);
-            self.pending_value = Some(value);
-            self.update_rx = Some(rx);
-        } else {
-            self.edit_queue.clear();
-            self.edit_row = None;
-            self.edit_key = None;
         }
     }
 
-    /// Apply the outcome of the in-flight cell UPDATE.
+    /// Apply the outcome of the update in flight and send the next one.
     ///
     /// One changed row is the success case, and the new value is written into
     /// the loaded page rather than refetching it — the server confirmed exactly
     /// this row. Zero rows means the row is not there any more (deleted, or its
     /// key changed), which the user is told about instead of being left with a
     /// grid that disagrees with the database.
-    fn finish_edit(&mut self, result: Result<u64, DbError>) {
-        // A row-editor update has no open cell editor; it carries its own row
-        // and column instead.
-        if let (Some(row), Some(column)) = (self.edit_row, self.edit_column.take()) {
-            self.finish_row_update(row, &column, result);
-            return;
-        }
-        let Some(edit) = self.edit.take() else {
+    fn finish_write(&mut self, result: Result<u64, DbError>) {
+        let Some(write) = self.writing.take() else {
             return;
         };
-        let value = self.pending_value.take();
         let t = termide_i18n::t();
         match result {
             Ok(1) => {
-                if let (Some(value), Some(row)) = (value, self.page.rows.get_mut(edit.row)) {
-                    if let Some(cell) = row.get_mut(edit.col) {
-                        *cell = value;
-                    }
+                self.show_written(&write);
+                // Reported once for the whole row.
+                if !self.writes.iter().any(|w| w.target == write.target) {
+                    self.query_error = None;
+                    self.edit_status = Some((t.db_edit_saved().to_string(), false));
                 }
-                self.query_error = None;
-                self.edit_status = Some((t.db_edit_saved().to_string(), false));
             }
-            Ok(_) => {
-                self.edit_status = Some((t.db_edit_row_gone().to_string(), true));
-            }
-            Err(e) => {
-                self.edit_status = Some((t.db_edit_failed_fmt(&e.to_string()), true));
-            }
+            Ok(_) => self.fail_write(&write, t.db_edit_row_gone().to_string()),
+            Err(e) => self.fail_write(&write, t.db_edit_failed_fmt(&e.to_string())),
+        }
+        if self.writes.is_empty() && self.edit.as_ref().is_some_and(|edit| edit.saving) {
+            self.edit = None;
+        }
+        self.send_next_write();
+    }
+
+    /// Put a written value into the grid, when the page shown has its row:
+    /// the panel may have moved to other rows or another table meanwhile.
+    fn show_written(&mut self, write: &CellWrite) {
+        let target = &write.target;
+        if self.page_stale
+            || target.connection != self.connection
+            || self.selected_table.as_ref() != Some(&target.table)
+        {
+            return;
+        }
+        let columns = &self.page.columns;
+        let position = |name: &str| columns.iter().position(|c| c == name);
+        let Some(col) = position(&write.column) else {
+            return;
+        };
+        let key: Option<Vec<_>> = target
+            .key
+            .iter()
+            .map(|(name, value)| Some((position(name)?, value)))
+            .collect();
+        let Some(key) = key else {
+            return;
+        };
+        let row = self
+            .page
+            .rows
+            .iter_mut()
+            .find(|row| key.iter().all(|(col, value)| row.get(*col) == Some(*value)));
+        if let Some(cell) = row.and_then(|row| row.get_mut(col)) {
+            *cell = write.value.clone();
         }
     }
 
-    /// Apply one row-editor update and continue with the queue.
-    fn finish_row_update(&mut self, row: usize, column: &str, result: Result<u64, DbError>) {
-        let value = self.pending_value.take();
-        let t = termide_i18n::t();
-        match result {
-            Ok(1) => {
-                if let (Some(value), Some(col)) =
-                    (value, self.page.columns.iter().position(|c| c == column))
-                {
-                    if let Some(cell) = self.page.rows.get_mut(row).and_then(|r| r.get_mut(col)) {
-                        *cell = value;
-                    }
-                }
-                self.send_next_row_update();
-            }
-            Ok(_) => {
-                self.abandon_row_edit(t.db_edit_row_gone().to_string());
-            }
-            Err(e) => {
-                self.abandon_row_edit(t.db_edit_failed_fmt(&e.to_string()));
-            }
-        }
-    }
-
-    /// Drop the rest of a row edit after a failure, reporting why.
-    fn abandon_row_edit(&mut self, message: String) {
-        self.edit_queue.clear();
-        self.edit_row = None;
-        self.edit_key = None;
-        self.edit_column = None;
+    /// Report a failed update and drop the rest of its row's.
+    fn fail_write(&mut self, write: &CellWrite, message: String) {
+        self.writes.retain(|w| w.target != write.target);
         self.edit_status = Some((message, true));
     }
 
@@ -830,9 +846,15 @@ impl DbPanel {
         }
 
         if let Some(rx) = &self.update_rx {
-            if let Ok(result) = rx.try_recv() {
+            let result = match rx.try_recv() {
+                Ok(result) => Some(result),
+                // Its connection was dropped before the update was served.
+                Err(TryRecvError::Disconnected) => Some(Err(DbError::Closed)),
+                Err(TryRecvError::Empty) => None,
+            };
+            if let Some(result) = result {
                 self.update_rx = None;
-                self.finish_edit(result);
+                self.finish_write(result);
                 changed = true;
             }
         }
@@ -854,6 +876,7 @@ impl DbPanel {
                 match result {
                     Ok(page) => {
                         self.page = page;
+                        self.page_stale = false;
                         self.query_error = None;
                         if self.pending_bottom {
                             self.grid.cursor_row = self.page.rows.len().saturating_sub(1);
@@ -1539,24 +1562,105 @@ mod tests {
         let (_dir, url) = fixture();
         let mut panel = open_table(&url, "keyed");
 
-        panel.apply_row_edit(
-            0,
-            termide_modal::DbRowEditResult {
-                changes: vec![
-                    ("name".to_string(), None),
-                    ("n".to_string(), Some("77".to_string())),
-                ],
-                copy: None,
-            },
-        );
-        settle(&mut panel, |p| {
-            p.edit_queue.is_empty() && p.update_rx.is_none() && p.edit_row.is_none()
+        panel.open_row_detail();
+        panel.apply_row_edit(termide_modal::DbRowEditResult {
+            changes: vec![
+                ("name".to_string(), None),
+                ("n".to_string(), Some("77".to_string())),
+            ],
+            copy: None,
         });
+        settle(&mut panel, |p| p.writes.is_empty() && p.writing.is_none());
 
         assert_eq!(panel.page.rows[0][1], termide_db::DbValue::Null);
         assert_eq!(panel.page.rows[0][2], termide_db::DbValue::Int(77));
         let (message, is_error) = panel.edit_status.clone().expect("status message");
         assert!(!is_error, "{message}");
+    }
+
+    /// Add `other` to the fixture: the columns of `keyed`, and a row with
+    /// the key of its first one.
+    fn add_other_table(url: &str) {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let pool = sqlx::SqlitePool::connect(url).await.unwrap();
+            for sql in [
+                "CREATE TABLE other (id INTEGER PRIMARY KEY, name TEXT, n INTEGER)",
+                "INSERT INTO other (id, name, n) VALUES (1, 'other', 1)",
+            ] {
+                sqlx::query(sql).execute(&pool).await.unwrap();
+            }
+            pool.close().await;
+        });
+    }
+
+    /// The first row of `table`, read over a connection of its own.
+    fn stored_row(url: &str, table: &str) -> Vec<termide_db::DbValue> {
+        let conn = termide_db::DbConnection::connect(url).unwrap();
+        let request = PageRequest {
+            table: table.to_string(),
+            filters: vec![],
+            order_by: vec![("id".to_string(), SortDir::Asc)],
+            limit: 1,
+            offset: 0,
+        };
+        let page = conn.page(request).recv().unwrap().unwrap();
+        page.rows[0].clone()
+    }
+
+    fn row_changes() -> termide_modal::DbRowEditResult {
+        termide_modal::DbRowEditResult {
+            changes: vec![
+                ("name".to_string(), Some("edited".to_string())),
+                ("n".to_string(), Some("77".to_string())),
+            ],
+            copy: None,
+        }
+    }
+
+    /// A row's updates stay with its table when another one, with the same
+    /// key, is opened before all of them are written; an edit there waits
+    /// for them.
+    #[test]
+    fn a_row_edit_stays_in_its_table_when_another_is_opened() {
+        use termide_db::DbValue::{Int, Text};
+        let (_dir, url) = fixture();
+        add_other_table(&url);
+        let mut panel = open_table(&url, "keyed");
+        panel.open_row_detail();
+        panel.apply_row_edit(row_changes());
+        panel.selected_table = Some("other".to_string());
+        panel.reload_table();
+        assert!(panel.row_key(0).is_none(), "the page is still of `keyed`");
+        settle(&mut panel, |p| {
+            p.writing.is_none() && !p.page_stale && p.primary_key_rx.is_none()
+        });
+
+        let untouched = vec![Int(1), Text("other".into()), Int(1)];
+        assert_eq!(panel.page.rows[0], untouched);
+        assert_eq!(stored_row(&url, "other"), untouched);
+        assert_eq!(
+            stored_row(&url, "keyed"),
+            [Int(1), Text("edited".into()), Int(77)]
+        );
+    }
+
+    /// What is left of a row's updates does not go to the next connection,
+    /// which may be another database's; the user is told.
+    #[test]
+    fn a_row_edit_does_not_go_on_over_another_connection() {
+        let (_dir, url) = fixture();
+        let mut panel = open_table(&url, "keyed");
+        panel.open_row_detail();
+        panel.apply_row_edit(row_changes());
+        panel.reconnect();
+        settle(&mut panel, |p| {
+            p.is_connected() && p.writing.is_none() && p.writes.is_empty()
+        });
+
+        assert_eq!(stored_row(&url, "keyed")[2], termide_db::DbValue::Int(10));
+        let (message, is_error) = panel.edit_status.clone().expect("status message");
+        assert!(is_error, "{message}");
     }
 
     /// A copy action carries no changes, so nothing is written.
@@ -1565,16 +1669,14 @@ mod tests {
         let (_dir, url) = fixture();
         let mut panel = open_table(&url, "keyed");
 
-        panel.apply_row_edit(
-            0,
-            termide_modal::DbRowEditResult {
-                changes: vec![],
-                copy: Some("json".to_string()),
-            },
-        );
+        panel.open_row_detail();
+        panel.apply_row_edit(termide_modal::DbRowEditResult {
+            changes: vec![],
+            copy: Some("json".to_string()),
+        });
 
         assert!(panel.update_rx.is_none());
-        assert!(panel.edit_queue.is_empty());
+        assert!(panel.writes.is_empty());
         assert_eq!(
             panel.page.rows[0][1],
             termide_db::DbValue::Text("alpha".into())

@@ -473,11 +473,10 @@ pub enum PendingAction {
     /// Result of the DB single-column filter modal. The result value carries
     /// the column/operator/value; it is applied to the active DB panel.
     DbFilter,
-    /// Row editor for the database panel. Carries the grid row it was opened
-    /// for (updates address that row) and the precomputed copy formats, so a
-    /// copy action needs no call back into the panel.
+    /// Row editor for the database panel. Carries the precomputed copy
+    /// formats, so a copy action needs no call back into the panel, which
+    /// keeps the row the editor was opened for.
     DbRowEdit {
-        row: usize,
         tsv: String,
         json: String,
         insert: String,
