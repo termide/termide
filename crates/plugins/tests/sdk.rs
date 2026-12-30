@@ -50,6 +50,8 @@ fn trim_on_save_reads_the_buffer_back_and_answers_with_edits() {
     let mut child = Command::new(python)
         .arg("-B")
         .arg(examples().join("trim-on-save/run.py"))
+        // What Python takes a pipe to be in on Windows: the library must not.
+        .env("PYTHONIOENCODING", "cp1252")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
