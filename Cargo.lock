@@ -6035,6 +6035,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "termide-fsutil",
  "termide-test-support",
  "toml",
 ]
