@@ -292,7 +292,9 @@ class Run:
     def v_ftp(self, name, delay="0"):
         self.ftp[name] = (free_port(), delay)
 
-    def with_ftp_urls(self, text):
+    def with_places(self, text):
+        if self.project:
+            text = text.replace("{project}", str(self.project))
         for name, (port, _) in self.ftp.items():
             text = text.replace(f"{{ftp:{name}}}", f"ftp://demo@127.0.0.1:{port}")
         return text
@@ -660,7 +662,7 @@ class Run:
                 line = raw.strip()
                 if not line or line.startswith("#"):
                     continue
-                words = shlex.split(self.with_ftp_urls(line), comments=True)
+                words = shlex.split(self.with_places(line), comments=True)
                 verb = getattr(self, "v_" + words[0].replace("-", "_"), None)
                 if verb is None:
                     raise Failure(f"unknown step {words[0]!r}")

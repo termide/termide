@@ -420,7 +420,7 @@ pub struct AppState {
     pub terminal: TerminalState,                  // Width, height
     pub active_modal: Option<ActiveModal>,        // Current modal
     pub pending_action: Option<PendingAction>,    // What the modal's answer does
-    pub batch: BatchOperationState,               // In-flight batch upload/delete
+    pub batch: BatchOperationState,               // Running batch, those waiting, uploads
     pub operation_manager: Option<OperationManager>, // Background file operations
     pub theme: &'static Theme,                    // Current theme
     pub config: Arc<Config>,                      // User configuration

@@ -184,11 +184,7 @@ impl App {
         let is_batch_step = self.state.batch.sub_operation_id == Some(id);
         let waits = Waits {
             is_batch_step,
-            has_batch: is_batch_step
-                && matches!(
-                    self.state.pending_action,
-                    Some(PendingAction::ContinueBatchOperation { .. })
-                ),
+            has_batch: is_batch_step && self.state.batch.running.is_some(),
             is_upload_step: self
                 .state
                 .batch
@@ -202,6 +198,10 @@ impl App {
                 .position(|upload| upload.operation_id == id)
                 .map(|i| self.state.editor_uploads.remove(i)),
         };
+
+        if is_batch_step {
+            self.state.batch.sub_operation_id = None;
+        }
 
         let refresh = match result {
             OperationResult::Success | OperationResult::SuccessWithPath(_) => {
@@ -406,7 +406,6 @@ impl App {
             .cloned()
         else {
             // All files uploaded!
-            self.state.close_modal();
             let total = batch_upload.all_sources.len();
             let t = termide_i18n::t();
             if total == 1 {
@@ -423,7 +422,6 @@ impl App {
 
         // Parse remote base path and join with filename
         let Ok(remote_base) = termide_vfs::parse_vfs_url(&batch_upload.dest_base_url) else {
-            self.state.close_modal();
             self.show_error_modal("Failed to parse remote URL".to_string());
             return;
         };
@@ -451,9 +449,7 @@ impl App {
         {
             op.batch_bytes_offset = op.progress.bytes_transferred;
         }
-        if let Some(PendingAction::ContinueBatchOperation { mut operation }) =
-            self.state.pending_action.take()
-        {
+        if let Some(mut operation) = self.state.batch.running.take() {
             count(&mut operation);
             operation.advance();
             // Update file count immediately so the card reflects completion
@@ -482,63 +478,45 @@ impl App {
     fn on_operation_cancelled(&mut self, id: OperationId, waits: &Waits) {
         self.drop_waits_of_stopped(id, waits);
 
-        // Clear pending batch upload (don't continue if upload cancelled).
-        // The exact remote target of the file that was in flight at cancel
-        // time is stored on the pending upload — for multi-file batches
-        // this is the *only* partial file; files already finished in the
-        // batch are intact on the server and stay untouched.
-        let partial_remote = waits
-            .is_upload_step
-            .then(|| self.state.batch.pending_upload.take())
-            .flatten()
-            .and_then(|pending| {
-                let path = pending.current_remote_target.clone()?;
-                let filename = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .or_else(|| {
-                        pending
-                            .current_source
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                    })?;
-                Some((path, pending.vfs_manager, filename))
-            })
-            // SFTP writes into a hidden sibling it removes itself: the path
-            // holds the untouched original.
-            .filter(|(path, ..)| path.protocol != termide_vfs::VfsProtocol::Sftp);
-        if partial_remote.is_some() {
-            self.state.close_modal();
+        // The rest of a batch upload is not sent.
+        if waits.is_upload_step {
+            self.state.batch.pending_upload = None;
         }
 
-        if waits.has_batch {
-            // Remove batch tracking card from operations panel
-            self.state.finish_batch_tracking();
-            if let Some(PendingAction::ContinueBatchOperation { mut operation }) =
-                self.state.pending_action.take()
-            {
-                // The item cut short was new too: its remains are as much
-                // the batch's own.
-                operation.record_item_destination();
-                // Show cleanup modal similar to check_local_copy_progress
-                let all_dest_paths = operation.completed_destinations.clone();
-                let buttons = super::modal::cancel_copy_buttons(!all_dest_paths.is_empty());
-                let modal = termide_modal::ChoiceModal::buttons_only(
-                    termide_i18n::t().op_cancelled_title(),
-                    buttons,
-                );
-                self.state.active_modal = Some(ActiveModal::Choice(Box::new(modal)));
-                self.state.pending_action = Some(PendingAction::CancelCopyCleanup {
-                    partial_path: std::path::PathBuf::new(),
-                    all_dest_paths,
-                    is_directory: false,
-                    batch_operation: Some(Box::new(operation)),
-                });
-            }
+        let cancelled = waits
+            .has_batch
+            .then(|| self.state.batch.running.take())
+            .flatten();
+        if let Some(mut operation) = cancelled {
+            // The item cut short was new too: its remains are as much
+            // the batch's own.
+            operation.record_item_destination();
+            self.finish_cancelled_batch(operation);
         } else {
             self.state
                 .set_info(termide_i18n::t().op_cancelled().to_string());
         }
+    }
+
+    /// The running batch was cancelled: take its card away and ask what to
+    /// do with the files it made.
+    pub(super) fn finish_cancelled_batch(&mut self, operation: BatchOperation) {
+        self.state.finish_batch_tracking();
+        let all_dest_paths = operation.completed_destinations.clone();
+        let buttons = super::modal::cancel_copy_buttons(!all_dest_paths.is_empty());
+        let modal = termide_modal::ChoiceModal::buttons_only(
+            termide_i18n::t().op_cancelled_title(),
+            buttons,
+        );
+        self.state.ask_behind_dialogs(
+            PendingAction::CancelCopyCleanup {
+                partial_path: std::path::PathBuf::new(),
+                all_dest_paths,
+                is_directory: false,
+                batch_operation: Some(Box::new(operation)),
+            },
+            ActiveModal::Choice(Box::new(modal)),
+        );
     }
 }
 

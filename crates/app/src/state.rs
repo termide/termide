@@ -962,6 +962,17 @@ impl AppState {
         }
     }
 
+    /// Ask a question of work going on in the background, replacing no
+    /// dialog at all: over any, a plain message too, it waits its turn.
+    pub fn ask_behind_dialogs(&mut self, action: PendingAction, modal: ActiveModal) {
+        if self.active_modal.is_some() || !self.queued_questions.is_empty() {
+            self.queued_questions.push_back((action, modal));
+        } else {
+            self.set_pending_action(action, modal);
+        }
+        self.needs_redraw = true;
+    }
+
     /// Give the screen to the next waiting question, then to the next
     /// waiting report, if the screen is clear. Returns whether it did.
     pub fn deliver_queued_modal(&mut self) -> bool {
@@ -1353,6 +1364,63 @@ mod message_queue_tests {
         assert!(s.deliver_queued_modal(), "the report comes last");
         assert!(format!("{:?}", s.active_modal()).contains("build"));
         assert!(s.queued_questions.is_empty() && s.queued_info_modals.is_empty());
+    }
+
+    fn batch() -> termide_state::BatchOperation {
+        termide_state::BatchOperation::new(
+            termide_state::BatchOperationType::Copy,
+            vec!["/src/a".into(), "/src/b".into()],
+            "/dst".into(),
+        )
+    }
+
+    /// The running batch is no dialog's business: one opened and dismissed
+    /// while its item is in flight leaves it to go on.
+    #[test]
+    fn a_dialog_leaves_the_running_batch() {
+        let mut s = state();
+        s.batch.running = Some(batch());
+
+        s.set_pending_action(PendingAction::QuitApplication, question("Quit?"));
+        s.pending_action = None;
+        s.close_modal();
+
+        assert!(s.batch_is_busy());
+        assert!(s.batch.running.is_some());
+    }
+
+    /// A batch's own question waits behind any dialog, one without an
+    /// answer too, holding the batch meanwhile: another does not start, and
+    /// a cancel still finds it.
+    #[test]
+    fn a_batch_question_waits_behind_any_dialog() {
+        let mut s = state();
+        s.show_message_modal(report("disk"));
+
+        s.ask_behind_dialogs(
+            PendingAction::ContinueBatchOperation { operation: batch() },
+            question("Conflict"),
+        );
+        assert!(format!("{:?}", s.active_modal()).contains("disk"));
+        assert!(s.pending_action.is_none());
+        assert!(s.batch_is_busy());
+
+        s.close_modal();
+        assert!(s.deliver_queued_modal());
+        assert!(format!("{:?}", s.active_modal()).contains("Conflict"));
+        assert!(s.batch_is_busy());
+
+        s.pending_action = None;
+        s.show_message_modal(report("disk"));
+        s.ask_behind_dialogs(
+            PendingAction::ContinueBatchOperation { operation: batch() },
+            question("Conflict"),
+        );
+        s.batch.sub_operation_id = Some(termide_file_ops::OperationId::new(1));
+        assert!(s.take_idle_batch().is_none(), "its worker ends it");
+        s.batch.sub_operation_id = None;
+        assert!(s.take_idle_batch().is_some());
+        assert!(!s.batch_is_busy() && s.queued_questions.is_empty());
     }
 
     /// With no question open a background question shows at once, over a

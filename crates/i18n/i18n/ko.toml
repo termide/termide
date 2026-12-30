@@ -1357,6 +1357,7 @@ image_no_graphics_reply = "터미널이 그래픽 질의에 응답하지 않았�
 image_loading = "불러오는 중…"
 op_cancelled = "작업이 취소되었습니다"
 op_file_uploaded = "파일 업로드됨"
+op_batch_waits = "진행 중인 복사가 끝나면 시작합니다"
 op_partial_deleted = "불완전한 파일 삭제됨"
 op_directory_deleted = "디렉터리 삭제됨"
 lsp_code_action_no_changes = "코드 작업으로 바뀐 내용이 없습니다"

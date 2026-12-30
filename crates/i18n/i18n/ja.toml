@@ -1357,6 +1357,7 @@ image_no_graphics_reply = "端末がグラフィックスの問い合わせに�
 image_loading = "読み込み中…"
 op_cancelled = "操作がキャンセルされました"
 op_file_uploaded = "ファイルをアップロードしました"
+op_batch_waits = "実行中のコピーが終わりしだい開始します"
 op_partial_deleted = "不完全なファイルを削除しました"
 op_directory_deleted = "ディレクトリを削除しました"
 lsp_code_action_no_changes = "コードアクションによる変更はありません"

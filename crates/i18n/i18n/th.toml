@@ -1357,6 +1357,7 @@ image_no_graphics_reply = "เทอร์มินัลไม่ตอบค�
 image_loading = "กำลังโหลด…"
 op_cancelled = "ยกเลิกการดำเนินการแล้ว"
 op_file_uploaded = "อัปโหลดไฟล์แล้ว"
+op_batch_waits = "จะเริ่มเมื่อการคัดลอกที่กำลังทำอยู่เสร็จสิ้น"
 op_partial_deleted = "ลบไฟล์ที่ไม่สมบูรณ์แล้ว"
 op_directory_deleted = "ลบไดเรกทอรีแล้ว"
 lsp_code_action_no_changes = "การดำเนินการโค้ดไม่ได้เปลี่ยนแปลงอะไร"

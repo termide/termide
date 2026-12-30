@@ -114,9 +114,9 @@ fn format_vfs_path_for_display(vfs_path: &VfsPath) -> String {
 impl App {
     /// Start a sub-operation within a batch and store continuation state.
     ///
-    /// On success, stores the operation ID and sets pending action for continuation.
+    /// On success, stores the operation ID; the batch goes on when it ends.
     /// On failure, logs the error, increments error count, advances to next file,
-    /// and still stores the pending action for continuation.
+    /// and the batch goes on with that one.
     pub(in crate::app::modal) fn start_batch_sub_operation(
         &mut self,
         request: termide_file_ops::OperationRequest,
@@ -139,6 +139,12 @@ impl App {
         match self.state.start_operation_now(request, vfs_manager) {
             Ok(op_id) => {
                 self.state.batch.sub_operation_id = Some(op_id);
+                // Paused while the server was asked about this item.
+                if operation.pause_state == termide_state::PauseState::Paused {
+                    if let Some(manager) = self.state.operation_manager_mut() {
+                        manager.pause(op_id);
+                    }
+                }
 
                 // If no batch tracking card exists, create one and open the panel.
                 // Use start_batch_tracking() to get a synthetic ID so that
@@ -154,15 +160,13 @@ impl App {
                     let _ = self.open_operations_panel_with_focus(batch_id);
                 }
 
-                self.state.pending_action =
-                    Some(PendingAction::ContinueBatchOperation { operation });
+                self.state.batch.running = Some(operation);
             }
             Err(e) => {
                 log::error!("Failed to start operation: {}", e);
                 operation.increment_error();
                 operation.advance();
-                self.state.pending_action =
-                    Some(PendingAction::ContinueBatchOperation { operation });
+                self.state.batch.running = Some(operation);
             }
         }
     }
@@ -328,7 +332,7 @@ impl App {
 
     /// Copy or move the current item to a remote destination, asking first
     /// when the server already has something under its name. The server is
-    /// asked in the background, the batch waiting in `pending_action`.
+    /// asked in the background, the batch waiting in `state.batch.running`.
     pub(in crate::app::modal) fn process_remote_batch_item(
         &mut self,
         mut operation: BatchOperation,
@@ -343,14 +347,13 @@ impl App {
             );
             operation.increment_error();
             operation.advance();
-            self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
+            self.state.batch.running = Some(operation);
             return;
         };
         self.wait_for_remote_item_destination(operation, target, source, name, renamed, true);
     }
 
-    /// Hold the batch in `pending_action` while the destination of its
-    /// current item is resolved; with `ask`, a taken name is then settled
+    /// Hold the batch while the destination of its current item is resolved; with `ask`, a taken name is then settled
     /// as the batch's conflict mode says.
     pub(in crate::app::modal) fn wait_for_remote_item_destination(
         &mut self,
@@ -373,7 +376,7 @@ impl App {
                 ask,
             },
         );
-        self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
+        self.state.batch.running = Some(operation);
     }
 
     /// A batch item whose destination is taken: asks, or skips, as the
@@ -392,20 +395,48 @@ impl App {
                     .len()
                     .saturating_sub(operation.current_index + 1);
                 let modal = ConflictModal::new(source, dest, remaining_items);
-                self.state.pending_action =
-                    Some(PendingAction::ContinueBatchOperation { operation });
-                self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
+                self.state.ask_behind_dialogs(
+                    PendingAction::ContinueBatchOperation { operation },
+                    ActiveModal::Conflict(Box::new(modal)),
+                );
                 None
             }
             ConflictMode::SkipAll => {
                 operation.increment_skipped();
                 operation.advance();
                 // Store and return to allow UI update
-                self.state.pending_action =
-                    Some(PendingAction::ContinueBatchOperation { operation });
+                self.state.batch.running = Some(operation);
                 None
             }
             ConflictMode::OverwriteAll => Some(operation),
+        }
+    }
+
+    /// Start a batch the user asked for; with one under way it waits for that
+    /// to end.
+    pub(in crate::app) fn start_batch_operation(&mut self, operation: BatchOperation) {
+        if self.state.batch_is_busy() {
+            self.state.batch.waiting.push_back(operation);
+            self.state.set_info(i18n::t().op_batch_waits().to_string());
+        } else {
+            self.process_batch_operation(operation);
+        }
+    }
+
+    /// A batch whose first item is known to be taken: ask about it, or let
+    /// the batch meet it in its turn when another is under way.
+    pub(in crate::app::modal) fn start_batch_at_conflict(
+        &mut self,
+        operation: BatchOperation,
+        modal: ConflictModal,
+    ) {
+        if self.state.batch_is_busy() {
+            self.start_batch_operation(operation);
+        } else {
+            self.state.ask_behind_dialogs(
+                PendingAction::ContinueBatchOperation { operation },
+                ActiveModal::Conflict(Box::new(modal)),
+            );
         }
     }
 
@@ -446,9 +477,6 @@ impl App {
 
         if should_start_tracking {
             use crate::state::OperationType;
-
-            // Close any existing modal (e.g., destination selection) before showing progress
-            self.state.close_modal();
 
             // Get source display for tracking
             let source_display = operation
@@ -494,16 +522,16 @@ impl App {
             // Open Operations panel with focus on the new batch operation
             let _ = self.open_operations_panel_with_focus(batch_id);
 
-            // Store operation as pending action to allow UI to render panel
+            // The next tick goes on with it, once the panel is drawn,
             // before starting actual file operations
-            self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
+            self.state.batch.running = Some(operation);
             return;
         }
 
         // Check if operation is paused - keep modal open and don't process next file
         if operation.pause_state == termide_state::PauseState::Paused {
             // Store operation and return - will resume when user unpauses
-            self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
+            self.state.batch.running = Some(operation);
             return;
         }
 
@@ -571,7 +599,7 @@ impl App {
                 .set_error(i18n::t().op_name_not_utf8_fmt(&source.display().to_string()));
             operation.increment_error();
             operation.advance();
-            self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
+            self.state.batch.running = Some(operation);
             return;
         }
 
@@ -694,7 +722,7 @@ impl App {
         // 1. Progress bar to update visually
         // 2. User to pause/cancel between files
         // 3. Spinner animation to work
-        self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
+        self.state.batch.running = Some(operation);
     }
 
     /// Show batch operation final results
@@ -721,6 +749,8 @@ impl App {
                     .chain(word.chars().skip(1))
                     .collect();
                 self.state.set_info(capitalized);
+            } else if skipped == 1 {
+                self.state.set_info(t.batch_result_skipped_fmt(skipped));
             } else {
                 let error_msg = match operation.operation_type {
                     BatchOperationType::Copy => t.batch_result_error_copy(),

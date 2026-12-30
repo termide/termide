@@ -1357,6 +1357,7 @@ image_no_graphics_reply = "টার্মিনাল গ্রাফিক্�
 image_loading = "লোড হচ্ছে…"
 op_cancelled = "অপারেশন বাতিল হয়েছে"
 op_file_uploaded = "ফাইল আপলোড হয়েছে"
+op_batch_waits = "চলমান কপি শেষ হলে শুরু হবে"
 op_partial_deleted = "আংশিক ফাইল মোছা হয়েছে"
 op_directory_deleted = "ডিরেক্টরি মোছা হয়েছে"
 lsp_code_action_no_changes = "কোড অ্যাকশন কোনো পরিবর্তন করেনি"

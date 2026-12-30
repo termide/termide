@@ -419,7 +419,7 @@ pub struct AppState {
     pub terminal: TerminalState,                  // Ширина, высота
     pub active_modal: Option<ActiveModal>,        // Текущее модальное окно
     pub pending_action: Option<PendingAction>,    // Что делает ответ модального окна
-    pub batch: BatchOperationState,               // Идущая пакетная загрузка/удаление
+    pub batch: BatchOperationState,               // Идущий пакет, ожидающие, загрузки
     pub operation_manager: Option<OperationManager>, // Фоновые файловые операции
     pub theme: &'static Theme,                    // Текущая тема
     pub config: Arc<Config>,                      // Конфигурация пользователя

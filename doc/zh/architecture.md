@@ -418,7 +418,7 @@ pub struct AppState {
     pub terminal: TerminalState,                  // 宽度、高度
     pub active_modal: Option<ActiveModal>,        // 当前模态框
     pub pending_action: Option<PendingAction>,    // 模态框的回答要做什么
-    pub batch: BatchOperationState,               // 进行中的批量上传/删除
+    pub batch: BatchOperationState,               // 运行中和等待中的批次、上传
     pub operation_manager: Option<OperationManager>, // 后台文件操作
     pub theme: &'static Theme,                    // 当前主题
     pub config: Arc<Config>,                      // 用户配置

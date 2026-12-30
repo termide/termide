@@ -8,9 +8,7 @@ use std::path::PathBuf;
 use super::super::App;
 use super::batch_handler::{make_copy_or_move_request, name_is_not_utf8, source_name};
 use super::remote_destination::{AfterResolve, RemoteToRemoteCopy};
-use crate::state::{
-    ActiveModal, BatchOperation, BatchOperationType, PendingAction, SourceLocation,
-};
+use crate::state::{BatchOperation, BatchOperationType, SourceLocation};
 use crate::PanelExt;
 use termide_file_ops::{OperationPath, OperationRequest};
 use termide_modal::ConflictModal;
@@ -142,7 +140,7 @@ impl App {
             return Ok(());
         }
 
-        self.process_batch_operation(batch_op);
+        self.start_batch_operation(batch_op);
         Ok(())
     }
 
@@ -237,11 +235,9 @@ impl App {
                 &PathBuf::from(final_remote.to_url_string()),
                 remaining,
             );
-            self.state.pending_action = Some(PendingAction::ContinueBatchOperation {
-                operation: BatchOperation::new(operation_type, sources, PathBuf::from(remote_url))
-                    .with_source_location(SourceLocation::Local),
-            });
-            self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
+            let operation = BatchOperation::new(operation_type, sources, PathBuf::from(remote_url))
+                .with_source_location(SourceLocation::Local);
+            self.start_batch_at_conflict(operation, modal);
             return;
         }
 
@@ -327,9 +323,7 @@ impl App {
             .len()
             .saturating_sub(operation.current_index + 1);
         let modal = ConflictModal::new(&source, &PathBuf::from(remote.to_url_string()), remaining);
-        self.state.close_modal();
-        self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
-        self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
+        self.start_batch_at_conflict(operation, modal);
     }
 
     /// The next file of a batch upload, the one before it done: ask the
@@ -374,7 +368,6 @@ impl App {
             }
             Err(e) => {
                 log::error!("Failed to start next upload: {}", e);
-                self.state.close_modal();
                 self.show_error_modal(termide_i18n::t().op_upload_failed_fmt(&e.to_string()));
             }
         }
@@ -419,7 +412,7 @@ impl App {
                     manager: source_manager,
                     directory: source_directory,
                 });
-            self.process_batch_operation(operation);
+            self.start_batch_operation(operation);
             return Ok(());
         }
 
@@ -477,14 +470,12 @@ impl App {
             let remaining = sources.len().saturating_sub(1);
             let modal =
                 ConflictModal::new(source, &PathBuf::from(vfs_dest.to_url_string()), remaining);
-            self.state.pending_action = Some(PendingAction::ContinueBatchOperation {
-                operation: BatchOperation::new(operation_type, sources, PathBuf::from(remote_url))
-                    .with_source_location(SourceLocation::Vfs {
-                        manager: source_manager,
-                        directory: source_directory,
-                    }),
-            });
-            self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
+            let operation = BatchOperation::new(operation_type, sources, PathBuf::from(remote_url))
+                .with_source_location(SourceLocation::Vfs {
+                    manager: source_manager,
+                    directory: source_directory,
+                });
+            self.start_batch_at_conflict(operation, modal);
             return;
         }
 

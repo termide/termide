@@ -1389,6 +1389,7 @@ image_no_graphics_reply = "терминал не ответил на запро�
 image_loading = "Загрузка…"
 op_cancelled = "Операция отменена"
 op_file_uploaded = "Файл загружен"
+op_batch_waits = "Начнётся, когда закончится текущее копирование"
 op_partial_deleted = "Недокопированный файл удалён"
 op_directory_deleted = "Каталог удалён"
 lsp_code_action_no_changes = "Действие с кодом ничего не изменило"

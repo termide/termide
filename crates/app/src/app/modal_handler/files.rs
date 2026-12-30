@@ -141,7 +141,7 @@ impl App {
                 }
             }
             PendingAction::BatchFileOperation { operation } => {
-                self.process_batch_operation(operation);
+                self.start_batch_operation(operation);
             }
             PendingAction::ContinueBatchOperation { operation } => {
                 self.handle_continue_batch_operation(operation, value)?;

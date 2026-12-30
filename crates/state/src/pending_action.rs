@@ -160,7 +160,8 @@ pub enum PendingAction {
     },
     /// Batch file operation (copy/move)
     BatchFileOperation { operation: BatchOperation },
-    /// Continue batch operation after conflict resolution
+    /// A batch stopped at its conflict question, which this answers; at any
+    /// other time the app's batch state holds it.
     ContinueBatchOperation { operation: BatchOperation },
     /// Request rename pattern and apply to file
     RenameWithPattern {

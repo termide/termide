@@ -15,6 +15,12 @@ panel goes along with you: it is shown in the project you switch to,
 not left behind in the one you left. A command's card names the
 project it runs in when that is not the current one.
 
+Several files copied or moved together share one card. They go on one
+after another whatever you open meanwhile; when one meets a taken name
+while a dialog is open, the question appears once that dialog is closed.
+Another copy of several files started in the meantime waits for the first
+to end, and the status bar says so.
+
 It takes only the rows its cards need and leaves the rest of the column
 to the panels next to it, growing and shrinking as operations start and
 finish; with nothing to show it is a header and a one-line notice. It

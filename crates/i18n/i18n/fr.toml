@@ -1357,6 +1357,7 @@ image_no_graphics_reply = "le terminal n'a pas répondu à la requête graphique
 image_loading = "Chargement…"
 op_cancelled = "Opération annulée"
 op_file_uploaded = "Fichier envoyé"
+op_batch_waits = "Démarrera une fois la copie en cours terminée"
 op_partial_deleted = "Fichier partiel supprimé"
 op_directory_deleted = "Dossier supprimé"
 lsp_code_action_no_changes = "L'action de code n'a rien modifié"
