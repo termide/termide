@@ -141,8 +141,8 @@ fn parse_archive_url(rest: &str) -> VfsResult<VfsPath> {
 
 /// Percent-encode a remote path for [`VfsPath::to_url_string`] so that
 /// [`parse_vfs_url`], which decodes it, gets the same path back: `%` starts
-/// an escape, `#` and `?` would start a fragment or a query, control
-/// characters are dropped by the URL parser and so is trailing whitespace
+/// an escape, `#` and `?` would start a fragment or a query, a backslash is
+/// read as `/` in some schemes, `ftp` among them, control characters are dropped by the URL parser and so is trailing whitespace
 /// (the whole URL is trimmed). Other characters, spaces and non-ASCII
 /// letters included, stay as they are so the URL stays readable where it is
 /// shown.
@@ -150,7 +150,7 @@ pub fn encode_url_path(path: &str) -> String {
     let keep_len = path.trim_end().len();
     let mut out = String::with_capacity(path.len());
     for (i, c) in path.char_indices() {
-        if matches!(c, '%' | '#' | '?') || c.is_control() || i >= keep_len {
+        if matches!(c, '%' | '#' | '?' | '\\') || c.is_control() || i >= keep_len {
             push_escaped(&mut out, c);
         } else {
             out.push(c);
@@ -255,7 +255,7 @@ impl UrlComponents {
             return Some(Self {
                 protocol: VfsProtocol::Local,
                 display_host: String::new(),
-                display_path: vfs_path.path.display().to_string(),
+                display_path: vfs_path.path_text(),
             });
         }
 
@@ -263,7 +263,7 @@ impl UrlComponents {
             return Some(Self {
                 protocol: VfsProtocol::Archive,
                 display_host: container.to_url_string(),
-                display_path: vfs_path.path.display().to_string(),
+                display_path: vfs_path.path_text(),
             });
         }
 
@@ -279,7 +279,7 @@ impl UrlComponents {
         Some(Self {
             protocol: vfs_path.protocol,
             display_host,
-            display_path: vfs_path.path.display().to_string(),
+            display_path: vfs_path.path_text(),
         })
     }
 }

@@ -96,56 +96,9 @@ impl App {
 
     /// Handle ToggleOperationPause event - pause or resume an operation
     pub(super) fn event_toggle_operation_pause(&mut self, op_id: termide_file_ops::OperationId) {
-        // Check if operation is paused
-        let is_paused = self
-            .state
-            .active_operations
-            .get(&op_id)
-            .map(|op| op.is_paused)
-            .unwrap_or(false);
-
-        // Resolve batch tracking ID to actual OperationManager sub-operation ID
-        let real_id = if self.state.batch.tracking_id == Some(op_id) {
-            self.state.batch.sub_operation_id.unwrap_or(op_id)
-        } else {
-            op_id
-        };
-
-        if let Some(manager) = self.state.operation_manager_mut() {
-            if is_paused {
-                manager.resume(real_id);
-            } else {
-                manager.pause(real_id);
-            }
+        if self.state.toggle_operation_pause(op_id) {
+            self.state.needs_redraw = true;
         }
-
-        // Update is_paused on the ActiveOperation so the card icon
-        // and the per-operation menu pick up the new state. Cover both
-        // single-file ops and batch ops — set_batch_paused only fires
-        // when the targeted id is the batch tracking id, which left
-        // standalone uploads with stale is_paused=false.
-        if let Some(op) = self.state.active_operations.get_mut(&op_id) {
-            op.is_paused = !is_paused;
-            if !is_paused {
-                op.speed_tracker.reset();
-            }
-        }
-        // Update batch tracking paused state (UI card)
-        self.state.set_batch_paused(!is_paused);
-
-        // Also sync pause state into the running BatchOperation so that
-        // process_batch_operation() won't start the next sub-op while paused.
-        if self.state.batch.tracking_id == Some(op_id) {
-            if let Some(operation) = &mut self.state.batch.running {
-                operation.pause_state = if !is_paused {
-                    termide_state::PauseState::Paused
-                } else {
-                    termide_state::PauseState::Running
-                };
-            }
-        }
-
-        self.state.needs_redraw = true;
     }
 
     /// Cancel an operation, once the user confirmed it.
@@ -180,7 +133,7 @@ impl App {
         }
 
         // Resolve batch tracking ID to actual OperationManager sub-operation ID
-        let real_id = if self.state.batch.tracking_id == Some(op_id) {
+        if self.state.batch.tracking_id == Some(op_id) {
             // Paused between two items, or waiting to ask: no worker is
             // there to end it.
             if let Some(operation) = self.state.take_idle_batch() {
@@ -188,10 +141,13 @@ impl App {
                 self.finish_cancelled_batch(operation);
                 return;
             }
-            self.state.batch.sub_operation_id.unwrap_or(op_id)
-        } else {
-            op_id
-        };
+        } else if self.drop_next_upload(op_id) {
+            // Between two files of an upload: the rest is not sent.
+            self.state.untrack_operation(op_id);
+            self.state.needs_redraw = true;
+            return;
+        }
+        let real_id = self.state.card_worker(op_id);
 
         if let Some(manager) = self.state.operation_manager_mut() {
             manager.cancel(real_id);

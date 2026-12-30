@@ -14,7 +14,8 @@ This guide is for developers who want to contribute to Termide or understand its
   (`xcode-select --install`) on macOS, MSVC on Windows
 - **Optional:** Nix with flakes enabled for reproducible builds
 
-Nothing else. The workspace is pure Rust end-to-end — FTPS uses rustls with
+Nothing else: the rest comes from crates, the C code of SQLite and `ring`
+included. FTPS uses rustls with
 the bundled webpki-roots plus the system trust store, and SFTP uses russh, so there is no OpenSSL or libssh2 to install
 — which is also what makes the fully static musl build possible.
 
@@ -216,7 +217,7 @@ termide/
 │   ├── en/                   # English documentation
 │   ├── ru/                   # Russian documentation
 │   └── zh/                   # Chinese documentation
-├── packaging/                 # AUR PKGBUILDs, crates.io redirect stub
+├── packaging/                 # AUR PKGBUILDs, Nix package, crates.io redirect stub
 └── flake.nix                  # Nix flake (package, dev shell)
 ```
 
@@ -242,16 +243,17 @@ A column of vertically stacked panels with adjustable heights:
 - `grow_focused`/`shrink_focused` add or remove rows from the focused panel (1-row step), cascading through neighbours
 - `resize_panel_divider` applies a delta to the divider above a given panel (used by the mouse drag handler)
 
-### 3. Panel Trait (`crates/core/src/lib.rs`)
+### 3. Panel Trait (`crates/core/src/panel.rs`)
 
 All panels implement this trait:
 ```rust
-pub trait Panel {
-    fn render(&mut self, area: Rect, buf: &mut Buffer, is_focused: bool, panel_index: usize, state: &AppState);
-    fn handle_key(&mut self, key: KeyEvent) -> Result<()>;
-    fn handle_mouse(&mut self, mouse: MouseEvent, panel_area: Rect) -> Result<()>;
+pub trait Panel: Any {
+    fn name(&self) -> &'static str;
     fn title(&self) -> String;
-    fn is_welcome_panel(&self) -> bool { false }
+    fn render(&mut self, area: Rect, buf: &mut Buffer, ctx: &RenderContext);
+    fn handle_key(&mut self, chord: KeyChord) -> Vec<PanelEvent>;
+    fn handle_mouse(&mut self, event: MouseEvent, panel_area: Rect) -> Vec<PanelEvent> { vec![] }
+    fn tick(&mut self) -> Vec<PanelEvent> { vec![] }
     // ... other methods
 }
 ```
@@ -269,7 +271,7 @@ pub trait Panel {
 
 ### 5. State Management (`crates/state/src/`)
 
-Split into modules: `batch.rs`, `layout.rs`, `operations.rs`, `pending_action.rs`, `ui.rs`.
+Split into modules: `ai_section.rs`, `batch.rs`, `operations.rs`, `pending_action.rs`, `ui.rs`.
 
 `AppState` contains:
 - Theme configuration
@@ -312,7 +314,7 @@ This keeps the UI from rendering empty strings when translations lag behind. For
 - Use `anyhow::Result` for error propagation
 - Use `.context()` or `.with_context()` to add error context
 - Avoid `.unwrap()` - use `.expect()` with descriptive message or proper error handling
-- Log errors to `state.log_error()` for debugging
+- Log errors to `log::error!` for debugging
 
 ### UI Code
 
@@ -353,7 +355,7 @@ When making changes, test:
 - Test at minimum width (80 chars)
 
 **Focus issues:**
-- Verify FocusTarget is updated correctly
+- Verify `LayoutManager` moves the focus to the right group and panel
 - Check focus handling in event handlers
 - Test navigation with empty groups
 
@@ -404,9 +406,9 @@ records show in the journal panel (`Alt+L`).
 
 Use logging in code:
 ```rust
-state.log_info("Info message");
-state.log_error(format!("Error: {}", error));
-state.log_debug("Debug message");
+log::info!("Info message");
+log::error!("Error: {}", error);
+log::debug!("Debug message");
 ```
 
 ### Log Panel

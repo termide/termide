@@ -188,8 +188,9 @@ pub struct BatchOperationState {
     pub running: Option<BatchOperation>,
     /// Batches asked for while another was under way, run after it in turn.
     pub waiting: std::collections::VecDeque<BatchOperation>,
-    /// Queued upload state for batch uploads via `OperationManager`.
-    pub pending_upload: Option<PendingBatchUpload>,
+    /// The uploads of files that have more to do once the current one is up,
+    /// each by the operation uploading it: several may run at once.
+    pub uploads: std::collections::HashMap<termide_file_ops::OperationId, PendingBatchUpload>,
     /// Queued remote delete (used by move operations — delete source after download).
     pub pending_delete: Option<PendingRemoteDelete>,
     /// Synthetic `OperationId` that represents the entire batch in the Operations panel.
@@ -320,13 +321,11 @@ pub struct PendingBatchUpload {
     pub vfs_manager: std::sync::Arc<termide_vfs::VfsManager>,
     /// Whether this is a move operation (delete source after upload)
     pub is_move: bool,
-    /// Current source path being uploaded (for move delete)
-    pub current_source: PathBuf,
     /// Exact remote destination of the file *currently* being uploaded.
     pub current_remote_target: Option<termide_vfs::VfsPath>,
-    /// The operation uploading the current file, once started: only its
-    /// end moves the batch on
-    pub operation_id: Option<termide_file_ops::OperationId>,
+    /// The upload's card in the Operations panel, under the id of its first
+    /// file's operation from the first file to the last.
+    pub card: termide_file_ops::OperationId,
 }
 
 impl std::fmt::Debug for PendingBatchUpload {

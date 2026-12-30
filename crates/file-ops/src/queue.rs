@@ -1,16 +1,21 @@
 //! Priority queue for file operations.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
+
+use termide_vfs::VfsManager;
 
 use crate::types::{OperationId, OperationPriority, OperationRequest};
 
 /// Entry in the operation queue.
-#[derive(Debug)]
 pub struct QueuedOperation {
     /// Operation ID.
     pub id: OperationId,
     /// Operation request.
     pub request: OperationRequest,
+    /// The connections it was asked for on: by its turn the manager may
+    /// have been given those of another operation.
+    pub vfs_manager: Arc<VfsManager>,
     /// Priority level.
     pub priority: OperationPriority,
     /// Timestamp when queued (for FIFO ordering within priority).
@@ -19,14 +24,26 @@ pub struct QueuedOperation {
 
 impl QueuedOperation {
     /// Create a new queued operation.
-    pub fn new(id: OperationId, request: OperationRequest) -> Self {
+    pub fn new(id: OperationId, request: OperationRequest, vfs_manager: Arc<VfsManager>) -> Self {
         let priority = request.priority;
         Self {
             id,
             request,
+            vfs_manager,
             priority,
             queued_at: std::time::Instant::now(),
         }
+    }
+}
+
+impl std::fmt::Debug for QueuedOperation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("QueuedOperation")
+            .field("id", &self.id)
+            .field("request", &self.request)
+            .field("priority", &self.priority)
+            .field("queued_at", &self.queued_at)
+            .finish_non_exhaustive()
     }
 }
 
@@ -167,20 +184,24 @@ mod tests {
         }
     }
 
+    fn queued(id: OperationId, request: OperationRequest) -> QueuedOperation {
+        QueuedOperation::new(id, request, Arc::new(VfsManager::new()))
+    }
+
     #[test]
     fn test_priority_ordering() {
         let mut queue = OperationQueue::new();
 
         // Add in mixed priority order
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(1),
             make_request(OperationPriority::Low),
         ));
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(2),
             make_request(OperationPriority::High),
         ));
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(3),
             make_request(OperationPriority::Normal),
         ));
@@ -196,15 +217,15 @@ mod tests {
         let mut queue = OperationQueue::new();
 
         // Add multiple with same priority
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(1),
             make_request(OperationPriority::Normal),
         ));
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(2),
             make_request(OperationPriority::Normal),
         ));
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(3),
             make_request(OperationPriority::Normal),
         ));
@@ -219,15 +240,15 @@ mod tests {
     fn test_max_size() {
         let mut queue = OperationQueue::with_max_size(2);
 
-        assert!(queue.enqueue(QueuedOperation::new(
+        assert!(queue.enqueue(queued(
             OperationId::new(1),
             make_request(OperationPriority::Normal),
         )));
-        assert!(queue.enqueue(QueuedOperation::new(
+        assert!(queue.enqueue(queued(
             OperationId::new(2),
             make_request(OperationPriority::Normal),
         )));
-        assert!(!queue.enqueue(QueuedOperation::new(
+        assert!(!queue.enqueue(queued(
             OperationId::new(3),
             make_request(OperationPriority::Normal),
         )));
@@ -239,15 +260,15 @@ mod tests {
     #[test]
     fn test_remove_by_id() {
         let mut queue = OperationQueue::new();
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(1),
             make_request(OperationPriority::Normal),
         ));
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(2),
             make_request(OperationPriority::Normal),
         ));
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(3),
             make_request(OperationPriority::Normal),
         ));
@@ -266,7 +287,7 @@ mod tests {
     #[test]
     fn test_remove_nonexistent() {
         let mut queue = OperationQueue::new();
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(1),
             make_request(OperationPriority::Normal),
         ));
@@ -280,7 +301,7 @@ mod tests {
         let mut queue = OperationQueue::new();
         assert!(queue.peek().is_none());
 
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(1),
             make_request(OperationPriority::Normal),
         ));
@@ -292,11 +313,11 @@ mod tests {
     #[test]
     fn test_clear() {
         let mut queue = OperationQueue::new();
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(1),
             make_request(OperationPriority::Normal),
         ));
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(2),
             make_request(OperationPriority::Normal),
         ));
@@ -308,11 +329,11 @@ mod tests {
     #[test]
     fn test_set_priority() {
         let mut queue = OperationQueue::new();
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(1),
             make_request(OperationPriority::Low),
         ));
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(2),
             make_request(OperationPriority::Low),
         ));
@@ -328,11 +349,11 @@ mod tests {
     #[test]
     fn test_ids() {
         let mut queue = OperationQueue::new();
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(10),
             make_request(OperationPriority::Normal),
         ));
-        queue.enqueue(QueuedOperation::new(
+        queue.enqueue(queued(
             OperationId::new(20),
             make_request(OperationPriority::Normal),
         ));
@@ -347,7 +368,7 @@ mod tests {
         let mut queue = OperationQueue::new(); // max_size = 0 = unlimited
         assert!(!queue.is_full());
         for i in 0..100 {
-            assert!(queue.enqueue(QueuedOperation::new(
+            assert!(queue.enqueue(queued(
                 OperationId::new(i),
                 make_request(OperationPriority::Normal),
             )));

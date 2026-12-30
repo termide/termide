@@ -14,7 +14,8 @@
   (`xcode-select --install`) на macOS, MSVC на Windows
 - **Опционально:** Nix с включёнными flakes для воспроизводимых сборок
 
-Больше ничего не нужно. Проект целиком написан на Rust: FTPS использует
+Больше ничего не нужно. Остальное приходит с крейтами,
+включая код SQLite и `ring` на C. FTPS использует
 rustls со встроенными webpki-roots и системным хранилищем сертификатов,
 SFTP — russh, поэтому ни OpenSSL, ни libssh2
 устанавливать не требуется. Это же делает возможной полностью статическую
@@ -218,7 +219,7 @@ termide/
 │   ├── en/                   # Английская документация
 │   ├── ru/                   # Русская документация
 │   └── zh/                   # Китайская документация
-├── packaging/                 # PKGBUILD для AUR, заглушка-перенаправление для crates.io
+├── packaging/                 # PKGBUILD для AUR, пакет Nix, заглушка-перенаправление для crates.io
 └── flake.nix                  # Nix flake (пакет, dev shell)
 ```
 
@@ -244,16 +245,17 @@ termide/
 - `grow_focused`/`shrink_focused` увеличивают/уменьшают фокусную панель (шаг 1 строка), каскадно через соседей
 - `resize_panel_divider` применяет дельту к разделителю над указанной панелью (используется обработчиком mouse drag)
 
-### 3. Трейт Panel (`crates/core/src/lib.rs`)
+### 3. Трейт Panel (`crates/core/src/panel.rs`)
 
 Все панели реализуют этот трейт:
 ```rust
-pub trait Panel {
-    fn render(&mut self, area: Rect, buf: &mut Buffer, is_focused: bool, panel_index: usize, state: &AppState);
-    fn handle_key(&mut self, key: KeyEvent) -> Result<()>;
-    fn handle_mouse(&mut self, mouse: MouseEvent, panel_area: Rect) -> Result<()>;
+pub trait Panel: Any {
+    fn name(&self) -> &'static str;
     fn title(&self) -> String;
-    fn is_welcome_panel(&self) -> bool { false }
+    fn render(&mut self, area: Rect, buf: &mut Buffer, ctx: &RenderContext);
+    fn handle_key(&mut self, chord: KeyChord) -> Vec<PanelEvent>;
+    fn handle_mouse(&mut self, event: MouseEvent, panel_area: Rect) -> Vec<PanelEvent> { vec![] }
+    fn tick(&mut self) -> Vec<PanelEvent> { vec![] }
     // ... другие методы
 }
 ```
@@ -271,7 +273,7 @@ pub trait Panel {
 
 ### 5. Управление состоянием (`crates/state/src/`)
 
-Разделено на модули: `batch.rs`, `layout.rs`, `operations.rs`, `pending_action.rs`, `ui.rs`.
+Разделено на модули: `ai_section.rs`, `batch.rs`, `operations.rs`, `pending_action.rs`, `ui.rs`.
 
 `AppState` содержит:
 - Конфигурацию темы
@@ -314,7 +316,7 @@ WARN Missing translation key: my_key (using English fallback)
 - Используйте `anyhow::Result` для распространения ошибок
 - Используйте `.context()` или `.with_context()` для добавления контекста ошибок
 - Избегайте `.unwrap()` - используйте `.expect()` с описательным сообщением или правильную обработку ошибок
-- Логируйте ошибки в `state.log_error()` для отладки
+- Логируйте ошибки в `log::error!` для отладки
 
 ### UI код
 
@@ -355,7 +357,7 @@ WARN Missing translation key: my_key (using English fallback)
 - Тестируйте при минимальной ширине (80 символов)
 
 **Проблемы с фокусом:**
-- Проверьте, что FocusTarget обновляется корректно
+- Проверьте, что `LayoutManager` переводит фокус на нужную группу и панель
 - Проверьте обработку фокуса в обработчиках событий
 - Тестируйте навигацию с пустыми группами
 
@@ -405,9 +407,9 @@ min_level = "info"              # trace, debug, info, warn или error (по у
 
 Используйте логирование в коде:
 ```rust
-state.log_info("Информационное сообщение");
-state.log_error(format!("Ошибка: {}", error));
-state.log_debug("Отладочное сообщение");
+log::info!("Информационное сообщение");
+log::error!("Ошибка: {}", error);
+log::debug!("Отладочное сообщение");
 ```
 
 ### Панель логов

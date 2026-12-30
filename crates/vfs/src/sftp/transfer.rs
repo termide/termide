@@ -298,7 +298,7 @@ pub(super) fn worker_download_dir(
             if depth == 0 {
                 return Err(VfsError::InvalidPath(format!(
                     "{}: nested too deep",
-                    remote_child.display()
+                    crate::remote_path_text(&remote_child)
                 )));
             }
             worker_download_dir(t, &remote_child, &local_child, depth - 1)?;
@@ -382,7 +382,7 @@ pub(super) fn worker_upload_file(
             return Err(VfsError::RemoteError {
                 message: format!(
                     "{}: could not keep its mode {mode:o}: {e}",
-                    remote.display()
+                    crate::remote_path_text(remote)
                 ),
             });
         }

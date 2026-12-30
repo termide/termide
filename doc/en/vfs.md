@@ -313,7 +313,13 @@ connected until the transfer ends. The transfer registers as an operation in the
 A move within one connection is renamed on the server, not downloaded
 and uploaded again; on SMB within one share and on NFS within one
 export, as the protocols allow. Anywhere else the move copies and
-then deletes.
+then deletes, a folder with everything in it, once all of it has
+arrived. A folder that did not come off the server whole stays there,
+as does one on SMB or NFS holding symbolic links or special files,
+which are not downloaded: the move reports it. A folder moved from this
+machine to a server is deleted here file by file; what the upload leaves
+out (symbolic links, special files, names that are not UTF-8) and any
+file added or changed while it ran stays, and the move says so.
 
 ## Projects
 
@@ -451,8 +457,6 @@ the password before starting and asks again after a wrong one.
   privileged ports needs root on Linux; see [SMB and NFS](#smb-and-nfs).
 - No resume-from-byte-offset for interrupted transfers: cancelled
   uploads start over from the beginning if re-issued.
-- The passphrase of an encrypted SSH key is not asked for in remote
-  panels; load the key into your SSH agent.
 - Host certificates (`@cert-authority`) are not accepted, and user
   certificates (`CertificateFile`) are not offered.
 - `Match` blocks in the SSH configuration are skipped, `ProxyCommand` is

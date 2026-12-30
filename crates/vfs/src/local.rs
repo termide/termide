@@ -177,7 +177,14 @@ impl LocalFileSystem {
 
     /// Delete directory recursively (internal helper).
     fn delete_dir_recursive(path: &Path) -> VfsResult<()> {
-        fs::remove_dir_all(path).map_err(|e| map_io_error(e, path.to_path_buf()))
+        // A symlink to a directory is unlinked, not treated as a dir.
+        let is_dir = fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
+        if is_dir {
+            fs::remove_dir_all(path)
+        } else {
+            fs::remove_file(path)
+        }
+        .map_err(|e| map_io_error(e, path.to_path_buf()))
     }
 
     /// Count files and total size in a directory (internal helper).

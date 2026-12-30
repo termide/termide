@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
@@ -140,10 +140,9 @@ impl LspServer {
         apply_edit_tx: mpsc::Sender<WorkspaceEdit>,
         crash_notice: CrashNotice,
     ) -> Result<Self> {
-        let mut process = Command::new(&config.command)
+        let mut process = termide_fsutil::command_in_path(&config.command)
             .args(&config.args)
             .current_dir(&workspace_root)
-            .env("PATH", crate::workspace::absolute_path_var())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

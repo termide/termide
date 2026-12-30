@@ -59,9 +59,9 @@ nfs://nas.local/srv/backup
 
 打开远程面板的两种方式：
 
-1. **Go to path** — 在文件管理器的 `Go to path` 输入框中粘贴 / 输入
+1. **转到路径** — 在文件管理器的“转到路径”输入框中粘贴 / 输入
    VFS URL。
-2. **Bookmarks** — 把常用的远程位置保存一次，然后通过 `Bookmarks`
+2. **书签** — 把常用的远程位置保存一次，然后通过**书签**
    菜单访问。书签条目接受同样的 URL 语法，保存在
    Linux 上为 `~/.config/termide/bookmarks.toml`，macOS 上为 `~/Library/Application Support/termide/bookmarks.toml`，Windows 上为 `%APPDATA%\termide\bookmarks.toml`（或项目本地的
    `.termide/bookmarks.toml`，用于团队共享）。该文件可以手动编辑：在 termide
@@ -268,7 +268,11 @@ NFS 客户端一样发送你的 ID，服务器按自己的规则（`root_squash`
 
 同一连接内的移动在服务器上以重命名完成，而不是先下载再上传；SMB 限于
 同一共享内，NFS 限于同一导出内，这是协议所允许的范围。其他情况下，
-移动会先复制再删除。
+移动会先复制，待全部到达后再删除；文件夹连同其中的所有内容一起删除。未能完整
+下载的文件夹会留在服务器上；SMB 或 NFS 上含有符号链接或特殊文件的文件夹也是
+如此，因为这些条目不会被下载，移动操作会给出提示。从本机移动到服务器的文件夹
+在本机逐个文件删除；未上传的条目（符号链接、特殊文件、非 UTF-8 名称）以及上传
+期间新增或更改的文件会保留，移动操作会给出提示。
 
 ## 项目
 
@@ -364,8 +368,6 @@ DVD-Video、Blu-ray）只会显示其旁边很小的 ISO 9660 部分，通常只
   root。见 [SMB 与 NFS](#smb-与-nfs)。
 - 中断的传输没有按 byte offset 续传：取消后的上传重新发起时从头
   开始。
-- 远程面板不会询问加密 SSH 密钥的密码短语；请将密钥加载到
-  SSH agent 中。
 - 不接受主机证书（`@cert-authority`），也不提供用户证书
   （`CertificateFile`）。
 - SSH 配置中的 `Match` 块会被跳过，`ProxyCommand` 不会运行，`%C`、

@@ -77,9 +77,9 @@ pub use error::{VfsError, VfsResult};
 pub use local::{drive_roots, is_drive_root, LocalFileSystem};
 pub use traits::VfsProvider;
 pub use types::{
-    AuthMethod, ConnectOptions, ConnectionState, CopyProgress, DownloadProgress, HostKey,
-    UploadProgress, VfsCopyOperation, VfsDownloadOperation, VfsEntry, VfsFileType, VfsMetadata,
-    VfsOperation, VfsPath, VfsProtocol, VfsUploadOperation,
+    remote_path_text, AuthMethod, ConnectOptions, ConnectionState, CopyProgress, DownloadProgress,
+    HostKey, UploadProgress, VfsCopyOperation, VfsDownloadOperation, VfsEntry, VfsFileType,
+    VfsMetadata, VfsOperation, VfsPath, VfsProtocol, VfsUploadOperation,
 };
 pub use url::{encode_url_path, is_vfs_url, parse_vfs_url, UrlComponents};
 
@@ -706,6 +706,24 @@ impl VfsManager {
             |p| {
                 self.cache.invalidate_with_parent(path);
                 p.delete(path)
+            },
+            || VfsOperation::error(VfsError::NotConnected),
+        )
+    }
+
+    /// Delete a file, or a directory with everything in it. A symlink is
+    /// removed as a link, what it points to is left alone.
+    pub fn delete_recursive(&self, path: &VfsPath) -> VfsOperation<()> {
+        if path.is_local() {
+            self.cache.invalidate_with_parent(path);
+            return self.local.delete_recursive(path);
+        }
+
+        self.dispatch_remote(
+            path,
+            |p| {
+                self.cache.invalidate_with_parent(path);
+                p.delete_recursive(path)
             },
             || VfsOperation::error(VfsError::NotConnected),
         )

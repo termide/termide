@@ -51,6 +51,50 @@ pub(in crate::app::modal) fn make_copy_or_move_request(
     }
 }
 
+/// Where `source` lands locally under its own name, or under the one the
+/// destination gives a single item.
+///
+/// A folder's own name in other letters is a directory too where the file
+/// system ignores case; a move there renames the folder, not moves it into
+/// itself.
+pub(in crate::app::modal) fn local_item_destination(
+    operation: &BatchOperation,
+    source: &Path,
+) -> PathBuf {
+    let single = operation.sources.len() == 1;
+    if single
+        && operation.operation_type == BatchOperationType::Move
+        && !operation.destination_is_directory()
+        && !operation.source_is_remote(source)
+        && termide_file_ops::is_case_rename(source, &operation.destination)
+    {
+        return operation.destination.clone();
+    }
+    path_utils::resolve_batch_destination_path(
+        source,
+        &operation.destination,
+        single,
+        operation.destination_is_directory(),
+    )
+}
+
+/// The destination the local worker is given for an item bound for
+/// `final_dest`: of a folder that merges into one already there, the
+/// directory above, since the worker adds the name itself.
+pub(in crate::app::modal) fn worker_destination(
+    source: &Path,
+    final_dest: PathBuf,
+    is_move: bool,
+) -> PathBuf {
+    let merges = source.is_dir()
+        && final_dest.is_dir()
+        && !(is_move && termide_file_ops::is_case_rename(source, &final_dest));
+    match final_dest.parent() {
+        Some(parent) if merges => parent.to_path_buf(),
+        _ => final_dest,
+    }
+}
+
 /// A batch item bound for a remote destination, as `remote_batch_target`
 /// resolves it.
 pub(in crate::app::modal) struct RemoteBatchTarget {
@@ -67,9 +111,7 @@ impl RemoteBatchTarget {
     pub(in crate::app::modal) fn request(&self, dest: VfsPath, is_move: bool) -> OperationRequest {
         match &self.source {
             OperationPath::Local(path) => {
-                let mut request = OperationRequest::upload(path.clone(), dest);
-                request.is_move = is_move;
-                request
+                OperationRequest::upload(path.clone(), dest).with_move(is_move)
             }
             remote => {
                 make_copy_or_move_request(remote.clone(), OperationPath::Remote(dest), is_move)
@@ -81,7 +123,7 @@ impl RemoteBatchTarget {
 /// Format VfsPath for display in progress modal
 fn format_vfs_path_for_display(vfs_path: &VfsPath) -> String {
     if vfs_path.is_local() {
-        vfs_path.path.display().to_string()
+        vfs_path.path_text()
     } else {
         let mut result = String::new();
 
@@ -105,7 +147,7 @@ fn format_vfs_path_for_display(vfs_path: &VfsPath) -> String {
         }
 
         // Add path (no colon separator)
-        result.push_str(&vfs_path.path.display().to_string());
+        result.push_str(&vfs_path.path_text());
 
         result
     }
@@ -638,16 +680,12 @@ impl App {
                 new_name,
                 operation.destination_is_directory(),
             ),
-            None => path_utils::resolve_batch_destination_path(
-                &source,
-                &operation.destination,
-                operation.sources.len() == 1,
-                operation.destination_is_directory(),
-            ),
+            None => local_item_destination(&operation, &source),
         };
 
         // An entry pasted onto itself is no conflict: the worker gives a copy
-        // a fresh name and leaves a move where it is.
+        // a fresh name, and leaves a move where it is unless the letter case
+        // of its name changes.
         let onto_itself = !operation.source_is_remote(&source)
             && termide_file_ops::destination_overlap(&source, &final_dest)
                 == termide_file_ops::DestinationOverlap::SameAsSource;
@@ -689,14 +727,7 @@ impl App {
                 _ => FileOpsConflictMode::Ask,
             };
             operation.note_item_destination(&final_dest);
-            let worker_dest = if source.is_dir() && final_dest.is_dir() {
-                final_dest
-                    .parent()
-                    .map(|p| p.to_path_buf())
-                    .unwrap_or_else(|| final_dest.clone())
-            } else {
-                final_dest
-            };
+            let worker_dest = worker_destination(&source, final_dest, is_move);
             let request = make_copy_or_move_request(
                 OperationPath::Local(source),
                 OperationPath::Local(worker_dest),
@@ -739,7 +770,7 @@ impl App {
         };
 
         if total == 1 {
-            if success == 1 {
+            if success == 1 && errors == 0 {
                 // Capitalize the localized action word (e.g., "copied" → "Copied")
                 let word = action_name.0;
                 let capitalized: String = word
@@ -779,6 +810,35 @@ impl App {
 #[cfg(unix)]
 mod tests {
     use super::*;
+
+    /// A folder moved to its own name in other letters is renamed: neither
+    /// moved into itself nor sent to the directory above it, under the old
+    /// name. Where the file system tells the names apart this is any rename.
+    #[test]
+    fn a_folder_moved_to_its_name_in_other_letters_keeps_the_new_name() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source = tmp.path().join("proj");
+        std::fs::create_dir(&source).unwrap();
+        let respelled = tmp.path().join("Proj");
+        let operation = |kind, destination: &Path| {
+            BatchOperation::new(kind, vec![source.clone()], destination.to_path_buf())
+        };
+
+        let moved = operation(BatchOperationType::Move, &respelled);
+        assert_eq!(local_item_destination(&moved, &source), respelled);
+        assert_eq!(
+            worker_destination(&source, respelled.clone(), true),
+            respelled
+        );
+
+        // Into a directory, the folder keeps its name.
+        let moved = operation(BatchOperationType::Move, tmp.path());
+        assert_eq!(local_item_destination(&moved, &source), source);
+        assert_eq!(
+            worker_destination(&source, source.clone(), true),
+            tmp.path()
+        );
+    }
 
     /// A name that is not UTF-8 is refused for a server rather than sent
     /// lossily, where two such names would become one "?"-like name.

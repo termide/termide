@@ -103,6 +103,37 @@ fn is_same_entry(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Whether `dest` is `source` itself under a name that differs only in
+/// letter case, on a file system that takes both for one: a move there is a
+/// rename.
+///
+/// Two hard links to one file are both listed in their directory, so on a
+/// file system that tells the names apart they are not taken for one.
+pub fn is_case_rename(source: &Path, dest: &Path) -> bool {
+    let (Some(from), Some(to), Some(parent)) =
+        (source.file_name(), dest.file_name(), dest.parent())
+    else {
+        return false;
+    };
+    if from == to
+        || from.to_string_lossy().to_lowercase() != to.to_string_lossy().to_lowercase()
+        || !is_same_entry(source, dest)
+    {
+        return false;
+    }
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    // Unreadable, the directory cannot tell: the entry stays as it is.
+    fs::read_dir(parent)
+        .and_then(|mut entries| {
+            entries.try_fold(true, |free, entry| Ok(free && entry?.file_name() != to))
+        })
+        .unwrap_or(false)
+}
+
 /// Canonicalize the longest existing prefix of `path` and append the rest.
 fn canonicalize_lenient(path: &Path) -> Option<PathBuf> {
     let mut missing = Vec::new();
@@ -560,7 +591,12 @@ impl OperationWorker for LocalCopyWorker {
                 Err(e) => return OperationResult::Failed(e.to_string()),
             };
 
-            let dest = if self.destination.is_dir() || self.sources.len() > 1 {
+            // A folder's own name in other letters is a directory as well,
+            // but nothing goes into it.
+            let respelled = self.is_move
+                && self.sources.len() == 1
+                && is_case_rename(source, &self.destination);
+            let dest = if !respelled && (self.destination.is_dir() || self.sources.len() > 1) {
                 self.destination
                     .join(source.file_name().unwrap_or_default())
             } else {
@@ -573,7 +609,8 @@ impl OperationWorker for LocalCopyWorker {
                     OperationError::DestinationInsideSource(source.clone()).to_string(),
                 );
             }
-            if overlap == DestinationOverlap::SameAsSource && self.is_move {
+            let respelled = respelled || (self.is_move && is_case_rename(source, &dest));
+            if overlap == DestinationOverlap::SameAsSource && self.is_move && !respelled {
                 // Moving an entry onto itself leaves it where it is.
                 files_copied += 1;
                 continue;
@@ -581,7 +618,9 @@ impl OperationWorker for LocalCopyWorker {
 
             // Check for conflict at top level before copying
             // Determine final destination (may be renamed)
-            let final_dest = if overlap == DestinationOverlap::SameAsSource {
+            let final_dest = if respelled {
+                dest
+            } else if overlap == DestinationOverlap::SameAsSource {
                 // Overwriting the source with itself would truncate it, so a
                 // copy into its own directory gets a fresh name instead.
                 generate_unique_path(&dest)
@@ -1047,6 +1086,78 @@ mod tests {
         assert_eq!(fs::read(&file).unwrap(), b"precious");
         assert_eq!(fs::read(dir.join("sub/deeper/c.txt")).unwrap(), b"ccc");
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Where the file system ignores case, the new spelling leads to the
+    /// item itself; elsewhere this is an ordinary rename.
+    #[test]
+    fn a_move_that_changes_only_the_case_renames() {
+        let tmp = TempDir::new().unwrap();
+        let file = tmp.path().join("readme.md");
+        fs::write(&file, b"precious").unwrap();
+        let dir = tmp.path().join("proj");
+        tree(&dir);
+
+        for (source, name) in [(file, "README.md"), (dir, "Proj")] {
+            assert_success(&run_overwriting(LocalCopyWorker::new(
+                vec![source],
+                tmp.path().join(name),
+                true,
+            )));
+        }
+
+        assert_eq!(names(tmp.path()), ["Proj", "README.md"]);
+        assert_eq!(fs::read(tmp.path().join("README.md")).unwrap(), b"precious");
+        assert_eq!(
+            fs::read(tmp.path().join("Proj/sub/deeper/c.txt")).unwrap(),
+            b"ccc"
+        );
+    }
+
+    /// A move onto another hard link to the file leaves both names, in the
+    /// same letters or not.
+    #[cfg(unix)]
+    #[test]
+    fn a_move_onto_a_hard_link_keeps_both_names() {
+        let tmp = TempDir::new().unwrap();
+        let file = tmp.path().join("notes.txt");
+        fs::write(&file, b"precious").unwrap();
+        // Refused where the file system ignores case.
+        let _ = fs::hard_link(&file, tmp.path().join("NOTES.txt"));
+        fs::hard_link(&file, tmp.path().join("other.txt")).unwrap();
+        let before = names(tmp.path());
+        let move_to = |name: &str| {
+            assert_success(&run_overwriting(LocalCopyWorker::new(
+                vec![file.clone()],
+                tmp.path().join(name),
+                true,
+            )));
+        };
+
+        for name in ["notes.txt", "other.txt"] {
+            move_to(name);
+            assert_eq!(names(tmp.path()), before, "{name}");
+        }
+
+        move_to("NOTES.txt");
+        let after = names(tmp.path());
+        if before.len() == 3 {
+            assert_eq!(after, before);
+        } else {
+            assert_eq!(after, ["NOTES.txt", "other.txt"]);
+        }
+        for name in after {
+            assert_eq!(fs::read(tmp.path().join(name)).unwrap(), b"precious");
+        }
     }
 
     /// A folder moved with Overwrite onto a folder of the same name that

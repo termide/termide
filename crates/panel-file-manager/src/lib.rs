@@ -123,16 +123,12 @@ pub struct FileManager {
     /// The git lines of the file info modal just requested, read on a
     /// worker; the app takes it with the modal.
     pub git_info_receiver: Option<mpsc::Receiver<file_info::FileGitInfo>>,
-    /// Memo of the last directory whose immediate child count was read for the
-    /// status bar: `(path, count)`. Avoids a `read_dir` on every redraw while
-    /// the cursor stays on the same folder; refreshed when it moves.
-    dir_item_count_memo: std::cell::RefCell<Option<(PathBuf, usize)>>,
-    /// Memo of what the status bar last read of a local file under the
-    /// cursor (`lstat`, `stat`, `readlink`, the owner's and group's names),
-    /// by path: each is a call that can hang on a stalled mount or a slow
-    /// directory service, and the bar is drawn every frame. Forgotten when
-    /// the listing is read again.
-    local_info_memo: std::cell::RefCell<Option<(PathBuf, Option<file_info::LocalInfo>)>>,
+    /// What the status bar last read, or is reading, of the local file under
+    /// the cursor (`lstat`, `stat`, `readlink`, the owner's and group's
+    /// names, a folder's item count): each is a call that can hang on a
+    /// stalled mount or a slow directory service, so a worker makes them.
+    /// Forgotten when the listing is read again.
+    local_info_memo: std::cell::RefCell<Option<file_info::LocalInfoMemo>>,
     /// Directories waiting for a bounded size walk, FIFO. Results land
     /// in the process-wide `utils::shared_dir_size_cache()`, not here.
     dir_size_queue: VecDeque<PathBuf>,
@@ -334,7 +330,6 @@ impl FileManager {
             git_status_receiver: None,
             dir_size_receiver: None,
             git_info_receiver: None,
-            dir_item_count_memo: Default::default(),
             local_info_memo: Default::default(),
             dir_size_queue: VecDeque::new(),
             dir_size_pending: None,

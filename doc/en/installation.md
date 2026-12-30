@@ -93,8 +93,9 @@ Now you can run `termide` from anywhere in your terminal.
 
 Every release also ships a fully static **musl** build that links no shared
 libraries and runs on any Linux distribution, including Alpine and minimal
-containers. The whole project is pure-Rust (rustls + russh + russh-sftp — no
-OpenSSL, no libssh2), so it is the same code, just compiled against musl.
+containers. SSH and TLS are Rust libraries (rustls + russh + russh-sftp — no
+OpenSSL, no libssh2), and the little C there is, such as SQLite, is compiled
+in, so it is the same code, just compiled against musl.
 
 ```bash
 wget https://github.com/termide/termide/releases/download/0.54.0/termide-0.54.0-x86_64-unknown-linux-musl.tar.gz

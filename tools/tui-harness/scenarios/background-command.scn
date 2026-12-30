@@ -18,6 +18,11 @@ wait-gone "tick-"
 expect-not "terminate"
 expect "] Ticker"
 sleep 0.5
+
+# A command cannot be paused: Space on its card does nothing.
+key Space
+sleep 0.5
+expect-not "⏸"
 click "Ticker"
 wait-re "tick-\d+-"
 

@@ -279,25 +279,39 @@ fn absolute_entries(paths: &OsStr) -> OsString {
         .unwrap_or_default()
 }
 
-/// A command that starts `program`, a bare name, from the absolute entries of
-/// `PATH`, with those as the child's `PATH` (see [`absolute_path_var`]).
+/// A command that starts `program` from the absolute entries of `PATH`, with
+/// those as the child's `PATH` (see [`absolute_path_var`]). A `program` with
+/// a directory in it is started as it is given.
 ///
-/// On Unix the program is named by the path it is found at: given a name and
-/// a `PATH` of the child's own, std cannot use `posix_spawn` and forks, which
-/// on macOS holds up every allocation of a large process for tens of
-/// milliseconds. A program not found keeps its name, so that starting it
-/// fails as it would have.
+/// The program is named by the path it is found at. One not found keeps its
+/// name, so that starting it fails as it would have.
+///
+/// - On Unix, given a name and a `PATH` of the child's own, std cannot use
+///   `posix_spawn` and forks, which on macOS holds up every allocation of a
+///   large process for tens of milliseconds.
+/// - On Windows std looks for `<name>.exe` alone, and would miss the `.cmd`
+///   launchers npm installs. Given the path of one, it quotes the arguments
+///   as `cmd.exe` needs.
 pub fn command_in_path(program: &str) -> Command {
     let path = absolute_path_var();
-    #[cfg(unix)]
-    let mut command = match find_executable(program, &path) {
+    let bare = Path::new(program).components().count() == 1;
+    let found = bare.then(|| find_executable(program, &path)).flatten();
+    let mut command = match &found {
         Some(found) => Command::new(found),
         None => Command::new(program),
     };
-    #[cfg(not(unix))]
-    let mut command = Command::new(program);
+    if cfg!(windows) && found.is_some_and(|found| is_batch_file(&found)) {
+        // The launcher starts `node` by name, which `cmd.exe` would look for
+        // in the current directory, the project, before `PATH`.
+        command.env("NoDefaultCurrentDirectoryInExePath", "1");
+    }
     command.env("PATH", path);
     command
+}
+
+fn is_batch_file(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"))
 }
 
 /// `git` from [`command_in_path`], for a directory whose contents may be a
@@ -324,13 +338,48 @@ const GIT_SAFE_CONFIG: [&str; 4] = [
     "core.fsmonitor=false",
 ];
 
-/// The first file named `program` in `paths` that may be executed. It is
-/// looked for on every call: what is installed meanwhile is found.
-#[cfg(unix)]
-fn find_executable(program: &str, paths: &OsStr) -> Option<PathBuf> {
+/// The paths a program called `name` may be at in the absolute entries of
+/// `paths`, in the order they are to be tried.
+pub fn program_candidates<'a>(
+    name: &'a str,
+    paths: &'a OsStr,
+) -> impl Iterator<Item = PathBuf> + 'a {
+    candidates(name, paths, PROGRAM_EXTENSIONS)
+}
+
+/// What a program's file name adds to the name it is called by. The bare name
+/// comes last: npm puts a shell script under it, which Windows cannot start,
+/// beside the `.cmd`.
+const PROGRAM_EXTENSIONS: &[&str] = if cfg!(windows) {
+    &[".exe", ".cmd", ".bat", ""]
+} else {
+    &[""]
+};
+
+fn candidates<'a>(
+    name: &'a str,
+    paths: &'a OsStr,
+    extensions: &'a [&str],
+) -> impl Iterator<Item = PathBuf> + 'a {
     std::env::split_paths(paths)
-        .map(|dir| dir.join(program))
-        .find(|path| path.is_file() && may_execute(path))
+        .filter(|dir| dir.is_absolute())
+        .flat_map(move |dir| {
+            extensions
+                .iter()
+                .map(move |extension| dir.join(format!("{name}{extension}")))
+        })
+}
+
+/// The first of the [`program_candidates`] that may be executed. It is
+/// looked for on every call: what is installed meanwhile is found.
+fn find_executable(program: &str, paths: &OsStr) -> Option<PathBuf> {
+    program_candidates(program, paths).find(|path| path.is_file() && may_execute(path))
+}
+
+/// Windows has no such permission: the extension tells.
+#[cfg(not(unix))]
+fn may_execute(_: &Path) -> bool {
+    true
 }
 
 #[cfg(unix)]
@@ -408,12 +457,41 @@ mod path_tests {
 
         let missing = command_in_path("no-such-termide-tool");
         assert_eq!(missing.get_program(), "no-such-termide-tool");
+
+        // One given with a directory is not looked for.
+        assert_eq!(command_in_path("./sh").get_program(), "./sh");
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// npm on Windows installs `tool`, a shell script, beside `tool.cmd`. The
+    /// extensions are given, so that this is checked on every platform.
+    #[test]
+    fn a_launcher_with_an_extension_comes_before_the_bare_name() {
+        let root = tempfile::tempdir().unwrap();
+        let (npm, later) = (root.path().join("npm"), root.path().join("later"));
+        for (dir, files) in [
+            (&npm, &["tool", "tool.cmd", "script"][..]),
+            (&later, &["tool.exe"][..]),
+        ] {
+            fs::create_dir(dir).unwrap();
+            for file in files {
+                fs::write(dir.join(file), "").unwrap();
+            }
+        }
+        let paths = std::env::join_paths([Path::new("relative"), &npm, &later]).unwrap();
+        let found = |name| {
+            candidates(name, &paths, &[".exe", ".cmd", ".bat", ""]).find(|path| path.is_file())
+        };
+        assert_eq!(found("tool"), Some(npm.join("tool.cmd")));
+        assert_eq!(found("tool.cmd"), Some(npm.join("tool.cmd")));
+        assert_eq!(found("script"), Some(npm.join("script")));
+        assert_eq!(found("missing"), None);
+        assert!(is_batch_file(&npm.join("tool.CMD")) && !is_batch_file(&later.join("tool.exe")));
+    }
 
     fn leftovers(dir: &Path) -> Vec<String> {
         fs::read_dir(dir)

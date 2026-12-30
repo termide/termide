@@ -26,6 +26,11 @@ impl FileManager {
             events.push(PanelEvent::NeedsRedraw);
         }
 
+        // What the status bar shows of the file under the cursor.
+        if self.poll_local_info() {
+            events.push(PanelEvent::NeedsRedraw);
+        }
+
         // Check for VFS connection timeout (cancel stuck connections)
         if let Some((status, Some(elapsed))) = self.vfs.connection_status_with_elapsed() {
             let secs = elapsed.as_secs();

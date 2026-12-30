@@ -1,0 +1,1 @@
+- **The menu of an operation is translated.** "Pause", "Resume" and "Cancel" in the menu of a card in the operations panel were in English in every language.

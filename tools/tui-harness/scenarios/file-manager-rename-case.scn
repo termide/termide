@@ -1,0 +1,27 @@
+# F2 changing only the letter case of a name (doc/en/file-manager.md): a file
+# and a folder take the new one, also where the disk ignores case and the new
+# name leads to the item itself.
+project empty
+setup "mkdir proj && echo inside > proj/in.txt && echo keep > readme.md"
+start
+wait "readme.md"
+
+# The folder comes first, below "..".
+key Home Down
+key F2
+wait "Rename"
+key Ctrl+A
+type "Proj"
+key Enter
+wait-re "Proj\b"
+run "ls | grep -qx Proj && ! ls | grep -qx proj && grep -qx inside Proj/in.txt"
+
+key Home Down Down
+key F2
+wait "Rename"
+key Ctrl+A
+type "README.md"
+key Enter
+wait "README.md"
+run "ls | grep -qx README.md && ! ls | grep -qx readme.md && grep -qx keep README.md"
+quit --force

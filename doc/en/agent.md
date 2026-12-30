@@ -2,11 +2,13 @@
 
 Termide has a built-in coding agent: a panel where you describe a task in
 plain language and a language model carries it out by reading files, editing
-them and running shell commands in your project. Every action it takes that
-could change something asks for your permission first.
+them and running shell commands in your project. In the default `auto` mode it
+edits the files of the project without asking, and a reviewer model judges the
+rest of what could do harm; in `ask` mode you approve each change yourself — see
+[Permissions](#permissions).
 
 Open it with `Alt+A`, from **Windows → Agent**, or from the command palette
-(**Open Agent**).
+(**Open coding agent**).
 
 ## Configuring a model
 
@@ -284,7 +286,11 @@ termide's own loop resumes it where it stopped. Background tasks hold such a swi
 until they finish: the run waits for them at its pause, a notice says how many
 are left, messages sent meanwhile queue for the new agent, and the switch is
 then made by itself. `/continue` lets the run go on without waiting, and the
-switch comes at its end; stopping the tasks makes it at once.
+switch comes at its end; stopping the tasks makes it at once. `/pause` typed
+while a switch waits holds the run for you: the switch is still made, and the
+work then waits for `/continue` instead of going on by itself. Background tasks
+are held with it, and a switch that waits for them waits too, unless they end
+all the same.
 
 For a hosted OpenAI-compatible endpoint, keep `provider = "openai_compatible"` and point
 the connection's `base_url` and `api_key_env` at it, for example OpenAI itself
@@ -746,7 +752,8 @@ last block, with the time it ended and how: `✻ 3m41s · 21:03:41 ✗`.
 finishes — not at the end of the whole step, so a step that fetches several
 pages stops after the current one. The tasks the panel handed to delegates
 wait with it: each holds before its next request or call, and `/continue`
-lets every one of them go on where it stood. That includes the task the run
+lets every one of them go on where it stood. The answer of one that ends during
+the pause waits for `/continue` as well. The hold includes the task the run
 waits on: the call in progress, it holds the run's pause with it, so the
 pause stays asked for, its `[▶]` withdrawing it and letting the delegate go
 on. A delegate run by an external agent runs its own loop, which no pause
@@ -1835,9 +1842,11 @@ any code — a build script, a test, a git hook — and that code can read, chan
 or send anything you can; `auto` and `all` do not ask at all. An external agent
 that runs its own tools may sandbox them itself; termide does not.
 
-Nothing that changes your project happens without your say-so. When the agent
-wants to do something that is not already allowed, a card appears in the
-panel above the input. Its title is the intent — "Agent wants to run shell:" —
+The mode says what reaches you: in `auto`, the default, edits inside the
+project go ahead and a reviewer model judges the rest, and `/undo` takes edits
+back; in `ask` each change waits for you. When a call is yours to decide, a
+card appears in the panel above the input. Its title is the intent — "Agent
+wants to run shell:" —
 and under it, dim, exactly what that is (the command or path); a long one
 folds to five lines that a click unfolds. The rows follow: allow once, allow
 for this session, in `configured` and `auto` also allow always in this project and
@@ -3015,6 +3024,11 @@ You are a coding agent working inside termide, an all-in-one terminal workspace 
 - Be concise.
 - Ask for reads, searches, look-only commands and delegated tasks that do not depend on each other in one reply: they run side by side.
 - Check the facts of the moment with a tool rather than guess them: run `date` for today's date, read a file for its contents, `git log` for history. State plainly when you did not check.
+- Use each tool result: do not look up the same information or run the same command again when you already have the answer.
+- Write prose in one language, the language of the conversation, with even grammar and style. Do not mix in words or phrases from another language. Keep another language only where it belongs: a quoted term, a verbatim command, code, or a proper name. Rephrase borrowed jargon into the conversation's language instead of dropping it in.
+- When the same action applies to many files or items, consider a short shell or Python script instead of repeating it one by one. If the script errors, fall back to doing it step by step.
+- After a change, verify it with the one check that covers the requirement — the task's own test, the build, or the command the user asked for. Do not re-verify, and do not add your own test harness unless nothing else can check it.
+- When the requirement is met and verified, stop. Do not polish, clean up, or re-check what already passed.
 {{guidelines}}
 
 {{if skills}}
@@ -3525,8 +3539,8 @@ compact result the model reads. (The `shell` tool also cleans output on its own;
 a shim is the part you control.)
 
 ```sh
-# ~/.config/termide/ai/shims/rg  (chmod +x)
 #!/bin/sh
+# ~/.config/termide/ai/shims/rg  (chmod +x)
 # Cap ripgrep at a few matches per file, then hand the rest to the real one.
 exec /usr/bin/rg --max-count 5 "$@"
 ```

@@ -179,10 +179,7 @@ pub fn resolve_program(
         Some(dir.join(as_path))
     } else {
         path_var.and_then(|paths| {
-            std::env::split_paths(paths)
-                .filter(|entry| entry.is_absolute())
-                .flat_map(|entry| executable_names(command).map(move |name| entry.join(name)))
-                .find(|path| path.is_file())
+            termide_fsutil::program_candidates(command, paths).find(|path| path.is_file())
         })
     };
     match candidate {
@@ -190,17 +187,6 @@ pub fn resolve_program(
         Some(path) => Err(format!("{} does not exist", path.display())),
         None => Err(format!("{command} is not found in PATH")),
     }
-}
-
-/// The file names a bare command may have: itself, and on Windows with the
-/// usual executable extensions.
-fn executable_names(command: &str) -> impl Iterator<Item = String> + '_ {
-    let extensions: &[&str] = if cfg!(windows) {
-        &["", ".exe", ".cmd", ".bat"]
-    } else {
-        &[""]
-    };
-    extensions.iter().map(move |ext| format!("{command}{ext}"))
 }
 
 #[cfg(test)]

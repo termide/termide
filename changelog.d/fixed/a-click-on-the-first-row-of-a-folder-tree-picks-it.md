@@ -1,0 +1,1 @@
+- **A click on the first row of a folder tree picks it.** In the path prompts (copy, move, pack, Save As, moving a project), a click on the top row of the open tree went to the text field above it, and at the row's right end it closed the tree.

@@ -116,30 +116,11 @@ fn find_shells() -> Vec<ShellInfo> {
             .output()
         {
             if output.status.success() {
-                // WSL output may be UTF-16LE on some Windows versions
-                let text = match String::from_utf8(output.stdout) {
-                    Ok(s) => s,
-                    Err(e) => {
-                        let bytes = e.into_bytes();
-                        // Try UTF-16LE decoding; a trailing odd byte is dropped
-                        let u16s: Vec<u16> = bytes
-                            .as_chunks::<2>()
-                            .0
-                            .iter()
-                            .map(|&pair| u16::from_le_bytes(pair))
-                            .collect();
-                        String::from_utf16(&u16s).unwrap_or_default()
-                    }
-                };
-
-                for line in text.lines() {
-                    let distro = line.trim().trim_start_matches('\u{feff}'); // strip BOM
-                    if !distro.is_empty() {
-                        shells.push(ShellInfo {
-                            name: format!("WSL: {}", distro),
-                            path: format!("wsl -d {}", distro),
-                        });
-                    }
+                for distro in wsl_distros(&output.stdout) {
+                    shells.push(ShellInfo {
+                        name: format!("WSL: {distro}"),
+                        path: format!("wsl -d {distro}"),
+                    });
                 }
             }
         }
@@ -217,6 +198,32 @@ fn shell_display_name(path: &str) -> String {
         Some(c) => format!("{}{}", c.to_uppercase(), chars.as_str()),
         None => name.to_string(),
     }
+}
+
+/// The distributions in the output of `wsl --list --quiet`, one a line.
+///
+/// `wsl` writes UTF-16LE unless `WSL_UTF8` is set. Such text in ASCII is
+/// valid UTF-8 as well, with a NUL after each letter, so it is the NULs that
+/// tell; the line ends alone hold some.
+#[cfg(any(windows, test))]
+fn wsl_distros(output: &[u8]) -> Vec<String> {
+    let text = if output.contains(&0) {
+        let units: Vec<u16> = output
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| u16::from_le_bytes(pair))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(output).into_owned()
+    };
+    text.trim_start_matches('\u{feff}')
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// Check if a path is already in the seen set (case-insensitive on Windows).
@@ -453,6 +460,19 @@ impl ShellKind {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn wsl_distributions_are_read_from_either_encoding() {
+        let utf16 =
+            |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+        let list = "Ubuntu-22.04\r\ndocker-desktop\r\n";
+        let names = ["Ubuntu-22.04", "docker-desktop"];
+        assert_eq!(wsl_distros(&utf16(list)), names);
+        assert_eq!(wsl_distros(&utf16(&format!("\u{feff}{list}"))), names);
+        assert_eq!(wsl_distros(list.as_bytes()), names);
+        assert_eq!(wsl_distros(&utf16("Дистрибутив\r\n")), ["Дистрибутив"]);
+        assert!(wsl_distros(b"").is_empty());
+    }
 
     #[test]
     fn shell_kind_from_executable_name() {

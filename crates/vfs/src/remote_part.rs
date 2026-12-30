@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::{VfsError, VfsResult};
+use crate::types::remote_path_text;
 #[cfg(any(feature = "ftp", feature = "smb", feature = "nfs"))]
 use crate::types::{VfsFileType, VfsMetadata};
 
@@ -84,7 +85,7 @@ pub(crate) fn put_in_place(
                 return Err(VfsError::RemoteError {
                     message: format!(
                         "{e}; the original is kept as {} (could not rename it back: {back})",
-                        aside.display()
+                        remote_path_text(aside)
                     ),
                 });
             }
@@ -93,7 +94,10 @@ pub(crate) fn put_in_place(
     }
     if let Some(aside) = &aside {
         if let Err(e) = server.remove(aside) {
-            log::warn!("Could not remove the replaced {}: {e}", aside.display());
+            log::warn!(
+                "Could not remove the replaced {}: {e}",
+                remote_path_text(aside)
+            );
         }
     }
     Ok(())
@@ -151,7 +155,7 @@ pub(crate) fn upload_whole(server: &mut impl Uploading, target: &Path) -> VfsRes
         // and a rename would get around it.
         if meta.readonly && meta.permissions.is_none() {
             return Err(VfsError::PermissionDenied {
-                path: target.to_path_buf(),
+                path: remote_path_text(target).into(),
             });
         }
     }
@@ -170,7 +174,7 @@ pub(crate) fn upload_whole(server: &mut impl Uploading, target: &Path) -> VfsRes
             match server.write(part, Dest::Part { mode }) {
                 Ok(()) => {}
                 Err(NotWritten::Refused(e)) => {
-                    log::info!("{}: refused by the server: {e}", part.display());
+                    log::info!("{}: refused by the server: {e}", remote_path_text(part));
                     continue;
                 }
                 Err(NotWritten::NotOpened(e)) => return Err(e),
@@ -185,7 +189,7 @@ pub(crate) fn upload_whole(server: &mut impl Uploading, target: &Path) -> VfsRes
                     return Err(VfsError::RemoteError {
                         message: format!(
                             "{}: could not keep its mode {mode:o}: {e}",
-                            target.display()
+                            remote_path_text(target)
                         ),
                     });
                 }
@@ -200,7 +204,7 @@ pub(crate) fn upload_whole(server: &mut impl Uploading, target: &Path) -> VfsRes
         }
         log::warn!(
             "{}: written in place, the server takes no file beside it",
-            target.display()
+            remote_path_text(target)
         );
     }
     match server.write(target, Dest::Final) {

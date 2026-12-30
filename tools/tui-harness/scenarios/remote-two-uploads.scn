@@ -1,0 +1,51 @@
+# Two uploads of several files each, to two servers at once: neither cuts
+# the other short, and the files of the one that moves leave the disk. Each
+# upload takes four seconds, to leave the time to start the second.
+project empty
+ftp one 4
+ftp two 4
+setup "echo a > a.txt && echo b > b.txt && echo c > c.txt && echo d > d.txt && mkdir ../one/on-one ../two/on-two"
+start
+wait "d.txt"
+key Alt+Right
+key Ctrl+G
+wait "Go to Path"
+key Ctrl+A
+type "{ftp:one}/"
+key Enter
+wait "on-one"
+key Alt+F
+wait-gone "Go to Path"
+sleep 1
+key Ctrl+G
+wait "Go to Path"
+key Ctrl+A
+type "{ftp:two}/"
+key Enter
+wait "on-two"
+snapshot connected
+key Alt+Left Alt+Left Alt+Left
+
+key Home Down Shift+Down Shift+Down
+key F5
+wait "Copy 2"
+key Ctrl+A
+type "{ftp:one}/"
+key Enter
+wait-gone "Copy 2"
+wait "Uploading"
+key Esc Home Down Down Down Shift+Down Shift+Down
+key F6
+wait "Move 2"
+key Ctrl+A
+type "{ftp:two}/"
+key Enter
+wait-gone "Move 2"
+sleep 1
+snapshot both
+run "test ! -s ../one/a.txt"
+file-contains ../one/b.txt "b" 20
+file-contains ../two/d.txt "d" 20
+sleep 1
+run "grep -qx a ../one/a.txt && grep -qx c ../two/c.txt && test -e a.txt && test -e b.txt && test ! -e c.txt && test ! -e d.txt"
+quit --force

@@ -103,6 +103,11 @@ Termide 自带 44 款内置主题，并支持自定义用户主题。您可以�
 ~/Library/Application Support/termide/config.toml
 ```
 
+**Windows：**
+```
+%APPDATA%\termide\config.toml
+```
+
 **Windows (WSL)：**
 ```bash
 ~/.config/termide/config.toml
@@ -133,6 +138,11 @@ language = "auto"
 ~/Library/Application Support/termide/themes/
 ```
 
+**Windows：**
+```
+%APPDATA%\termide\themes\
+```
+
 **Windows (WSL)：**
 ```bash
 ~/.config/termide/themes/
@@ -150,6 +160,7 @@ language = "auto"
 
 3. 在配置中设置您的主题：
    ```toml
+   [general]
    theme = "my-theme"
    ```
 
@@ -180,14 +191,14 @@ selected_fg = "White"                 # 选择前景
 disabled = "Gray"                     # 禁用项目颜色
 
 # 语义颜色（状态指示器）
-success = "Green"                     # 成功消息、资源充足
-warning = "Yellow"                    # 警告消息、资源中等
-error = "Red"                         # 错误消息、资源不足
+success = "Green"                     # 成功消息、资源占用低
+warning = "Yellow"                    # 警告消息、资源占用中等
+error = "Red"                         # 错误消息、资源占用高
 ```
 
 ### 颜色格式
 
-颜色可以通过两种方式指定：
+颜色可以通过三种方式指定：
 
 **1. 颜色名称：**
 ```toml

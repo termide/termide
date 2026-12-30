@@ -566,6 +566,19 @@ impl AppState {
         self.config = Arc::new(config);
     }
 
+    /// Take the theme shown again, a previewed one too, for a terminal whose
+    /// colour support differs from the last one's.
+    pub(crate) fn reload_theme(&mut self) {
+        // By the configured name when it is that theme: a theme of the
+        // user's is found by its file's name, not the one written in it.
+        let configured = Theme::get_by_name(&self.config.general.theme);
+        self.theme = if configured.name == self.theme.name {
+            configured
+        } else {
+            Theme::get_by_name(self.theme.name)
+        };
+    }
+
     /// Request application quit
     pub fn quit(&mut self) {
         // Logged: without this a quit and a crash look the same in the
@@ -1224,6 +1237,22 @@ mod message_queue_tests {
         config.normalize();
         let theme = termide_theme::Theme::get_by_name(&config.general.theme);
         AppState::with_config_and_theme(config.clone(), config, theme)
+    }
+
+    /// A client on a terminal of other colour support gets the theme shown
+    /// in the colours it can draw, a previewed theme included.
+    #[test]
+    fn a_reattach_takes_the_shown_theme_in_the_new_terminals_colours() {
+        use termide_theme::Theme;
+        let mut state = state();
+        // As left by a terminal of 16 colours; this process adapts none.
+        for name in [state.config.general.theme.clone(), "dracula".into()] {
+            let full = Theme::get_by_name(&name);
+            state.theme = Box::leak(Box::new(full.adapt_for_ansi16()));
+            assert_ne!(state.theme.bg, full.bg);
+            state.reload_theme();
+            assert_eq!((state.theme.name, state.theme.bg), (full.name, full.bg));
+        }
     }
 
     #[test]

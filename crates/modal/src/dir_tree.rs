@@ -368,6 +368,9 @@ impl DirTree {
 
         self.entries[tree_idx].expanded = Some(false);
         self.recompute_visible();
+        // Fewer rows are left: the window does not stay past their end.
+        self.cursor
+            .clamp_offset(self.visible_indices.len(), self.max_visible);
     }
 
     /// Expand the directory under the cursor, scrolling what is in it into
@@ -1095,6 +1098,24 @@ mod tests {
         std::os::unix::fs::symlink(dir.join("none"), dir.join("dangling")).unwrap();
         let tree = DirTree::new(dir.clone(), 10);
         assert_eq!(names(&tree), ["..", "link", "real"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Collapsing a directory that expanding scrolled to the top brings the
+    /// rows above it back instead of leaving the window past the end.
+    #[test]
+    fn collapsing_fills_the_window_again() {
+        let dir = scratch("collapse");
+        for name in ["a", "b", "c", "d", "e/1", "e/2", "e/3", "e/4", "e/5"] {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+        }
+        // Rows: `..`, a, b, c, d, e; the window shows four.
+        let mut tree = DirTree::new(dir.clone(), 4);
+        tree.cursor_end();
+        tree.expand();
+        assert_eq!((tree.cursor.selected, tree.cursor.offset), (5, 5));
+        tree.collapse_or_parent();
+        assert_eq!((tree.cursor.selected, tree.cursor.offset), (5, 2));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

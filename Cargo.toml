@@ -214,7 +214,7 @@ license-file = ["LICENSE", "4"]
 extended-description = """\
 Termide is an all-in-one terminal workspace for workstations and servers, written \
 in Rust. It combines a code editor with LSP, a dual-pane file manager with SFTP/FTP \
-and background file operations, an integrated terminal, Git integration, a read-only \
+and background file operations, an integrated terminal, Git integration, a \
 database viewer, and a coding agent that works with local or hosted models. \
 On Unix, instances can be detached and reattached from any terminal."""
 depends = "$auto"

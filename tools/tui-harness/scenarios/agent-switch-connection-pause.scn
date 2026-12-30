@@ -1,0 +1,43 @@
+# /pause sent while the run waits at the pause of a switch for a background
+# task: the pause becomes the user's. The task, on its last reply already,
+# ends; the switch is then made, but neither it nor the task's answer carries
+# the work on before /continue.
+size 200x36
+config agent-switch-connection-mid-run.toml
+mock-llm
+mock-acp codex agent
+start
+wait "README.md"
+key Alt+A
+wait "Agent"
+key Alt+Home Alt+F11
+type "delegate the stock scan"
+key Enter
+wait "Agent wants to run start_session" 20
+click "Connection: local" -1
+wait "codex — Codex" 10
+key Enter
+wait "Switch to codex? The prompt cache is lost" 10
+key Enter
+wait "Connection: → codex"
+type "1"
+# The task holds the switch back: said, and the pick still stands.
+wait "finish or stop the delegated tasks still running first (1)" 10
+expect "Connection: → codex"
+expect-not "The scan runs in the background."
+type "/pause"
+key Enter
+wait "paused  SUBTASK"
+expect-not "nothing is running to pause"
+wait "Connection: codex" 30
+sleep 4
+expect-not "Agent wants to run shell"
+expect-not "The background task you handed to"
+snapshot paused
+type "/continue"
+key Enter
+wait "Agent wants to run shell" 20
+snapshot continued
+type "1"
+wait "now returns a fifth column" 30
+quit --force
