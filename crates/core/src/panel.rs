@@ -15,7 +15,7 @@ use ratatui::{
     text::{Line, Span},
 };
 use termide_config::Config;
-use termide_theme::Theme;
+use termide_theme::{SyntaxStyles, Theme};
 
 use crate::{CommandResult, KeyChord, PanelCommand, PanelEvent};
 
@@ -97,6 +97,8 @@ pub struct ThemeColors {
     pub warning: Color,
     pub error: Color,
     pub info: Color,
+    /// The theme's own colors of code.
+    pub syntax: SyntaxStyles,
 }
 
 impl Default for ThemeColors {
@@ -117,6 +119,7 @@ impl Default for ThemeColors {
             warning: Color::Yellow,
             error: Color::Red,
             info: Color::Cyan,
+            syntax: SyntaxStyles::EMPTY,
         }
     }
 }
@@ -148,6 +151,7 @@ impl ThemeColors {
         warning: theme_slot(12),
         error: theme_slot(13),
         info: theme_slot(14),
+        syntax: SyntaxStyles::EMPTY,
     };
 
     /// This palette's color for `color` when it is one of [`Self::SLOTS`].
@@ -195,6 +199,7 @@ impl From<&Theme> for ThemeColors {
             warning: theme.warning,
             error: theme.error,
             info: theme.accented_fg, // Use accented_fg as info color
+            syntax: theme.syntax,
         }
     }
 }

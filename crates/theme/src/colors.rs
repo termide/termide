@@ -2,6 +2,8 @@
 
 use ratatui::style::Color;
 
+use crate::SyntaxStyles;
+
 /// Standard ANSI-16 color palette (used for Linux TTY/framebuffer console).
 ///
 /// Indices 0-7 are the normal colors, 8-15 are bright variants.
@@ -132,6 +134,10 @@ pub struct Theme {
     // === Theme classification ===
     /// Optional override for light/dark classification (auto-detected from bg if None)
     pub is_light: Option<bool>,
+
+    /// The colors of code; what it leaves out is drawn in the built-in light
+    /// or dark palette.
+    pub syntax: SyntaxStyles,
 }
 
 impl Theme {
@@ -198,6 +204,7 @@ impl Theme {
             warning: adapt_color_to_ansi16(self.warning),
             error: adapt_color_to_ansi16(self.error),
             is_light: self.is_light,
+            syntax: self.syntax.map_colors(adapt_color_to_ansi16),
         }
     }
 }
@@ -282,6 +289,13 @@ mod tests {
             warning: Color::Rgb(200, 200, 0), // Yellow
             error: Color::Rgb(200, 0, 0), // Red
             is_light: Some(false),
+            syntax: SyntaxStyles::leak(vec![(
+                "keyword".to_string(),
+                crate::SyntaxStyle {
+                    fg: Some(Color::Rgb(200, 0, 0)),
+                    modifiers: ratatui::style::Modifier::BOLD,
+                },
+            )]),
         };
 
         let adapted = theme.adapt_for_ansi16();
@@ -297,6 +311,10 @@ mod tests {
         assert!(matches!(adapted.success, Color::Indexed(_)));
         assert!(matches!(adapted.warning, Color::Indexed(_)));
         assert!(matches!(adapted.error, Color::Indexed(_)));
+
+        let keyword = adapted.syntax.get("keyword").unwrap();
+        assert!(matches!(keyword.fg, Some(Color::Indexed(_))));
+        assert_eq!(keyword.modifiers, ratatui::style::Modifier::BOLD);
 
         // Name and is_light should be preserved
         assert_eq!(adapted.name, "test");

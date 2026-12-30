@@ -20,3 +20,6 @@ unicode-width.workspace = true
 termide-core.workspace = true
 termide-highlight.workspace = true
 termide-mermaid.workspace = true
+
+[dev-dependencies]
+termide-theme.workspace = true

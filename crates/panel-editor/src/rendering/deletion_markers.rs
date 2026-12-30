@@ -148,6 +148,7 @@ mod tests {
             success: Color::Green,
             warning: Color::Yellow,
             is_light: Some(false),
+            syntax: termide_theme::SyntaxStyles::EMPTY,
         }
     }
 

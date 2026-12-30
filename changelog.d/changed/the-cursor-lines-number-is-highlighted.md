@@ -1,0 +1,1 @@
+- **The cursor line's number is highlighted.** In the focused editor it is bold and in the theme's accent color; a line git marks as added or modified keeps that color.

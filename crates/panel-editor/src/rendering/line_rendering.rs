@@ -107,15 +107,9 @@ fn render_line_gutter(
         line_number_width,
         ..
     } = *frame;
-    // Get separate colors for line number and LSP marker
-    let (line_num_fg, line_num_bg) =
-        git::get_line_number_git_style(line_idx, frame.git_diff_cache, frame.show_git_diff, theme);
     let lsp_marker = git::get_lsp_marker(diagnostic_severity, breakpoint, execution, theme);
-    // Render the line number with git bg color — write digits directly to avoid format!()
-    let mut line_num_style = Style::default().fg(line_num_fg);
-    if let Some(bg) = line_num_bg {
-        line_num_style = line_num_style.bg(bg);
-    }
+    // Render the line number — write digits directly to avoid format!()
+    let line_num_style = frame.line_number_style(line_idx);
     let digit_cells = line_number_width.saturating_sub(super::LINE_NUMBER_MARKER_CELLS as u16);
     let mut num_buf = [0u8; 20];
     let num_str = super::itoa_right_align(line_idx + 1, digit_cells as usize, &mut num_buf);
@@ -821,6 +815,7 @@ mod tests {
             success: Color::Green,
             warning: Color::Yellow,
             is_light: Some(false),
+            syntax: termide_theme::SyntaxStyles::EMPTY,
         }
     }
 
@@ -856,6 +851,27 @@ mod tests {
         // marker/separator cells stay to its right.
         assert_eq!(gutter_text(12_344, 7), "12345  ");
         assert_eq!(gutter_text(41, 7), "   42  ");
+    }
+
+    #[test]
+    fn the_cursor_lines_number_stands_out_while_the_panel_has_the_focus() {
+        use ratatui::style::Modifier;
+        let theme = test_theme();
+        let plain = Style::default().fg(theme.disabled);
+        super::super::frame::with_test_frame(Rect::new(0, 0, 20, 3), 6, 0, &theme, |frame| {
+            assert_eq!(
+                frame.line_number_style(0),
+                Style::default()
+                    .fg(theme.accented_fg)
+                    .add_modifier(Modifier::BOLD)
+            );
+            assert_eq!(frame.line_number_style(1), plain);
+            let unfocused = Frame {
+                is_focused: false,
+                ..*frame
+            };
+            assert_eq!(unfocused.line_number_style(0), plain);
+        });
     }
 
     #[test]

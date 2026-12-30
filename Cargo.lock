@@ -5456,6 +5456,7 @@ dependencies = [
  "log",
  "ratatui",
  "ropey",
+ "termide-theme",
  "tree-sitter",
  "tree-sitter-bash",
  "tree-sitter-c",
@@ -6061,6 +6062,7 @@ dependencies = [
  "termide-core",
  "termide-highlight",
  "termide-mermaid",
+ "termide-theme",
  "unicode-width",
 ]
 

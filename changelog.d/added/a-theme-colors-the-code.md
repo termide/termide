@@ -1,0 +1,1 @@
+- **A theme colors the code.** A `[syntax]` section in a theme file sets the color, bold, italic and underline of keywords, strings, comments and the other scopes, under names close to Helix's; it applies in the editor, the Markdown and HTML viewers and the agent's transcript. What a theme leaves out keeps the built-in colors. See [Code Colors](doc/en/themes.md#code-colors).

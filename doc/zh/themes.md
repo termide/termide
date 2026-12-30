@@ -220,6 +220,34 @@ bg = "Reset"
 
 > **提示：** 浅色/深色自动检测读取背景颜色，而 `"Reset"` 被视为深色。如果你的终端使用浅色背景，请显式设置 `is_light = true`（主题顶层的 `is_light` 字段），以便语法高亮选用浅色调色板。
 
+### 代码颜色
+
+没有 `[syntax]` 部分时，代码使用内置调色板高亮：暗色主题一套，亮色主题一套。添加该部分即可按作用域为代码指定主题自己的颜色：
+
+```toml
+[syntax]
+keyword = "#c792ea"
+string = { rgb = [195, 232, 141] }
+comment = { fg = "#697098", italic = true }
+function = "#82aaff"
+"function.builtin" = { fg = "#82aaff", bold = true }
+```
+
+值可以是上述任一格式的颜色，也可以是包含 `fg`、`bold`、`italic` 和 `underline` 的表，各字段均可省略。
+
+可用的作用域：`attribute`、`comment`、`constant`、`constant.builtin`、`constructor`、`embedded`、`escape`、`function`、`function.builtin`、`function.method`、`keyword`、`label`、`number`、`operator`、`property`、`punctuation`、`punctuation.bracket`、`punctuation.delimiter`、`punctuation.special`、`string`、`string.special`、`tag`、`type`、`type.builtin`、`variable`、`variable.builtin` 和 `variable.parameter`。
+
+- 未列出的作用域采用其上级的样式（`function.builtin` 采用 `function` 的样式）；两者都未设置时使用内置样式。
+- 条目会替换整个样式：`keyword = "#c792ea"` 不是粗体，尽管内置的关键字是粗体。没有 `fg` 的表保留该作用域原本的颜色。
+- 带点的作用域名称需要加引号，如上例所示。
+- 无法读取的条目和未知的作用域会被跳过，并在日志中给出警告；主题的其余部分照常生效。
+
+这些颜色适用于所有高亮代码的地方：编辑器、Markdown 和 HTML 查看器中的代码块，以及智能体的对话记录。主题文件只读取一次，修改后请重启 termide。
+
+要为内置主题的代码重新着色，请将[其文件](https://github.com/termide/termide/tree/main/crates/theme/themes)以相同名称复制到主题目录，并添加该部分。
+
+**从 Helix 主题迁移：** 大多数作用域名称相同。不同的有：Helix 的 `constant.numeric` 对应 `number`，`constant.character.escape` 对应 `escape`，`variable.other.member` 对应 `property`。更细的 Helix 作用域（如 `keyword.control`）没有对应项。`modifiers = ["italic"]` 应写作 `italic = true`，Helix `[palette]` 中的名称应写成颜色本身。
+
 ## 主题颜色用途
 
 不同颜色用于不同的 UI 元素：
