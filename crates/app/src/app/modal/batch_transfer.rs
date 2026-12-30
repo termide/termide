@@ -6,7 +6,9 @@ use anyhow::Result;
 use std::path::PathBuf;
 
 use super::super::App;
-use super::batch_handler::{make_copy_or_move_request, name_is_not_utf8, source_name};
+use super::batch_handler::{
+    local_item_destination, make_copy_or_move_request, name_is_not_utf8, source_name,
+};
 use super::remote_destination::{AfterResolve, RemoteToRemoteCopy};
 use crate::state::{BatchOperation, BatchOperationType, SourceLocation};
 use crate::PanelExt;
@@ -122,17 +124,11 @@ impl App {
             .with_source_location(source_location);
 
         // Refuse up front rather than fail midway through a batch.
-        let single = batch_op.sources.len() == 1;
         if let Some(source) = batch_op.sources.iter().find(|source| {
             !batch_op.source_is_remote(source)
                 && termide_file_ops::destination_overlap(
                     source,
-                    &path_utils::resolve_batch_destination_path(
-                        source,
-                        &batch_op.destination,
-                        single,
-                        batch_op.destination_is_directory,
-                    ),
+                    &local_item_destination(&batch_op, source),
                 ) == termide_file_ops::DestinationOverlap::InsideSource
         }) {
             let message = termide_i18n::t().fm_copy_into_itself(&source_name(source));
