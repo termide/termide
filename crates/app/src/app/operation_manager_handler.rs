@@ -275,7 +275,7 @@ impl App {
             // `check_remote_move_deletes` reports one that stays.
             let delete_op = pending_delete
                 .vfs_manager
-                .delete(&pending_delete.vfs_source);
+                .delete_recursive(&pending_delete.vfs_source);
             self.state.remote_move_deletes.push(RemoteDelete {
                 path: pending_delete.vfs_source,
                 op: delete_op,
