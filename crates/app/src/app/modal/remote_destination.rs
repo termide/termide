@@ -391,7 +391,6 @@ mod tests {
                 dest_base_url: String::new(),
                 vfs_manager: Arc::new(VfsManager::new()),
                 is_move: false,
-                current_source: PathBuf::new(),
                 current_remote_target: None,
                 operation_id: None,
             },

@@ -1,8 +1,10 @@
 //! Remote file upload worker.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
+use std::time::SystemTime;
 
 use termide_vfs::{VfsManager, VfsPath};
 
@@ -11,6 +13,16 @@ use crate::retry::{with_retry, RetryPolicy};
 use crate::types::{
     OperationControl, OperationError, OperationPhase, OperationProgress, OperationResult,
 };
+/// The regular files found before an upload, each with its size and
+/// modification time. A move deletes only what is here and still the same:
+/// what was made or changed meanwhile may not be on the server.
+type Sent = HashMap<PathBuf, Stamp>;
+type Stamp = (u64, Option<SystemTime>);
+
+fn stamp(meta: &fs::Metadata) -> Stamp {
+    (meta.len(), meta.modified().ok())
+}
+
 /// Worker for uploading files from local to remote.
 ///
 /// Supports both single and multiple file uploads. For single file:
@@ -62,7 +74,8 @@ impl UploadWorker {
         }
     }
 
-    /// Scan local directory to count files and total size with progress reporting.
+    /// Scan local directory to count files and total size with progress reporting,
+    /// noting the regular files of a move in `sent`.
     fn scan_local_directory(
         &self,
         path: &Path,
@@ -70,6 +83,7 @@ impl UploadWorker {
         progress_tx: &mpsc::Sender<OperationProgress>,
         accumulated_files: &mut usize,
         accumulated_bytes: &mut u64,
+        sent: &mut Sent,
     ) -> Result<(), OperationError> {
         control.check_cancelled()?;
 
@@ -88,9 +102,13 @@ impl UploadWorker {
                     progress_tx,
                     accumulated_files,
                     accumulated_bytes,
+                    sent,
                 )?;
             } else {
                 *accumulated_files += 1;
+                if self.is_move && metadata.is_file() {
+                    sent.insert(entry.path(), stamp(&metadata));
+                }
                 if !metadata.is_symlink() {
                     *accumulated_bytes += metadata.len();
                 }
@@ -125,6 +143,14 @@ impl OperationWorker for UploadWorker {
         let has_dirs = self.has_directories();
         let mut total_files: usize = 0;
         let mut total_bytes: u64 = 0;
+        let mut sent = Sent::new();
+        for source in self.sources.iter().filter(|_| self.is_move) {
+            if let Ok(meta) = fs::metadata(source) {
+                if meta.is_file() {
+                    sent.insert(source.clone(), stamp(&meta));
+                }
+            }
+        }
 
         if has_dirs {
             let _ = progress_tx.send(OperationProgress::scanning());
@@ -141,6 +167,7 @@ impl OperationWorker for UploadWorker {
                         progress_tx,
                         &mut total_files,
                         &mut total_bytes,
+                        &mut sent,
                     ) {
                         Ok(()) => {}
                         Err(OperationError::Cancelled) => return OperationResult::Cancelled,
@@ -170,7 +197,7 @@ impl OperationWorker for UploadWorker {
 
         // Single file case: simpler path
         if self.sources.len() == 1 && !self.sources[0].is_dir() {
-            return self.execute_single_file(control, progress_tx);
+            return self.execute_single_file(control, progress_tx, &sent);
         }
 
         // Phase 2: Multiple files/directories batch mode
@@ -254,10 +281,9 @@ impl OperationWorker for UploadWorker {
 
                     // If move, delete what was uploaded of the source
                     if self.is_move {
-                        if let Err(e) = remove_uploaded(source) {
+                        if let Err(e) = remove_uploaded(source, &sent) {
                             // Log but don't fail the batch
-                            failed_files
-                                .push(format!("{}: failed to delete source: {}", file_name, e));
+                            failed_files.push(source_kept(source, &e));
                         }
                     }
                 }
@@ -311,29 +337,42 @@ fn refuse_special_file(source: &Path) -> Result<(), OperationError> {
     }
 }
 
+/// What a move says of a source that stays after its upload.
+fn source_kept(source: &Path, error: &std::io::Error) -> String {
+    let name = source.file_name().unwrap_or(source.as_os_str());
+    termide_i18n::t()
+        .op_move_source_not_deleted_fmt(&format!("{}: {error}", name.to_string_lossy()))
+}
+
 /// Remove the source of a move once it has been uploaded: the file, or of a
 /// directory the regular files and the directories they leave empty. An
 /// upload skips symbolic links, special files and names that are not UTF-8
-/// inside a directory, so those stay, with the directories that hold them, and the move reports
-/// them instead of losing them.
-fn remove_uploaded(source: &Path) -> std::io::Result<()> {
+/// inside a directory, so those stay, with the directories that hold them,
+/// as does a file that is not as `sent` has it; the move reports them
+/// instead of losing them.
+fn remove_uploaded(source: &Path, sent: &Sent) -> std::io::Result<()> {
     let kept = if fs::symlink_metadata(source)?.is_dir() {
-        remove_uploaded_dir(source)?
+        remove_uploaded_dir(source, sent)?
+    } else if fs::metadata(source)
+        .is_ok_and(|meta| meta.is_file() && sent.get(source) != Some(&stamp(&meta)))
+    {
+        1
     } else {
+        // A link, to a directory as well, goes as a link.
         fs::remove_file(source)?;
         0
     };
     if kept > 0 {
         return Err(std::io::Error::other(format!(
-            "{kept} entries were not uploaded (symbolic links, special files or names that are not UTF-8) and stay"
+            "{kept} entries stay: not uploaded (symbolic links, special files, names that are not UTF-8) or changed during the upload"
         )));
     }
     Ok(())
 }
 
-/// Remove the regular files under `dir` and the directories left empty;
-/// returns how many entries stayed.
-fn remove_uploaded_dir(dir: &Path) -> std::io::Result<usize> {
+/// Remove the regular files under `dir` that are as `sent` has them, and
+/// the directories left empty; returns how many entries stayed.
+fn remove_uploaded_dir(dir: &Path, sent: &Sent) -> std::io::Result<usize> {
     let mut kept = 0;
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -343,8 +382,9 @@ fn remove_uploaded_dir(dir: &Path) -> std::io::Result<usize> {
         }
         let file_type = entry.file_type()?;
         if file_type.is_dir() {
-            kept += remove_uploaded_dir(&entry.path())?;
-        } else if file_type.is_file() {
+            kept += remove_uploaded_dir(&entry.path(), sent)?;
+        } else if file_type.is_file() && sent.get(&entry.path()) == Some(&stamp(&entry.metadata()?))
+        {
             fs::remove_file(entry.path())?;
         } else {
             kept += 1;
@@ -362,6 +402,7 @@ impl UploadWorker {
         &self,
         control: &OperationControl,
         progress_tx: &mpsc::Sender<OperationProgress>,
+        sent: &Sent,
     ) -> OperationResult {
         let source = &self.sources[0];
         let dest_path = if self.sources.len() == 1 {
@@ -382,11 +423,13 @@ impl UploadWorker {
 
         // Handle move cleanup for single file or directory
         if self.is_move && result.is_success() {
-            if let Err(e) = remove_uploaded(source) {
-                return OperationResult::Failed(format!(
-                    "Upload succeeded but failed to delete source: {}",
-                    e
-                ));
+            if let Err(e) = remove_uploaded(source, sent) {
+                return OperationResult::PartialSuccess {
+                    completed: 1,
+                    skipped: 0,
+                    failed: 1,
+                    failed_files: vec![source_kept(source, &e)],
+                };
             }
         }
 
@@ -456,6 +499,26 @@ impl UploadWorker {
 mod tests {
     use super::*;
 
+    /// What a move of `source` notes before its upload.
+    fn sent(source: &Path) -> Sent {
+        let worker = UploadWorker::new(
+            std::sync::Arc::new(VfsManager::new()),
+            Vec::new(),
+            VfsPath::local("/"),
+            true,
+        );
+        let mut sent = Sent::new();
+        if source.is_file() {
+            sent.insert(source.into(), stamp(&fs::metadata(source).unwrap()));
+        } else {
+            let (control, progress) = (OperationControl::new(), mpsc::channel().0);
+            worker
+                .scan_local_directory(source, &control, &progress, &mut 0, &mut 0, &mut sent)
+                .unwrap();
+        }
+        sent
+    }
+
     /// A socket, and a link to a device, are refused before the upload opens
     /// them (a FIFO would block it forever, /dev/zero never end), and the
     /// refusal is not retried as a network error.
@@ -497,7 +560,7 @@ mod tests {
         fs::write(source.join("links/c.txt"), "c").unwrap();
         std::os::unix::fs::symlink("../a.txt", source.join("links/to-a")).unwrap();
 
-        let error = remove_uploaded(&source).unwrap_err();
+        let error = remove_uploaded(&source, &sent(&source)).unwrap_err();
         assert!(error.to_string().contains("1 entries"), "{error}");
         assert!(!source.join("a.txt").exists());
         assert!(!source.join("plain").exists());
@@ -518,7 +581,7 @@ mod tests {
         fs::write(source.join("sub").join(bad), "kept").unwrap();
         fs::write(source.join("sub/ok.txt"), "sent").unwrap();
 
-        let error = remove_uploaded(&source).unwrap_err();
+        let error = remove_uploaded(&source, &sent(&source)).unwrap_err();
         assert!(error.to_string().contains("2 entries"), "{error}");
         assert!(source.join(bad).exists());
         assert!(source.join("sub").join(bad).exists());
@@ -531,12 +594,50 @@ mod tests {
         let source = tmp.path().join("src");
         fs::create_dir_all(source.join("sub")).unwrap();
         fs::write(source.join("sub/b.txt"), "b").unwrap();
-        remove_uploaded(&source).unwrap();
+        remove_uploaded(&source, &sent(&source)).unwrap();
         assert!(!source.exists());
 
         let file = tmp.path().join("f.txt");
         fs::write(&file, "f").unwrap();
-        remove_uploaded(&file).unwrap();
+        remove_uploaded(&file, &sent(&file)).unwrap();
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn a_move_keeps_what_changed_during_the_upload() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("src");
+        fs::create_dir_all(source.join("sub")).unwrap();
+        fs::write(source.join("same.txt"), "same").unwrap();
+        fs::write(source.join("sub/edited.txt"), "old").unwrap();
+        let noted = sent(&source);
+
+        fs::write(source.join("sub/edited.txt"), "longer").unwrap();
+        fs::write(source.join("sub/new.txt"), "new").unwrap();
+        let error = remove_uploaded(&source, &noted).unwrap_err();
+
+        assert!(error.to_string().contains("2 entries"), "{error}");
+        assert!(!source.join("same.txt").exists());
+        assert_eq!(fs::read(source.join("sub/edited.txt")).unwrap(), b"longer");
+        assert_eq!(fs::read(source.join("sub/new.txt")).unwrap(), b"new");
+
+        let file = tmp.path().join("f.txt");
+        fs::write(&file, "f").unwrap();
+        let noted = sent(&file);
+        fs::write(&file, "edited").unwrap();
+        remove_uploaded(&file, &noted).unwrap_err();
+        assert_eq!(fs::read(&file).unwrap(), b"edited");
+    }
+
+    #[test]
+    fn moving_a_link_to_a_folder_keeps_the_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (folder, link) = (tmp.path().join("folder"), tmp.path().join("link"));
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("a.txt"), "a").unwrap();
+        std::os::unix::fs::symlink(&folder, &link).unwrap();
+        remove_uploaded(&link, &sent(&link)).unwrap();
+        assert!(fs::symlink_metadata(&link).is_err());
+        assert_eq!(fs::read(folder.join("a.txt")).unwrap(), b"a");
     }
 }

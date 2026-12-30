@@ -320,8 +320,6 @@ pub struct PendingBatchUpload {
     pub vfs_manager: std::sync::Arc<termide_vfs::VfsManager>,
     /// Whether this is a move operation (delete source after upload)
     pub is_move: bool,
-    /// Current source path being uploaded (for move delete)
-    pub current_source: PathBuf,
     /// Exact remote destination of the file *currently* being uploaded.
     pub current_remote_target: Option<termide_vfs::VfsPath>,
     /// The operation uploading the current file, once started: only its

@@ -254,7 +254,7 @@ impl App {
         let current_target = final_remote.clone();
 
         // Create upload operation request
-        let request = OperationRequest::upload(source.clone(), final_remote);
+        let request = OperationRequest::upload(source, final_remote).with_move(is_move);
 
         // Store batch upload state for continuation
         self.state.batch.pending_upload = Some(crate::state::PendingBatchUpload {
@@ -263,7 +263,6 @@ impl App {
             dest_base_url: remote_url.to_string(),
             vfs_manager: vfs_manager.clone(),
             is_move,
-            current_source: source,
             current_remote_target: Some(current_target),
             operation_id: None,
         });
@@ -353,8 +352,7 @@ impl App {
         final_remote: VfsPath,
     ) {
         let next_remote_target = final_remote.clone();
-        let request = OperationRequest::upload(next_source.clone(), final_remote);
-        upload.current_source = next_source;
+        let request = OperationRequest::upload(next_source, final_remote).with_move(upload.is_move);
         upload.current_remote_target = Some(next_remote_target);
 
         match self

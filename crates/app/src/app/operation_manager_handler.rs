@@ -8,8 +8,8 @@ use termide_file_ops::{
 use termide_panel_editor::{Editor, FileState};
 
 use crate::state::{
-    ActiveModal, BatchOperation, EditorUpload, OperationType, PendingAction, PendingBatchUpload,
-    PendingEditorDownload, RemoteDelete,
+    ActiveModal, BatchOperation, BatchOperationType, EditorUpload, OperationType, PendingAction,
+    PendingBatchUpload, PendingEditorDownload, RemoteDelete,
 };
 use crate::PanelExt;
 
@@ -211,9 +211,23 @@ impl App {
                 completed,
                 skipped,
                 failed,
-                ..
+                failed_files,
             } => {
-                if waits.has_batch {
+                for failure in &failed_files {
+                    log::error!("Operation {id}: {failure}");
+                }
+                // A move to a server that left its source behind.
+                let moved_up = waits.is_upload_step || (waits.has_batch && self.batch_moves_up());
+                if moved_up && !failed_files.is_empty() {
+                    self.show_error_modal(failed_files.join("\n"));
+                }
+                if let Some(upload) = waits
+                    .is_upload_step
+                    .then(|| self.state.batch.pending_upload.take())
+                    .flatten()
+                {
+                    self.continue_batch_upload(upload);
+                } else if waits.has_batch {
                     self.continue_batch(|operation| {
                         // Track what this copy created for cancel cleanup
                         if completed > 0 {
@@ -389,16 +403,17 @@ impl App {
             .set_info(termide_i18n::t().op_file_opened_fmt(&filename));
     }
 
+    /// Whether the running batch moves files to a server.
+    fn batch_moves_up(&self) -> bool {
+        self.state.batch.running.as_ref().is_some_and(|operation| {
+            operation.operation_type == BatchOperationType::Move
+                && termide_vfs::is_vfs_url(&operation.destination.to_string_lossy())
+        })
+    }
+
     /// One file of a batch upload is up: start the next, or report the
     /// batch done.
     fn continue_batch_upload(&mut self, mut batch_upload: PendingBatchUpload) {
-        // Delete local source if this was a move operation
-        if batch_upload.is_move {
-            if let Err(e) = std::fs::remove_file(&batch_upload.current_source) {
-                log::warn!("Failed to delete source after move: {}", e);
-            }
-        }
-
         batch_upload.current_index += 1;
         let Some(next_source) = batch_upload
             .all_sources

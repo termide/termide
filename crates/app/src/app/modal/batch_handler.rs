@@ -67,9 +67,7 @@ impl RemoteBatchTarget {
     pub(in crate::app::modal) fn request(&self, dest: VfsPath, is_move: bool) -> OperationRequest {
         match &self.source {
             OperationPath::Local(path) => {
-                let mut request = OperationRequest::upload(path.clone(), dest);
-                request.is_move = is_move;
-                request
+                OperationRequest::upload(path.clone(), dest).with_move(is_move)
             }
             remote => {
                 make_copy_or_move_request(remote.clone(), OperationPath::Remote(dest), is_move)
@@ -739,7 +737,7 @@ impl App {
         };
 
         if total == 1 {
-            if success == 1 {
+            if success == 1 && errors == 0 {
                 // Capitalize the localized action word (e.g., "copied" → "Copied")
                 let word = action_name.0;
                 let capitalized: String = word

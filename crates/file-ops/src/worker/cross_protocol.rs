@@ -170,27 +170,15 @@ impl CrossProtocolWorker {
             }
         };
 
-        // Use UploadWorker (pass false for is_move - we handle move ourselves)
+        // It removes the source of a move itself: it knows what it left out.
         let mut worker = UploadWorker::with_retry_policy(
             std::sync::Arc::clone(&self.vfs_manager),
-            vec![local_path.clone()],
+            vec![local_path],
             remote_path,
-            false, // is_move handled by CrossProtocolWorker
+            self.is_move,
             self.retry_policy.clone(),
         );
-
-        let result = worker.execute(control, progress_tx);
-
-        // If move and successful, delete local source
-        if self.is_move && result.is_success() {
-            if let Err(e) = self.delete_local_source(&local_path) {
-                return OperationResult::Failed(
-                    termide_i18n::t().op_move_source_not_deleted_fmt(&e.to_string()),
-                );
-            }
-        }
-
-        result
+        worker.execute(control, progress_tx)
     }
 
     /// Execute remote-to-remote transfer via temp file.
@@ -356,16 +344,6 @@ impl CrossProtocolWorker {
         control: &OperationControl,
     ) -> Result<(), OperationError> {
         super::poll_vfs_delete(self.vfs_manager.delete_recursive(path), control)
-    }
-
-    /// Delete local source file after successful move.
-    fn delete_local_source(&self, path: &PathBuf) -> Result<(), OperationError> {
-        if path.is_dir() {
-            fs::remove_dir_all(path)?;
-        } else {
-            fs::remove_file(path)?;
-        }
-        Ok(())
     }
 }
 
@@ -696,5 +674,40 @@ mod tests {
 
         assert!(matches!(result, OperationResult::Failed(_)), "{result:?}");
         assert_eq!(fs::read(source.join("sub/a.txt")).unwrap(), b"data");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_moved_to_a_server_is_gone_from_the_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let (source, there) = (dir.path().join("folder"), dir.path().join("there"));
+        let outside = dir.path().join("outside");
+        folder_at(&outside);
+        let upload = || {
+            run(
+                no_rename(&remote(&there)),
+                OperationPath::local(&source),
+                OperationPath::Remote(remote(&there)),
+                true,
+            )
+        };
+
+        folder_at(&source);
+        let result = upload();
+        assert!(matches!(result, OperationResult::Success), "{result:?}");
+        assert!(!source.exists());
+        assert_eq!(fs::read(there.join("sub/a.txt")).unwrap(), b"data");
+
+        // A link in it stays, and the move says so.
+        folder_at(&source);
+        std::os::unix::fs::symlink(&outside, source.join("link")).unwrap();
+        let result = upload();
+        assert!(
+            matches!(&result, OperationResult::PartialSuccess { failed_files, .. }
+                if failed_files[0].contains("1 entries stay")),
+            "{result:?}"
+        );
+        assert!(source.join("link").is_symlink());
+        assert_eq!(fs::read(outside.join("sub/a.txt")).unwrap(), b"data");
     }
 }
