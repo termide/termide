@@ -568,6 +568,8 @@ impl AppState {
 
     /// Take the theme shown again, a previewed one too, for a terminal whose
     /// colour support differs from the last one's.
+    // Only Unix detaches and reattaches.
+    #[cfg(any(unix, test))]
     pub(crate) fn reload_theme(&mut self) {
         // By the configured name when it is that theme: a theme of the
         // user's is found by its file's name, not the one written in it.

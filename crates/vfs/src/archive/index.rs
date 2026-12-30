@@ -464,7 +464,7 @@ mod tests {
         }
         let keys: Vec<_> = index
             .subtree(Path::new("/a"))
-            .map(|(k, _)| k.display().to_string())
+            .map(|(k, _)| k.display().to_string().replace('\\', "/"))
             .collect();
         assert_eq!(keys, ["/a", "/a/1", "/a/sub", "/a/sub/2"]);
     }

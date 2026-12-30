@@ -1,6 +1,5 @@
 //! Cross-protocol copy/move worker.
 
-use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc;
 
@@ -393,13 +392,15 @@ fn transfer_temp_dir() -> std::io::Result<tempfile::TempDir> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        builder.permissions(fs::Permissions::from_mode(0o700));
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
     }
     builder.tempdir()
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use termide_vfs::{
         ConnectOptions, ConnectionState, LocalFileSystem, VfsEntry, VfsError, VfsMetadata,
         VfsOperation, VfsProtocol, VfsProvider,

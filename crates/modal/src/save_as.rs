@@ -569,7 +569,8 @@ mod tests {
                     .handle_key(termide_core::KeyChord::identity(key))
                     .unwrap();
             }
-            assert!(modal.field.text().ends_with("/notes/page.md"));
+            let picked = modal.field.text().replace(std::path::MAIN_SEPARATOR, "/");
+            assert!(picked.ends_with("/notes/page.md"), "{picked}");
             rerender(&mut modal, 80);
             let text = modal.field.text_area().unwrap();
             let event = MouseEvent {
@@ -586,7 +587,10 @@ mod tests {
             modal.handle_mouse(event, Rect::default()).unwrap();
             assert!(modal.field.is_open());
             // `..` stands for the listed directory itself.
-            assert_eq!(modal.field.text(), format!("{}/page.md", dir.display()));
+            assert_eq!(
+                std::path::Path::new(modal.field.text()),
+                dir.join("page.md")
+            );
         }
         std::fs::remove_dir_all(dir).unwrap();
     }
