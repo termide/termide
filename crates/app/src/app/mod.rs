@@ -431,6 +431,7 @@ impl App {
         if let Some(client) = termide_detach::adopt_client_terminal() {
             let caps = termide_core::refresh_terminal_caps();
             termide_theme::set_ansi16_mode(caps.needs_color_adaptation());
+            self.state.reload_theme();
 
             self.keyboard_caps = termide_keyboard::KeyboardCaps::from_probe(
                 client.kitty,
