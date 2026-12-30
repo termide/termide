@@ -96,6 +96,8 @@ are `delete` and `delete_permanently` under `[file_manager.keybindings]`.
 Copying or pasting an item into the directory it already lives in makes a
 copy next to it named `name (1).ext` (the next free number) instead of
 asking to overwrite the original; moving an item onto itself does nothing.
+Changing only the letter case of a name (`readme.md` to `README.md`) renames
+the item, also on the disks of macOS and Windows that take both for one name.
 A directory cannot be copied or moved into itself or any of its
 subdirectories — the operation is refused before anything is written.
 The same holds between two places on one server; there the paths are compared

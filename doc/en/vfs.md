@@ -313,7 +313,13 @@ connected until the transfer ends. The transfer registers as an operation in the
 A move within one connection is renamed on the server, not downloaded
 and uploaded again; on SMB within one share and on NFS within one
 export, as the protocols allow. Anywhere else the move copies and
-then deletes.
+then deletes, a folder with everything in it, once all of it has
+arrived. A folder that did not come off the server whole stays there,
+as does one on SMB or NFS holding symbolic links or special files,
+which are not downloaded: the move reports it. A folder moved from this
+machine to a server is deleted here file by file; what the upload leaves
+out (symbolic links, special files, names that are not UTF-8) and any
+file added or changed while it ran stays, and the move says so.
 
 ## Projects
 

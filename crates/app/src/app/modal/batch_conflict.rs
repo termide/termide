@@ -5,7 +5,9 @@
 use anyhow::Result;
 
 use super::super::App;
-use super::batch_handler::{is_copyable_local_source, make_copy_or_move_request};
+use super::batch_handler::{
+    is_copyable_local_source, local_item_destination, make_copy_or_move_request, worker_destination,
+};
 use crate::state::{
     ActiveModal, BatchOperation, BatchOperationType, ConflictMode, PendingAction,
     PendingRemoteDelete,
@@ -104,14 +106,7 @@ impl App {
                                 item_destination(&operation, &source, renamed.as_deref());
                             let is_move = operation.operation_type == BatchOperationType::Move;
                             operation.note_item_destination(&final_dest);
-                            let worker_dest = if source.is_dir() && final_dest.is_dir() {
-                                final_dest
-                                    .parent()
-                                    .map(|p| p.to_path_buf())
-                                    .unwrap_or_else(|| final_dest.clone())
-                            } else {
-                                final_dest
-                            };
+                            let worker_dest = worker_destination(&source, final_dest, is_move);
                             let request = make_copy_or_move_request(
                                 OperationPath::Local(source),
                                 OperationPath::Local(worker_dest),
@@ -285,7 +280,10 @@ impl App {
                         operation.destination_is_directory(),
                     );
 
-                    if std::fs::symlink_metadata(&new_dest).is_ok() {
+                    let case_rename = operation.operation_type == BatchOperationType::Move
+                        && !operation.source_is_remote(&source)
+                        && termide_file_ops::is_case_rename(&source, &new_dest);
+                    if std::fs::symlink_metadata(&new_dest).is_ok() && !case_rename {
                         // Show ConflictModal again
                         let remaining_items = operation
                             .sources
@@ -380,12 +378,7 @@ fn item_destination(
             name,
             operation.destination_is_directory(),
         ),
-        None => path_utils::resolve_batch_destination_path(
-            source,
-            &operation.destination,
-            operation.sources.len() == 1,
-            operation.destination_is_directory(),
-        ),
+        None => local_item_destination(operation, source),
     }
 }
 

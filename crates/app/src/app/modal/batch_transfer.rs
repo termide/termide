@@ -6,7 +6,9 @@ use anyhow::Result;
 use std::path::PathBuf;
 
 use super::super::App;
-use super::batch_handler::{make_copy_or_move_request, name_is_not_utf8, source_name};
+use super::batch_handler::{
+    local_item_destination, make_copy_or_move_request, name_is_not_utf8, source_name,
+};
 use super::remote_destination::{AfterResolve, RemoteToRemoteCopy};
 use crate::state::{BatchOperation, BatchOperationType, SourceLocation};
 use crate::PanelExt;
@@ -122,17 +124,11 @@ impl App {
             .with_source_location(source_location);
 
         // Refuse up front rather than fail midway through a batch.
-        let single = batch_op.sources.len() == 1;
         if let Some(source) = batch_op.sources.iter().find(|source| {
             !batch_op.source_is_remote(source)
                 && termide_file_ops::destination_overlap(
                     source,
-                    &path_utils::resolve_batch_destination_path(
-                        source,
-                        &batch_op.destination,
-                        single,
-                        batch_op.destination_is_directory,
-                    ),
+                    &local_item_destination(&batch_op, source),
                 ) == termide_file_ops::DestinationOverlap::InsideSource
         }) {
             let message = termide_i18n::t().fm_copy_into_itself(&source_name(source));
@@ -254,19 +250,17 @@ impl App {
         let current_target = final_remote.clone();
 
         // Create upload operation request
-        let request = OperationRequest::upload(source.clone(), final_remote);
+        let request = OperationRequest::upload(source, final_remote).with_move(is_move);
 
-        // Store batch upload state for continuation
-        self.state.batch.pending_upload = Some(crate::state::PendingBatchUpload {
+        // What goes on when this file is up
+        let upload = crate::state::PendingBatchUpload {
             all_sources: sources,
             current_index: 0,
             dest_base_url: remote_url.to_string(),
             vfs_manager: vfs_manager.clone(),
             is_move,
-            current_source: source,
             current_remote_target: Some(current_target),
-            operation_id: None,
-        });
+        };
 
         // Start tracked upload operation (opens Operations panel)
         match self.start_tracked_operation(
@@ -281,15 +275,12 @@ impl App {
             },
         ) {
             Ok(operation_id) => {
-                if let Some(upload) = &mut self.state.batch.pending_upload {
-                    upload.operation_id = Some(operation_id);
-                }
+                self.state.batch.uploads.insert(operation_id, upload);
                 // Store operation ID for pause/resume
                 self.state.active_operation_id = Some(operation_id);
             }
             Err(e) => {
                 log::error!("Failed to start upload operation: {}", e);
-                self.state.batch.pending_upload = None;
                 self.show_error_modal(termide_i18n::t().op_upload_failed_fmt(&e.to_string()));
             }
         }
@@ -353,8 +344,7 @@ impl App {
         final_remote: VfsPath,
     ) {
         let next_remote_target = final_remote.clone();
-        let request = OperationRequest::upload(next_source.clone(), final_remote);
-        upload.current_source = next_source;
+        let request = OperationRequest::upload(next_source, final_remote).with_move(upload.is_move);
         upload.current_remote_target = Some(next_remote_target);
 
         match self
@@ -362,9 +352,7 @@ impl App {
             .start_operation_now(request, upload.vfs_manager.clone())
         {
             Ok(next_id) => {
-                // Put back for the next file
-                upload.operation_id = Some(next_id);
-                self.state.batch.pending_upload = Some(upload);
+                self.state.batch.uploads.insert(next_id, upload);
             }
             Err(e) => {
                 log::error!("Failed to start next upload: {}", e);

@@ -170,27 +170,15 @@ impl CrossProtocolWorker {
             }
         };
 
-        // Use UploadWorker (pass false for is_move - we handle move ourselves)
+        // It removes the source of a move itself: it knows what it left out.
         let mut worker = UploadWorker::with_retry_policy(
             std::sync::Arc::clone(&self.vfs_manager),
-            vec![local_path.clone()],
+            vec![local_path],
             remote_path,
-            false, // is_move handled by CrossProtocolWorker
+            self.is_move,
             self.retry_policy.clone(),
         );
-
-        let result = worker.execute(control, progress_tx);
-
-        // If move and successful, delete local source
-        if self.is_move && result.is_success() {
-            if let Err(e) = self.delete_local_source(&local_path) {
-                return OperationResult::Failed(
-                    termide_i18n::t().op_move_source_not_deleted_fmt(&e.to_string()),
-                );
-            }
-        }
-
-        result
+        worker.execute(control, progress_tx)
     }
 
     /// Execute remote-to-remote transfer via temp file.
@@ -348,23 +336,14 @@ impl CrossProtocolWorker {
         OperationResult::Success
     }
 
-    /// Delete remote source file after successful move.
+    /// Delete the remote source of a move, all of it transferred: a download
+    /// that left entries out fails.
     fn delete_remote_source(
         &self,
         path: &VfsPath,
         control: &OperationControl,
     ) -> Result<(), OperationError> {
-        super::poll_vfs_delete(self.vfs_manager.delete(path), control)
-    }
-
-    /// Delete local source file after successful move.
-    fn delete_local_source(&self, path: &PathBuf) -> Result<(), OperationError> {
-        if path.is_dir() {
-            fs::remove_dir_all(path)?;
-        } else {
-            fs::remove_file(path)?;
-        }
-        Ok(())
+        super::poll_vfs_delete(self.vfs_manager.delete_recursive(path), control)
     }
 }
 
@@ -448,6 +427,19 @@ mod tests {
     /// same paths.
     struct NoRename;
 
+    fn copy_tree(from: &Path, to: &Path) -> termide_vfs::VfsResult<()> {
+        if !from.is_dir() {
+            fs::copy(from, to)?;
+            return Ok(());
+        }
+        fs::create_dir_all(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            copy_tree(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        Ok(())
+    }
+
     fn at(path: &VfsPath) -> VfsPath {
         VfsPath::local(&path.path)
     }
@@ -500,21 +492,40 @@ mod tests {
             LocalFileSystem::new().copy(&at(from), &at(to))
         }
         fn download(&self, p: &VfsPath, local: &Path) -> VfsOperation<PathBuf> {
-            LocalFileSystem::new().download(&at(p), local)
+            VfsOperation::ready(copy_tree(&p.path, local).map(|()| local.to_path_buf()))
         }
         fn upload(&self, local: &Path, p: &VfsPath) -> VfsOperation<()> {
-            LocalFileSystem::new().upload(local, &at(p))
+            VfsOperation::ready(copy_tree(local, &p.path))
         }
+    }
+
+    fn no_rename(connection: &VfsPath) -> std::sync::Arc<VfsManager> {
+        let manager = std::sync::Arc::new(VfsManager::new());
+        manager.insert_provider(connection, Box::new(NoRename));
+        manager
     }
 
     /// A transfer between two spellings of paths under `dir` on [`NoRename`].
     fn transfer(source: VfsPath, dest: VfsPath, is_move: bool) -> OperationResult {
-        let manager = std::sync::Arc::new(VfsManager::new());
-        manager.insert_provider(&source, Box::new(NoRename));
-        let mut worker = CrossProtocolWorker::with_retry_policy(
+        let manager = no_rename(&source);
+        run(
             manager,
             OperationPath::Remote(source),
             OperationPath::Remote(dest),
+            is_move,
+        )
+    }
+
+    fn run(
+        manager: std::sync::Arc<VfsManager>,
+        source: OperationPath,
+        dest: OperationPath,
+        is_move: bool,
+    ) -> OperationResult {
+        let mut worker = CrossProtocolWorker::with_retry_policy(
+            manager,
+            source,
+            dest,
             is_move,
             RetryPolicy::no_retry(),
         )
@@ -606,5 +617,97 @@ mod tests {
         assert!(result.is_success(), "{result:?}");
         assert!(!file.exists());
         assert_eq!(fs::read(dir.path().join("a.txt.old")).unwrap(), b"data");
+    }
+
+    fn folder_at(path: &Path) {
+        fs::create_dir_all(path.join("sub")).unwrap();
+        fs::write(path.join("sub/a.txt"), "data").unwrap();
+    }
+
+    /// A server's plain delete refuses a directory that holds something.
+    #[test]
+    fn a_folder_moved_off_a_server_is_gone_from_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (source, there) = (dir.path().join("folder"), dir.path().join("there"));
+
+        folder_at(&source);
+        let result = transfer(remote(&source), remote(&there), true);
+        assert!(result.is_success(), "{result:?}");
+        assert!(!source.exists());
+        assert_eq!(fs::read(there.join("sub/a.txt")).unwrap(), b"data");
+
+        folder_at(&source);
+        let here = dir.path().join("here");
+        let result = run(
+            no_rename(&remote(&source)),
+            OperationPath::Remote(remote(&source)),
+            OperationPath::local(&here),
+            true,
+        );
+        assert!(result.is_success(), "{result:?}");
+        assert!(!source.exists());
+        assert_eq!(fs::read(here.join("sub/a.txt")).unwrap(), b"data");
+
+        folder_at(&source);
+        let mut worker = DownloadWorker::new(
+            no_rename(&remote(&source)),
+            vec![remote(&source)],
+            dir.path().join("downloaded"),
+            true,
+        );
+        let result = worker.execute(&OperationControl::new(), &mpsc::channel().0);
+        assert!(result.is_success(), "{result:?}");
+        assert!(!source.exists());
+    }
+
+    /// Deleting recursively must not take what the download left behind.
+    #[test]
+    fn a_folder_that_did_not_arrive_whole_stays_on_the_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("folder");
+        folder_at(&source);
+        // A folder where the file goes: the copy fails half way.
+        let there = dir.path().join("there");
+        fs::create_dir_all(there.join("sub/a.txt")).unwrap();
+
+        let result = transfer(remote(&source), remote(&there), true);
+
+        assert!(matches!(result, OperationResult::Failed(_)), "{result:?}");
+        assert_eq!(fs::read(source.join("sub/a.txt")).unwrap(), b"data");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_moved_to_a_server_is_gone_from_the_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let (source, there) = (dir.path().join("folder"), dir.path().join("there"));
+        let outside = dir.path().join("outside");
+        folder_at(&outside);
+        let upload = || {
+            run(
+                no_rename(&remote(&there)),
+                OperationPath::local(&source),
+                OperationPath::Remote(remote(&there)),
+                true,
+            )
+        };
+
+        folder_at(&source);
+        let result = upload();
+        assert!(matches!(result, OperationResult::Success), "{result:?}");
+        assert!(!source.exists());
+        assert_eq!(fs::read(there.join("sub/a.txt")).unwrap(), b"data");
+
+        // A link in it stays, and the move says so.
+        folder_at(&source);
+        std::os::unix::fs::symlink(&outside, source.join("link")).unwrap();
+        let result = upload();
+        assert!(
+            matches!(&result, OperationResult::PartialSuccess { failed_files, .. }
+                if failed_files[0].contains("1 entries stay")),
+            "{result:?}"
+        );
+        assert!(source.join("link").is_symlink());
+        assert_eq!(fs::read(outside.join("sub/a.txt")).unwrap(), b"data");
     }
 }

@@ -92,7 +92,7 @@ pub use types::{
     OperationType,
 };
 pub use worker::{
-    destination_overlap, ConflictContext, DestinationOverlap, DownloadWorker, LocalCopyWorker,
-    LocalDeleteWorker, OperationWorker, SpeedTracker, UploadWorker,
+    destination_overlap, is_case_rename, ConflictContext, DestinationOverlap, DownloadWorker,
+    LocalCopyWorker, LocalDeleteWorker, OperationWorker, SpeedTracker, UploadWorker,
 };
 pub use worker::{unpack_dir_name, unpack_targets};

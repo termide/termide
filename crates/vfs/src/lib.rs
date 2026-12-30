@@ -711,6 +711,24 @@ impl VfsManager {
         )
     }
 
+    /// Delete a file, or a directory with everything in it. A symlink is
+    /// removed as a link, what it points to is left alone.
+    pub fn delete_recursive(&self, path: &VfsPath) -> VfsOperation<()> {
+        if path.is_local() {
+            self.cache.invalidate_with_parent(path);
+            return self.local.delete_recursive(path);
+        }
+
+        self.dispatch_remote(
+            path,
+            |p| {
+                self.cache.invalidate_with_parent(path);
+                p.delete_recursive(path)
+            },
+            || VfsOperation::error(VfsError::NotConnected),
+        )
+    }
+
     /// Rename / move a file or directory within the same provider.
     ///
     /// On SFTP and FTP this is an atomic server-side operation (no

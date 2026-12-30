@@ -645,6 +645,12 @@ impl OperationRequest {
         }
     }
 
+    /// Delete the sources once they are transferred.
+    pub fn with_move(mut self, is_move: bool) -> Self {
+        self.is_move = is_move;
+        self
+    }
+
     /// Set the priority.
     pub fn with_priority(mut self, priority: OperationPriority) -> Self {
         self.priority = priority;
