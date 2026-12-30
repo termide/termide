@@ -22,3 +22,29 @@ disabled = { rgb = [142, 142, 147] }
 success = { rgb = [52, 199, 89] }
 warning = { rgb = [255, 149, 0] }
 error = { rgb = [255, 59, 48] }
+
+# Code - Xcode's palette
+[syntax]
+attribute = "#815f03"
+comment = "#5d6c79"
+constant = "#1c00cf"
+"constant.builtin" = "#1c00cf"
+constructor = "#0b4f79"
+embedded = "#333333"
+escape = "#1c00cf"
+function = "#326d74"
+"function.builtin" = "#6c36a9"
+keyword = { fg = "#9b2393", bold = true }
+label = "#815f03"
+number = "#1c00cf"
+operator = "#333333"
+property = "#326d74"
+punctuation = "#333333"
+"punctuation.special" = "#9b2393"
+string = "#c41a16"
+"string.special" = "#0f68a0"
+tag = "#0b4f79"
+type = "#0b4f79"
+variable = "#333333"
+"variable.builtin" = { fg = "#9b2393", italic = true }
+"variable.parameter" = "#333333"

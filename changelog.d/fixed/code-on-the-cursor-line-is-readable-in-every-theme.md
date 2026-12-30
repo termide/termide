@@ -1,0 +1,1 @@
+- **Code on the cursor line is readable in every theme.** Where a theme's cursor line is as dark or as light as the code itself, as in `windows-98` with its black on navy, that code takes a color of the theme that reads there.

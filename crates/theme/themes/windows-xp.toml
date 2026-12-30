@@ -22,3 +22,29 @@ disabled = { rgb = [128, 158, 182] }
 success = { rgb = [55, 126, 34] }
 warning = { rgb = [255, 153, 0] }
 error = { rgb = [200, 60, 60] }
+
+# Code - light tones, for the royal blue
+[syntax]
+attribute = "#e8b8ff"
+comment = "#9db8cf"
+constant = "#ffb870"
+"constant.builtin" = "#ffb870"
+constructor = "#7fe6e0"
+embedded = "#ffffff"
+escape = "#ffb870"
+function = "#ffe27a"
+"function.builtin" = "#ffe27a"
+keyword = { fg = "#9fd0ff", bold = true }
+label = "#e8b8ff"
+number = "#ffb870"
+operator = "#ffffff"
+property = "#ffffff"
+punctuation = "#ffffff"
+"punctuation.special" = "#9fd0ff"
+string = "#a8e89a"
+"string.special" = "#9fd0ff"
+tag = "#9fd0ff"
+type = "#7fe6e0"
+variable = "#ffffff"
+"variable.builtin" = "#7fe6e0"
+"variable.parameter" = "#ffffff"

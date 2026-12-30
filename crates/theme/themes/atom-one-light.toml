@@ -24,3 +24,29 @@ disabled = { rgb = [160, 161, 167] }
 success = { rgb = [80, 161, 79] }
 warning = { rgb = [193, 132, 1] }
 error = { rgb = [228, 86, 73] }
+
+# Code - One Light's palette
+[syntax]
+attribute = "#986801"
+comment = { fg = "#91939a", italic = true }
+constant = "#986801"
+"constant.builtin" = "#986801"
+constructor = "#c18401"
+embedded = "#383a42"
+escape = "#0184bc"
+function = "#4078f2"
+"function.builtin" = "#0184bc"
+keyword = "#a626a4"
+label = "#986801"
+number = "#986801"
+operator = "#0184bc"
+property = "#e45649"
+punctuation = "#383a42"
+"punctuation.special" = "#0184bc"
+string = "#50a14f"
+"string.special" = "#e45649"
+tag = "#e45649"
+type = "#c18401"
+variable = "#e45649"
+"variable.builtin" = { fg = "#e45649", italic = true }
+"variable.parameter" = "#383a42"

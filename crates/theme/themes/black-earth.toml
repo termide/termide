@@ -15,3 +15,29 @@ disabled = { rgb = [107, 101, 92] }
 success = { rgb = [141, 184, 106] }
 warning = { rgb = [201, 166, 90] }
 error = { rgb = [184, 100, 90] }
+
+# Code - grass, straw, clay and lichen
+[syntax]
+attribute = "#b09abb"
+comment = { fg = "#857e72", italic = true }
+constant = "#cf8475"
+"constant.builtin" = "#cf8475"
+constructor = "#7fb0a0"
+embedded = "#c9c3b4"
+escape = "#7fb0a0"
+function = "#d8c48a"
+"function.builtin" = "#d8c48a"
+keyword = "#8db86a"
+label = "#b09abb"
+number = "#cf8475"
+operator = "#c9c3b4"
+property = "#b3aa8c"
+punctuation = "#c9c3b4"
+"punctuation.special" = "#8db86a"
+string = "#c98f5a"
+"string.special" = "#b3aa8c"
+tag = "#8db86a"
+type = "#7fb0a0"
+variable = "#c9c3b4"
+"variable.builtin" = "#7fb0a0"
+"variable.parameter" = { fg = "#c9c3b4", italic = true }

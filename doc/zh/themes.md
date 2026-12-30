@@ -222,7 +222,7 @@ bg = "Reset"
 
 ### 代码颜色
 
-没有 `[syntax]` 部分时，代码使用内置调色板高亮：暗色主题一套，亮色主题一套。添加该部分即可按作用域为代码指定主题自己的颜色：
+每个内置主题都用自己的调色板为代码着色：主题有官方调色板时（Dracula、Nord、Gruvbox 等）采用官方配色，其中在背景上过淡的颜色略微加强。颜色写在主题文件的 `[syntax]` 部分。没有该部分的自定义主题使用通用调色板：暗色主题一套，亮色主题一套。添加该部分即可按作用域设置颜色：
 
 ```toml
 [syntax]
@@ -244,7 +244,7 @@ function = "#82aaff"
 
 这些颜色适用于所有高亮代码的地方：编辑器、Markdown 和 HTML 查看器中的代码块，以及智能体的对话记录。主题文件只读取一次，修改后请重启 termide。
 
-要为内置主题的代码重新着色，请将[其文件](https://github.com/termide/termide/tree/main/crates/theme/themes)以相同名称复制到主题目录，并添加该部分。
+要为内置主题的代码重新着色，请将[其文件](https://github.com/termide/termide/tree/main/crates/theme/themes)以相同名称复制到主题目录，并修改其 `[syntax]` 部分。
 
 **从 Helix 主题迁移：** 大多数作用域名称相同。不同的有：Helix 的 `constant.numeric` 对应 `number`，`constant.character.escape` 对应 `escape`，`variable.other.member` 对应 `property`。更细的 Helix 作用域（如 `keyword.control`）没有对应项。`modifiers = ["italic"]` 应写作 `italic = true`，Helix `[palette]` 中的名称应写成颜色本身。
 

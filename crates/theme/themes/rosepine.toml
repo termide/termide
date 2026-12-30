@@ -14,3 +14,29 @@ disabled = { rgb = [110, 106, 134] }
 success = { rgb = [49, 116, 143] }
 warning = { rgb = [246, 193, 119] }
 error = { rgb = [235, 111, 146] }
+
+# Code - Rosé Pine's palette
+[syntax]
+attribute = "#c4a7e7"
+comment = { fg = "#6e6a86", italic = true }
+constant = "#ea9a97"
+"constant.builtin" = "#ea9a97"
+constructor = "#9ccfd8"
+embedded = "#e0def4"
+escape = "#31748f"
+function = "#ebbcba"
+"function.builtin" = "#eb6f92"
+keyword = "#31748f"
+label = "#c4a7e7"
+number = "#ea9a97"
+operator = "#908caa"
+property = "#9ccfd8"
+punctuation = "#908caa"
+"punctuation.special" = "#908caa"
+string = "#f6c177"
+"string.special" = "#9ccfd8"
+tag = "#9ccfd8"
+type = "#9ccfd8"
+variable = "#e0def4"
+"variable.builtin" = { fg = "#eb6f92", italic = true }
+"variable.parameter" = { fg = "#c4a7e7", italic = true }

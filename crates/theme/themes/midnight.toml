@@ -23,3 +23,29 @@ disabled = "Gray"
 success = { rgb = [127, 255, 0] }  # Chartreuse - яркий желто-зеленый, отличный контраст
 warning = { rgb = [255, 215, 0] }  # Gold - единство с accented_fg
 error = { rgb = [220, 80, 80] }   # Более насыщенный красный для контраста
+
+# Code - light tones, for the mid-blue background
+[syntax]
+attribute = "#ffe8b0"
+comment = "#d6dde9"
+constant = "#ffe0f8"
+"constant.builtin" = "#ffe0f8"
+constructor = "#c8ffff"
+embedded = "#ffffff"
+escape = "#ffe0f8"
+function = "#ffffff"
+"function.builtin" = "#ffffff"
+keyword = { fg = "#ffff80", bold = true }
+label = "#ffe8b0"
+number = "#ffe0f8"
+operator = "#ffffff"
+property = "#e8f4ff"
+punctuation = "#ffffff"
+"punctuation.special" = "#ffff80"
+string = "#c0ffb0"
+"string.special" = "#ffff80"
+tag = "#ffff80"
+type = "#c8ffff"
+variable = "#ffffff"
+"variable.builtin" = "#c8ffff"
+"variable.parameter" = "#ffffff"

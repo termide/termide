@@ -15,3 +15,29 @@ disabled = { rgb = [94, 98, 92] }
 success = { rgb = [125, 179, 143] }
 warning = { rgb = [210, 184, 113] }
 error = { rgb = [192, 115, 106] }
+
+# Code - dewy grass and moonlight
+[syntax]
+attribute = "#a89cc0"
+comment = { fg = "#7f857c", italic = true }
+constant = "#c98a80"
+"constant.builtin" = "#c98a80"
+constructor = "#8fb3c9"
+embedded = "#bfc4ba"
+escape = "#8fb3c9"
+function = "#c9d8a0"
+"function.builtin" = "#c9d8a0"
+keyword = "#7fbfa0"
+label = "#a89cc0"
+number = "#c98a80"
+operator = "#bfc4ba"
+property = "#a9c4b5"
+punctuation = "#bfc4ba"
+"punctuation.special" = "#7fbfa0"
+string = "#d2b871"
+"string.special" = "#a9c4b5"
+tag = "#7fbfa0"
+type = "#8fb3c9"
+variable = "#bfc4ba"
+"variable.builtin" = "#8fb3c9"
+"variable.parameter" = { fg = "#bfc4ba", italic = true }

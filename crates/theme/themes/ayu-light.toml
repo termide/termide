@@ -24,3 +24,29 @@ disabled = { rgb = [171, 176, 182] }
 success = { rgb = [76, 191, 153] }
 warning = { rgb = [231, 197, 71] }
 error = { rgb = [240, 113, 120] }
+
+# Code - Ayu's palette
+[syntax]
+attribute = "#ca8527"
+comment = { fg = "#787b80", italic = true }
+constant = "#a37acc"
+"constant.builtin" = "#a37acc"
+constructor = "#309ae5"
+embedded = "#828c99"
+escape = "#3ba582"
+function = "#d0820f"
+"function.builtin" = "#ef6868"
+keyword = "#f46a06"
+label = "#ca8527"
+number = "#a37acc"
+operator = "#e77136"
+property = "#828c99"
+punctuation = "#828c99"
+"punctuation.special" = "#e77136"
+string = "#79a100"
+"string.special" = "#329fc4"
+tag = "#329fc4"
+type = "#309ae5"
+variable = "#828c99"
+"variable.builtin" = { fg = "#329fc4", italic = true }
+"variable.parameter" = "#a37acc"

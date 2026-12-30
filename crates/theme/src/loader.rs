@@ -273,7 +273,9 @@ error = "Red"
 
     #[test]
     fn the_syntax_section_is_read_and_its_mistakes_left_out() {
-        let builtin = include_str!("../themes/dracula.toml");
+        let (builtin, _) = include_str!("../themes/dracula.toml")
+            .split_once("[syntax]")
+            .unwrap();
         let plain = load_theme_from_str(builtin, "plain").unwrap();
         assert_eq!(plain.syntax, SyntaxStyles::EMPTY);
 

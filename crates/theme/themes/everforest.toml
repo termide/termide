@@ -14,3 +14,29 @@ disabled = { rgb = [122, 132, 120] }
 success = { rgb = [167, 192, 128] }
 warning = { rgb = [230, 152, 117] }
 error = { rgb = [230, 126, 128] }
+
+# Code - Everforest's palette
+[syntax]
+attribute = "#a7c080"
+comment = { fg = "#859289", italic = true }
+constant = "#d699b6"
+"constant.builtin" = "#d699b6"
+constructor = "#dbbc7f"
+embedded = "#d3c6aa"
+escape = "#dbbc7f"
+function = "#a7c080"
+"function.builtin" = "#a7c080"
+keyword = "#e67e80"
+label = "#a7c080"
+number = "#d699b6"
+operator = "#e69875"
+property = "#7fbbb3"
+punctuation = "#9da9a0"
+"punctuation.special" = "#d699b6"
+string = "#83c092"
+"string.special" = "#7fbbb3"
+tag = "#e69875"
+type = "#dbbc7f"
+variable = "#d3c6aa"
+"variable.builtin" = { fg = "#d699b6", italic = true }
+"variable.parameter" = "#d3c6aa"

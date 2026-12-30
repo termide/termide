@@ -15,3 +15,29 @@ disabled = { rgb = [154, 146, 134] }
 success = { rgb = [79, 138, 58] }
 warning = { rgb = [165, 122, 30] }
 error = { rgb = [168, 70, 59] }
+
+# Code - dark grass, ochre and clay
+[syntax]
+attribute = "#6f4a78"
+comment = { fg = "#7d7568", italic = true }
+constant = "#a8362f"
+"constant.builtin" = "#a8362f"
+constructor = "#2f6b66"
+embedded = "#2b2520"
+escape = "#2f6b66"
+function = "#7a5a10"
+"function.builtin" = "#7a5a10"
+keyword = "#3f6b2c"
+label = "#6f4a78"
+number = "#a8362f"
+operator = "#2b2520"
+property = "#5c5230"
+punctuation = "#2b2520"
+"punctuation.special" = "#3f6b2c"
+string = "#9a4a20"
+"string.special" = "#5c5230"
+tag = "#3f6b2c"
+type = "#2f6b66"
+variable = "#2b2520"
+"variable.builtin" = "#2f6b66"
+"variable.parameter" = { fg = "#2b2520", italic = true }
