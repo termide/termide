@@ -567,10 +567,8 @@ impl Subagents {
             // stop of the panel's run from here on keeps its answer for the
             // next request rather than dropping it.
             termide_panel_agent::live::move_to_background(parent, task.call);
-            let let_go = waiting.lock_ok().take();
-            drop(let_go);
             // It ended just before the call let go: its answer is the call's.
-            if let Ok(outcome) = done.try_recv() {
+            if let Some(outcome) = let_go(&waiting, &done) {
                 for update in updates.try_iter() {
                     on_update(update);
                 }
@@ -619,6 +617,21 @@ impl Subagents {
             follows_panel,
             session,
         )
+    }
+}
+
+/// Stop waiting for a task's outcome: from here on it is reported as a
+/// background task's. The outcome, when the task's thread took the sender
+/// first: it is being sent then, if it is not in the channel yet, and would
+/// be lost with the receiver.
+pub(super) fn let_go(
+    waiting: &std::sync::Mutex<Option<std::sync::mpsc::Sender<SubagentOutcome>>>,
+    done: &std::sync::mpsc::Receiver<SubagentOutcome>,
+) -> Option<SubagentOutcome> {
+    let taken = waiting.lock_ok().take();
+    match taken {
+        Some(_) => None,
+        None => done.recv().ok(),
     }
 }
 

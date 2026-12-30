@@ -1,0 +1,1 @@
+- **A delegated task's answer is no longer lost as the task moves to the background.** When the task finished at the very moment its call let go of it, the agent was told that it went on in the background, and the answer never came. Now the call returns it.

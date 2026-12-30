@@ -2566,6 +2566,29 @@ fn a_stopped_policy_ends_a_parked_task_with_words_that_point_forward() {
     assert!(termide_panel_agent::live::parked_of(panel).is_empty());
 }
 
+/// A task that ends as its call lets go of it, its thread about to send the
+/// outcome, still answers the call.
+#[test]
+fn an_outcome_on_its_way_as_the_call_lets_go_is_not_lost() {
+    let outcome = || SubagentOutcome::from(Ok("found it".to_string()));
+    let (tx, done) = std::sync::mpsc::channel();
+    let waiting = std::sync::Mutex::new(Some(tx));
+    // Still at work: nothing to wait for, and nobody to send to.
+    assert!(let_go(&waiting, &done).is_none());
+    assert!(waiting.lock().unwrap().is_none());
+
+    let (tx, done) = std::sync::mpsc::channel();
+    let waiting = std::sync::Mutex::new(Some(tx));
+    let sender = waiting.lock().unwrap().take().unwrap();
+    let thread = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        sender.send(outcome()).is_ok()
+    });
+    let got = let_go(&waiting, &done).expect("the call has its answer");
+    assert_eq!(got.answer.as_deref(), Ok("found it"));
+    assert!(thread.join().unwrap());
+}
+
 /// A failure waiting does not cure — a sign-in, a refused request — is
 /// the task's own end: parking it would wait out a moment that never
 /// comes.
