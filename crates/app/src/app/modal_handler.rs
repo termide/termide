@@ -432,7 +432,6 @@ impl App {
                 | PendingAction::DeletePath { .. }
                 | PendingAction::TrashPath { .. }
                 | PendingAction::DeleteRemotePath { .. }
-                | PendingAction::CleanupPartialRemote { .. }
                 | PendingAction::SaveFileAs { .. }
                 | PendingAction::SaveContentAs { .. }
                 | PendingAction::ConfirmSaveFileAs { .. }

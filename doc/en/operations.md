@@ -86,28 +86,15 @@ question names them. Closing a project does not stop them.
 ## Cancel cleanup
 
 Cancelling an operation that has already moved bytes does **not**
-silently leave junk behind. The panel asks what to do with the
-remnants:
+silently leave junk behind:
 
-### Remote upload (single file)
+### Remote upload
 
-If the cancelled operation is a remote upload, the panel surfaces a
-modal:
-
-```
-Upload was cancelled
-
-Delete partial upload 'filename'?
-```
-
-Choosing **Yes** (default) issues a remote delete of the in-flight
-file. **No** leaves it on the server, so you can pick up the transfer
-later — for example by re-running the same copy and letting your
-server-side resume mechanism handle the seek.
-
-An SFTP upload asks nothing: it writes a hidden file beside the target,
-removes it itself when cancelled, and leaves the file it would have
-replaced as it was.
+A cancelled upload asks nothing. The file under way was being written
+beside its target under a hidden name; Termide removes it, and a file it
+would have replaced stays as it was. Files of a folder that had already
+arrived stay on the server. The exceptions are in
+[Transferring files](vfs.md#transferring-files).
 
 ### Local / remote batch
 

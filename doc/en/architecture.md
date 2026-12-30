@@ -644,9 +644,10 @@ statically on Alpine / musl.
   → password, with all four selectable as explicit `AuthMethod`
   variants for users who don't want the auto chain.
 
-**Cancel safety:** transfers cancel between chunks; partial files
-get a "Delete partial upload?" modal so the server doesn't keep
-stranded bytes. Same-connection renames stay server-side
+**Cancel safety:** transfers cancel between chunks. Uploads go to a part
+beside the target and are renamed over it once whole (`remote_part.rs`,
+shared by all remote providers), so a cancel leaves the old file and
+nothing else. Same-connection renames stay server-side
 (no download-then-upload). See `doc/en/vfs.md` for the user view
 and `doc/en/operations.md` for the cancel flow.
 

@@ -511,9 +511,10 @@ impl Mount {
         }
     }
 
-    /// Create `inner` empty, a GUARDED CREATE: the server answers EXIST
-    /// for a name already taken and leaves what has it alone.
-    async fn create_new(&mut self, inner: &str) -> VfsResult<()> {
+    /// Create `inner` empty with the permission bits `mode`, a GUARDED
+    /// CREATE: the server answers EXIST for a name already taken and leaves
+    /// what has it alone.
+    async fn create_new(&mut self, inner: &str, mode: u32) -> VfsResult<nfs_fh3> {
         let (dir, name) = self.resolve_parent(inner).await?;
         let args = CREATE3args {
             where_: diropargs3 {
@@ -521,11 +522,26 @@ impl Mount {
                 name: filename3::from(name.as_bytes()),
             },
             how: createhow3::GUARDED(sattr3 {
-                mode: Nfs3Option::Some(FILE_MODE),
+                mode: Nfs3Option::Some(mode),
                 ..Default::default()
             }),
         };
-        call!(self, create(&args), inner).map(|_| ())
+        match call!(self, create(&args), inner)?.obj {
+            Nfs3Option::Some(fh) => Ok(fh),
+            Nfs3Option::None => Ok(self.resolve(inner).await?.0),
+        }
+    }
+
+    async fn set_mode(&mut self, inner: &str, mode: u32) -> VfsResult<()> {
+        let args = SETATTR3args {
+            object: self.resolve(inner).await?.0,
+            new_attributes: sattr3 {
+                mode: Nfs3Option::Some(mode),
+                ..Default::default()
+            },
+            guard: Nfs3Option::None,
+        };
+        call!(self, setattr(&args), inner).map(|_| ())
     }
 
     /// Write `data` into `fh` at `offset`, unstably, in as many WRITEs as
@@ -993,7 +1009,13 @@ impl Server {
 
     async fn create_new(&mut self, path: &Path) -> VfsResult<()> {
         let (export, inner) = self.on_export(path).await?;
-        let result = self.mount_of(&export).create_new(&inner).await;
+        let result = self.mount_of(&export).create_new(&inner, FILE_MODE).await;
+        self.settle(&export, result).map(|_| ())
+    }
+
+    async fn set_mode(&mut self, path: &Path, mode: u32) -> VfsResult<()> {
+        let (export, inner) = self.on_export(path).await?;
+        let result = self.mount_of(&export).set_mode(&inner, mode).await;
         self.settle(&export, result)
     }
 
@@ -1081,6 +1103,22 @@ impl NfsRemote {
             Ok((export, inner, fh))
         })
     }
+
+    /// [`open`](Self::open), for writing.
+    fn writer<F>(&self, path: &VfsPath, open: F) -> VfsResult<Box<dyn ChunkWrite>>
+    where
+        F: for<'m> FnOnce(&'m mut Mount, &'m str) -> BoxFuture<'m, nfs_fh3> + Send + 'static,
+    {
+        let (export, inner, fh) = self.open(path, open)?;
+        Ok(Box::new(NfsWriter {
+            server: Arc::clone(&self.0),
+            export,
+            inner,
+            fh,
+            offset: 0,
+            verf: None,
+        }))
+    }
 }
 
 impl ChunkedRemote for NfsRemote {
@@ -1122,16 +1160,40 @@ impl ChunkedRemote for NfsRemote {
     }
 
     fn open_write(&self, path: &VfsPath) -> VfsResult<Box<dyn ChunkWrite>> {
-        let (export, inner, fh) =
-            self.open(path, |mount, inner| Box::pin(mount.create_empty(inner)))?;
-        Ok(Box::new(NfsWriter {
-            server: Arc::clone(&self.0),
-            export,
-            inner,
-            fh,
-            offset: 0,
-            verf: None,
-        }))
+        self.writer(path, |mount, inner| Box::pin(mount.create_empty(inner)))
+    }
+
+    fn open_new(&self, path: &VfsPath, mode: Option<u32>) -> VfsResult<Box<dyn ChunkWrite>> {
+        // NFS has no open files: a mode without `w` could stop the writes.
+        let mode = mode.map_or(FILE_MODE, |mode| mode & 0o777 | 0o200);
+        self.writer(path, move |mount, inner| {
+            Box::pin(mount.create_new(inner, mode))
+        })
+    }
+
+    fn set_mode(&self, path: &VfsPath, mode: u32) -> VfsResult<()> {
+        let (server, path) = (Arc::clone(&self.0), path.path.clone());
+        rt::block_on(async move { server.lock().await.set_mode(&path, mode).await })
+    }
+
+    fn rename(&self, from: &VfsPath, to: &VfsPath) -> VfsResult<()> {
+        let (server, from, to) = (Arc::clone(&self.0), from.path.clone(), to.path.clone());
+        rt::block_on(async move { server.lock().await.rename(&from, &to).await })
+    }
+
+    /// RENAME replaces a file in one step, as `rename(2)` does; EXIST is a
+    /// server that does not.
+    fn rename_over(&self, from: &VfsPath, to: &VfsPath) -> VfsResult<bool> {
+        match self.rename(from, to) {
+            Ok(()) => Ok(true),
+            Err(VfsError::AlreadyExists { .. }) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn remove(&self, path: &VfsPath) -> VfsResult<()> {
+        let (server, path) = (Arc::clone(&self.0), path.path.clone());
+        rt::block_on(async move { server.lock().await.delete(&path, false).await })
     }
 }
 
@@ -1623,10 +1685,41 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         };
         assert!(matches!(result, Err(VfsError::Cancelled)), "{result:?}");
-        match nfs.metadata(&at("/data/cut.bin")).recv() {
-            Ok(cut) => assert!(cut.size < big.len() as u64),
-            Err(e) => assert!(matches!(e, VfsError::NotFound { .. }), "{e:?}"),
+        assert_eq!(names(&nfs, "/data"), ["films", "tree"]);
+    }
+
+    #[test]
+    fn a_cancelled_upload_leaves_the_file_it_was_to_replace() {
+        let port = serve();
+        let nfs = connected(port, "/data").expect("connected");
+        let dir = tempfile::tempdir().unwrap();
+        let local = dir.path().join("a.txt");
+        std::fs::write(&local, vec![b'n'; 3_000_000]).unwrap();
+        let old = at("/data/films/a.txt");
+        let mode = nfs.metadata(&old).recv().unwrap().permissions;
+
+        let upload = nfs.upload_with_progress(&local, &old);
+        // Cancelled once a piece is through, so the server has some of it.
+        while upload
+            .drain_progress()
+            .is_none_or(|progress| progress.bytes_uploaded == 0)
+        {
+            std::thread::sleep(Duration::from_millis(1));
         }
+        upload.cancel();
+        while upload.try_recv().is_none() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if nfs.metadata(&old).recv().unwrap().size != 3_000_000 {
+            assert_eq!(nfs.read_file(&old).recv().unwrap(), b"hello");
+        }
+        assert_eq!(names(&nfs, "/data/films"), ["a.txt"]);
+
+        std::fs::write(&local, b"new").unwrap();
+        nfs.upload(&local, &old).recv().unwrap();
+        assert_eq!(nfs.read_file(&old).recv().unwrap(), b"new");
+        assert_eq!(nfs.metadata(&old).recv().unwrap().permissions, mode);
+        assert_eq!(names(&nfs, "/data/films"), ["a.txt"]);
     }
 
     #[test]

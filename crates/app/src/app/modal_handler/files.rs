@@ -33,21 +33,6 @@ impl App {
             PendingAction::DeleteRemotePath { paths, vfs_manager } => {
                 self.handle_delete_remote_path(paths, vfs_manager, value)?;
             }
-            PendingAction::CleanupPartialRemote { path, vfs_manager } => {
-                // Confirmed → delete in the background; the tick's
-                // `check_remote_move_deletes` logs the outcome and
-                // re-lists the file managers once it is done.
-                if value.get::<bool>().copied().unwrap_or(false) {
-                    let op = vfs_manager.delete(&path);
-                    self.state
-                        .remote_move_deletes
-                        .push(crate::state::RemoteDelete {
-                            path,
-                            op,
-                            kind: crate::state::RemoteDeleteKind::CancelledUpload,
-                        });
-                }
-            }
             PendingAction::SaveFileAs { directory } => {
                 self.handle_save_file_as(directory, value)?;
             }

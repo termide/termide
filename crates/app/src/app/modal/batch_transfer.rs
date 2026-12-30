@@ -295,13 +295,7 @@ impl App {
         // Extract display strings before moving values
         let source_display = source.display().to_string();
         let dest_display = final_remote.to_url_string();
-        // Snapshot the exact remote destination — we need it later if
-        // the user cancels and we have to ask whether to delete the
-        // partial file. Cloning here is cheaper than reconstructing
-        // the URL post-cancel (and avoids the double-filename bug
-        // when remote_url already ends with the filename for single
-        // source uploads).
-        let cancel_target = final_remote.clone();
+        let current_target = final_remote.clone();
 
         // Create upload operation request
         let request = OperationRequest::upload(source.clone(), final_remote);
@@ -314,7 +308,7 @@ impl App {
             vfs_manager: vfs_manager.clone(),
             is_move,
             current_source: source,
-            current_remote_target: Some(cancel_target),
+            current_remote_target: Some(current_target),
             operation_id: None,
         });
 
@@ -404,8 +398,6 @@ impl App {
         next_source: PathBuf,
         final_remote: VfsPath,
     ) {
-        // Keep an exact copy of the next-file destination so the
-        // cancel-cleanup modal targets the right partial.
         let next_remote_target = final_remote.clone();
         let request = OperationRequest::upload(next_source.clone(), final_remote);
         upload.current_source = next_source;

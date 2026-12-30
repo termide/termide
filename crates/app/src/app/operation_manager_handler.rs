@@ -9,7 +9,7 @@ use termide_panel_editor::{Editor, FileState};
 
 use crate::state::{
     ActiveModal, BatchOperation, EditorUpload, OperationType, PendingAction, PendingBatchUpload,
-    PendingEditorDownload, RemoteDelete, RemoteDeleteKind,
+    PendingEditorDownload, RemoteDelete,
 };
 use crate::PanelExt;
 
@@ -25,51 +25,20 @@ fn nothing_left_to_save(editor: &Editor, uploading_again: bool) -> bool {
 impl App {
     /// Finish the remote deletes that ended: report the sources of moves
     /// from a remote that could not be deleted there (the move then only
-    /// copied, and the user must know it), and re-list file managers once a
-    /// cancelled upload's partial file is gone.
+    /// copied, and the user must know it).
     pub(super) fn check_remote_move_deletes(&mut self) {
-        if self.state.remote_move_deletes.is_empty() {
-            return;
-        }
         let mut failed = Vec::new();
-        let mut cleaned_up = false;
         self.state.remote_move_deletes.retain(|delete| {
             let Some(result) = delete.op.poll() else {
                 return true;
             };
-            let path = &delete.path;
-            match (delete.kind, result) {
-                (RemoteDeleteKind::MoveSource, Ok(())) => {}
-                (RemoteDeleteKind::MoveSource, Err(error)) => {
-                    log::error!("Failed to delete remote source {path} after move: {error}");
-                    failed.push(format!("{path}: {error}"));
-                }
-                (RemoteDeleteKind::CancelledUpload, result) => {
-                    // A failure is usually "not found": the cancel came
-                    // before any byte reached the server. Not worth a modal.
-                    match result {
-                        Ok(()) => log::info!(
-                            "Cleaned up cancelled-upload partial: {}",
-                            path.log_safe_key()
-                        ),
-                        Err(e) => {
-                            log::info!("Partial cleanup for {} skipped: {}", path.log_safe_key(), e)
-                        }
-                    }
-                    cleaned_up = true;
-                }
+            if let Err(error) = result {
+                let path = &delete.path;
+                log::error!("Failed to delete remote source {path} after move: {error}");
+                failed.push(format!("{path}: {error}"));
             }
             false
         });
-        if cleaned_up {
-            // A panel showing the parent would list the partial until Ctrl+R.
-            for panel in self.layout_manager.iter_all_panels_mut() {
-                if let Some(fm) = panel.as_file_manager_mut() {
-                    let _ = fm.load_directory();
-                }
-            }
-            self.state.needs_redraw = true;
-        }
         for error in failed {
             self.state.needs_redraw = true;
             self.show_error_modal(termide_i18n::t().op_move_source_not_deleted_fmt(&error));
@@ -269,10 +238,13 @@ impl App {
             OperationResult::Failed(err) => {
                 log::error!("Operation {} failed: {}", id, err);
                 self.drop_waits_of_stopped(id, &waits);
-                // Clear pending batch upload (don't continue if upload failed)
-                if waits.is_upload_step && self.state.batch.pending_upload.take().is_some() {
-                    self.state.close_modal();
+                // The rest of a batch upload is not sent. The file that was in flight
+                // needs no question: providers write it beside its target and remove
+                // it themselves, and what has the target's name is the user's own.
+                if waits.is_upload_step {
+                    self.state.batch.pending_upload = None;
                 }
+
                 if waits.has_batch {
                     self.continue_batch(|operation| operation.increment_error());
                 } else {
@@ -307,7 +279,6 @@ impl App {
             self.state.remote_move_deletes.push(RemoteDelete {
                 path: pending_delete.vfs_source,
                 op: delete_op,
-                kind: RemoteDeleteKind::MoveSource,
             });
         }
 
@@ -564,24 +535,6 @@ impl App {
                     batch_operation: Some(Box::new(operation)),
                 });
             }
-        } else if let Some((partial_path, vfs_manager, filename)) = partial_remote {
-            // Remote upload was cancelled mid-flight. Only the
-            // currently-in-flight file is partial; the modal names it
-            // explicitly so the user knows what they are agreeing to delete.
-            let t = termide_i18n::t();
-            let modal = termide_modal::ConfirmModal::new(
-                t.op_upload_cancelled_title(),
-                // Leading blank line creates a one-row gap between the
-                // title bar and the question itself.
-                format!("\n{}", t.op_delete_partial_upload_fmt(&filename)),
-            );
-            self.state.set_pending_action(
-                PendingAction::CleanupPartialRemote {
-                    path: partial_path,
-                    vfs_manager,
-                },
-                ActiveModal::Confirm(Box::new(modal)),
-            );
         } else {
             self.state
                 .set_info(termide_i18n::t().op_cancelled().to_string());
