@@ -392,7 +392,6 @@ mod tests {
                 vfs_manager: Arc::new(VfsManager::new()),
                 is_move: false,
                 current_remote_target: None,
-                operation_id: None,
             },
             next_source: PathBuf::new(),
         }

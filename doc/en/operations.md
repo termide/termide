@@ -19,7 +19,9 @@ Several files copied or moved together share one card. They go on one
 after another whatever you open meanwhile; when one meets a taken name
 while a dialog is open, the question appears once that dialog is closed.
 Another copy of several files started in the meantime waits for the first
-to end, and the status bar says so.
+to end, and the status bar says so. Uploads of files from this machine
+whose names are free on the server do not wait: two of them run side by
+side, each to its end.
 
 Two operations run at a time; a further one waits its turn, its card
 already shown, and can be cancelled while it waits. It then runs on the

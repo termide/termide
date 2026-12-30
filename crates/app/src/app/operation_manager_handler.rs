@@ -185,12 +185,7 @@ impl App {
         let waits = Waits {
             is_batch_step,
             has_batch: is_batch_step && self.state.batch.running.is_some(),
-            is_upload_step: self
-                .state
-                .batch
-                .pending_upload
-                .as_ref()
-                .is_some_and(|upload| upload.operation_id == Some(id)),
+            upload: self.state.batch.uploads.remove(&id),
             editor_upload: self
                 .state
                 .editor_uploads
@@ -217,15 +212,11 @@ impl App {
                     log::error!("Operation {id}: {failure}");
                 }
                 // A move to a server that left its source behind.
-                let moved_up = waits.is_upload_step || (waits.has_batch && self.batch_moves_up());
+                let moved_up = waits.upload.is_some() || (waits.has_batch && self.batch_moves_up());
                 if moved_up && !failed_files.is_empty() {
                     self.show_error_modal(failed_files.join("\n"));
                 }
-                if let Some(upload) = waits
-                    .is_upload_step
-                    .then(|| self.state.batch.pending_upload.take())
-                    .flatten()
-                {
+                if let Some(upload) = waits.upload {
                     self.continue_batch_upload(upload);
                 } else if waits.has_batch {
                     self.continue_batch(|operation| {
@@ -255,10 +246,6 @@ impl App {
                 // The rest of a batch upload is not sent. The file that was in flight
                 // needs no question: providers write it beside its target and remove
                 // it themselves, and what has the target's name is the user's own.
-                if waits.is_upload_step {
-                    self.state.batch.pending_upload = None;
-                }
-
                 if waits.has_batch {
                     self.continue_batch(|operation| operation.increment_error());
                 } else {
@@ -302,11 +289,7 @@ impl App {
             other => self.state.pending_editor_download = other,
         }
 
-        if let Some(batch_upload) = waits
-            .is_upload_step
-            .then(|| self.state.batch.pending_upload.take())
-            .flatten()
-        {
+        if let Some(batch_upload) = waits.upload {
             self.continue_batch_upload(batch_upload);
         }
 
@@ -493,11 +476,6 @@ impl App {
     fn on_operation_cancelled(&mut self, id: OperationId, waits: &Waits) {
         self.drop_waits_of_stopped(id, waits);
 
-        // The rest of a batch upload is not sent.
-        if waits.is_upload_step {
-            self.state.batch.pending_upload = None;
-        }
-
         let cancelled = waits
             .has_batch
             .then(|| self.state.batch.running.take())
@@ -541,8 +519,9 @@ struct Waits {
     is_batch_step: bool,
     /// ... and the batch waits to go on.
     has_batch: bool,
-    /// It was the current file of a batch upload.
-    is_upload_step: bool,
+    /// The batch upload it was the current file of; dropped, the rest of
+    /// it is not sent.
+    upload: Option<PendingBatchUpload>,
     /// It was an editor's save to a remote file.
     editor_upload: Option<EditorUpload>,
 }

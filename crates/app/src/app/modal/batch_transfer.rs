@@ -256,16 +256,15 @@ impl App {
         // Create upload operation request
         let request = OperationRequest::upload(source, final_remote).with_move(is_move);
 
-        // Store batch upload state for continuation
-        self.state.batch.pending_upload = Some(crate::state::PendingBatchUpload {
+        // What goes on when this file is up
+        let upload = crate::state::PendingBatchUpload {
             all_sources: sources,
             current_index: 0,
             dest_base_url: remote_url.to_string(),
             vfs_manager: vfs_manager.clone(),
             is_move,
             current_remote_target: Some(current_target),
-            operation_id: None,
-        });
+        };
 
         // Start tracked upload operation (opens Operations panel)
         match self.start_tracked_operation(
@@ -280,15 +279,12 @@ impl App {
             },
         ) {
             Ok(operation_id) => {
-                if let Some(upload) = &mut self.state.batch.pending_upload {
-                    upload.operation_id = Some(operation_id);
-                }
+                self.state.batch.uploads.insert(operation_id, upload);
                 // Store operation ID for pause/resume
                 self.state.active_operation_id = Some(operation_id);
             }
             Err(e) => {
                 log::error!("Failed to start upload operation: {}", e);
-                self.state.batch.pending_upload = None;
                 self.show_error_modal(termide_i18n::t().op_upload_failed_fmt(&e.to_string()));
             }
         }
@@ -360,9 +356,7 @@ impl App {
             .start_operation_now(request, upload.vfs_manager.clone())
         {
             Ok(next_id) => {
-                // Put back for the next file
-                upload.operation_id = Some(next_id);
-                self.state.batch.pending_upload = Some(upload);
+                self.state.batch.uploads.insert(next_id, upload);
             }
             Err(e) => {
                 log::error!("Failed to start next upload: {}", e);
