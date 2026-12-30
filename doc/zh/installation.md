@@ -83,8 +83,8 @@ sudo mv termide /usr/local/bin/
 ## 便携静态二进制文件（Alpine / 容器）
 
 每个版本都会发布完全静态的 **musl** 构建：它不链接任何共享库，可在任意 Linux
-发行版上运行，包括 Alpine 和精简容器。整个工程是纯 Rust（rustls + russh +
-russh-sftp —— 无 OpenSSL、无 libssh2），因此这与普通构建是相同的代码，只是针对
+发行版上运行，包括 Alpine 和精简容器。SSH 和 TLS 使用 Rust 库（rustls + russh +
+russh-sftp —— 无 OpenSSL、无 libssh2），少量 C 代码（如 SQLite）已编译在内，因此这与普通构建是相同的代码，只是针对
 musl 编译。
 
 ```bash

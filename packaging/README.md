@@ -79,8 +79,9 @@ On each tag push, the workflow automatically:
 4. Uploads all artifacts to GitHub Releases
 5. Updates AUR packages (termide and termide-bin)
 6. Updates the Homebrew tap formula
-7. Opens a pull request to `winget-pkgs`, when `WINGET_FORK_USER` is set
-8. Updates the website
+7. Points the Nix package `termide-bin` at the release, on `main`
+8. Opens a pull request to `winget-pkgs`, when `WINGET_FORK_USER` is set
+9. Updates the website
 
 **Required secrets for automation:**
 - `AUR_SSH_KEY` - Private SSH key for pushing to AUR

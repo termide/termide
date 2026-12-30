@@ -103,6 +103,11 @@ You can also edit the configuration file directly with any text editor:
 ~/Library/Application Support/termide/config.toml
 ```
 
+**Windows:**
+```
+%APPDATA%\termide\config.toml
+```
+
 **Windows (WSL):**
 ```bash
 ~/.config/termide/config.toml
@@ -133,6 +138,11 @@ You can create your own themes by placing TOML files in the themes directory.
 ~/Library/Application Support/termide/themes/
 ```
 
+**Windows:**
+```
+%APPDATA%\termide\themes\
+```
+
 **Windows (WSL):**
 ```bash
 ~/.config/termide/themes/
@@ -150,6 +160,7 @@ You can create your own themes by placing TOML files in the themes directory.
 
 3. Set your theme in the configuration:
    ```toml
+   [general]
    theme = "my-theme"
    ```
 
@@ -180,14 +191,14 @@ selected_fg = "White"                 # Selection foreground
 disabled = "Gray"                     # Disabled items color
 
 # Semantic colors (status indicators)
-success = "Green"                     # Success messages, high resources
-warning = "Yellow"                    # Warning messages, medium resources
-error = "Red"                         # Error messages, low resources
+success = "Green"                     # Success messages, low resource use
+warning = "Yellow"                    # Warning messages, medium resource use
+error = "Red"                         # Error messages, high resource use
 ```
 
 ### Color Formats
 
-Colors can be specified in two ways:
+Colors can be specified in three ways:
 
 **1. Named Colors:**
 ```toml

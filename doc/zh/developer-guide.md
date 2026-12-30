@@ -13,7 +13,7 @@
   clang，macOS 上为 Xcode 命令行工具（`xcode-select --install`），Windows 上为 MSVC
 - **可选：** 启用 flakes 的 Nix，用于可重复构建
 
-除此之外无需其他依赖。整个工作区端到端都是纯 Rust——FTPS 使用 rustls 与
+除此之外无需其他依赖：其余都来自各个 crate，包括 SQLite 和 `ring` 的 C 代码。FTPS 使用 rustls 与
 内置的 webpki-roots 及系统证书存储，SFTP 使用 russh，因此无需安装 OpenSSL 或 libssh2——这也是完全静态的
 musl 构建得以实现的原因。
 
@@ -202,7 +202,7 @@ termide/
 │   ├── en/                   # 英文文档
 │   ├── ru/                   # 俄文文档
 │   └── zh/                   # 中文文档
-├── packaging/                 # AUR PKGBUILD、crates.io 重定向占位包
+├── packaging/                 # AUR PKGBUILD、Nix 包、crates.io 重定向占位包
 └── flake.nix                  # Nix flake（软件包、开发 shell）
 ```
 
@@ -228,16 +228,17 @@ termide/
 - `grow_focused`/`shrink_focused` 以 1 行为步长调整聚焦面板的高度，向相邻面板级联回填
 - `resize_panel_divider` 把增量应用到给定面板上方的分隔线（鼠标拖动处理器使用）
 
-### 3. Panel Trait (`crates/core/src/lib.rs`)
+### 3. Panel Trait (`crates/core/src/panel.rs`)
 
 所有面板实现此 trait：
 ```rust
-pub trait Panel {
-    fn render(&mut self, area: Rect, buf: &mut Buffer, is_focused: bool, panel_index: usize, state: &AppState);
-    fn handle_key(&mut self, key: KeyEvent) -> Result<()>;
-    fn handle_mouse(&mut self, mouse: MouseEvent, panel_area: Rect) -> Result<()>;
+pub trait Panel: Any {
+    fn name(&self) -> &'static str;
     fn title(&self) -> String;
-    fn is_welcome_panel(&self) -> bool { false }
+    fn render(&mut self, area: Rect, buf: &mut Buffer, ctx: &RenderContext);
+    fn handle_key(&mut self, chord: KeyChord) -> Vec<PanelEvent>;
+    fn handle_mouse(&mut self, event: MouseEvent, panel_area: Rect) -> Vec<PanelEvent> { vec![] }
+    fn tick(&mut self) -> Vec<PanelEvent> { vec![] }
     // ... 其他方法
 }
 ```
@@ -255,7 +256,7 @@ pub trait Panel {
 
 ### 5. 状态管理 (`crates/state/src/`)
 
-拆分为模块：`batch.rs`、`layout.rs`、`operations.rs`、`pending_action.rs`、`ui.rs`。
+拆分为模块：`ai_section.rs`、`batch.rs`、`operations.rs`、`pending_action.rs`、`ui.rs`。
 
 `AppState` 包含：
 - 主题配置
@@ -298,7 +299,7 @@ WARN Missing translation key: my_key (using English fallback)
 - 使用 `anyhow::Result` 进行错误传播
 - 使用 `.context()` 或 `.with_context()` 添加错误上下文
 - 避免 `.unwrap()` - 使用带描述性消息的 `.expect()` 或正确的错误处理
-- 将错误记录到 `state.log_error()` 以便调试
+- 将错误记录到 `log::error!` 以便调试
 
 ### UI 代码
 
@@ -339,7 +340,7 @@ WARN Missing translation key: my_key (using English fallback)
 - 在最小宽度（80 字符）下测试
 
 **焦点问题：**
-- 验证 FocusTarget 是否正确更新
+- 验证 `LayoutManager` 是否把焦点移到正确的组和面板
 - 检查事件处理器中的焦点处理
 - 测试空组的导航
 
@@ -384,9 +385,9 @@ min_level = "info"              # trace、debug、info、warn 或 error（默认
 
 在代码中使用日志：
 ```rust
-state.log_info("Info message");
-state.log_error(format!("Error: {}", error));
-state.log_debug("Debug message");
+log::info!("Info message");
+log::error!("Error: {}", error);
+log::debug!("Debug message");
 ```
 
 ### 日志面板

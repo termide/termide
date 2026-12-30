@@ -451,8 +451,6 @@ the password before starting and asks again after a wrong one.
   privileged ports needs root on Linux; see [SMB and NFS](#smb-and-nfs).
 - No resume-from-byte-offset for interrupted transfers: cancelled
   uploads start over from the beginning if re-issued.
-- The passphrase of an encrypted SSH key is not asked for in remote
-  panels; load the key into your SSH agent.
 - Host certificates (`@cert-authority`) are not accepted, and user
   certificates (`CertificateFile`) are not offered.
 - `Match` blocks in the SSH configuration are skipped, `ProxyCommand` is

@@ -2,11 +2,13 @@
 
 Termide has a built-in coding agent: a panel where you describe a task in
 plain language and a language model carries it out by reading files, editing
-them and running shell commands in your project. Every action it takes that
-could change something asks for your permission first.
+them and running shell commands in your project. In the default `auto` mode it
+edits the files of the project without asking, and a reviewer model judges the
+rest of what could do harm; in `ask` mode you approve each change yourself — see
+[Permissions](#permissions).
 
 Open it with `Alt+A`, from **Windows → Agent**, or from the command palette
-(**Open Agent**).
+(**Open coding agent**).
 
 ## Configuring a model
 
@@ -1835,9 +1837,11 @@ any code — a build script, a test, a git hook — and that code can read, chan
 or send anything you can; `auto` and `all` do not ask at all. An external agent
 that runs its own tools may sandbox them itself; termide does not.
 
-Nothing that changes your project happens without your say-so. When the agent
-wants to do something that is not already allowed, a card appears in the
-panel above the input. Its title is the intent — "Agent wants to run shell:" —
+The mode says what reaches you: in `auto`, the default, edits inside the
+project go ahead and a reviewer model judges the rest, and `/undo` takes edits
+back; in `ask` each change waits for you. When a call is yours to decide, a
+card appears in the panel above the input. Its title is the intent — "Agent
+wants to run shell:" —
 and under it, dim, exactly what that is (the command or path); a long one
 folds to five lines that a click unfolds. The rows follow: allow once, allow
 for this session, in `configured` and `auto` also allow always in this project and
@@ -3015,6 +3019,11 @@ You are a coding agent working inside termide, an all-in-one terminal workspace 
 - Be concise.
 - Ask for reads, searches, look-only commands and delegated tasks that do not depend on each other in one reply: they run side by side.
 - Check the facts of the moment with a tool rather than guess them: run `date` for today's date, read a file for its contents, `git log` for history. State plainly when you did not check.
+- Use each tool result: do not look up the same information or run the same command again when you already have the answer.
+- Write prose in one language, the language of the conversation, with even grammar and style. Do not mix in words or phrases from another language. Keep another language only where it belongs: a quoted term, a verbatim command, code, or a proper name. Rephrase borrowed jargon into the conversation's language instead of dropping it in.
+- When the same action applies to many files or items, consider a short shell or Python script instead of repeating it one by one. If the script errors, fall back to doing it step by step.
+- After a change, verify it with the one check that covers the requirement — the task's own test, the build, or the command the user asked for. Do not re-verify, and do not add your own test harness unless nothing else can check it.
+- When the requirement is met and verified, stop. Do not polish, clean up, or re-check what already passed.
 {{guidelines}}
 
 {{if skills}}
@@ -3525,8 +3534,8 @@ compact result the model reads. (The `shell` tool also cleans output on its own;
 a shim is the part you control.)
 
 ```sh
-# ~/.config/termide/ai/shims/rg  (chmod +x)
 #!/bin/sh
+# ~/.config/termide/ai/shims/rg  (chmod +x)
 # Cap ripgrep at a few matches per file, then hand the rest to the real one.
 exec /usr/bin/rg --max-count 5 "$@"
 ```

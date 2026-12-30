@@ -103,6 +103,11 @@ Termide поставляется с 44 встроенными темами и п
 ~/Library/Application Support/termide/config.toml
 ```
 
+**Windows:**
+```
+%APPDATA%\termide\config.toml
+```
+
 **Windows (WSL):**
 ```bash
 ~/.config/termide/config.toml
@@ -133,6 +138,11 @@ language = "auto"
 ~/Library/Application Support/termide/themes/
 ```
 
+**Windows:**
+```
+%APPDATA%\termide\themes\
+```
+
 **Windows (WSL):**
 ```bash
 ~/.config/termide/themes/
@@ -150,6 +160,7 @@ language = "auto"
 
 3. Установите вашу тему в конфигурации:
    ```toml
+   [general]
    theme = "my-theme"
    ```
 
@@ -180,14 +191,14 @@ selected_fg = "White"                 # Текст выделения
 disabled = "Gray"                     # Цвет неактивных элементов
 
 # Семантические цвета (индикаторы состояния)
-success = "Green"                     # Сообщения об успехе, высокие ресурсы
-warning = "Yellow"                    # Предупреждения, средние ресурсы
-error = "Red"                         # Ошибки, низкие ресурсы
+success = "Green"                     # Сообщения об успехе, низкая загрузка ресурсов
+warning = "Yellow"                    # Предупреждения, средняя загрузка ресурсов
+error = "Red"                         # Ошибки, высокая загрузка ресурсов
 ```
 
 ### Форматы цветов
 
-Цвета могут быть указаны двумя способами:
+Цвета могут быть указаны тремя способами:
 
 **1. Именованные цвета:**
 ```toml
