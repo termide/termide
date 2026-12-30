@@ -123,6 +123,16 @@ impl AgentPanel {
                 self.panel_id
             ));
         }
+        // A task's answer does not start a turn over the user's pause: it goes
+        // on with the run. At a switch's own pause it queues for the new agent.
+        let reply = message
+            .origin
+            .as_ref()
+            .is_some_and(|origin| origin.kind == OriginKind::Reply);
+        if reply && self.paused && !self.is_busy() && !self.waits_to_switch() {
+            self.hold_report(message);
+            return Ok(());
+        }
         self.send_message(message);
         Ok(())
     }
@@ -137,9 +147,26 @@ impl AgentPanel {
         if running || self.is_delegate() || self.held.is_some() {
             return self.deliver(message);
         }
+        self.hold_report(message);
+        Ok(())
+    }
+
+    /// Keep `message` for the next request, or for the paused run going on.
+    fn hold_report(&mut self, message: UserMessage) {
         self.held_reports.push(message);
         self.log_held_reports();
-        Ok(())
+    }
+
+    /// Queue the answers held so far to the run that has just started or
+    /// gone on.
+    pub(crate) fn send_held_reports(&mut self) {
+        let held = std::mem::take(&mut self.held_reports);
+        if !held.is_empty() {
+            self.log_held_reports();
+        }
+        for report in held {
+            self.send_message(report);
+        }
     }
 
     /// Write the answers held for the next request to the log, so a session

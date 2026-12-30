@@ -287,7 +287,8 @@ then made by itself. `/continue` lets the run go on without waiting, and the
 switch comes at its end; stopping the tasks makes it at once. `/pause` typed
 while a switch waits holds the run for you: the switch is still made, and the
 work then waits for `/continue` instead of going on by itself. Background tasks
-are held with it, so a switch that waits for them waits for `/continue` too.
+are held with it, and a switch that waits for them waits too, unless they end
+all the same.
 
 For a hosted OpenAI-compatible endpoint, keep `provider = "openai_compatible"` and point
 the connection's `base_url` and `api_key_env` at it, for example OpenAI itself
@@ -749,7 +750,8 @@ last block, with the time it ended and how: `✻ 3m41s · 21:03:41 ✗`.
 finishes — not at the end of the whole step, so a step that fetches several
 pages stops after the current one. The tasks the panel handed to delegates
 wait with it: each holds before its next request or call, and `/continue`
-lets every one of them go on where it stood. That includes the task the run
+lets every one of them go on where it stood. The answer of one that ends during
+the pause waits for `/continue` as well. The hold includes the task the run
 waits on: the call in progress, it holds the run's pause with it, so the
 pause stays asked for, its `[▶]` withdrawing it and letting the delegate go
 on. A delegate run by an external agent runs its own loop, which no pause

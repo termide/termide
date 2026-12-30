@@ -457,13 +457,7 @@ impl AgentPanel {
                     }
                     // The answers of the delegates stopped with the last run
                     // go with this one, as messages queued to it.
-                    let held = std::mem::take(&mut self.held_reports);
-                    if !held.is_empty() {
-                        self.log_held_reports();
-                    }
-                    for report in held {
-                        self.send_message(report);
-                    }
+                    self.send_held_reports();
                 }
                 Err(error) => self.notice(
                     termide_i18n::t()
@@ -1246,6 +1240,8 @@ impl AgentPanel {
                 self.paused = false;
                 self.resuming = true;
                 self.end_pause();
+                // The answers that came during the pause.
+                self.send_held_reports();
             }
             Err(error) => self.notice(
                 termide_i18n::t().agent_notice_cannot_continue_fmt(&Self::prompt_error_text(error)),

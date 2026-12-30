@@ -113,7 +113,9 @@ then: the step under way finishing, the session restarting in Codex on the
 pause and Codex carrying the task on),
 `agent-switch-connection-waits-for-background` (the same with a task still in
 the background as the step ends: the run waits for it at the pause, then
-switches), `agent-switch-connection-from-cli` (the
+switches), `agent-switch-connection-pause` (`/pause` sent during that wait:
+the switch is made once the task ends, and nothing goes on until `/continue`),
+`agent-switch-connection-from-cli` (the
 way back: the mock model's connection picked during the Claude Code stand-in's
 task, its turn cancelled once the command allowed has run and the task going on
 on the mock model), `agent-failure-other-connection` (a connection whose key the mock
