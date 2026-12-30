@@ -442,6 +442,10 @@ impl Uploading for Upload<'_> {
         }
         Err(VfsError::Ftp(format!("chmod {path}: {e}")))
     }
+
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
 }
 
 /// `path` as its directory's listing shows it, a link not followed.

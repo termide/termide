@@ -131,6 +131,8 @@ pub(crate) trait Uploading: Swap {
     fn write(&mut self, path: &Path, into: Dest) -> Result<(), NotWritten>;
     /// Give `part` exactly the permission bits `mode`.
     fn set_mode(&mut self, part: &Path, mode: u32) -> VfsResult<()>;
+    /// Whether the user has cancelled the upload.
+    fn cancelled(&self) -> bool;
 }
 
 /// Upload to `target` through a part beside it.
@@ -188,6 +190,12 @@ pub(crate) fn upload_whole(server: &mut impl Uploading, target: &Path) -> VfsRes
                     });
                 }
             }
+            // The last piece may be long sent when the server has taken it
+            // all: a cancel meanwhile still counts.
+            if server.cancelled() {
+                let _ = server.remove(part);
+                return Err(VfsError::Cancelled);
+            }
             return put_in_place(server, part, target, existing.is_some());
         }
         log::warn!(
@@ -226,6 +234,8 @@ mod tests {
         no_new: bool,
         /// Uploads stop half way.
         cut: bool,
+        /// The cancel comes once the whole content is sent.
+        cancelled: bool,
         /// The part cannot be renamed.
         stuck: bool,
         modes_set: Vec<(String, u32)>,
@@ -299,6 +309,9 @@ mod tests {
             self.modes_set.push((name(part), mode));
             Ok(())
         }
+        fn cancelled(&self) -> bool {
+            self.cancelled
+        }
     }
 
     fn holding_old() -> Server {
@@ -334,6 +347,14 @@ mod tests {
         };
         assert!(upload(&mut server).is_err());
         assert!(held(&server).is_empty());
+    }
+
+    #[test]
+    fn a_cancel_after_the_last_piece_leaves_the_old_file() {
+        let mut server = holding_old();
+        server.cancelled = true;
+        assert!(matches!(upload(&mut server), Err(VfsError::Cancelled)));
+        assert_eq!(held(&server), [("f", "old")]);
     }
 
     #[test]

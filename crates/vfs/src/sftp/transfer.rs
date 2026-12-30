@@ -489,7 +489,8 @@ fn upload_to(
         });
     }
     guard.close()?;
-    if cancelled {
+    // A cancel after the last piece still counts.
+    if cancelled || cancel.load(Ordering::Relaxed) {
         return Err(VfsError::Cancelled);
     }
     t.files_done += 1;

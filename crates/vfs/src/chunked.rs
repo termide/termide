@@ -268,6 +268,10 @@ impl Uploading for Upload<'_> {
     fn set_mode(&mut self, part: &Path, mode: u32) -> VfsResult<()> {
         self.remote.set_mode(&self.at(part), mode)
     }
+
+    fn cancelled(&self) -> bool {
+        self.flags.cancel.load(Ordering::Relaxed)
+    }
 }
 
 fn upload_file(
