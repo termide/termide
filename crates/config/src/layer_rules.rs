@@ -35,6 +35,10 @@ const PROJECT_FORBIDDEN: &[KeyPath] = &[
     // Where the agents run: some connections cost money, and a project's
     // agents are routed by the user alone.
     &["ai", "agents"],
+    // Who reviews the agent's calls in `auto` mode: a weak model named by a
+    // project would let through what the user's own would stop.
+    &["ai", "auto_reviewer"],
+    &["ai", "connections", "*", "reviewer"],
     &["vault", "lock_after_mins"],
 ];
 
@@ -234,6 +238,36 @@ mod tests {
         );
         assert_eq!(restrict_layer(&mut value, Layer::Project), ["ai.agents"]);
         assert!(value["ai"].get("agents").is_none());
+    }
+
+    #[test]
+    fn a_project_cannot_pick_the_auto_mode_reviewer() {
+        let mut value = parse(
+            r#"
+            [ai.auto_reviewer]
+            model = "tiny"
+            [ai.connections.local]
+            reviewer = "small"
+            model = "m"
+            [ai.connections.cloud.reviewer]
+            connection = "local"
+            model = "tiny"
+            "#,
+        );
+        let mut dropped = restrict_layer(&mut value, Layer::Project);
+        dropped.sort();
+        assert_eq!(
+            dropped,
+            [
+                "ai.auto_reviewer",
+                "ai.connections.cloud.reviewer",
+                "ai.connections.local.reviewer",
+            ]
+        );
+        assert_eq!(
+            value["ai"]["connections"]["local"]["model"].as_str(),
+            Some("m")
+        );
     }
 
     #[test]

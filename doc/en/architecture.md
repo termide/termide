@@ -864,8 +864,8 @@ A project's files come with the repository, so nothing in them decides what
 termide runs, where a key is sent, or how freely the agent acts.
 - `.termide/config.toml` passes through `config::layer_rules`: programs
   (debuggers, LSP servers, shell, browser), the log file, a connection's
-  address and key variable, the agent's mode and `allow` rules, the limit on
-  the messages agents pass one another and the vault's lock time are dropped
+  address and key variable, the agent's mode and `allow` rules, the `auto`
+  mode reviewer, where the agents run, the limit on the messages agents pass one another and the vault's lock time are dropped
   from it; the settings modal shows those fields as global-only
 - Plugins live only in the global plugins directory; a project switches one
   within the mode the global config gives it
