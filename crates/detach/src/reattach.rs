@@ -20,32 +20,33 @@ extern "C" fn on_sigusr1(_signal: libc::c_int) {
     REATTACH_REQUESTED.store(true, Ordering::SeqCst);
 }
 
-/// Block SIGUSR1 so that it can never act on its default disposition.
+/// Ignore SIGUSR1 so that it can never act on its default disposition.
 ///
 /// The default disposition of SIGUSR1 is to *terminate the process*. The
 /// daemon signals a hosted termide the moment a client attaches, which can be
-/// long before that termide has finished starting and installed a handler — so
-/// the signal has to be blocked from the very first instruction, not merely
-/// handled later. The daemon calls this before spawning, and the mask survives
-/// both fork and exec, so the hosted process is born with SIGUSR1 blocked.
+/// long before that termide has finished starting and installed a handler. The
+/// daemon calls this before spawning: an ignored signal stays ignored across
+/// fork and exec, so the hosted process is born immune to it.
 ///
-/// A signal that arrives while blocked stays pending and is delivered the
-/// moment [`install_handler`] unblocks it, so an early attach is not lost
-/// either: it repaints as soon as the app is able to.
-pub fn block_signal() -> Result<()> {
-    let mut mask = nix::sys::signal::SigSet::empty();
-    mask.add(nix::sys::signal::Signal::SIGUSR1);
-    mask.thread_block().context("Failed to block SIGUSR1")
+/// Blocking the signal instead would keep it pending, but `portable-pty`
+/// empties the signal mask of what it spawns. An attach that comes before the
+/// handler is found by [`install_handler`] another way.
+pub fn ignore_signal() -> Result<()> {
+    use nix::sys::signal::{signal, SigHandler, Signal};
+    // SAFETY: SIG_IGN installs no handler code.
+    unsafe { signal(Signal::SIGUSR1, SigHandler::SigIgn) }.context("Failed to ignore SIGUSR1")?;
+    Ok(())
 }
 
 /// Start listening for reattach signals. A no-op outside a detached instance.
 ///
-/// Call this as early as possible: until it runs SIGUSR1 stays blocked, and an
-/// attach that happened meanwhile is sitting pending, waiting for this call.
+/// Until it runs SIGUSR1 is ignored. The daemon writes down the client's
+/// terminal before it signals, so a client that attached meanwhile has left
+/// that file, and is taken as a request here.
 pub fn install_handler() -> Result<()> {
-    if !daemon::is_hosted() {
+    let Some(id) = daemon::hosted_instance_id() else {
         return Ok(());
-    }
+    };
 
     use nix::sys::signal::{sigaction, SaFlags, SigAction, SigHandler, SigSet, Signal};
     let action = SigAction::new(
@@ -60,11 +61,10 @@ pub fn install_handler() -> Result<()> {
     unsafe { sigaction(Signal::SIGUSR1, &action) }
         .context("Failed to install the SIGUSR1 handler")?;
 
-    // Only now is it safe to let the signal through: the handler is in place,
-    // and any pending attach is delivered to it immediately.
-    let mut mask = SigSet::empty();
-    mask.add(Signal::SIGUSR1);
-    mask.thread_unblock().context("Failed to unblock SIGUSR1")?;
+    // Looked for only now: a client that attaches after this is signalled.
+    if paths::term_path(&id)?.exists() {
+        REATTACH_REQUESTED.store(true, Ordering::SeqCst);
+    }
     Ok(())
 }
 
@@ -127,4 +127,23 @@ pub fn adopt_client_terminal() -> Option<ClientTerminal> {
         via_ssh,
         vs16_wide,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+
+    /// A client that attaches before the hosted termide has its handler
+    /// signals a process that must live through it, spawned as the daemon
+    /// spawns it.
+    #[test]
+    fn a_hosted_process_survives_an_attach_before_its_handler() {
+        ignore_signal().unwrap();
+        let pair = native_pty_system().openpty(PtySize::default()).unwrap();
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", "kill -USR1 $$; exit 7"]);
+        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        assert_eq!(child.wait().unwrap().exit_code(), 7);
+    }
 }
