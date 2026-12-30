@@ -122,6 +122,7 @@ Sleep 2.5s
 Hide
 Alt+q
 Sleep 800ms
+Left
 Enter
 Sleep 1s
 Type "source /opt/shots/env/setup.sh" Enter
