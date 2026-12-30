@@ -31,8 +31,8 @@ use termide_theme::Theme;
 use termide_ui_render::menu::{
     project_button_of, AI_MENU_INDEX, BOOKMARKS_MENU_INDEX, COMMANDS_MENU_INDEX,
     INDICATOR_CLOCK_INDEX, INDICATOR_CPU_INDEX, INDICATOR_DISK_INDEX, INDICATOR_NET_INDEX,
-    INDICATOR_RAM_INDEX, OPTIONS_MENU_INDEX, PROJECTS_BUTTON_INDEX, PROJECTS_MENU_INDEX,
-    PROJECT_BUTTON_BASE, WINDOWS_MENU_INDEX,
+    INDICATOR_RAM_INDEX, OPTIONS_MENU_INDEX, PROJECTS_MENU_INDEX, PROJECT_BUTTON_BASE,
+    WINDOWS_MENU_INDEX,
 };
 use termide_ui_render::{OPTIONS_SUBMENU_LANGUAGE, OPTIONS_SUBMENU_THEMES};
 
@@ -150,10 +150,7 @@ impl App {
     /// Move the menu bar selection to the next (or previous) position in
     /// the order the bar shows them, the project buttons on screen included.
     fn step_menu_item(&mut self, forward: bool) {
-        let bar = self.menu_bar();
-        let selected = &mut self.state.ui.selected_menu_item;
-        *selected = selected.map(|index| bar.on_bar(index));
-        let order = bar.nav_order();
+        let order = self.menu_bar().nav_order();
         self.state.step_menu_item(&order, forward);
     }
 
@@ -183,7 +180,7 @@ impl App {
     pub(super) fn execute_menu_action(&mut self) -> Result<()> {
         if let Some(menu_index) = self.state.ui.selected_menu_item {
             match menu_index {
-                PROJECTS_MENU_INDEX | PROJECTS_BUTTON_INDEX => {
+                PROJECTS_MENU_INDEX => {
                     self.state.open_projects_submenu();
                 }
                 WINDOWS_MENU_INDEX => {

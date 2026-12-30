@@ -1,0 +1,1 @@
+- **The menu bar tells how many projects are open when not all fit.** The title of the `Projects` menu then reads `Projects 3▾`, with 🔔 in front when a project without a button waits. Names are no longer cut to a letter or two: buttons drop out instead, the current project's name staying whole the longest.

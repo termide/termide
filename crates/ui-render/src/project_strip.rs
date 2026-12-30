@@ -11,10 +11,8 @@
 //! one the user acts on, the current project and the ones that wait stay
 //! longest. The current project's name is the last to be cut.
 //!
-//! Once not every project fits beside the Projects title, the title leaves
-//! its room to them, and the strip ends with a button that opens the Projects
-//! menu in its stead: `+N▾`, counting the hidden projects, 🔔 in front when
-//! one of them waits, or a bare `▾` when none is hidden after all.
+//! Once not every project fits, the Projects title before the strip counts the
+//! open ones, `Projects 3▾`: its menu lists them all.
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -66,9 +64,6 @@ impl PlacedButton {
 pub struct ProjectStrip {
     /// The buttons shown, in list order.
     pub buttons: Vec<PlacedButton>,
-    /// The button that opens the Projects menu in place of its title, and
-    /// its first column.
-    pub menu_button: Option<(u16, String)>,
 }
 
 /// A cut name keeps at least this many columns, or its button is not shown:
@@ -157,13 +152,13 @@ fn share(all: &[ProjectButton], buttons: &[usize], avail: usize) -> Option<Vec<u
 }
 
 /// Place the buttons `kept` (indices into `all`), their names cut to
-/// `names` columns, from column `start`; the column after the last.
+/// `names` columns, from column `start`.
 fn place(
     all: &[ProjectButton],
     kept: &[usize],
     names: Vec<usize>,
     start: u16,
-) -> (Vec<PlacedButton>, u16) {
+) -> Vec<PlacedButton> {
     let mut x = start;
     let mut placed = Vec::with_capacity(kept.len());
     for (step, (&index, name_width)) in kept.iter().zip(names).enumerate() {
@@ -182,12 +177,12 @@ fn place(
         placed.push(PlacedButton { index, x, label });
         x += label_width;
     }
-    (placed, x)
+    placed
 }
 
-/// Lay all of `buttons` out in `width` columns from column `start`, beside
-/// the Projects title; `None` when one would have to drop out. A single
-/// project gets its button too: its menu opens there.
+/// Lay all of `buttons` out in `width` columns from column `start`; `None`
+/// when one would have to drop out. A single project gets its button too: its
+/// menu opens there.
 pub fn fit_all_projects(
     buttons: &[ProjectButton],
     start: u16,
@@ -196,19 +191,13 @@ pub fn fit_all_projects(
     let all: Vec<usize> = (0..buttons.len()).collect();
     let names = share(buttons, &all, width)?;
     Some(ProjectStrip {
-        buttons: place(buttons, &all, names, start).0,
-        menu_button: None,
+        buttons: place(buttons, &all, names, start),
     })
 }
 
-/// Lay `buttons` out in `width` columns from column `start` with no Projects
-/// title before them: those that fit, then the button that opens the
-/// Projects menu. Empty when there is no room for even one project.
-pub fn fit_projects_without_title(
-    buttons: &[ProjectButton],
-    start: u16,
-    width: usize,
-) -> ProjectStrip {
+/// Lay out those of `buttons` that fit in `width` columns from column `start`:
+/// none when there is no room for even one project.
+pub fn fit_some_projects(buttons: &[ProjectButton], start: u16, width: usize) -> ProjectStrip {
     let rank = |i: usize| {
         let button = &buttons[i];
         if button.selected {
@@ -223,21 +212,9 @@ pub fn fit_projects_without_title(
     };
     let mut kept: Vec<usize> = (0..buttons.len()).collect();
     while !kept.is_empty() {
-        let hidden = buttons.len() - kept.len();
-        let waiting = (0..buttons.len()).any(|i| buttons[i].attention && !kept.contains(&i));
-        let menu_button = if hidden > 0 {
-            format!("{}+{hidden}▾", mark(waiting))
-        } else {
-            "▾".to_string()
-        };
-        let fitted = width
-            .checked_sub(1 + menu_button.width())
-            .and_then(|avail| share(buttons, &kept, avail));
-        if let Some(names) = fitted {
-            let (placed, end) = place(buttons, &kept, names, start);
+        if let Some(names) = share(buttons, &kept, width) {
             return ProjectStrip {
-                buttons: placed,
-                menu_button: Some((end + 1, menu_button)),
+                buttons: place(buttons, &kept, names, start),
             };
         }
         // Drop the least needed: others before the ones that wait, then the
@@ -269,19 +246,15 @@ mod tests {
         strip.buttons.iter().map(|b| b.label.as_str()).collect()
     }
 
-    /// The strip beside the title, as every button fits.
+    /// The strip as every button fits.
     fn fit(buttons: &[ProjectButton], start: u16, width: usize) -> ProjectStrip {
         fit_all_projects(buttons, start, width).expect("every button fits")
-    }
-
-    fn menu_button(strip: &ProjectStrip) -> Option<&str> {
-        strip.menu_button.as_ref().map(|(_, text)| text.as_str())
     }
 
     #[test]
     fn no_project_shows_no_buttons() {
         assert_eq!(fit(&[], 0, 80), ProjectStrip::default());
-        let strip = fit_projects_without_title(&[], 0, 80);
+        let strip = fit_some_projects(&[], 0, 80);
         assert_eq!(strip, ProjectStrip::default());
     }
 
@@ -306,7 +279,6 @@ mod tests {
         assert_eq!(labels(&strip), ["one", "two"]);
         assert_eq!(strip.buttons[0].x, 10);
         assert_eq!(strip.buttons[1].x, 16);
-        assert_eq!(strip.menu_button, None);
     }
 
     #[test]
@@ -352,11 +324,10 @@ mod tests {
         let mut waiting = button("wait");
         waiting.attention = true;
         let buttons = [button("aaaa"), current, button("bbbb"), waiting];
-        // Room for two short buttons and "+2▾", not for three and "+1▾".
-        let strip = fit_projects_without_title(&buttons, 0, 16);
+        // Room for two short buttons, not for three.
+        let strip = fit_some_projects(&buttons, 0, 13);
         let shown: Vec<usize> = strip.buttons.iter().map(|b| b.index).collect();
         assert_eq!(shown, [1, 3]);
-        assert_eq!(menu_button(&strip), Some("+2▾"));
     }
 
     #[test]
@@ -366,32 +337,8 @@ mod tests {
         let strip = fit(&buttons, 0, 24);
         assert_eq!(labels(&strip), ["…front", "…etter", "…oards"]);
         assert_eq!(fit_all_projects(&buttons, 0, 23), None);
-        let strip = fit_projects_without_title(&buttons, 0, 23);
-        assert_eq!(labels(&strip), ["…refront", "…sletter"]);
-        assert_eq!(strip.menu_button, Some((20, "+1▾".to_string())));
-    }
-
-    /// The Projects menu keeps a button even when every project fits: its
-    /// title is not on the bar.
-    #[test]
-    fn without_the_title_the_menu_button_is_always_there() {
-        let strip = fit_projects_without_title(&[button("one"), button("two")], 4, 80);
-        assert_eq!(labels(&strip), ["one", "two"]);
-        assert_eq!(strip.menu_button, Some((14, "▾".to_string())));
-    }
-
-    #[test]
-    fn the_menu_button_rings_for_a_hidden_project_that_waits() {
-        let mut current = button("storefront");
-        current.current = true;
-        let mut waiting = button("newsletter");
-        waiting.attention = true;
-        let strip = fit_projects_without_title(&[current, waiting], 0, 17);
-        assert_eq!(labels(&strip), ["storefront"]);
-        assert_eq!(
-            menu_button(&strip),
-            Some(format!("{}+1▾", mark(true)).as_str())
-        );
+        let strip = fit_some_projects(&buttons, 0, 23);
+        assert_eq!(labels(&strip), ["storefront", "newsletter"]);
     }
 
     #[test]
@@ -401,21 +348,21 @@ mod tests {
         let mut other = button("newsletter");
         let shown = |other: &ProjectButton, width| {
             let buttons = [current.clone(), other.clone()];
-            let strip = fit_projects_without_title(&buttons, 0, width);
+            let strip = fit_some_projects(&buttons, 0, width);
             labels(&strip)
                 .iter()
                 .map(|l| l.to_string())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(shown(&other, 22), ["storefront", "…letter"]);
-        assert_eq!(shown(&other, 21), ["storefront", "…etter"]);
+        assert_eq!(shown(&other, 20), ["storefront", "…letter"]);
+        assert_eq!(shown(&other, 19), ["storefront", "…etter"]);
         // The other drops out before the current name is touched …
-        assert_eq!(shown(&other, 20), ["storefront"]);
+        assert_eq!(shown(&other, 18), ["storefront"]);
         // … unless it waits: then the current name gives way to it.
         other.attention = true;
         let mark = mark(true);
         let waiting = format!("{mark}…etter");
-        assert_eq!(shown(&other, 20 + mark.width()), ["…orefront", &waiting]);
+        assert_eq!(shown(&other, 18 + mark.width()), ["…orefront", &waiting]);
     }
 
     #[test]
@@ -425,8 +372,8 @@ mod tests {
         let mut selected = button("sel");
         selected.selected = true;
         let buttons = [current, button("aaaa"), selected];
-        // Room for one short button and "+2▾" only.
-        let strip = fit_projects_without_title(&buttons, 0, 8);
+        // Room for one short button only.
+        let strip = fit_some_projects(&buttons, 0, 8);
         let shown: Vec<usize> = strip.buttons.iter().map(|b| b.index).collect();
         assert_eq!(shown, [2]);
     }
@@ -435,8 +382,7 @@ mod tests {
     fn no_room_even_for_the_current_project_shows_nothing() {
         let mut current = button("cur");
         current.current = true;
-        // "+1▾" leaves no column for a name cut to the minimum.
-        let strip = fit_projects_without_title(&[current, button("other")], 0, 3);
+        let strip = fit_some_projects(&[current, button("other")], 0, 2);
         assert_eq!(strip, ProjectStrip::default());
     }
 
@@ -445,10 +391,7 @@ mod tests {
         let long = [button("inventory")];
         assert_eq!(labels(&fit(&long, 0, 6)), ["…ntory"]);
         assert_eq!(fit_all_projects(&long, 0, 5), None);
-        // "▾" and the column before it take two.
-        let strip = fit_projects_without_title(&long, 0, 8);
-        assert_eq!(labels(&strip), ["…ntory"]);
-        let strip = fit_projects_without_title(&long, 0, 7);
+        let strip = fit_some_projects(&long, 0, 5);
         assert_eq!(strip, ProjectStrip::default());
         assert_eq!(labels(&fit(&[button("web")], 0, 3)), ["web"]);
     }

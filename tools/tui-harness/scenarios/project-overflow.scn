@@ -1,8 +1,7 @@
 # Projects the menu bar has no room for (doc/en/ui.md, Project buttons): the
-# Projects title leaves its room to them, the current one keeps its whole
-# name, and +N▾ after them opens the Projects menu, by mouse and by walking
-# onto it.
-size 96x30
+# Projects title counts the open ones, the current one keeps its whole name,
+# and the menu of the title lists them all, by mouse and by walking onto it.
+size 122x30
 project empty
 start
 wait " project "
@@ -23,7 +22,7 @@ wait "Copy 'project' to"
 type "-storefront"
 key Enter
 wait-gone "Copy 'project' to"
-wait-re "Options .* project.*(▾|\|)"
+wait-re "Options  Projects 2▾  project "
 click "project"
 wait "Copy project…"
 key F5
@@ -31,24 +30,24 @@ wait "Copy 'project' to"
 type "-newsletter"
 key Enter
 wait-gone "Copy 'project' to"
-wait-re "Options  project .*\+[12]▾"
-expect-not "Projects"
+wait-re "Options  Projects 3▾  project "
 snapshot bar
 
-click "▾"
+click "Projects 3▾"
 wait "New project"
 expect "project-storefront"
+expect "project-newsletter"
 snapshot by-mouse
-click "▾"
+click "Projects 3▾"
 wait-gone "New project"
 
-# Left walks from it to the last project shown, and Right back.
-click "▾"
+# Right walks from it to the first project shown, and Left back.
+click "Projects 3▾"
 wait "New project"
-key Left
+key Right
 wait "Copy project…"
 expect-not "New project"
-key Right
+key Left
 wait "New project"
 snapshot by-keys
 key Esc
