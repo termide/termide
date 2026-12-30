@@ -1,0 +1,1 @@
+- **Moving a remote item onto itself no longer deletes it.** When the server refused the rename, the item was uploaded over itself and then deleted as the move's source. A move onto itself now leaves the item where it is, a copy onto itself takes the next free name, and a copy or move into the item itself is refused, as for local files.

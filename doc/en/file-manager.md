@@ -98,6 +98,8 @@ copy next to it named `name (1).ext` (the next free number) instead of
 asking to overwrite the original; moving an item onto itself does nothing.
 A directory cannot be copied or moved into itself or any of its
 subdirectories — the operation is refused before anything is written.
+The same holds between two places on one server; there the paths are compared
+by name, so a link on the server leading back to the item is not noticed.
 
 A local copy is written next to its destination under a hidden temporary
 name and replaces the destination only once it is complete. Overwriting
