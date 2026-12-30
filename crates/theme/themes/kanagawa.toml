@@ -14,3 +14,29 @@ disabled = { rgb = [114, 113, 105] }
 success = { rgb = [152, 187, 108] }
 warning = { rgb = [215, 166, 87] }
 error = { rgb = [232, 36, 36] }
+
+# Code - Kanagawa's palette
+[syntax]
+attribute = "#e6c384"
+comment = { fg = "#727169", italic = true }
+constant = "#ffa066"
+"constant.builtin" = "#d27e99"
+constructor = "#7aa89f"
+embedded = "#dcd7ba"
+escape = "#7fb4ca"
+function = "#7e9cd8"
+"function.builtin" = "#7fb4ca"
+keyword = "#957fb8"
+label = "#e6c384"
+number = "#d27e99"
+operator = "#c0a36e"
+property = "#e6c384"
+punctuation = "#9cabca"
+"punctuation.special" = "#c0a36e"
+string = "#98bb6c"
+"string.special" = "#e6c384"
+tag = "#7fb4ca"
+type = "#7aa89f"
+variable = "#dcd7ba"
+"variable.builtin" = { fg = "#e46876", italic = true }
+"variable.parameter" = "#b8b4d0"

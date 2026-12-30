@@ -5,7 +5,8 @@
 //! position. Diagnostics are surfaced as gutter markers and virtual diagnostic
 //! lines, not as per-character underlines.
 
-use ratatui::style::{Color, Style};
+use ratatui::style::Style;
+use termide_theme::Theme;
 
 use super::context::RenderContext;
 use super::frame::FrameStyles;
@@ -25,7 +26,7 @@ pub(crate) fn determine_cell_style(
     is_cursor_line: bool,
     render_context: &RenderContext,
     styles: &FrameStyles,
-    cursor_line_bg: Color,
+    theme: &Theme,
 ) -> Style {
     // Check if this is a search match (O(1) HashMap lookup)
     let match_idx = render_context
@@ -54,7 +55,9 @@ pub(crate) fn determine_cell_style(
         styles.selection
     } else if is_cursor_line {
         // Cursor line (but not search match or selection)
-        base_style.bg(cursor_line_bg)
+        let mut style = base_style.bg(theme.accented_bg);
+        style.fg = style.fg.map(|fg| theme.on_cursor_line(fg));
+        style
     } else {
         // Regular syntax highlighting
         base_style
@@ -67,6 +70,13 @@ mod tests {
     use ratatui::style::{Color, Style};
     use std::collections::HashMap;
     use termide_buffer::Cursor;
+
+    fn theme() -> Theme {
+        Theme {
+            accented_bg: Color::DarkGray,
+            ..Theme::default()
+        }
+    }
 
     fn styles(search_match: Style, current_match: Style, selection: Style) -> FrameStyles {
         FrameStyles {
@@ -118,7 +128,7 @@ mod tests {
             false,
             &context,
             &styles(search_match_style, current_match_style, selection_style),
-            Color::DarkGray,
+            &theme(),
         );
 
         assert_eq!(result.bg, Some(Color::Green)); // Current match has highest priority
@@ -140,7 +150,7 @@ mod tests {
             false,
             &context,
             &styles(search_match_style, current_match_style, selection_style),
-            Color::DarkGray,
+            &theme(),
         );
 
         assert_eq!(result.bg, Some(Color::Yellow)); // Regular search match
@@ -164,7 +174,7 @@ mod tests {
             false,
             &context,
             &styles(search_match_style, current_match_style, selection_style),
-            Color::DarkGray,
+            &theme(),
         );
 
         assert_eq!(result.bg, Some(Color::Blue)); // Selection style
@@ -186,7 +196,7 @@ mod tests {
             true, // is_cursor_line = true
             &context,
             &styles(search_match_style, current_match_style, selection_style),
-            Color::DarkGray,
+            &theme(),
         );
 
         assert_eq!(result.bg, Some(Color::DarkGray)); // Cursor line bg
@@ -209,7 +219,7 @@ mod tests {
             false,
             &context,
             &styles(search_match_style, current_match_style, selection_style),
-            Color::DarkGray,
+            &theme(),
         );
 
         assert_eq!(result, base_style); // Returns base style unchanged

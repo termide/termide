@@ -247,7 +247,7 @@ fn render_line_regular<H: LineHighlighter>(
                             is_cursor_line,
                             render_context,
                             &frame.styles,
-                            theme.accented_bg,
+                            theme,
                         );
                         cell.set_style(final_style);
                     }
@@ -381,7 +381,7 @@ fn render_line_with_inline_diff<H: LineHighlighter>(
                                 is_cursor_line,
                                 render_context,
                                 &frame.styles,
-                                theme.accented_bg,
+                                theme,
                             );
                             // If unchanged and no highlight, apply diff style if inserted
                             if change_type == InlineChangeType::Inserted

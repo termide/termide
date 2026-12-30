@@ -24,3 +24,29 @@ disabled = { rgb = [67, 76, 94] }
 success = { rgb = [163, 190, 140] }
 warning = { rgb = [235, 203, 139] }
 error = { rgb = [191, 97, 106] }
+
+# Code - Nord's palette
+[syntax]
+attribute = "#d08770"
+comment = { fg = "#6e7c97", italic = true }
+constant = "#d8dee9"
+"constant.builtin" = "#81a1c1"
+constructor = "#8fbcbb"
+embedded = "#d8dee9"
+escape = "#ebcb8b"
+function = "#88c0d0"
+"function.builtin" = "#88c0d0"
+keyword = "#81a1c1"
+label = "#d08770"
+number = "#b48ead"
+operator = "#81a1c1"
+property = "#d8dee9"
+punctuation = "#eceff4"
+"punctuation.special" = "#81a1c1"
+string = "#a3be8c"
+"string.special" = "#8fbcbb"
+tag = "#81a1c1"
+type = "#8fbcbb"
+variable = "#d8dee9"
+"variable.builtin" = "#81a1c1"
+"variable.parameter" = "#d8dee9"

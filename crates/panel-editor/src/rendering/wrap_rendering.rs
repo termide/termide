@@ -456,7 +456,7 @@ fn render_visual_line<H: LineHighlighter>(
                                 is_cursor_line,
                                 render_context,
                                 &styles,
-                                theme.accented_bg,
+                                theme,
                             );
                             cell.set_style(final_style);
                         }

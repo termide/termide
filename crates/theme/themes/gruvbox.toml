@@ -14,3 +14,29 @@ disabled = { rgb = [146, 131, 116] }
 success = { rgb = [184, 187, 38] }
 warning = { rgb = [250, 189, 47] }
 error = { rgb = [251, 73, 52] }
+
+# Code - Gruvbox's palette
+[syntax]
+attribute = "#fabd2f"
+comment = { fg = "#928374", italic = true }
+constant = "#d3869b"
+"constant.builtin" = "#d3869b"
+constructor = "#fabd2f"
+embedded = "#ebdbb2"
+escape = "#fe8019"
+function = "#8ec07c"
+"function.builtin" = "#fe8019"
+keyword = "#fb4934"
+label = "#fabd2f"
+number = "#d3869b"
+operator = "#fe8019"
+property = "#83a598"
+punctuation = "#a89984"
+"punctuation.special" = "#fe8019"
+string = "#b8bb26"
+"string.special" = "#83a598"
+tag = "#8ec07c"
+type = "#fabd2f"
+variable = "#ebdbb2"
+"variable.builtin" = "#fe8019"
+"variable.parameter" = "#83a598"

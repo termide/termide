@@ -19,3 +19,29 @@ disabled = { rgb = [70, 75, 93] }
 success = { rgb = [195, 232, 141] }
 warning = { rgb = [255, 203, 107] }
 error = { rgb = [255, 83, 112] }
+
+# Code - Material's palette
+[syntax]
+attribute = "#c792ea"
+comment = { fg = "#585e74", italic = true }
+constant = "#f78c6c"
+"constant.builtin" = "#f78c6c"
+constructor = "#ffcb6b"
+embedded = "#b2b7c6"
+escape = "#89ddff"
+function = "#82aaff"
+"function.builtin" = "#82aaff"
+keyword = "#c792ea"
+label = "#c792ea"
+number = "#f78c6c"
+operator = "#89ddff"
+property = "#b2b7c6"
+punctuation = "#89ddff"
+"punctuation.special" = "#89ddff"
+string = "#c3e88d"
+"string.special" = "#c792ea"
+tag = "#f07178"
+type = "#ffcb6b"
+variable = "#b2b7c6"
+"variable.builtin" = { fg = "#f07178", italic = true }
+"variable.parameter" = "#f07178"

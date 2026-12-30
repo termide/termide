@@ -222,7 +222,7 @@ Setting a color to `"Reset"` makes it transparent — the terminal's background 
 
 ### Code Colors
 
-Without a `[syntax]` section, code is highlighted in a built-in palette: one for dark themes, one for light ones. Add the section to give code the theme's own colors, scope by scope:
+Every built-in theme colors code in its own palette: the published one where the theme has it (Dracula, Nord, Gruvbox and others), with colors too faint for their background made a little stronger. The colors are in the `[syntax]` section of the theme file. A custom theme without the section gets a common palette, one for dark themes and one for light ones. Add the section to set the colors scope by scope:
 
 ```toml
 [syntax]
@@ -244,7 +244,7 @@ The scopes are `attribute`, `comment`, `constant`, `constant.builtin`, `construc
 
 The colors apply wherever code is highlighted: in the editor, in code blocks of the Markdown and HTML viewers, and in the agent's transcript. A theme file is read once, so restart termide to see an edit.
 
-To recolor the code of a built-in theme, copy [its file](https://github.com/termide/termide/tree/main/crates/theme/themes) to the themes directory under the same name and add the section.
+To recolor the code of a built-in theme, copy [its file](https://github.com/termide/termide/tree/main/crates/theme/themes) to the themes directory under the same name and edit its `[syntax]` section.
 
 **From a Helix theme:** most scopes have the same name. Those that differ: Helix's `constant.numeric` is `number`, `constant.character.escape` is `escape`, and `variable.other.member` is `property`. Finer Helix scopes such as `keyword.control` have no counterpart. Write `modifiers = ["italic"]` as `italic = true`, and names from Helix's `[palette]` as the colors themselves.
 

@@ -24,3 +24,29 @@ disabled = { rgb = [98, 114, 164] }
 success = { rgb = [80, 250, 123] }
 warning = { rgb = [241, 250, 140] }
 error = { rgb = [255, 85, 85] }
+
+# Code - Dracula's palette
+[syntax]
+attribute = "#50fa7b"
+comment = { fg = "#6272a4", italic = true }
+constant = "#bd93f9"
+"constant.builtin" = "#bd93f9"
+constructor = "#8be9fd"
+embedded = "#f8f8f2"
+escape = "#ff79c6"
+function = "#50fa7b"
+"function.builtin" = "#8be9fd"
+keyword = "#ff79c6"
+label = "#50fa7b"
+number = "#bd93f9"
+operator = "#ff79c6"
+property = "#f8f8f2"
+punctuation = "#f8f8f2"
+"punctuation.special" = "#ff79c6"
+string = "#f1fa8c"
+"string.special" = "#8be9fd"
+tag = "#ff79c6"
+type = { fg = "#8be9fd", italic = true }
+variable = "#f8f8f2"
+"variable.builtin" = { fg = "#bd93f9", italic = true }
+"variable.parameter" = { fg = "#ffb86c", italic = true }

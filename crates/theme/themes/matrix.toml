@@ -23,3 +23,29 @@ disabled = { rgb = [0, 90, 20] }
 success = { rgb = [50, 255, 50] }
 warning = { rgb = [180, 255, 0] }
 error = { rgb = [255, 50, 50] }
+
+# Code - phosphor greens
+[syntax]
+attribute = "#80ffd0"
+comment = "#00842b"
+constant = "#e0ff80"
+"constant.builtin" = "#e0ff80"
+constructor = "#40e0a0"
+embedded = "#00c800"
+escape = "#e0ff80"
+function = "#b0ffb8"
+"function.builtin" = "#b0ffb8"
+keyword = { fg = "#00ff41", bold = true }
+label = "#80ffd0"
+number = "#e0ff80"
+operator = "#00c800"
+property = "#70dc70"
+punctuation = "#00c800"
+"punctuation.special" = "#00ff41"
+string = "#c0e850"
+"string.special" = "#70dc70"
+tag = "#00ff41"
+type = "#40e0a0"
+variable = "#00c800"
+"variable.builtin" = "#40e0a0"
+"variable.parameter" = "#00c800"

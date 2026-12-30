@@ -22,3 +22,29 @@ disabled = { rgb = [128, 128, 128] }
 success = { rgb = [0, 128, 0] }
 warning = { rgb = [128, 128, 0] }
 error = { rgb = [128, 0, 0] }
+
+# Code - the IDE colors of its day
+[syntax]
+attribute = "#800080"
+comment = "#005800"
+constant = "#853800"
+"constant.builtin" = "#853800"
+constructor = "#005757"
+embedded = "#000000"
+escape = "#853800"
+function = "#4b0082"
+"function.builtin" = "#4b0082"
+keyword = "#0000c8"
+label = "#800080"
+number = "#853800"
+operator = "#000000"
+property = "#202060"
+punctuation = "#000000"
+"punctuation.special" = "#0000c8"
+string = "#800000"
+"string.special" = "#0000c8"
+tag = "#0000c8"
+type = "#005757"
+variable = "#000000"
+"variable.builtin" = "#005757"
+"variable.parameter" = "#000000"

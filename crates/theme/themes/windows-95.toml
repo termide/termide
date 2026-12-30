@@ -22,3 +22,29 @@ disabled = { rgb = [192, 192, 192] }
 success = { rgb = [102, 238, 102] }
 warning = { rgb = [255, 255, 0] }
 error = { rgb = [200, 50, 50] }
+
+# Code - light tones, for the teal background
+[syntax]
+attribute = "#ffd8a0"
+comment = "#c8dcdc"
+constant = "#ffd0ff"
+"constant.builtin" = "#ffd0ff"
+constructor = "#b8f0ff"
+embedded = "#ffffff"
+escape = "#ffd0ff"
+function = "#ffff80"
+"function.builtin" = "#ffff80"
+keyword = { fg = "#ffffff", bold = true }
+label = "#ffd8a0"
+number = "#ffd0ff"
+operator = "#ffffff"
+property = "#ffffff"
+punctuation = "#ffffff"
+"punctuation.special" = "#ffffff"
+string = "#a8ffa8"
+"string.special" = "#ffff80"
+tag = "#ffffff"
+type = "#b8f0ff"
+variable = "#ffffff"
+"variable.builtin" = "#b8f0ff"
+"variable.parameter" = "#ffffff"

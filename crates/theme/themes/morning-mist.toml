@@ -15,3 +15,29 @@ disabled = { rgb = [142, 148, 142] }
 success = { rgb = [63, 132, 96] }
 warning = { rgb = [156, 122, 34] }
 error = { rgb = [167, 81, 74] }
+
+# Code - wet grass and cool air
+[syntax]
+attribute = "#66528a"
+comment = { fg = "#727a72", italic = true }
+constant = "#a04840"
+"constant.builtin" = "#a04840"
+constructor = "#2f5f80"
+embedded = "#262a27"
+escape = "#2f5f80"
+function = "#5f6420"
+"function.builtin" = "#5f6420"
+keyword = "#2f6b54"
+label = "#66528a"
+number = "#a04840"
+operator = "#262a27"
+property = "#3f5f52"
+punctuation = "#262a27"
+"punctuation.special" = "#2f6b54"
+string = "#84611a"
+"string.special" = "#3f5f52"
+tag = "#2f6b54"
+type = "#2f5f80"
+variable = "#262a27"
+"variable.builtin" = "#2f5f80"
+"variable.parameter" = { fg = "#262a27", italic = true }

@@ -14,3 +14,29 @@ disabled = { rgb = [139, 148, 158] }
 success = { rgb = [63, 185, 80] }
 warning = { rgb = [227, 179, 65] }
 error = { rgb = [248, 81, 73] }
+
+# Code - GitHub's palette
+[syntax]
+attribute = "#79c0ff"
+comment = { fg = "#8b949e", italic = true }
+constant = "#79c0ff"
+"constant.builtin" = "#79c0ff"
+constructor = "#ffa657"
+embedded = "#c9d1d9"
+escape = { fg = "#79c0ff", bold = true }
+function = "#d2a8ff"
+"function.builtin" = "#d2a8ff"
+keyword = "#ff7b72"
+label = "#79c0ff"
+number = "#79c0ff"
+operator = "#ff7b72"
+property = "#79c0ff"
+punctuation = "#c9d1d9"
+"punctuation.special" = "#ff7b72"
+string = "#a5d6ff"
+"string.special" = "#7ee787"
+tag = "#7ee787"
+type = "#ffa657"
+variable = "#c9d1d9"
+"variable.builtin" = "#79c0ff"
+"variable.parameter" = "#c9d1d9"

@@ -24,3 +24,29 @@ disabled = { rgb = [92, 99, 112] }
 success = { rgb = [152, 195, 121] }
 warning = { rgb = [229, 192, 123] }
 error = { rgb = [224, 108, 117] }
+
+# Code - One Dark Pro's palette
+[syntax]
+attribute = "#d19a66"
+comment = { fg = "#6b7382", italic = true }
+constant = "#d19a66"
+"constant.builtin" = "#d19a66"
+constructor = "#e5c07b"
+embedded = "#abb2bf"
+escape = "#56b6c2"
+function = "#61afef"
+"function.builtin" = "#56b6c2"
+keyword = "#c678dd"
+label = "#d19a66"
+number = "#d19a66"
+operator = "#56b6c2"
+property = "#e06c75"
+punctuation = "#abb2bf"
+"punctuation.special" = "#56b6c2"
+string = "#98c379"
+"string.special" = "#e06c75"
+tag = "#e06c75"
+type = "#e5c07b"
+variable = "#e06c75"
+"variable.builtin" = "#e5c07b"
+"variable.parameter" = "#abb2bf"

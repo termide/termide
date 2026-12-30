@@ -15,3 +15,29 @@ disabled = { rgb = [155, 148, 138] }
 success = { rgb = [78, 139, 42] }
 warning = { rgb = [181, 138, 18] }
 error = { rgb = [176, 74, 53] }
+
+# Code - bright grass and meadow flowers
+[syntax]
+attribute = "#7a4580"
+comment = { fg = "#7d766b", italic = true }
+constant = "#b02a3e"
+"constant.builtin" = "#b02a3e"
+constructor = "#1f6f66"
+embedded = "#1f1a15"
+escape = "#1f6f66"
+function = "#86600a"
+"function.builtin" = "#86600a"
+keyword = "#44701a"
+label = "#7a4580"
+number = "#b02a3e"
+operator = "#1f1a15"
+property = "#5c5420"
+punctuation = "#1f1a15"
+"punctuation.special" = "#44701a"
+string = "#a5481e"
+"string.special" = "#5c5420"
+tag = "#44701a"
+type = "#1f6f66"
+variable = "#1f1a15"
+"variable.builtin" = "#1f6f66"
+"variable.parameter" = { fg = "#1f1a15", italic = true }
