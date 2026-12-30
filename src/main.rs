@@ -754,7 +754,7 @@ fn main() -> Result<()> {
         log::warn!("Could not install the termination signal handlers: {e}");
     }
 
-    let backend = CrosstermBackend::new(stdout);
+    let backend = CrosstermBackend::new(termide_core::FrameWriter::new(stdout));
     let mut terminal = Terminal::new(backend)?;
 
     // Get terminal size and use it to initialize app with correct dimensions.
