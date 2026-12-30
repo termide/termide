@@ -1,0 +1,45 @@
+# An upload of several files has one card, from the first file to the last:
+# it counts them, a pause holds the file under way, and a cancel leaves the
+# rest unsent. Each upload takes four seconds.
+project empty
+ftp slow 4
+setup "echo a > a.txt && echo b > b.txt && echo c > c.txt && mkdir ../slow/on-slow"
+start
+wait "c.txt"
+key Alt+Right
+key Ctrl+G
+wait "Go to Path"
+key Ctrl+A
+type "{ftp:slow}/"
+key Enter
+wait-gone "Go to Path"
+wait "on-slow"
+key Alt+Left
+key Home Down Shift+Down Shift+Down Shift+Down
+key F5
+wait "Copy 3"
+key Enter
+wait "Files: 0/3"
+wait-re "Files: 1/3" 20
+snapshot second
+
+# Paused while b.txt goes up: c.txt does not follow.
+key Alt+Right
+key Space
+wait "⏸"
+sleep 7
+run "test ! -e ../slow/c.txt"
+key Space
+wait-gone "⏸"
+wait-re "Files: 2/3" 20
+
+# The cancel, while c.txt goes up.
+key Esc
+wait "[ Yes ]"
+key Enter
+wait-gone "Files:"
+sleep 5
+file-contains ../slow/a.txt "a"
+file-contains ../slow/b.txt "b"
+run "test ! -e ../slow/c.txt"
+quit --force

@@ -252,20 +252,10 @@ impl App {
         // Create upload operation request
         let request = OperationRequest::upload(source, final_remote).with_move(is_move);
 
-        // What goes on when this file is up
-        let upload = crate::state::PendingBatchUpload {
-            all_sources: sources,
-            current_index: 0,
-            dest_base_url: remote_url.to_string(),
-            vfs_manager: vfs_manager.clone(),
-            is_move,
-            current_remote_target: Some(current_target),
-        };
-
         // Start tracked upload operation (opens Operations panel)
         match self.start_tracked_operation(
             request,
-            vfs_manager,
+            vfs_manager.clone(),
             crate::state::TrackedOperation {
                 op_type,
                 source: source_display,
@@ -275,6 +265,16 @@ impl App {
             },
         ) {
             Ok(operation_id) => {
+                // What goes on when this file is up
+                let upload = crate::state::PendingBatchUpload {
+                    all_sources: sources,
+                    current_index: 0,
+                    dest_base_url: remote_url.to_string(),
+                    vfs_manager,
+                    is_move,
+                    current_remote_target: Some(current_target),
+                    card: operation_id,
+                };
                 self.state.batch.uploads.insert(operation_id, upload);
                 // Store operation ID for pause/resume
                 self.state.active_operation_id = Some(operation_id);
@@ -352,10 +352,20 @@ impl App {
             .start_operation_now(request, upload.vfs_manager.clone())
         {
             Ok(next_id) => {
+                // Paused while the server was asked about this file.
+                let paused = self
+                    .state
+                    .active_operations
+                    .get(&upload.card)
+                    .is_some_and(|op| op.is_paused);
+                if let Some(manager) = self.state.operation_manager_mut().filter(|_| paused) {
+                    manager.pause(next_id);
+                }
                 self.state.batch.uploads.insert(next_id, upload);
             }
             Err(e) => {
                 log::error!("Failed to start next upload: {}", e);
+                self.state.untrack_operation(upload.card);
                 self.show_error_modal(termide_i18n::t().op_upload_failed_fmt(&e.to_string()));
             }
         }

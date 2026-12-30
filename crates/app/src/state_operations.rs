@@ -245,6 +245,19 @@ impl AppState {
         }
     }
 
+    /// The operation at work for the card `id`: of a batch or an upload of
+    /// several files, that of the current file.
+    pub fn card_worker(&self, id: termide_file_ops::OperationId) -> termide_file_ops::OperationId {
+        if self.batch.tracking_id == Some(id) {
+            return self.batch.sub_operation_id.unwrap_or(id);
+        }
+        self.batch
+            .uploads
+            .iter()
+            .find(|(_, upload)| upload.card == id)
+            .map_or(id, |(worker, _)| *worker)
+    }
+
     /// Pause the operation `id`, or resume it when it is paused; `false` when
     /// there is nothing to pause: a command, which runs on by itself, or no
     /// such operation.
@@ -264,9 +277,8 @@ impl AppState {
 
         // A batch's card stands for the operation in flight, and the batch
         // itself does not go on to its next one while paused.
-        let mut worker = id;
+        let worker = self.card_worker(id);
         if self.batch.tracking_id == Some(id) {
-            worker = self.batch.sub_operation_id.unwrap_or(id);
             if let Some(operation) = &mut self.batch.running {
                 operation.pause_state = if paused {
                     termide_state::PauseState::Paused

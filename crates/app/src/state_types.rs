@@ -323,6 +323,9 @@ pub struct PendingBatchUpload {
     pub is_move: bool,
     /// Exact remote destination of the file *currently* being uploaded.
     pub current_remote_target: Option<termide_vfs::VfsPath>,
+    /// The upload's card in the Operations panel, under the id of its first
+    /// file's operation from the first file to the last.
+    pub card: termide_file_ops::OperationId,
 }
 
 impl std::fmt::Debug for PendingBatchUpload {

@@ -109,15 +109,15 @@ impl App {
 
     /// Show an operation's progress on its card, or on its batch's.
     fn on_operation_progress(&mut self, id: OperationId, progress: &OperationProgress) {
-        // Resolve to batch tracking ID if this is a sub-operation
-        let is_sub_operation = self.state.batch.sub_operation_id == Some(id);
-        let tracking_id = if is_sub_operation {
-            self.state.batch.tracking_id.unwrap_or(id)
+        // A batch and an upload of several files have one card for all.
+        let batch_card = if self.state.batch.sub_operation_id == Some(id) {
+            self.state.batch.tracking_id
         } else {
-            id
+            self.state.batch.uploads.get(&id).map(|upload| upload.card)
         };
-        let is_batch = is_sub_operation && self.state.batch.tracking_id.is_some();
-        let Some(op) = self.state.active_operations.get_mut(&tracking_id) else {
+        let is_batch = batch_card.is_some();
+        let card = batch_card.unwrap_or(id);
+        let Some(op) = self.state.active_operations.get_mut(&card) else {
             return;
         };
         if is_batch {
@@ -197,6 +197,17 @@ impl App {
         if is_batch_step {
             self.state.batch.sub_operation_id = None;
         }
+        // The card of an upload stays while it has a file to go on with.
+        let card = waits.upload.as_ref().map_or(id, |upload| upload.card);
+        let goes_on = matches!(
+            result,
+            OperationResult::Success
+                | OperationResult::SuccessWithPath(_)
+                | OperationResult::PartialSuccess { .. }
+        ) && waits
+            .upload
+            .as_ref()
+            .is_some_and(|upload| upload.current_index + 1 < upload.all_sources.len());
 
         let refresh = match result {
             OperationResult::Success | OperationResult::SuccessWithPath(_) => {
@@ -261,7 +272,9 @@ impl App {
             }
         };
         // Untrack the operation from operations panel
-        self.state.untrack_operation(id);
+        if !goes_on {
+            self.state.untrack_operation(card);
+        }
         refresh
     }
 
@@ -413,6 +426,11 @@ impl App {
             }
             return;
         };
+        if let Some(op) = self.state.active_operations.get_mut(&batch_upload.card) {
+            op.batch_bytes_offset = op.progress.bytes_transferred;
+            op.progress.files_completed = batch_upload.current_index;
+            op.progress.total_files = batch_upload.all_sources.len();
+        }
         let source_name = next_source
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -420,6 +438,7 @@ impl App {
 
         // Parse remote base path and join with filename
         let Ok(remote_base) = termide_vfs::parse_vfs_url(&batch_upload.dest_base_url) else {
+            self.state.untrack_operation(batch_upload.card);
             self.show_error_modal("Failed to parse remote URL".to_string());
             return;
         };

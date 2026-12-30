@@ -133,7 +133,7 @@ impl App {
         }
 
         // Resolve batch tracking ID to actual OperationManager sub-operation ID
-        let real_id = if self.state.batch.tracking_id == Some(op_id) {
+        if self.state.batch.tracking_id == Some(op_id) {
             // Paused between two items, or waiting to ask: no worker is
             // there to end it.
             if let Some(operation) = self.state.take_idle_batch() {
@@ -141,10 +141,13 @@ impl App {
                 self.finish_cancelled_batch(operation);
                 return;
             }
-            self.state.batch.sub_operation_id.unwrap_or(op_id)
-        } else {
-            op_id
-        };
+        } else if self.drop_next_upload(op_id) {
+            // Between two files of an upload: the rest is not sent.
+            self.state.untrack_operation(op_id);
+            self.state.needs_redraw = true;
+            return;
+        }
+        let real_id = self.state.card_worker(op_id);
 
         if let Some(manager) = self.state.operation_manager_mut() {
             manager.cancel(real_id);
