@@ -1175,10 +1175,18 @@ impl AgentPanel {
     /// Ask the running agent to pause at its next step boundary. Returns
     /// whether a run was there to pause.
     pub(crate) fn request_pause(&mut self) -> bool {
-        if !self.is_busy() || !self.runtime.capabilities().can_pause {
+        // A run standing at the pause of a switch still to be made would go
+        // on by itself after it.
+        let at_switch = self.waits_to_switch();
+        if !(self.is_busy() || at_switch) || !self.runtime.capabilities().can_pause {
             return false;
         }
-        self.mark_pause_asked();
+        // The pause is the user's from here on: a switch waiting for the
+        // step's end is made on it, and the run waits for their `/continue`.
+        self.switch.take_resume_run();
+        if !at_switch {
+            self.mark_pause_asked();
+        }
         // The work handed to delegates waits with the run: the tasks in the
         // background, and the one the run waits on, which then holds the
         // run's pause with it until it is let go.

@@ -1212,6 +1212,45 @@ fn a_step_switch_keeps_a_pause_the_user_asked_for() {
     assert!(panel.pause_start.is_some());
 }
 
+/// A pause the user asks for once a switch waits for the step's end is
+/// theirs as well: the switch does not carry the run on.
+#[test]
+fn a_pause_asked_for_after_a_step_switch_keeps_the_run_paused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime) = running_panel(dir.path());
+    assert!(!panel.switch_connection("cli"));
+    assert!(panel.request_pause());
+    panel.apply(AgentEvent::Paused);
+    runtime.end_run();
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+    assert!(panel.paused, "it waits for the user's /continue");
+}
+
+/// Paused by the user while a background task holds the switch, the task is
+/// held with the run, and `/continue` lets both go on: the switch then comes
+/// at the run's end.
+#[test]
+fn a_pause_asked_for_while_a_switch_waits_for_a_task_holds_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime, background) = held_switch(dir.path(), "call-bg-pause");
+    assert!(panel.request_pause());
+    assert!(crate::live::is_paused(panel.panel_id(), "call-bg-pause"));
+    panel.tick();
+    assert!(panel.paused);
+    assert_eq!(panel.connection, "local");
+
+    panel.resume();
+    assert!(!panel.paused);
+    assert!(!crate::live::is_paused(panel.panel_id(), "call-bg-pause"));
+    drop(background);
+    runtime.end_run();
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+}
+
 /// A pick back to the connection in use drops a switch waiting for the next
 /// step, and the pause asked for it: the run goes on.
 #[test]

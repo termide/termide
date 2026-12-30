@@ -284,7 +284,10 @@ termide's own loop resumes it where it stopped. Background tasks hold such a swi
 until they finish: the run waits for them at its pause, a notice says how many
 are left, messages sent meanwhile queue for the new agent, and the switch is
 then made by itself. `/continue` lets the run go on without waiting, and the
-switch comes at its end; stopping the tasks makes it at once.
+switch comes at its end; stopping the tasks makes it at once. `/pause` typed
+while a switch waits holds the run for you: the switch is still made, and the
+work then waits for `/continue` instead of going on by itself. Background tasks
+are held with it, so a switch that waits for them waits for `/continue` too.
 
 For a hosted OpenAI-compatible endpoint, keep `provider = "openai_compatible"` and point
 the connection's `base_url` and `api_key_env` at it, for example OpenAI itself
