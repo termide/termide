@@ -536,7 +536,7 @@ struct Waits {
 fn local_path(path: &OperationPath) -> std::path::PathBuf {
     match path {
         OperationPath::Local(p) => p.clone(),
-        OperationPath::Remote(vfs_path) => vfs_path.path.clone(),
+        OperationPath::Remote(vfs_path) => vfs_path.path_text().into(),
     }
 }
 
