@@ -78,7 +78,7 @@ impl App {
 
                         // A remote source is downloaded to the local destination.
                         if operation.source_is_remote(&source) {
-                            if let Some((vfs_manager, _, vfs_source)) =
+                            if let Some((vfs_manager, vfs_source)) =
                                 self.remote_batch_source(&operation, &source)
                             {
                                 let final_dest =
@@ -312,7 +312,7 @@ impl App {
                     // a cancel may clean up.
                     operation.note_item_destination(&new_dest);
                     if operation.source_is_remote(&source) {
-                        if let Some((vfs_manager, _, vfs_source)) =
+                        if let Some((vfs_manager, vfs_source)) =
                             self.remote_batch_source(&operation, &source)
                         {
                             let is_move = operation.operation_type == BatchOperationType::Move;

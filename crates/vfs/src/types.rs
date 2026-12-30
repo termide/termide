@@ -261,6 +261,24 @@ impl VfsPath {
         }
     }
 
+    /// Whether both paths are on one connection: host names ignore case, a
+    /// default port may be spelled out, and a user left out (the login comes
+    /// from `ssh_config` or the environment) may be the one the other names.
+    pub fn same_connection(&self, other: &Self) -> bool {
+        let user = |path: &Self| path.username.clone().filter(|u| !u.is_empty());
+        self.protocol == other.protocol
+            && self.effective_port() == other.effective_port()
+            && self.container() == other.container()
+            && match (&self.host, &other.host) {
+                (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+                (a, b) => a == b,
+            }
+            && match (user(self), user(other)) {
+                (Some(a), Some(b)) => a == b,
+                _ => true,
+            }
+    }
+
     /// Get a log-safe connection identifier (username redacted).
     ///
     /// Delegates to a free function taking only non-sensitive fields

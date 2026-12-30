@@ -267,7 +267,9 @@ benefit. Remote size always shows blank.
 
 Pick files in one panel, hit `C` / `F5` (copy) or `M` / `F6` (move),
 and choose a destination — either a local path or another remote
-panel. The transfer registers as an operation in the
+panel. That panel may be on another server: the files then pass through a
+temporary directory on this machine, and both panels have to stay
+connected until the transfer ends. The transfer registers as an operation in the
 [Operations panel](operations.md), with:
 
 - A real progress bar (bytes + files), updated from the worker on

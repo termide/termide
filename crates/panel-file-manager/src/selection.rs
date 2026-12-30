@@ -284,7 +284,20 @@ impl FileManager {
     ///
     /// Deduplicates: if a directory is selected, its selected descendants are omitted
     /// (the directory copy/move/delete already covers them recursively).
+    /// In a remote panel they are paths on the server.
     pub fn get_selected_paths(&self) -> Vec<PathBuf> {
+        if self.vfs.is_remote() {
+            return self
+                .get_selected_vfs_paths()
+                .into_iter()
+                .map(|path| path.path)
+                .collect();
+        }
+        self.selected_tree_paths()
+    }
+
+    /// The `full_path` of what [`Self::get_selected_paths`] names.
+    fn selected_tree_paths(&self) -> Vec<PathBuf> {
         if self.selection.items.is_empty() {
             if let Some(te) = self.entry_under_cursor() {
                 if te.file_entry.name != ".." && te.file_entry.git_status != GitStatus::Deleted {
@@ -344,41 +357,10 @@ impl FileManager {
     ///
     /// Deduplicates: if a directory is selected, its selected descendants are omitted.
     pub fn get_selected_vfs_paths(&self) -> Vec<VfsPath> {
-        let base_path = self.vfs.current_path();
-
-        if self.selection.items.is_empty() {
-            if let Some(te) = self.entry_under_cursor() {
-                if te.file_entry.name != ".." && te.file_entry.git_status != GitStatus::Deleted {
-                    return vec![base_path.join(&te.file_entry.name)];
-                }
-            }
-            return Vec::new();
-        }
-
-        // Collect all selected tree entries with their full_path for dedup (excluding deleted)
-        let mut entries: Vec<(PathBuf, String)> = Vec::with_capacity(self.selection.items.len());
-        for &vis_idx in &self.selection.items {
-            if let Some(te) = self.tree_entry_at(vis_idx).filter(|te| !te.is_loading) {
-                if te.file_entry.name != ".." && te.file_entry.git_status != GitStatus::Deleted {
-                    entries.push((te.full_path.clone(), te.file_entry.name.clone()));
-                }
-            }
-        }
-
-        // Sort by full_path so parents come before children
-        entries.sort_by(|a, b| a.0.cmp(&b.0));
-        let mut kept_ancestors: Vec<PathBuf> = Vec::with_capacity(entries.len());
-        let mut paths = Vec::with_capacity(entries.len());
-        for (full_path, name) in &entries {
-            let dominated = kept_ancestors
-                .iter()
-                .any(|ancestor| full_path.starts_with(ancestor) && full_path != ancestor);
-            if !dominated {
-                kept_ancestors.push(full_path.clone());
-                paths.push(base_path.join(name));
-            }
-        }
-        paths
+        self.selected_tree_paths()
+            .iter()
+            .filter_map(|path| self.remote_vfs_path_for(path))
+            .collect()
     }
 
     /// Get count of selected items

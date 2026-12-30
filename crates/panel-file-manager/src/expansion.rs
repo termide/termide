@@ -78,12 +78,8 @@ impl FileManager {
             }
         } else {
             // Fallback: treat dir_path itself as the absolute remote path
-            // (e.g. for ".." or odd entries). Reuse host/port/user.
-            Some(termide_vfs::VfsPath::remote(
-                base.protocol,
-                base.host.unwrap_or_default(),
-                dir_path,
-            ))
+            // (e.g. for ".." or odd entries), on the same connection.
+            Some(base.with_path(dir_path))
         }
     }
 

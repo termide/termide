@@ -73,9 +73,11 @@ impl App {
                 target_directory,
                 create_symlink,
                 create_relative_symlink,
+                source_location,
             } => {
                 self.handle_copy_path(
                     sources,
+                    source_location,
                     target_directory,
                     create_symlink,
                     create_relative_symlink,
@@ -85,6 +87,7 @@ impl App {
             PendingAction::MovePath {
                 sources,
                 target_directory,
+                source_location,
             } => {
                 // A move consumes the cut it came from — pasting the same
                 // list again would try to move sources that are already
@@ -94,7 +97,7 @@ impl App {
                 if *value.get::<bool>().unwrap_or(&false) && termide_clipboard::is_cut(&sources) {
                     termide_clipboard::clear_cut();
                 }
-                self.handle_move_path(sources, target_directory, value)?;
+                self.handle_move_path(sources, source_location, target_directory, value)?;
             }
             PendingAction::PackPaths { sources, level } => {
                 self.handle_pack_paths(sources, level, value)?;

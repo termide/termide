@@ -11,6 +11,7 @@
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
 
+use termide_file_ops::OperationPath;
 use termide_vfs::{VfsManager, VfsPath};
 
 use super::super::App;
@@ -32,7 +33,7 @@ pub(in crate::app::modal) enum AfterResolve {
         remote_url: String,
         vfs_manager: Arc<VfsManager>,
     },
-    /// A single entry copied or moved on its own server.
+    /// A single entry copied or moved between servers, or on one.
     RemoteToRemote(RemoteToRemoteCopy),
     /// The current item of the batch operation held in `pending_action`:
     /// with `ask`, a taken name is settled as the batch's conflict mode
@@ -49,14 +50,16 @@ pub(in crate::app::modal) enum AfterResolve {
     },
 }
 
-/// A single entry copied or moved on its own server, waiting for its
-/// destination to be resolved.
+/// A single entry copied or moved between servers, or on one, waiting for
+/// its destination to be resolved.
 pub(in crate::app::modal) struct RemoteToRemoteCopy {
     pub(in crate::app::modal) operation_type: BatchOperationType,
     pub(in crate::app::modal) sources: Vec<PathBuf>,
     pub(in crate::app::modal) remote_url: String,
+    /// Reaches both ends.
     pub(in crate::app::modal) vfs_manager: Arc<VfsManager>,
-    pub(in crate::app::modal) vfs_current_path: VfsPath,
+    pub(in crate::app::modal) source_manager: Arc<VfsManager>,
+    pub(in crate::app::modal) source_directory: VfsPath,
     pub(in crate::app::modal) vfs_source: VfsPath,
 }
 
@@ -346,7 +349,9 @@ impl App {
             self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
             return;
         };
-        if ask && exists {
+        // Onto itself is no conflict: the worker gives a copy a fresh name.
+        let onto_itself = matches!(&target.source, OperationPath::Remote(path) if *path == dest);
+        if ask && exists && !onto_itself {
             let shown = PathBuf::from(dest.to_url_string());
             match self.settle_batch_conflict(operation, &source, &shown) {
                 Some(proceed) => operation = proceed,

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use termide_vfs::{VfsManager, VfsPath};
 
-use crate::batch::BatchOperation;
+use crate::batch::{BatchOperation, SourceLocation};
 
 /// Where closing or deleting a project was started, to return to once it
 /// is done or refused.
@@ -73,6 +73,9 @@ pub enum PendingAction {
         target_directory: Option<PathBuf>,
         create_symlink: bool,
         create_relative_symlink: bool,
+        /// Where `sources` live, as the panel asking knew it: by the time
+        /// the prompt is answered nothing else tells.
+        source_location: SourceLocation,
     },
     /// Pack files/directories into a new archive; the modal answers with
     /// the archive path. `level` follows the modal's compression row.
@@ -106,6 +109,8 @@ pub enum PendingAction {
     MovePath {
         sources: Vec<PathBuf>,
         target_directory: Option<PathBuf>,
+        /// As for [`Self::CopyPath`].
+        source_location: SourceLocation,
     },
     /// Save unnamed file (Save As)
     SaveFileAs { directory: PathBuf },

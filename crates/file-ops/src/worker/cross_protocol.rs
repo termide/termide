@@ -235,7 +235,7 @@ impl CrossProtocolWorker {
         // bytes transferred. Renaming a 5 GB file shouldn't take any
         // longer than renaming a 5-byte one, so try this first whenever
         // it applies — fall back to download+upload only on error.
-        if self.is_move && same_connection(&source_path, &dest_path) {
+        if self.is_move && source_path.same_connection(&dest_path) {
             let _ = progress_tx.send(OperationProgress {
                 phase: OperationPhase::Transferring,
                 current_item: Some(format!(
@@ -368,24 +368,6 @@ impl CrossProtocolWorker {
     }
 }
 
-/// Whether both paths are on one connection: host names ignore case, a
-/// default port may be spelled out, and a user left out (the login comes
-/// from `ssh_config` or the environment) may be the one the other names.
-fn same_connection(a: &VfsPath, b: &VfsPath) -> bool {
-    let user = |path: &VfsPath| path.username.clone().filter(|u| !u.is_empty());
-    a.protocol == b.protocol
-        && a.effective_port() == b.effective_port()
-        && a.container() == b.container()
-        && match (&a.host, &b.host) {
-            (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
-            (a, b) => a == b,
-        }
-        && match (user(a), user(b)) {
-            (Some(a), Some(b)) => a == b,
-            _ => true,
-        }
-}
-
 /// `path` without `.`, `..` and trailing slashes, from its spelling alone:
 /// the server is not asked about links on the way.
 fn normalized(path: &Path) -> PathBuf {
@@ -404,7 +386,7 @@ fn normalized(path: &Path) -> PathBuf {
 
 /// Classify `dest` against `source` on a server, by name.
 fn remote_overlap(source: &VfsPath, dest: &VfsPath) -> DestinationOverlap {
-    if !same_connection(source, dest) {
+    if !source.same_connection(dest) {
         return DestinationOverlap::None;
     }
     let (source, dest) = (normalized(&source.path), normalized(&dest.path));
