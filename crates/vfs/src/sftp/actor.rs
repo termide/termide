@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
@@ -17,7 +17,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc as async_mpsc, oneshot};
 
 use crate::error::{VfsError, VfsResult};
-use crate::types::{ConnectionState, VfsFileType, VfsMetadata};
+use crate::types::{remote_path_text, ConnectionState, VfsFileType, VfsMetadata};
 
 use super::{block_on, SftpInner, CHUNK_SIZE, SHUTDOWN_TIMEOUT};
 
@@ -257,7 +257,7 @@ pub(super) async fn sftp_actor(
             }
             SftpCommand::Mkdir { path, reply } => {
                 let _ = reply.send(map_sftp_unit(
-                    sftp!().create_dir(path_to_string(&path)).await,
+                    sftp!().create_dir(remote_path_text(&path)).await,
                 ));
             }
             SftpCommand::MkdirRecursive { path, reply } => {
@@ -266,7 +266,7 @@ pub(super) async fn sftp_actor(
             SftpCommand::Rename { from, to, reply } => {
                 let _ = reply.send(map_sftp_unit(
                     sftp!()
-                        .rename(path_to_string(&from), path_to_string(&to))
+                        .rename(remote_path_text(&from), remote_path_text(&to))
                         .await,
                 ));
             }
@@ -301,7 +301,7 @@ pub(super) async fn sftp_actor(
             }
             SftpCommand::OpenRead { path, reply } => {
                 let res = sftp!()
-                    .open(path_to_string(&path))
+                    .open(remote_path_text(&path))
                     .await
                     .map_err(map_sftp_err);
                 match res {
@@ -322,7 +322,7 @@ pub(super) async fn sftp_actor(
                     ..FileAttributes::empty()
                 };
                 let _ = reply.send(map_sftp_unit(
-                    sftp!().set_metadata(path_to_string(&path), attrs).await,
+                    sftp!().set_metadata(remote_path_text(&path), attrs).await,
                 ));
             }
             SftpCommand::OpenWrite {
@@ -341,7 +341,7 @@ pub(super) async fn sftp_actor(
                     ..FileAttributes::empty()
                 };
                 let res = sftp!()
-                    .open_with_flags_and_attributes(path_to_string(&path), flags, attrs)
+                    .open_with_flags_and_attributes(remote_path_text(&path), flags, attrs)
                     .await
                     .map_err(map_sftp_err);
                 match res {
@@ -438,10 +438,6 @@ pub(super) async fn sftp_actor(
 // Actor operation primitives
 // ============================================================================
 
-fn path_to_string(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
-}
-
 fn map_sftp_err<E: std::fmt::Display>(e: E) -> VfsError {
     VfsError::Sftp(e.to_string())
 }
@@ -477,7 +473,7 @@ fn attrs_to_metadata(attrs: &FileAttributes) -> VfsMetadata {
 
 async fn actor_list_dir(sftp: &SftpSession, path: &Path) -> VfsResult<Vec<ActorEntry>> {
     let entries = sftp
-        .read_dir(path_to_string(path))
+        .read_dir(remote_path_text(path))
         .await
         .map_err(map_sftp_err)?;
     let mut out = Vec::new();
@@ -496,7 +492,7 @@ async fn actor_list_dir(sftp: &SftpSession, path: &Path) -> VfsResult<Vec<ActorE
 
 async fn actor_stat(sftp: &SftpSession, path: &Path) -> VfsResult<VfsMetadata> {
     let attrs = sftp
-        .metadata(path_to_string(path))
+        .metadata(remote_path_text(path))
         .await
         .map_err(map_sftp_err)?;
     Ok(attrs_to_metadata(&attrs))
@@ -504,7 +500,7 @@ async fn actor_stat(sftp: &SftpSession, path: &Path) -> VfsResult<VfsMetadata> {
 
 async fn actor_lstat(sftp: &SftpSession, path: &Path) -> VfsResult<VfsMetadata> {
     let attrs = sftp
-        .symlink_metadata(path_to_string(path))
+        .symlink_metadata(remote_path_text(path))
         .await
         .map_err(map_sftp_err)?;
     Ok(attrs_to_metadata(&attrs))
@@ -514,7 +510,7 @@ async fn actor_lstat(sftp: &SftpSession, path: &Path) -> VfsResult<VfsMetadata> 
 /// is missing still occupies the name, and an overwrite check that
 /// followed it would write through the link to wherever it points.
 async fn actor_exists(sftp: &SftpSession, path: &Path) -> bool {
-    sftp.symlink_metadata(path_to_string(path)).await.is_ok()
+    sftp.symlink_metadata(remote_path_text(path)).await.is_ok()
 }
 
 /// Open and initialise the raw session; keep it only when the server
@@ -548,7 +544,7 @@ async fn open_posix_rename(open: RawSessionOpener) -> Option<RawSftpSession> {
 async fn actor_posix_rename(raw: &RawSftpSession, from: &Path, to: &Path) -> VfsResult<()> {
     let mut data = Vec::new();
     for path in [from, to] {
-        let path = path_to_string(path);
+        let path = remote_path_text(path);
         data.extend_from_slice(&(path.len() as u32).to_be_bytes());
         data.extend_from_slice(path.as_bytes());
     }
@@ -572,25 +568,25 @@ async fn actor_mkdir_recursive(sftp: &SftpSession, path: &Path) -> VfsResult<()>
     let mut current = PathBuf::new();
     for component in path.components() {
         current.push(component);
-        if current.as_os_str() == "/" {
+        if component == Component::RootDir {
             continue;
         }
-        match sftp.create_dir(path_to_string(&current)).await {
+        match sftp.create_dir(remote_path_text(&current)).await {
             Ok(_) => {}
             Err(_) => {
                 // Check whether it already exists as a directory.
-                match sftp.metadata(path_to_string(&current)).await {
+                match sftp.metadata(remote_path_text(&current)).await {
                     Ok(attrs) if matches!(attrs.file_type(), SftpFileType::Dir) => {}
                     Ok(_) => {
                         return Err(VfsError::Sftp(format!(
                             "Path '{}' exists but is not a directory",
-                            current.display()
+                            remote_path_text(&current)
                         )));
                     }
                     Err(e) => {
                         return Err(VfsError::Sftp(format!(
                             "Failed to create remote directory '{}': {}",
-                            current.display(),
+                            remote_path_text(&current),
                             e
                         )));
                     }
@@ -603,7 +599,7 @@ async fn actor_mkdir_recursive(sftp: &SftpSession, path: &Path) -> VfsResult<()>
 
 async fn actor_read_file(sftp: &SftpSession, path: &Path) -> VfsResult<Vec<u8>> {
     let mut file = sftp
-        .open(path_to_string(path))
+        .open(remote_path_text(path))
         .await
         .map_err(map_sftp_err)?;
     let mut buf = Vec::new();
@@ -614,7 +610,7 @@ async fn actor_read_file(sftp: &SftpSession, path: &Path) -> VfsResult<Vec<u8>> 
 async fn actor_write_file(sftp: &SftpSession, path: &Path, data: &[u8]) -> VfsResult<()> {
     let mut file = sftp
         .open_with_flags(
-            path_to_string(path),
+            remote_path_text(path),
             OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::TRUNCATE,
         )
         .await
@@ -632,14 +628,14 @@ async fn actor_write_file(sftp: &SftpSession, path: &Path, data: &[u8]) -> VfsRe
 async fn actor_create_new(sftp: &SftpSession, path: &Path) -> VfsResult<()> {
     let opened = sftp
         .open_with_flags(
-            path_to_string(path),
+            remote_path_text(path),
             OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE,
         )
         .await;
     match opened {
         Ok(mut file) => file.shutdown().await.map_err(map_sftp_err),
         Err(_) if actor_exists(sftp, path).await => Err(VfsError::AlreadyExists {
-            path: path.to_path_buf(),
+            path: remote_path_text(path).into(),
         }),
         Err(e) => Err(map_sftp_err(e)),
     }
@@ -653,18 +649,18 @@ async fn actor_delete_recursive(
     if depth_limit == 0 {
         return Err(VfsError::Sftp(format!(
             "delete recursion limit reached at {}",
-            path.display()
+            remote_path_text(path)
         )));
     }
     // lstat, not stat: a symlink to a directory is removed as a link.
     // Following it would delete the contents of the link's target.
     let attrs = sftp
-        .symlink_metadata(path_to_string(path))
+        .symlink_metadata(remote_path_text(path))
         .await
         .map_err(map_sftp_err)?;
     if delete_descends(attrs.file_type()) {
         let entries = sftp
-            .read_dir(path_to_string(path))
+            .read_dir(remote_path_text(path))
             .await
             .map_err(map_sftp_err)?;
         for entry in entries {
@@ -675,11 +671,11 @@ async fn actor_delete_recursive(
             let child = path.join(&name);
             Box::pin(actor_delete_recursive(sftp, &child, depth_limit - 1)).await?;
         }
-        sftp.remove_dir(path_to_string(path))
+        sftp.remove_dir(remote_path_text(path))
             .await
             .map_err(map_sftp_err)?;
     } else {
-        sftp.remove_file(path_to_string(path))
+        sftp.remove_file(remote_path_text(path))
             .await
             .map_err(map_sftp_err)?;
     }
@@ -695,12 +691,12 @@ fn delete_descends(file_type: SftpFileType) -> bool {
 /// SFTP has no native copy — stream read + write through chunks.
 async fn actor_copy_file(sftp: &SftpSession, from: &Path, to: &Path) -> VfsResult<()> {
     let mut src = sftp
-        .open(path_to_string(from))
+        .open(remote_path_text(from))
         .await
         .map_err(map_sftp_err)?;
     let mut dst = sftp
         .open_with_flags(
-            path_to_string(to),
+            remote_path_text(to),
             OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::TRUNCATE,
         )
         .await

@@ -1,0 +1,1 @@
+- **On Windows, Save As into a folder picked from the tree saves the file there.** Only `/` counted as a separator, so the whole old path was put after the picked folder (`D:\dst/C:\proj\untitled.txt`) and the save failed; the tree of a path prompt also ignored a path typed with backslashes. On Linux and macOS a backslash stays an ordinary character of a name.

@@ -540,7 +540,7 @@ mod tests {
         press(&mut modal, KeyCode::Down);
         assert_eq!(
             modal.field.text(),
-            format!("{}/notes/page.md", dir.display())
+            format!("{}/page.md", dir.join("notes").display())
         );
         // Esc closes the tree first; the path it opened with comes back.
         assert!(press(&mut modal, KeyCode::Esc).is_none());

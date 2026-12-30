@@ -126,7 +126,7 @@ impl NfsProvider {
 
 /// A path as `/`-separated text with a leading slash and no trailing one.
 fn normalize(path: &Path) -> String {
-    let text = path.to_string_lossy().replace('\\', "/");
+    let text = crate::remote_path_text(path);
     let parts: Vec<&str> = text
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".")
@@ -1464,6 +1464,8 @@ mod tests {
         assert_eq!(normalize(Path::new("/")), "/");
         assert_eq!(normalize(Path::new("srv//media/")), "/srv/media");
         assert_eq!(normalize(Path::new("/srv/./media")), "/srv/media");
+        #[cfg(unix)]
+        assert_eq!(normalize(Path::new(r"/srv/a\b")), r"/srv/a\b");
     }
 
     #[test]

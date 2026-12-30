@@ -62,6 +62,23 @@ impl VfsProtocol {
     }
 }
 
+/// `path` on a server as text, the form commands, URLs and messages take it
+/// in. `Path` puts the platform's separator between the names it joins, a
+/// backslash on Windows; servers separate names with `/`.
+pub fn remote_path_text(path: &Path) -> String {
+    slashed(&path.to_string_lossy(), std::path::MAIN_SEPARATOR)
+}
+
+/// `text` with `/` for the platform's `separator`. Where that is `/` already,
+/// a backslash is a character of a name and stays.
+fn slashed(text: &str, separator: char) -> String {
+    if separator == '/' {
+        text.to_string()
+    } else {
+        text.replace(separator, "/")
+    }
+}
+
 /// A path in the virtual filesystem.
 ///
 /// Represents either a local path or a remote path with connection info.
@@ -173,6 +190,16 @@ impl VfsPath {
         &self.path
     }
 
+    /// The path component as text: with `/` between names, except for a local
+    /// path, which reads as the platform writes it.
+    pub fn path_text(&self) -> String {
+        if self.is_local() {
+            self.path.display().to_string()
+        } else {
+            remote_path_text(&self.path)
+        }
+    }
+
     /// Get the file name (last component).
     pub fn file_name(&self) -> Option<&std::ffi::OsStr> {
         self.path.file_name()
@@ -207,7 +234,7 @@ impl VfsPath {
                 "{}://{}!{}",
                 VfsProtocol::Archive.scheme(),
                 crate::url::encode_archive_container(&container.to_url_string()),
-                self.path.display()
+                self.path_text()
             )
         } else if self.is_local() {
             self.path.display().to_string()
@@ -228,9 +255,7 @@ impl VfsPath {
                 url.push_str(&port.to_string());
             }
 
-            url.push_str(&crate::url::encode_url_path(
-                &self.path.display().to_string(),
-            ));
+            url.push_str(&crate::url::encode_url_path(&self.path_text()));
             url
         }
     }
@@ -246,7 +271,7 @@ impl VfsPath {
                 "{}:{}{}",
                 VfsProtocol::Archive.scheme(),
                 container.connection_key(),
-                container.path.display()
+                container.path_text()
             )
         } else if self.is_local() {
             "local".to_string()
@@ -991,6 +1016,49 @@ impl ConnectOptions {
     pub fn with_timeout(mut self, secs: u64) -> Self {
         self.timeout_secs = Some(secs);
         self
+    }
+}
+
+#[cfg(test)]
+mod remote_path_tests {
+    use super::*;
+
+    /// The separator is given, so that both platforms' rules are checked on
+    /// either.
+    #[test]
+    fn only_the_platforms_own_separator_becomes_a_slash() {
+        assert_eq!(slashed(r"/home/me\sub\a.txt", '\\'), "/home/me/sub/a.txt");
+        assert_eq!(slashed(r"\srv", '\\'), "/srv");
+        assert_eq!(slashed(r"/home/a\b.txt", '/'), r"/home/a\b.txt");
+    }
+
+    /// Tells something on Windows alone, where `join` adds a backslash.
+    #[test]
+    fn a_joined_remote_path_reads_with_slashes_everywhere() {
+        let dir = VfsPath::remote(VfsProtocol::Sftp, "host", "/home");
+        let file = dir.join("me").join("a.txt");
+        assert_eq!(remote_path_text(&file.path), "/home/me/a.txt");
+        assert_eq!(file.to_url_string(), "sftp://host/home/me/a.txt");
+        let part = file.path.with_file_name(".part");
+        assert_eq!(remote_path_text(&part), "/home/me/.part");
+        let inside = VfsPath::archive(file, "docs").join("b.txt");
+        assert_eq!(
+            inside.to_url_string(),
+            "archive://sftp://host/home/me/a.txt!/docs/b.txt"
+        );
+        assert!(inside.connection_key().ends_with("/home/me/a.txt"));
+    }
+
+    /// `ftp` is a scheme whose URLs take a bare backslash for a slash.
+    #[cfg(unix)]
+    #[test]
+    fn a_name_with_a_backslash_survives_a_url() {
+        for protocol in [VfsProtocol::Ftp, VfsProtocol::Sftp] {
+            let file = VfsPath::remote(protocol, "host", r"/pub/a\b.txt");
+            assert_eq!(remote_path_text(&file.path), r"/pub/a\b.txt");
+            let parsed = crate::parse_vfs_url(&file.to_url_string()).unwrap();
+            assert_eq!(parsed.path, file.path);
+        }
     }
 }
 

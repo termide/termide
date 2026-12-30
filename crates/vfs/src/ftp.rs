@@ -18,9 +18,9 @@ use crate::local_part::LocalPart;
 use crate::remote_part::{upload_whole, Dest, NotWritten, Swap, Uploading};
 use crate::traits::VfsProvider;
 use crate::types::{
-    AuthMethod, ConnectOptions, ConnectionState, DownloadProgress, UploadProgress,
-    VfsDownloadOperation, VfsEntry, VfsFileType, VfsMetadata, VfsOperation, VfsPath, VfsProtocol,
-    VfsUploadOperation,
+    remote_path_text, AuthMethod, ConnectOptions, ConnectionState, DownloadProgress,
+    UploadProgress, VfsDownloadOperation, VfsEntry, VfsFileType, VfsMetadata, VfsOperation,
+    VfsPath, VfsProtocol, VfsUploadOperation,
 };
 
 /// Default FTP port.
@@ -120,7 +120,7 @@ impl FtpProvider {
                 path
             )));
         }
-        Ok(path.path.display().to_string())
+        Ok(remote_path_text(&path.path))
     }
 
     /// Check if connected and return the stream.
@@ -350,16 +350,6 @@ struct Upload<'a> {
     report: UploadProgress,
 }
 
-/// A path as an FTP command takes it.
-fn command_path(path: &Path) -> String {
-    let text = path.display().to_string();
-    if cfg!(windows) {
-        text.replace('\\', "/")
-    } else {
-        text
-    }
-}
-
 /// Whether `e` is the server saying no, rather than the connection failing.
 fn is_refusal(e: &FtpError) -> bool {
     matches!(e, FtpError::UnexpectedResponse(_))
@@ -368,22 +358,28 @@ fn is_refusal(e: &FtpError) -> bool {
 impl Swap for Upload<'_> {
     fn rename(&mut self, from: &Path, to: &Path) -> VfsResult<()> {
         self.ftp
-            .rename(command_path(from), command_path(to))
-            .map_err(|e| VfsError::Ftp(format!("rename to {}: {e}", to.display())))
+            .rename(remote_path_text(from), remote_path_text(to))
+            .map_err(|e| VfsError::Ftp(format!("rename to {}: {e}", remote_path_text(to))))
     }
 
     /// Most servers replace the file on `RNTO`; some, IIS among them,
     /// refuse a taken name.
     fn rename_over(&mut self, from: &Path, to: &Path) -> VfsResult<bool> {
-        match self.ftp.rename(command_path(from), command_path(to)) {
+        match self
+            .ftp
+            .rename(remote_path_text(from), remote_path_text(to))
+        {
             Ok(()) => Ok(true),
             Err(e) if is_refusal(&e) => Ok(false),
-            Err(e) => Err(VfsError::Ftp(format!("rename to {}: {e}", to.display()))),
+            Err(e) => Err(VfsError::Ftp(format!(
+                "rename to {}: {e}",
+                remote_path_text(to)
+            ))),
         }
     }
 
     fn remove(&mut self, file: &Path) -> VfsResult<()> {
-        TreeOps::remove_file(self.ftp, &command_path(file))
+        TreeOps::remove_file(self.ftp, &remote_path_text(file))
     }
 }
 
@@ -392,7 +388,7 @@ impl Uploading for Upload<'_> {
     /// then, whether it is a link and what its mode is. A file the listing
     /// leaves out, as some servers do hidden ones, is taken for a regular one.
     fn existing(&mut self, target: &Path) -> VfsResult<Option<VfsMetadata>> {
-        match self.ftp.size(command_path(target)) {
+        match self.ftp.size(remote_path_text(target)) {
             Ok(_) => Ok(Some(
                 listed(self.ftp, target).unwrap_or_else(|| VfsMetadata::file(0)),
             )),
@@ -401,12 +397,15 @@ impl Uploading for Upload<'_> {
             }
             // A server without `SIZE`.
             Err(e) if is_refusal(&e) => Ok(listed(self.ftp, target)),
-            Err(e) => Err(VfsError::Ftp(format!("size {}: {e}", target.display()))),
+            Err(e) => Err(VfsError::Ftp(format!(
+                "size {}: {e}",
+                remote_path_text(target)
+            ))),
         }
     }
 
     fn write(&mut self, path: &Path, _: Dest) -> Result<(), NotWritten> {
-        let path = command_path(path);
+        let path = remote_path_text(path);
         let failed = |e: FtpError| VfsError::Ftp(format!("stor {path}: {e}"));
         let mut data = self.ftp.put_with_stream(&path).map_err(|e| match &e {
             FtpError::UnexpectedResponse(reply)
@@ -431,7 +430,7 @@ impl Uploading for Upload<'_> {
     /// `SITE CHMOD`, which not every server has. One refusing it is forgiven
     /// unless its listing shows that the part got another mode.
     fn set_mode(&mut self, part: &Path, mode: u32) -> VfsResult<()> {
-        let path = command_path(part);
+        let path = remote_path_text(part);
         let Err(e) = self.ftp.site(format!("CHMOD {mode:o} {path}")) else {
             return Ok(());
         };
@@ -451,7 +450,7 @@ impl Uploading for Upload<'_> {
 /// `path` as its directory's listing shows it, a link not followed.
 fn listed(ftp: &mut RustlsFtpStream, path: &Path) -> Option<VfsMetadata> {
     let name = path.file_name()?.to_string_lossy();
-    let lines = TreeOps::list(ftp, &command_path(path.parent()?)).ok()?;
+    let lines = TreeOps::list(ftp, &remote_path_text(path.parent()?)).ok()?;
     lines.iter().find_map(|line| {
         let (file_type, size, listed) = list_line_entry(line)?;
         (listed == name).then(|| VfsMetadata {
@@ -793,7 +792,7 @@ impl VfsProvider for FtpProvider {
         // The lookup takes the connection's lock itself, so this waits for
         // it before locking rather than going through `run`.
         let lookup = self.symlink_metadata(path);
-        let shown = path.path.clone();
+        let shown = PathBuf::from(&remote_path);
 
         spawn(move || {
             match lookup.recv() {

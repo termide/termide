@@ -81,7 +81,7 @@ impl RemoteBatchTarget {
 /// Format VfsPath for display in progress modal
 fn format_vfs_path_for_display(vfs_path: &VfsPath) -> String {
     if vfs_path.is_local() {
-        vfs_path.path.display().to_string()
+        vfs_path.path_text()
     } else {
         let mut result = String::new();
 
@@ -105,7 +105,7 @@ fn format_vfs_path_for_display(vfs_path: &VfsPath) -> String {
         }
 
         // Add path (no colon separator)
-        result.push_str(&vfs_path.path.display().to_string());
+        result.push_str(&vfs_path.path_text());
 
         result
     }
