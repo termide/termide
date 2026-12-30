@@ -80,7 +80,8 @@ impl OperationManager {
         Self::with_config(vfs_manager, OperationManagerConfig::default())
     }
 
-    /// Update the VFS manager used for remote operations.
+    /// Set the VFS manager for the remote operations asked for from now on;
+    /// those already queued keep the one they were asked for with.
     pub fn set_vfs_manager(&mut self, vfs_manager: Arc<VfsManager>) {
         self.vfs_manager = vfs_manager;
     }
@@ -112,7 +113,7 @@ impl OperationManager {
         request: OperationRequest,
     ) -> Result<OperationId, OperationError> {
         let id = self.generate_id();
-        let queued = QueuedOperation::new(id, request);
+        let queued = QueuedOperation::new(id, request, Arc::clone(&self.vfs_manager));
 
         if !self.queue.enqueue(queued) {
             return Err(OperationError::QueueFull);
@@ -124,7 +125,8 @@ impl OperationManager {
     /// Start a queued operation immediately (bypassing the queue).
     pub fn start_now(&mut self, request: OperationRequest) -> Result<OperationId, OperationError> {
         let id = self.generate_id();
-        self.start_operation(id, request)?;
+        let vfs_manager = Arc::clone(&self.vfs_manager);
+        self.start_operation(id, request, vfs_manager)?;
         Ok(id)
     }
 
@@ -133,13 +135,16 @@ impl OperationManager {
         &mut self,
         id: OperationId,
         request: OperationRequest,
+        vfs_manager: Arc<VfsManager>,
     ) -> Result<(), OperationError> {
         // Check concurrent limit
         if self.active.len() >= self.config.max_concurrent {
             // Re-queue with high priority
-            let mut queued = QueuedOperation::new(id, request);
+            let mut queued = QueuedOperation::new(id, request, vfs_manager);
             queued.priority = OperationPriority::High;
-            self.queue.enqueue(queued);
+            if !self.queue.enqueue(queued) {
+                return Err(OperationError::QueueFull);
+            }
             return Ok(());
         }
 
@@ -151,7 +156,7 @@ impl OperationManager {
         let conflict_mode = request.conflict_mode;
 
         // Create worker based on operation type
-        let worker: Box<dyn OperationWorker> = self.create_worker(&request)?;
+        let worker: Box<dyn OperationWorker> = Self::create_worker(&request, &vfs_manager)?;
 
         // Clone what we need for the thread
         let control_clone = control.clone();
@@ -205,8 +210,8 @@ impl OperationManager {
 
     /// Create a worker for the given request.
     fn create_worker(
-        &self,
         request: &OperationRequest,
+        vfs_manager: &Arc<VfsManager>,
     ) -> Result<Box<dyn OperationWorker>, OperationError> {
         match request.op_type {
             OperationType::Copy | OperationType::Move => {
@@ -256,7 +261,7 @@ impl OperationManager {
                     })?;
 
                     let worker = CrossProtocolWorker::new(
-                        Arc::clone(&self.vfs_manager),
+                        Arc::clone(vfs_manager),
                         source.clone(),
                         destination.clone(),
                         request.is_move,
@@ -310,7 +315,7 @@ impl OperationManager {
                         .collect();
 
                     Ok(Box::new(RemoteDeleteWorker::new(
-                        Arc::clone(&self.vfs_manager),
+                        Arc::clone(vfs_manager),
                         paths,
                     )))
                 } else {
@@ -347,7 +352,7 @@ impl OperationManager {
                 };
 
                 Ok(Box::new(DownloadWorker::new(
-                    Arc::clone(&self.vfs_manager),
+                    Arc::clone(vfs_manager),
                     sources,
                     dest_dir,
                     request.is_move,
@@ -381,7 +386,7 @@ impl OperationManager {
                 };
 
                 Ok(Box::new(UploadWorker::new(
-                    Arc::clone(&self.vfs_manager),
+                    Arc::clone(vfs_manager),
                     sources,
                     dest_base,
                     request.is_move,
@@ -466,8 +471,13 @@ impl OperationManager {
             // The thread will send the completion event
         }
 
-        // Try to remove from queue
-        self.queue.remove(id);
+        // A queued one has no thread to report its end: whoever waits on it
+        // is told here.
+        if self.queue.remove(id).is_some() {
+            let _ = self
+                .event_tx
+                .send(OperationEvent::Completed(id, OperationResult::Cancelled));
+        }
     }
 
     /// Poll for events and update state.
@@ -524,7 +534,13 @@ impl OperationManager {
         // Start queued operations if we have capacity
         while self.active.len() < self.config.max_concurrent {
             if let Some(queued) = self.queue.dequeue() {
-                let _ = self.start_operation(queued.id, queued.request);
+                let id = queued.id;
+                if let Err(e) = self.start_operation(id, queued.request, queued.vfs_manager) {
+                    events.push(OperationEvent::Completed(
+                        id,
+                        OperationResult::Failed(e.to_string()),
+                    ));
+                }
             } else {
                 break;
             }
@@ -619,5 +635,98 @@ impl std::fmt::Debug for OperationManager {
             .field("queued_count", &self.queue.len())
             .field("max_concurrent", &self.config.max_concurrent)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// A manager that starts nothing until its limit is raised.
+    fn held() -> OperationManager {
+        OperationManager::with_config(
+            Arc::new(VfsManager::new()),
+            OperationManagerConfig {
+                max_concurrent: 0,
+                ..Default::default()
+            },
+        )
+    }
+
+    fn poll_until_completed(manager: &mut OperationManager, id: OperationId) -> OperationResult {
+        for _ in 0..500 {
+            for event in manager.poll() {
+                if let OperationEvent::Completed(done, result) = event {
+                    if done == id {
+                        return result;
+                    }
+                }
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("{id:?} never ended");
+    }
+
+    #[test]
+    fn a_queued_operation_keeps_the_connections_it_was_asked_for_with() {
+        let mut manager = held();
+        let (first, second) = (Arc::new(VfsManager::new()), Arc::new(VfsManager::new()));
+        let request = OperationRequest::delete(vec![OperationPath::local("/nowhere")]);
+
+        manager.set_vfs_manager(Arc::clone(&first));
+        let a = manager.start_now(request.clone()).unwrap();
+        let b = manager.queue_operation(request).unwrap();
+        manager.set_vfs_manager(Arc::clone(&second));
+
+        for id in [a, b] {
+            let queued = manager.queue.get(id).unwrap();
+            assert!(Arc::ptr_eq(&queued.vfs_manager, &first));
+        }
+    }
+
+    #[test]
+    fn a_queued_operation_that_is_cancelled_reports_its_end() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("kept.txt");
+        std::fs::write(&file, b"kept").unwrap();
+        let mut manager = held();
+        let request = OperationRequest::delete(vec![OperationPath::local(&file)]);
+        let id = manager.start_now(request).unwrap();
+
+        manager.cancel(id);
+
+        let result = poll_until_completed(&mut manager, id);
+        assert!(matches!(result, OperationResult::Cancelled), "{result:?}");
+        assert!(!manager.has_operations());
+        assert!(file.exists());
+    }
+
+    #[test]
+    fn a_queued_operation_that_cannot_start_reports_its_failure() {
+        let mut manager = held();
+        let mut request = OperationRequest::delete(vec![OperationPath::local("/nowhere")]);
+        // An upload of nothing: no worker takes it.
+        request.op_type = OperationType::Upload;
+        request.sources.clear();
+        let id = manager.start_now(request).unwrap();
+
+        manager.config.max_concurrent = 1;
+
+        let result = poll_until_completed(&mut manager, id);
+        assert!(matches!(result, OperationResult::Failed(_)), "{result:?}");
+    }
+
+    #[test]
+    fn an_operation_a_full_queue_does_not_take_is_refused() {
+        let mut manager = held();
+        manager.queue = OperationQueue::with_max_size(1);
+        let request = OperationRequest::delete(vec![OperationPath::local("/nowhere")]);
+        manager.start_now(request.clone()).unwrap();
+
+        assert!(matches!(
+            manager.start_now(request),
+            Err(OperationError::QueueFull)
+        ));
     }
 }
