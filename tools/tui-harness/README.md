@@ -157,8 +157,8 @@ first, `F9` opening the first menu shown and `→` walking the shown ones),
 open one selecting the row under the pointer, no panel moving),
 `narrow-menu-bar` (at 80 columns the network speed giving way so that CPU,
 RAM and the clock stay on the bar, and `←` reaching the clock),
-`project-overflow` (projects the bar has no room for behind `+N▾`, which
-opens the Projects menu by click and by `→`),
+`project-overflow` (the Projects title giving its room to projects that do not
+fit, `+N▾` after them opening its menu by click and by `→`),
 `window-rules` (the key that opened a window closing it, a click beside a
 list or a question doing so too while a form stays, `Esc` leaving the
 settings from their fields, a deletion asked in the text and starting on No),

@@ -1,27 +1,38 @@
 # Projects the menu bar has no room for (doc/en/ui.md, Project buttons): the
-# current one keeps its whole name, the others drop out, and +N▾ in their
-# place opens the Projects menu, by mouse and by walking onto it.
-size 100x30
+# Projects title leaves its room to them, the current one keeps its whole
+# name, and +N▾ after them opens the Projects menu, by mouse and by walking
+# onto it.
+size 96x30
 project empty
 start
-wait-re "Projects  project "
+wait " project "
+# The battery is read after the first frame and moves what is laid out; the
+# harness keeps the indicators from redrawing on their own, a key does it.
+sleep 1
+key F9
+wait "Add bookmark..."
+key Esc
+wait-gone "Add bookmark..."
 
-# Two copies open in the background beside the current project.
-key F9 Right Right Right Right Right
-wait "New project"
-key Up F5
+# Two copies open in the background beside the current project, asked for
+# in the menu of its button.
+click "project"
+wait "Copy project…"
+key F5
 wait "Copy 'project' to"
 type "-storefront"
 key Enter
 wait-gone "Copy 'project' to"
-key F9 Right Right Right Right Right
-wait "New project"
-key Up F5
-wait "Copy 'project"
+wait-re "Options .* project.*(▾|\|)"
+click "project"
+wait "Copy project…"
+key F5
+wait "Copy 'project' to"
 type "-newsletter"
 key Enter
-wait-gone "Copy 'project"
-wait-re "Projects  project .*\+[12]▾"
+wait-gone "Copy 'project' to"
+wait-re "Options  project .*\+[12]▾"
+expect-not "Projects"
 snapshot bar
 
 click "▾"
@@ -31,10 +42,12 @@ snapshot by-mouse
 click "▾"
 wait-gone "New project"
 
-# From the first menu Left wraps to the disk; from Projects, Right walks the
-# buttons shown, then +N▾.
-key F9 Right Right Right Right Right Right
+# Left walks from it to the last project shown, and Right back.
+click "▾"
+wait "New project"
+key Left
 wait "Copy project…"
+expect-not "New project"
 key Right
 wait "New project"
 snapshot by-keys

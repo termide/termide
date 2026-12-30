@@ -567,10 +567,17 @@ impl App {
     fn handle_menu_click(&mut self, x: u16) -> Result<()> {
         // The layout of the bar as drawn, the Projects attention mark included
         let layout = termide_ui_render::MenuLayout::compute();
+        let bar = self.menu_bar();
+        let selected = self
+            .state
+            .ui
+            .selected_menu_item
+            .filter(|_| self.state.is_menu_open())
+            .map(|index| bar.on_bar(index));
 
         if let Some(i) = layout.menu_at(x) {
             // Toggle: if this menu item is already open, close it
-            if self.state.is_menu_open() && self.state.ui.selected_menu_item == Some(i) {
+            if selected == Some(i) {
                 // Restore theme if nested submenu was open
                 if let Some(original_name) = self.state.ui.theme_preview_original.take() {
                     self.state.theme = Theme::get_by_name(&original_name);
@@ -586,8 +593,6 @@ impl App {
             return Ok(());
         }
 
-        let bar = self.menu_bar();
-
         // A project button is held: released where it was pressed it
         // switches to its project, or opens the current one's menu; dragged
         // along the bar it moves.
@@ -599,19 +604,18 @@ impl App {
             return Ok(());
         }
 
-        // `+N▾`, the hidden projects: the Projects menu opens under it, and
-        // a second click closes it.
-        if bar.project_overflow().is_some_and(|b| b.contains(&x)) {
-            use termide_ui_render::PROJECT_OVERFLOW_INDEX;
-            let was_open = self.state.is_menu_open()
-                && self.state.ui.selected_menu_item == Some(PROJECT_OVERFLOW_INDEX);
+        // `+N▾` in place of the Projects title: the menu opens under it, and a
+        // second click closes it.
+        if bar.projects_button().is_some_and(|b| b.contains(&x)) {
+            use termide_ui_render::PROJECTS_BUTTON_INDEX;
+            let was_open = selected == Some(PROJECTS_BUTTON_INDEX);
             if let Some(original_name) = self.state.ui.theme_preview_original.take() {
                 self.state.theme = Theme::get_by_name(&original_name);
             }
             self.state.close_indicator_modal();
             self.state.close_menu();
             if !was_open {
-                self.state.open_menu(Some(PROJECT_OVERFLOW_INDEX));
+                self.state.open_menu(Some(PROJECTS_BUTTON_INDEX));
                 self.execute_menu_action()?;
             }
             return Ok(());

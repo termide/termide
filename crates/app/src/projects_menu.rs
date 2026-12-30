@@ -11,7 +11,7 @@ use std::time::SystemTime;
 use termide_ui_render::{
     get_menu_item_x_position, get_project_action_menu_items, get_projects_items, menu_bar_layout,
     project_button_of, DropdownItem, MenuBarLayout, MenuRenderParams, ProjectButton,
-    PROJECTS_MENU_INDEX, PROJECTS_SUBMENU_ITEM_COUNT, PROJECT_OVERFLOW_INDEX,
+    PROJECTS_MENU_INDEX, PROJECTS_SUBMENU_ITEM_COUNT,
 };
 
 use crate::open_projects::OpenProjectView;
@@ -272,16 +272,13 @@ impl AppState {
         }
     }
 
-    /// Where the Projects menu opens: under `+N▾` when that opened it,
-    /// under its title otherwise.
+    /// Where the Projects menu opens: under its title, or under the button
+    /// that stands in for it.
     fn projects_menu_x(&self) -> u16 {
-        (self.ui.selected_menu_item == Some(PROJECT_OVERFLOW_INDEX))
-            .then(|| self.menu_bar().project_overflow())
-            .flatten()
-            .map_or_else(
-                || get_menu_item_x_position(PROJECTS_MENU_INDEX),
-                |button| button.start,
-            )
+        self.menu_bar().projects_button().map_or_else(
+            || get_menu_item_x_position(PROJECTS_MENU_INDEX),
+            |button| button.start,
+        )
     }
 
     /// The menu bar's layout as it is drawn now.
