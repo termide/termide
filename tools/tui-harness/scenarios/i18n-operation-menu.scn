@@ -1,0 +1,36 @@
+# The menu of an operation's card follows the interface language: in Russian
+# Pause, Resume and Cancel read in Russian, and Pause and Resume do what they
+# say. The upload takes six seconds a file.
+config i18n-status-bars.toml
+project empty
+ftp slow 6
+setup "echo new-a > a.txt && echo new-b > b.txt && echo new-c > c.txt"
+start
+wait "c.txt"
+key Alt+Right
+key Ctrl+G
+wait "Перейти"
+key Ctrl+A
+type "{ftp:slow}/"
+key Enter
+wait-gone "Перейти"
+wait-re "\[≡\] ftp://"
+key Alt+Left
+key Home Down Shift+Down Shift+Down Shift+Down
+key F5
+wait "Копировать 3"
+key Enter
+wait "[↑]"
+click "[↑]"
+wait "Приостановить"
+expect "Отмена"
+snapshot running
+click "Приостановить"
+wait "⏸"
+click "[↑]"
+wait "Возобновить"
+expect-not "Приостановить"
+snapshot paused
+click "Возобновить"
+wait-gone "⏸"
+quit --force
