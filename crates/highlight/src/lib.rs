@@ -14,11 +14,13 @@ mod document;
 mod keyword;
 mod languages;
 mod layers;
+mod palette;
 
 pub use cache::{HighlightCache, LineHighlighter, WHOLE_DOCUMENT_BYTE_LIMIT};
 pub use document::{DocumentRevision, DocumentSource};
 pub use keyword::KeywordSyntax;
 pub use languages::{detect_language, HIGHLIGHT_NAMES, SUPPORTED_LANGUAGES};
+pub use palette::{syntax_palette, SyntaxPalette};
 
 use languages::KOTLIN_HIGHLIGHTS;
 
@@ -32,39 +34,12 @@ pub fn global_highlighter() -> &'static TreeSitterHighlighter {
 
 /// The color that stands for highlight `index` (into [`HIGHLIGHT_NAMES`]) in
 /// a [`HighlightCache::with_slots`]: code highlighted with it does not depend
-/// on the theme, and [`resolve_syntax_slot`] gives the real color on output.
+/// on the theme, and [`SyntaxPalette::resolve_slot`] gives the real style on
+/// output.
 #[must_use]
 pub const fn syntax_slot(index: usize) -> Color {
     // HIGHLIGHT_NAMES is far shorter than 256 (checked in the tests).
     Color::Rgb(0x01, 0x03, index as u8)
-}
-
-/// The light or dark palette's color for `color` when it is a
-/// [`syntax_slot`].
-#[must_use]
-pub fn resolve_syntax_slot(color: Color, is_light_theme: bool) -> Option<Color> {
-    static PALETTES: OnceLock<[Vec<Color>; 2]> = OnceLock::new();
-    let Color::Rgb(0x01, 0x03, index) = color else {
-        return None;
-    };
-    let palettes = PALETTES.get_or_init(|| {
-        let palette = |light: bool| {
-            HIGHLIGHT_NAMES
-                .iter()
-                .map(|name| {
-                    if light {
-                        TreeSitterHighlighter::color_for_highlight_light(name).0
-                    } else {
-                        TreeSitterHighlighter::color_for_highlight_dark(name).0
-                    }
-                })
-                .collect()
-        };
-        [palette(false), palette(true)]
-    });
-    palettes[usize::from(is_light_theme)]
-        .get(usize::from(index))
-        .copied()
 }
 
 /// Syntax highlighter manager based on tree-sitter
@@ -74,8 +49,6 @@ pub struct TreeSitterHighlighter {
     /// Per language, what incremental highlighting needs beyond the config
     /// (see [`TreeSitterHighlighter::incremental_highlights`]).
     queries: HashMap<&'static str, LanguageQueries>,
-    /// Highlight category names for mapping to colors
-    highlight_names: Vec<String>,
 }
 
 impl TreeSitterHighlighter {
@@ -344,11 +317,7 @@ impl TreeSitterHighlighter {
             &highlight_names,
         );
 
-        Self {
-            configs,
-            queries,
-            highlight_names,
-        }
+        Self { configs, queries }
     }
 
     /// Helper function to load language configuration
@@ -404,32 +373,8 @@ impl TreeSitterHighlighter {
         Some(queries.highlights(name, config))
     }
 
-    /// Convert highlight index to ratatui Style
-    pub fn style_for_highlight(&self, highlight_id: usize, is_light_theme: bool) -> Style {
-        let highlight_name = self
-            .highlight_names
-            .get(highlight_id)
-            .map(|s| s.as_str())
-            .unwrap_or("");
-
-        // Map highlight names to colors
-        let (fg, modifiers) = if is_light_theme {
-            Self::color_for_highlight_light(highlight_name)
-        } else {
-            Self::color_for_highlight_dark(highlight_name)
-        };
-
-        let mut style = Style::default().fg(fg);
-        for modifier in modifiers {
-            style = style.add_modifier(modifier);
-        }
-        style
-    }
-
-    /// Style for a highlight category name (e.g. "keyword", "comment"). Used by
-    /// the lightweight keyword highlighter so its colors match the tree-sitter
-    /// palette / theme.
-    pub fn style_for_name(&self, name: &str, is_light_theme: bool) -> Style {
+    /// The style of highlight `name` in the built-in light or dark palette.
+    fn builtin_style(name: &str, is_light_theme: bool) -> Style {
         let (fg, modifiers) = if is_light_theme {
             Self::color_for_highlight_light(name)
         } else {
@@ -619,6 +564,7 @@ pub type SyntaxHighlighter = TreeSitterHighlighter;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use termide_theme::SyntaxStyles;
 
     #[test]
     fn every_supported_language_has_a_config() {
@@ -655,17 +601,17 @@ mod tests {
     fn syntax_slots_resolve_to_either_palette() {
         // Every highlight has a slot of its own, which a u8 must hold.
         assert!(HIGHLIGHT_NAMES.len() <= usize::from(u8::MAX));
-        let h = global_highlighter();
-        for (index, name) in HIGHLIGHT_NAMES.iter().enumerate() {
-            for light in [false, true] {
+        for light in [false, true] {
+            let palette = syntax_palette(SyntaxStyles::EMPTY, light);
+            for (index, name) in HIGHLIGHT_NAMES.iter().enumerate() {
                 assert_eq!(
-                    resolve_syntax_slot(syntax_slot(index), light),
-                    h.style_for_highlight(index, light).fg,
+                    palette.resolve_slot(syntax_slot(index)),
+                    Some(TreeSitterHighlighter::builtin_style(name, light)),
                     "{name} (light: {light})"
                 );
             }
+            assert_eq!(palette.resolve_slot(Color::Rgb(1, 2, 0)), None);
         }
-        assert_eq!(resolve_syntax_slot(Color::Rgb(1, 2, 0), false), None);
     }
 
     #[test]
@@ -685,6 +631,7 @@ mod tests {
             .map(|(_, style)| *style)
             .expect("`fn` is a segment");
         assert_eq!(fn_style.fg, Some(syntax_slot(keyword)));
-        assert!(fn_style.add_modifier.contains(Modifier::BOLD));
+        // The weight is the theme's too, so it waits for the output.
+        assert!(fn_style.add_modifier.is_empty());
     }
 }

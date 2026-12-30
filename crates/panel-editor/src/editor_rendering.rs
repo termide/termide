@@ -592,7 +592,10 @@ mod render_highlight_tests {
         editor
             .render_cache
             .highlight
-            .set_light_theme(theme.is_light_theme());
+            .set_palette(termide_highlight::syntax_palette(
+                theme.syntax,
+                theme.is_light_theme(),
+            ));
         editor.render_cache.highlight.set_default_fg(theme.fg);
 
         let config = Config::default();

@@ -6,7 +6,10 @@
 
 use std::collections::HashMap;
 
-use ratatui::{layout::Rect, style::Style};
+use ratatui::{
+    layout::Rect,
+    style::{Modifier, Style},
+};
 
 use termide_buffer::Cursor;
 use termide_git::GitDiffCache;
@@ -45,6 +48,31 @@ pub struct Frame<'a> {
     /// The display column the rows are drawn from; 0 in word-wrap mode.
     pub left_column: usize,
     pub styles: FrameStyles,
+}
+
+impl Frame<'_> {
+    /// The style of the number of line `line_idx`: its git status, and on the
+    /// cursor line of a focused panel bold, in the accent when git has no
+    /// color for it.
+    pub fn line_number_style(&self, line_idx: usize) -> Style {
+        let (fg, bg) = crate::git::get_line_number_git_style(
+            line_idx,
+            self.git_diff_cache,
+            self.show_git_diff,
+            self.theme,
+        );
+        let mut style = Style::default().fg(fg);
+        if let Some(bg) = bg {
+            style = style.bg(bg);
+        }
+        if self.is_focused && line_idx == self.cursor.line {
+            style = style.add_modifier(Modifier::BOLD);
+            if bg.is_none() && fg == self.theme.disabled {
+                style = style.fg(self.theme.accented_fg);
+            }
+        }
+        style
+    }
 }
 
 /// One buffer line drawn on one screen row.

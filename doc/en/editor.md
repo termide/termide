@@ -418,6 +418,8 @@ Line numbers use background highlighting to show the status compared to HEAD. Th
 - **Red marker (▶)** - Marks a deletion point (lines were deleted after this line)
 - **Default color** - Line unchanged from HEAD
 
+The number of the cursor line is bold and, where it has no color of these, in the theme's accent (`accented_fg`), while the editor has the focus.
+
 ### Deletion Markers
 
 When lines are deleted, a virtual line is inserted to visualize the deletion:

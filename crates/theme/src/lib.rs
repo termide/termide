@@ -4,9 +4,11 @@
 
 mod colors;
 mod loader;
+mod syntax;
 
 pub use colors::{rgb_to_ansi16, Theme};
 pub use loader::load_theme;
+pub use syntax::{SyntaxStyle, SyntaxStyles};
 
 use ratatui::style::Color;
 use std::collections::HashMap;
@@ -418,6 +420,7 @@ fn get_hardcoded_fallback_theme(name: &'static str) -> Theme {
         warning: Color::Yellow,
         error: Color::Red,
         is_light: None,
+        syntax: SyntaxStyles::EMPTY,
     }
 }
 
