@@ -163,6 +163,7 @@ impl AgentPanel {
             transcript,
             mode,
             external,
+            handed,
         } = spawn_runtime(
             &self.runtime_config,
             SpawnRequest {
@@ -189,6 +190,7 @@ impl AgentPanel {
         self.external = external;
         self.permission_rx = permission_rx;
         self.question_rx = question_rx;
+        self.handed = handed;
         self.suggestion_rx = suggestion_rx;
         self.pending = None;
         self.close_find();

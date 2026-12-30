@@ -229,6 +229,9 @@ pub(super) struct CliSubagent {
     pub(super) prompter: Option<termide_agent_core::ChannelPrompter>,
     /// Its parent's panel, whose reads and changes its own count as.
     pub(super) panel: Option<u64>,
+    /// Whether it runs on that panel's own connection, see
+    /// [`termide_panel_agent::live::Parked::follows_panel`].
+    pub(super) follows_panel: bool,
 }
 
 /// How often a subagent on a CLI agent is looked at while it runs.

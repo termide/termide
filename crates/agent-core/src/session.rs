@@ -51,6 +51,22 @@ pub struct SessionHeader {
     /// told by its entries' timestamps instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copied: Option<usize>,
+    /// Where the user agreed to have the task run, off its agent's own
+    /// route: it is carried on there too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<DelegateRoute>,
+}
+
+/// A connection, a model of it and a reasoning level picked for one task,
+/// each empty when not named.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DelegateRoute {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub connection: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reasoning: String,
 }
 
 /// Where the entries this log wrote itself begin in `entries`, those
@@ -722,18 +738,33 @@ impl Drop for Session {
 impl Session {
     /// Create a new session file in `dir` (created if missing).
     pub fn create(dir: &Path, cwd: &Path) -> std::io::Result<Self> {
-        Self::create_with(dir, cwd, None)
+        Self::create_with(dir, cwd, None, None)
     }
 
     /// Create the session of a task delegated by `parent`, in `dir`, held
     /// exclusively as a panel's is: no panel opens it while the task runs.
     pub fn create_delegate(dir: &Path, cwd: &Path, parent: SessionParent) -> std::io::Result<Self> {
-        let mut session = Self::create_with(dir, cwd, Some(parent))?;
+        Self::create_delegate_on(dir, cwd, parent, None)
+    }
+
+    /// The same, for a task the user agreed to have run on `route`.
+    pub fn create_delegate_on(
+        dir: &Path,
+        cwd: &Path,
+        parent: SessionParent,
+        route: Option<DelegateRoute>,
+    ) -> std::io::Result<Self> {
+        let mut session = Self::create_with(dir, cwd, Some(parent), route)?;
         session.claim_new();
         Ok(session)
     }
 
-    fn create_with(dir: &Path, cwd: &Path, parent: Option<SessionParent>) -> std::io::Result<Self> {
+    fn create_with(
+        dir: &Path,
+        cwd: &Path,
+        parent: Option<SessionParent>,
+        route: Option<DelegateRoute>,
+    ) -> std::io::Result<Self> {
         std::fs::create_dir_all(dir)?;
         let created = now_millis();
         let id = new_id();
@@ -745,6 +776,7 @@ impl Session {
             name: None,
             parent,
             copied: Some(0),
+            route,
         };
         let path = dir.join(format!("{}_{id}.jsonl", file_timestamp(created)));
         let mut file = OpenOptions::new()
