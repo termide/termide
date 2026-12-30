@@ -103,7 +103,7 @@ fn definitions_report_what_nothing_reads() {
     std::fs::create_dir_all(&review).unwrap();
     std::fs::write(
         review.join(AGENT_FILE),
-        "---\ndescripton: typo\nmodel: m\nenv.KEY: v\n---\nYou review.\n",
+        "---\ndescripton: typo\nmodel: m\ncommand: run-it --acp\nadapter: claude\ntimeout: 5\nenv.KEY: v\n---\nYou review.\n",
     )
     .unwrap();
     let tools = global.join(TOOLS_DIR);

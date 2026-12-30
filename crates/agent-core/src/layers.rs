@@ -584,7 +584,7 @@ fn hook_tool_names(path: &Path) -> Vec<String> {
 }
 
 /// The front-matter keys an `AGENT.md` is read for, besides `env.<NAME>`.
-const AGENT_KEYS: [&str; 11] = [
+const AGENT_KEYS: [&str; 12] = [
     "description",
     "icon",
     "connection",
@@ -595,6 +595,7 @@ const AGENT_KEYS: [&str; 11] = [
     "max_turns",
     "prompt",
     "command",
+    "adapter",
     "timeout",
 ];
 
