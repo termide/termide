@@ -71,14 +71,13 @@ impl App {
                             );
                             operation.increment_error();
                             operation.advance();
-                            self.state.pending_action =
-                                Some(PendingAction::ContinueBatchOperation { operation });
+                            self.state.batch.running = Some(operation);
                             return Ok(());
                         }
 
                         // A remote source is downloaded to the local destination.
                         if operation.source_is_remote(&source) {
-                            if let Some((vfs_manager, _, vfs_source)) =
+                            if let Some((vfs_manager, vfs_source)) =
                                 self.remote_batch_source(&operation, &source)
                             {
                                 let final_dest =
@@ -135,8 +134,7 @@ impl App {
                     operation.advance();
 
                     // Store and return to allow UI update
-                    self.state.pending_action =
-                        Some(PendingAction::ContinueBatchOperation { operation });
+                    self.state.batch.running = Some(operation);
                 }
                 ConflictResolution::Skip => {
                     // Skip this file
@@ -144,16 +142,14 @@ impl App {
                     operation.advance();
 
                     // Store and return to allow UI update
-                    self.state.pending_action =
-                        Some(PendingAction::ContinueBatchOperation { operation });
+                    self.state.batch.running = Some(operation);
                 }
                 ConflictResolution::OverwriteAll => {
                     // Set "overwrite all" mode
                     operation.set_conflict_mode(ConflictMode::OverwriteAll);
 
                     // Store and return to allow UI update
-                    self.state.pending_action =
-                        Some(PendingAction::ContinueBatchOperation { operation });
+                    self.state.batch.running = Some(operation);
                 }
                 ConflictResolution::SkipAll => {
                     // Set "skip all" mode
@@ -162,8 +158,7 @@ impl App {
                     operation.advance();
 
                     // Store and return to allow UI update
-                    self.state.pending_action =
-                        Some(PendingAction::ContinueBatchOperation { operation });
+                    self.state.batch.running = Some(operation);
                 }
                 ConflictResolution::Rename => {
                     // Request rename pattern for single file
@@ -297,9 +292,10 @@ impl App {
                             .len()
                             .saturating_sub(operation.current_index + 1);
                         let modal = ConflictModal::new(&source, &new_dest, remaining_items);
-                        self.state.pending_action =
-                            Some(PendingAction::ContinueBatchOperation { operation });
-                        self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
+                        self.state.ask_behind_dialogs(
+                            PendingAction::ContinueBatchOperation { operation },
+                            ActiveModal::Conflict(Box::new(modal)),
+                        );
                         return Ok(());
                     }
 
@@ -312,7 +308,7 @@ impl App {
                     // a cancel may clean up.
                     operation.note_item_destination(&new_dest);
                     if operation.source_is_remote(&source) {
-                        if let Some((vfs_manager, _, vfs_source)) =
+                        if let Some((vfs_manager, vfs_source)) =
                             self.remote_batch_source(&operation, &source)
                         {
                             let is_move = operation.operation_type == BatchOperationType::Move;
@@ -324,20 +320,21 @@ impl App {
                                 });
                             }
                             self.start_batch_sub_operation(request, vfs_manager, operation);
+                        } else {
+                            log::error!("No connection to the source {}", source.display());
+                            operation.increment_error();
+                            operation.advance();
+                            self.state.batch.running = Some(operation);
                         }
-                    } else if let Some(panel) = self.layout_manager.active_panel_mut() {
-                        if let Some(_fm) = panel.as_file_manager_mut() {
-                            let is_move = operation.operation_type == BatchOperationType::Move;
-                            let request = make_copy_or_move_request(
-                                OperationPath::Local(source),
-                                OperationPath::Local(new_dest),
-                                is_move,
-                            );
-
-                            let vfs_manager = std::sync::Arc::new(termide_vfs::VfsManager::new());
-
-                            self.start_batch_sub_operation(request, vfs_manager, operation);
-                        }
+                    } else {
+                        let is_move = operation.operation_type == BatchOperationType::Move;
+                        let request = make_copy_or_move_request(
+                            OperationPath::Local(source),
+                            OperationPath::Local(new_dest),
+                            is_move,
+                        );
+                        let vfs_manager = std::sync::Arc::new(termide_vfs::VfsManager::new());
+                        self.start_batch_sub_operation(request, vfs_manager, operation);
                     }
                 }
             } else {

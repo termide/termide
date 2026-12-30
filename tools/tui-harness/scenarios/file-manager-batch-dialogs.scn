@@ -1,0 +1,67 @@
+# A dialog opened while several files are copied leaves the copy going: the
+# files after the one under way still arrive, a taken name met meanwhile is
+# asked about once the dialog is closed, and a second copy started meanwhile
+# waits for the first. Each upload takes five seconds, to leave the time.
+project empty
+ftp slow 5
+setup "echo new-a > a.txt && echo new-b > b.txt && echo new-c > c.txt && mkdir other && echo d > d.txt && echo e > e.txt && echo old > ../slow/a.txt && echo old > ../slow/c.txt"
+start
+wait "e.txt"
+key Alt+Right
+key Ctrl+G
+wait "Go to Path"
+key Ctrl+A
+type "{ftp:slow}/"
+key Enter
+wait-gone "Go to Path"
+wait-re "││   c\.txt"
+key Alt+Left
+
+# a.txt is taken on the server; overwritten, it starts the batch.
+key Home Down Down Shift+Down Shift+Down Shift+Down
+key F5
+wait "Copy 3"
+key Enter
+wait "Conflict"
+key Enter
+wait-gone "Conflict"
+
+# A dialog opened and dismissed while a.txt goes up.
+key Ctrl+G
+wait "Go to Path"
+key Esc
+wait-gone "Go to Path"
+
+# Another left open until the batch meets c.txt, taken too.
+key Ctrl+G
+wait "Go to Path"
+type "typed"
+file-contains ../slow/b.txt "new-b" 20
+sleep 1
+expect "Go to Path"
+expect "typed"
+expect-not "Conflict"
+key Esc
+wait "Conflict"
+run "grep -qx new-a ../slow/a.txt && grep -qx old ../slow/c.txt"
+key Enter
+wait-gone "Conflict"
+
+# A second copy, asked for while c.txt goes up, runs after it.
+# The cards' panel is below the server's.
+key Alt+Right Alt+Up
+key Ctrl+G
+wait "Go to Path"
+key Ctrl+A
+type "{project}/other"
+key Enter
+wait-gone "Go to Path"
+key Alt+Left
+key Home Down Down Down Down Down Shift+Down Shift+Down
+key F5
+wait "Copy 2"
+key Enter
+wait "Starts once the copy under way is done"
+file-contains other/e.txt "e" 20
+run "grep -qx new-c ../slow/c.txt && grep -qx d other/d.txt"
+quit --force

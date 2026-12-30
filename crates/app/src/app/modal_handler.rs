@@ -132,6 +132,7 @@ impl App {
             match self.state.take_pending_action() {
                 // A running worker still waits: asked again, not left.
                 Some(termide_state::PendingAction::RenameOperationConflict { conflict }) => {
+                    self.state.close_modal();
                     self.ask_worker_conflict(conflict, None);
                     return Ok(());
                 }
@@ -432,7 +433,6 @@ impl App {
                 | PendingAction::DeletePath { .. }
                 | PendingAction::TrashPath { .. }
                 | PendingAction::DeleteRemotePath { .. }
-                | PendingAction::CleanupPartialRemote { .. }
                 | PendingAction::SaveFileAs { .. }
                 | PendingAction::SaveContentAs { .. }
                 | PendingAction::ConfirmSaveFileAs { .. }

@@ -418,7 +418,7 @@ pub struct AppState {
     pub terminal: TerminalState,                  // 宽度、高度
     pub active_modal: Option<ActiveModal>,        // 当前模态框
     pub pending_action: Option<PendingAction>,    // 模态框的回答要做什么
-    pub batch: BatchOperationState,               // 进行中的批量上传/删除
+    pub batch: BatchOperationState,               // 运行中和等待中的批次、上传
     pub operation_manager: Option<OperationManager>, // 后台文件操作
     pub theme: &'static Theme,                    // 当前主题
     pub config: Arc<Config>,                      // 用户配置
@@ -615,8 +615,8 @@ OpenSSL 或 libssh——SFTP 运行在 `russh` + `russh-sftp` 上，FTPS 运行�
   （`id_ed25519` / `id_rsa` / `id_ecdsa` / `id_dsa`）→ 密码；这四种都可作为显式的
   `AuthMethod` 变体选择，供不想使用自动链的用户。
 
-**取消安全：** 传输在分块之间取消；部分文件会弹出“删除部分上传？”模态框，使
-服务器不会留下滞留的字节。同连接内的重命名保持在服务器端（无需先下载再上传）。
+**取消安全：** 传输在分块之间取消；上传先写入目标旁的临时文件，完整后再
+重命名覆盖目标（`remote_part.rs`，由所有远程 provider 共用），因此取消后只留下旧文件。同连接内的重命名保持在服务器端（无需先下载再上传）。
 用户视角见 `doc/zh/vfs.md`，取消流程见 `doc/zh/operations.md`。
 
 ### 10. 密码库

@@ -285,6 +285,7 @@ fn a_pasted_cut_moves_and_the_confirmation_says_move() {
         PendingAction::MovePath {
             sources,
             target_directory,
+            ..
         } => {
             assert_eq!(sources, std::slice::from_ref(&path));
             assert_eq!(target_directory, Some(dir.clone()));
@@ -1281,4 +1282,71 @@ fn test_file_manager_panel_trait_needs_close_confirmation() {
     let (fm, _temp_dir) = create_file_manager_in_temp();
     // FileManager doesn't need close confirmation by default
     assert!(fm.needs_close_confirmation().is_none());
+}
+
+/// A panel on `folder/` of an archive, as a cloned remote panel opens, with
+/// `sub/` expanded and the cursor on `inner.txt` in it.
+fn panel_inside_an_expanded_remote_folder(dir: &TempDir) -> FileManager {
+    let archive = dir.path().join("pack.zip");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    zip.add_directory("folder/", options).unwrap();
+    zip.add_directory("folder/sub/", options).unwrap();
+    zip.start_file("folder/sub/inner.txt", options).unwrap();
+    zip.finish().unwrap();
+
+    let folder = termide_vfs::VfsPath::archive(termide_vfs::VfsPath::local(&archive), "/folder");
+    let manager = std::sync::Arc::new(termide_vfs::VfsManager::new());
+    manager
+        .connect_archive(&folder, Default::default())
+        .recv()
+        .unwrap();
+    let mut fm = FileManager::new_with_vfs_url(&folder.to_url_string(), manager).unwrap();
+    wait_for_vfs(&mut fm);
+    fm.expand_dir(fm.find_entry_index("sub").unwrap());
+    wait_until(WORKER_WAIT, "the folder's listing", || {
+        fm.on_tick();
+        fm.find_entry_index("inner.txt").is_some()
+    });
+    fm.selected = fm.find_entry_index("inner.txt").unwrap();
+    fm
+}
+
+/// The request names the whole path on the server and the connection it is
+/// on, whatever is open or focused when the prompt is answered.
+#[test]
+fn a_remote_copy_names_its_own_connection_and_the_full_path() {
+    let dir = TempDir::new().unwrap();
+    let mut fm = panel_inside_an_expanded_remote_folder(&dir);
+    fm.execute_command(keyboard::FmCommand::CopyFiles);
+    let (action, _) = fm.modal_request.take().expect("a copy request");
+    let PendingAction::CopyPath {
+        sources,
+        source_location,
+        ..
+    } = action
+    else {
+        panic!("expected a copy, got {action:?}");
+    };
+    assert_eq!(sources, [PathBuf::from("/folder/sub/inner.txt")]);
+    let termide_state::SourceLocation::Vfs { manager, directory } = source_location else {
+        panic!("expected the panel's connection, got {source_location:?}");
+    };
+    assert!(std::sync::Arc::ptr_eq(&manager, &fm.vfs_manager_arc()));
+    assert_eq!(&directory, fm.vfs.current_path());
+
+    // A remote delete takes the same path.
+    let paths = fm.get_selected_vfs_paths();
+    assert_eq!(paths, [directory.with_path("/folder/sub/inner.txt")]);
+
+    // So does a paste, in whichever panel.
+    clipboard_origin::record(sources.clone(), fm.source_location());
+    assert!(matches!(
+        clipboard_origin::of(&sources),
+        termide_state::SourceLocation::Vfs { directory: from, .. } if from == directory
+    ));
+    assert!(matches!(
+        clipboard_origin::of(&[PathBuf::from("/folder/other.txt")]),
+        termide_state::SourceLocation::Unknown
+    ));
 }

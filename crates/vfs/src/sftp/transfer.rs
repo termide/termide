@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use crate::error::{VfsError, VfsResult};
 use crate::local_part::{is_plain_entry_name, LocalPart};
+use crate::remote_part::{put_in_place, sibling, Swap, PART};
 use crate::types::{DownloadProgress, UploadProgress, VfsFileType};
 
 use super::actor::{SftpCommand, SftpHandle};
@@ -308,13 +309,25 @@ pub(super) fn worker_download_dir(
     Ok(())
 }
 
-/// A hidden name next to `remote`, unique to this transfer: `.name.<tag>.<n>`.
-fn remote_sibling(remote: &Path, tag: &str) -> std::path::PathBuf {
-    use std::sync::atomic::AtomicU64;
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let name = remote.file_name().unwrap_or_default().to_string_lossy();
-    remote.with_file_name(format!(".{name}.{tag}.{}-{n}", std::process::id()))
+impl Swap for &SftpHandle {
+    fn rename(&mut self, from: &Path, to: &Path) -> VfsResult<()> {
+        let (from, to) = (from.to_path_buf(), to.to_path_buf());
+        self.dispatch(move |reply| SftpCommand::Rename { from, to, reply })
+    }
+
+    fn rename_over(&mut self, from: &Path, to: &Path) -> VfsResult<bool> {
+        let (from, to) = (from.to_path_buf(), to.to_path_buf());
+        self.dispatch(move |reply| SftpCommand::RenameOver { from, to, reply })
+    }
+
+    fn remove(&mut self, file: &Path) -> VfsResult<()> {
+        let path = file.to_path_buf();
+        self.dispatch(move |reply| SftpCommand::DeleteRecursive {
+            path,
+            depth_limit: 1,
+            reply,
+        })
+    }
 }
 
 /// Upload `local` to `remote`. A regular file there, or none, is replaced
@@ -331,7 +344,7 @@ pub(super) fn worker_upload_file(
     local: &Path,
     remote: &Path,
 ) -> VfsResult<()> {
-    let Transfer { handle, .. } = *t;
+    let Transfer { mut handle, .. } = *t;
     if let Some(parent) = remote.parent() {
         if parent.as_os_str() != "" && parent.as_os_str() != "/" {
             let p = parent.to_path_buf();
@@ -350,19 +363,7 @@ pub(super) fn worker_upload_file(
         return upload_to(t, local, remote, false, None);
     }
 
-    let part = remote_sibling(remote, "termide-part");
-    let remove = |path: &Path| {
-        let p = path.to_path_buf();
-        handle.dispatch(move |reply| SftpCommand::DeleteRecursive {
-            path: p,
-            depth_limit: 1,
-            reply,
-        })
-    };
-    let rename = |from: &Path, to: &Path| {
-        let (from, to) = (from.to_path_buf(), to.to_path_buf());
-        handle.dispatch(move |reply| SftpCommand::Rename { from, to, reply })
-    };
+    let part = sibling(remote, PART);
     // The file replaced keeps its permission bits. The part is created
     // with them, so it is never more open than the file while it is being
     // written (the server's umask can only narrow them), and set to them
@@ -372,12 +373,12 @@ pub(super) fn worker_upload_file(
         .and_then(|m| m.permissions)
         .map(|m| m & 0o7777);
     if let Err(e) = upload_to(t, local, &part, true, mode.map(|m| m & 0o777)) {
-        let _ = remove(&part);
+        let _ = handle.remove(&part);
         return Err(e);
     }
     if let Some(mode) = mode {
         if let Err(e) = restore_mode(handle, &part, mode) {
-            let _ = remove(&part);
+            let _ = handle.remove(&part);
             return Err(VfsError::RemoteError {
                 message: format!(
                     "{}: could not keep its mode {mode:o}: {e}",
@@ -386,49 +387,7 @@ pub(super) fn worker_upload_file(
             });
         }
     }
-    if existing.is_some() {
-        // One step where the server offers it: the name holds the old file
-        // until it holds the new one.
-        let (from, to) = (part.clone(), remote.to_path_buf());
-        match handle.dispatch(move |reply| SftpCommand::RenameOver { from, to, reply }) {
-            Ok(true) => return Ok(()),
-            Ok(false) => {}
-            Err(e) => {
-                let _ = remove(&part);
-                return Err(e);
-            }
-        }
-    }
-    let aside = existing
-        .is_some()
-        .then(|| remote_sibling(remote, "termide-old"));
-    if let Some(aside) = &aside {
-        if let Err(e) = rename(remote, aside) {
-            let _ = remove(&part);
-            return Err(e);
-        }
-    }
-    if let Err(e) = rename(&part, remote) {
-        let _ = remove(&part);
-        if let Some(aside) = &aside {
-            if let Err(back) = rename(aside, remote) {
-                // The original is not lost, only renamed: say where it is.
-                return Err(VfsError::RemoteError {
-                    message: format!(
-                        "{e}; the original is kept as {} (could not rename it back: {back})",
-                        aside.display()
-                    ),
-                });
-            }
-        }
-        return Err(e);
-    }
-    if let Some(aside) = &aside {
-        if let Err(e) = remove(aside) {
-            log::warn!("Could not remove the replaced {}: {e}", aside.display());
-        }
-    }
-    Ok(())
+    put_in_place(&mut handle, &part, remote, existing.is_some())
 }
 
 /// Set `path`'s permission bits to `mode`. A server refusing SETSTAT is
@@ -530,7 +489,8 @@ fn upload_to(
         });
     }
     guard.close()?;
-    if cancelled {
+    // A cancel after the last piece still counts.
+    if cancelled || cancel.load(Ordering::Relaxed) {
         return Err(VfsError::Cancelled);
     }
     t.files_done += 1;
@@ -578,8 +538,8 @@ mod tests {
     #[test]
     fn a_remote_sibling_is_hidden_unique_and_beside_the_target() {
         let target = Path::new("/srv/www/index.html");
-        let a = remote_sibling(target, "termide-part");
-        let b = remote_sibling(target, "termide-part");
+        let a = sibling(target, PART);
+        let b = sibling(target, PART);
         assert_ne!(a, b);
         assert_eq!(a.parent(), target.parent());
         let name = a.file_name().unwrap().to_string_lossy().into_owned();

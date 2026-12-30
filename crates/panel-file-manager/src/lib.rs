@@ -3,6 +3,7 @@
 //! Provides a smart file manager with git integration, drag selection, and file operations.
 
 mod background;
+mod clipboard_origin;
 mod command_dispatch;
 mod dir_load;
 mod expansion;

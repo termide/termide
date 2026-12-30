@@ -7,10 +7,10 @@ use termide_config::Config;
 use termide_core::{HotkeyTable, PanelEvent};
 use termide_git::GitStatus;
 use termide_modal::{ActiveModal, ConfirmModal, InputModal};
-use termide_state::PendingAction;
+use termide_state::{PendingAction, SourceLocation};
 use termide_ui::{clipboard, path_utils};
 
-use super::{keyboard, utils, FileManager};
+use super::{clipboard_origin, keyboard, utils, FileManager};
 
 /// Build HotkeyTable for the file manager from config.
 pub(crate) fn build_fm_hotkey_table(config: &Config) -> HotkeyTable {
@@ -238,6 +238,7 @@ impl FileManager {
                         target_directory: None,
                         create_symlink: false,
                         create_relative_symlink: false,
+                        source_location: self.source_location(),
                     };
                     let modal = InputModal::new("", "");
                     self.modal_request = Some((action, ActiveModal::Input(Box::new(modal))));
@@ -251,6 +252,7 @@ impl FileManager {
                     let action = PendingAction::MovePath {
                         sources: paths,
                         target_directory: None,
+                        source_location: self.source_location(),
                     };
                     let modal = InputModal::new("", "");
                     self.modal_request = Some((action, ActiveModal::Input(Box::new(modal))));
@@ -264,21 +266,27 @@ impl FileManager {
                         return events;
                     }
                     let filename = entry.name.clone();
-                    // For remote panels we must hand the operation layer a
-                    // VFS URL pair, not a local PathBuf — otherwise the
-                    // move falls through the `is_vfs_url` check and the
-                    // file ends up renamed on the *local* filesystem (a
-                    // very nasty surprise when local and remote share a
-                    // path like /home/$USER).
-                    let (source, target_dir) = if self.vfs.is_remote() {
-                        let parent = self.vfs.current_path().clone();
-                        let src_url = parent.join(&filename).to_url_string();
-                        let parent_url = parent.to_url_string();
-                        (PathBuf::from(src_url), Some(PathBuf::from(parent_url)))
+                    // The directory of a remote entry goes as a URL —
+                    // otherwise the move falls through the `is_vfs_url`
+                    // check and the file ends up renamed on the *local*
+                    // filesystem (a very nasty surprise when local and
+                    // remote share a path like /home/$USER).
+                    let remote = if self.vfs.is_remote() {
+                        self.remote_vfs_path_for(&te.full_path)
                     } else {
-                        let path = te.full_path.clone();
-                        let parent = path.parent().map(|p| p.to_path_buf());
-                        (path, parent)
+                        None
+                    };
+                    let (source, target_dir) = match remote {
+                        Some(path) => {
+                            let parent = path.parent();
+                            let parent = parent.map(|p| PathBuf::from(p.to_url_string()));
+                            (path.path, parent)
+                        }
+                        None => {
+                            let path = te.full_path.clone();
+                            let parent = path.parent().map(|p| p.to_path_buf());
+                            (path, parent)
+                        }
                     };
                     let t = termide_i18n::t();
                     // The title already says "Rename"; a prompt here would
@@ -287,6 +295,7 @@ impl FileManager {
                     let action = PendingAction::MovePath {
                         sources: vec![source],
                         target_directory: target_dir,
+                        source_location: self.source_location(),
                     };
                     self.modal_request = Some((action, ActiveModal::Input(Box::new(modal))));
                 }
@@ -410,6 +419,18 @@ impl FileManager {
         events
     }
 
+    /// Where the entries of this panel live.
+    pub(crate) fn source_location(&self) -> SourceLocation {
+        if self.vfs.is_remote() {
+            SourceLocation::Vfs {
+                manager: self.vfs_manager_arc(),
+                directory: self.vfs.current_path().clone(),
+            }
+        } else {
+            SourceLocation::Local
+        }
+    }
+
     /// Copy the selected items to the system clipboard (global
     /// `PanelCommand::Copy`).
     ///
@@ -435,6 +456,7 @@ impl FileManager {
 
         if self.vfs.current_path().is_remote() || self.selection_has_symlink() {
             let _ = clipboard::copy(&text);
+            clipboard_origin::record(paths, self.source_location());
             return;
         }
 
@@ -442,6 +464,7 @@ impl FileManager {
             log::debug!("file clipboard unavailable ({}), copying paths as text", e);
             let _ = clipboard::copy(&text);
         }
+        clipboard_origin::record(paths, SourceLocation::Local);
     }
 
     /// Publish the selected items as a cut (global `PanelCommand::Cut`).
@@ -485,6 +508,7 @@ impl FileManager {
         // relocate the target rather than the link.
         if self.selection_has_symlink() {
             let _ = clipboard::cut_paths_as_text(&paths);
+            clipboard_origin::record(paths, SourceLocation::Local);
             return;
         }
 
@@ -492,6 +516,7 @@ impl FileManager {
             log::debug!("file clipboard unavailable ({}), cutting paths as text", e);
             let _ = clipboard::cut_paths_as_text(&paths);
         }
+        clipboard_origin::record(paths, SourceLocation::Local);
     }
 
     /// Paste files referenced by the system clipboard into the cursor's tree
@@ -518,10 +543,11 @@ impl FileManager {
     /// copy publishes absolute paths, so this only discards text that was
     /// never a file list.
     pub(crate) fn clipboard_paste_text(&mut self, text: &str) -> bool {
-        let files: Vec<PathBuf> = clipboard::text_to_paths(text)
-            .into_iter()
-            .filter(|path| path.is_absolute() && path.exists())
-            .collect();
+        let mut files = clipboard::text_to_paths(text);
+        // Paths copied in a remote panel exist on its server.
+        if !matches!(clipboard_origin::of(&files), SourceLocation::Vfs { .. }) {
+            files.retain(|path| path.is_absolute() && path.exists());
+        }
 
         if files.is_empty() {
             return false;
@@ -538,6 +564,11 @@ impl FileManager {
         if files.is_empty() {
             return;
         }
+        if self.vfs.current_path().is_archive() {
+            let t = termide_i18n::t();
+            self.show_info_modal(t.modal_error_title(), t.fm_archive_read_only());
+            return;
+        }
 
         // Land the paste at the cursor's tree level —
         // same rule as create_file / create_dir use via
@@ -545,19 +576,26 @@ impl FileManager {
         // pastes into `current_path`; cursor inside an
         // expanded subdir, or on the expanded subdir
         // itself, pastes into that subdir.
-        let (local_target, _vfs_target) = self.create_target_dir();
+        // A remote directory goes as a URL: its bare path would name a
+        // local one.
+        let (local_target, vfs_target) = self.create_target_dir();
+        let target = match vfs_target {
+            Some(dir) => {
+                let url = dir.to_url_string();
+                PathBuf::from(format!("{}/", url.trim_end_matches('/')))
+            }
+            None => local_target,
+        };
 
-        // Move only where the destination is local. `MovePath` takes local
-        // paths, and a remote panel's target has no scheme here, so a move
-        // into one would be resolved against the local filesystem — which
-        // would then delete the source and write it somewhere else. Copy is
-        // the only honest option there, so the cut is not even consulted.
-        // `is_remote()` already covers an in-archive path, which reports it.
+        // Move only where the destination is local: a cut pasted on a
+        // server copies, and the confirmation says so.
         let as_move = !self.vfs.current_path().is_remote() && clipboard::is_cut(&files);
+
+        let source_location = clipboard_origin::of(&files);
 
         let t = termide_i18n::t();
         let names = utils::paste_names_summary(&files);
-        let dest = local_target.display().to_string();
+        let dest = target.display().to_string();
         let message = if as_move {
             t.fm_paste_move_confirm(files.len(), &names, &dest)
         } else {
@@ -566,12 +604,14 @@ impl FileManager {
         let action = if as_move {
             PendingAction::MovePath {
                 sources: files,
-                target_directory: Some(local_target),
+                target_directory: Some(target),
+                source_location,
             }
         } else {
             PendingAction::CopyPath {
                 sources: files,
-                target_directory: Some(local_target),
+                target_directory: Some(target),
+                source_location,
                 create_symlink: false,
                 create_relative_symlink: false,
             }

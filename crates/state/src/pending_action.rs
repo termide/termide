@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use termide_vfs::{VfsManager, VfsPath};
 
-use crate::batch::BatchOperation;
+use crate::batch::{BatchOperation, SourceLocation};
 
 /// Where closing or deleting a project was started, to return to once it
 /// is done or refused.
@@ -67,20 +67,15 @@ pub enum PendingAction {
         paths: Vec<VfsPath>,
         vfs_manager: Arc<VfsManager>,
     },
-    /// Clean up a partial remote file that was left behind by a
-    /// cancelled upload. Fire-and-forget delete that silently
-    /// tolerates a "not found" outcome (the cancel may have happened
-    /// before any bytes hit the server).
-    CleanupPartialRemote {
-        path: VfsPath,
-        vfs_manager: Arc<VfsManager>,
-    },
     /// Copy files/directories (one or multiple)
     CopyPath {
         sources: Vec<PathBuf>,
         target_directory: Option<PathBuf>,
         create_symlink: bool,
         create_relative_symlink: bool,
+        /// Where `sources` live, as the panel asking knew it: by the time
+        /// the prompt is answered nothing else tells.
+        source_location: SourceLocation,
     },
     /// Pack files/directories into a new archive; the modal answers with
     /// the archive path. `level` follows the modal's compression row.
@@ -114,6 +109,8 @@ pub enum PendingAction {
     MovePath {
         sources: Vec<PathBuf>,
         target_directory: Option<PathBuf>,
+        /// As for [`Self::CopyPath`].
+        source_location: SourceLocation,
     },
     /// Save unnamed file (Save As)
     SaveFileAs { directory: PathBuf },
@@ -163,7 +160,8 @@ pub enum PendingAction {
     },
     /// Batch file operation (copy/move)
     BatchFileOperation { operation: BatchOperation },
-    /// Continue batch operation after conflict resolution
+    /// A batch stopped at its conflict question, which this answers; at any
+    /// other time the app's batch state holds it.
     ContinueBatchOperation { operation: BatchOperation },
     /// Request rename pattern and apply to file
     RenameWithPattern {
