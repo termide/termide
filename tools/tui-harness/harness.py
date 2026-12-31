@@ -479,7 +479,11 @@ class Run:
         term.write(b"\x1b[200~" + text.encode() + b"\x1b[201~")
         term.pump(self.args.key_delay)
 
-    def v_click(self, text, nth="1"):
+    def v_ctrl_click(self, text, nth="1"):
+        """`click` with Ctrl held, as a link is followed."""
+        self.v_click(text, nth, button=16)
+
+    def v_click(self, text, nth="1", button=0):
         """Click the left button on the first cell of the `nth` occurrence of
         `text` on the screen (1 the topmost, -1 the bottommost), as an SGR
         mouse report: what a status-bar chip or a button needs."""
@@ -494,8 +498,8 @@ class Run:
         if not spots or n == 0 or abs(n) > len(spots):
             raise Failure(f"no occurrence {nth} of {text!r} on the screen to click")
         row, col = spots[n - 1 if n > 0 else n]
-        term.write(f"\x1b[<0;{col + 1};{row + 1}M".encode())
-        term.write(f"\x1b[<0;{col + 1};{row + 1}m".encode())
+        term.write(f"\x1b[<{button};{col + 1};{row + 1}M".encode())
+        term.write(f"\x1b[<{button};{col + 1};{row + 1}m".encode())
         term.pump(self.args.key_delay)
 
     def v_sleep(self, seconds):

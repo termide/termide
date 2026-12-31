@@ -71,7 +71,7 @@ Three ways to get a remote panel open:
    repo). The file can be edited by hand: adding or removing a bookmark in
    termide keeps its comments.
 3. **Links** — follow an `smb://`, `sftp://`, `ftps://` or `nfs://` address
-   in the terminal, the agent panel (`Ctrl+Click`) or a viewer. The address
+   in the terminal, the agent panel, the editor (`Ctrl+Click`) or a viewer. The address
    of a file opens its directory with the file selected. An address ends at
    the first space: write one in a path as `%20`.
 

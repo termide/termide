@@ -66,7 +66,7 @@ nfs://nas.local/srv/backup
    Linux 上为 `~/.config/termide/bookmarks.toml`，macOS 上为 `~/Library/Application Support/termide/bookmarks.toml`，Windows 上为 `%APPDATA%\termide\bookmarks.toml`（或项目本地的
    `.termide/bookmarks.toml`，用于团队共享）。该文件可以手动编辑：在 termide
    中添加或删除书签会保留其中的注释。
-3. **链接** — 在终端、代理面板（`Ctrl+点击`）或查看器中跟随 `smb://`、
+3. **链接** — 在终端、代理面板、编辑器（`Ctrl+点击`）或查看器中跟随 `smb://`、
    `sftp://`、`ftps://` 或 `nfs://` 地址。文件的地址会打开其所在目录并选中
    该文件。地址在第一个空格处结束：路径中的空格写作 `%20`。
 

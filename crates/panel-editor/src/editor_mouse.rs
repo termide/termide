@@ -4,13 +4,16 @@
 //! - Click handling (single, double, triple clicks)
 //! - Drag selection
 //! - Scroll wheel
-//! - Ctrl+click for go-to-definition
+//! - Ctrl+click for links and go-to-definition
 //! - Popup interaction (completion, hover)
+
+use std::ops::Range;
+use std::path::Path;
 
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 use termide_buffer::{Cursor, Selection};
-use termide_core::PanelEvent;
+use termide_core::{LinkTarget, PanelEvent};
 use termide_ui::{extract_hex_color_at_col, ColorPreview};
 
 use crate::rendering::inline_diff;
@@ -37,13 +40,41 @@ fn screen_col_to_grapheme_idx(text: &str, target_col: usize, tab_size: usize) ->
     last_idx
 }
 
+/// The web or file server address written out in `line` that covers grapheme
+/// `col`, with the graphemes it spans. A template (`https://{host}/`) is no
+/// address: its placeholder is code to go to.
+fn link_at(line: &str, col: usize) -> Option<(Range<usize>, LinkTarget)> {
+    use unicode_segmentation::UnicodeSegmentation;
+
+    let graphemes = |text: &str| text.graphemes(true).count();
+    termide_core::links::url_ranges(line)
+        .into_iter()
+        .map(|bytes| {
+            let start = graphemes(&line[..bytes.start]);
+            let url = &line[bytes];
+            (start..start + graphemes(url), url)
+        })
+        .find(|(range, url)| range.contains(&col) && !url.contains('{'))
+        .and_then(|(range, url)| Some((range, LinkTarget::from_href(url, Path::new("/"))?)))
+}
+
 impl Editor {
-    /// Handle mouse events within the editor panel.
+    /// Handle mouse events within the editor panel. A link stays lit only as
+    /// long as the pointer moves over it with `Ctrl` held.
     pub(crate) fn handle_mouse_event(
         &mut self,
         mouse: MouseEvent,
         panel_area: Rect,
     ) -> Vec<PanelEvent> {
+        let lit = self.input.hovered_link.take();
+        let mut events = self.route_mouse_event(mouse, panel_area);
+        if self.input.hovered_link != lit {
+            events.push(PanelEvent::NeedsRedraw);
+        }
+        events
+    }
+
+    fn route_mouse_event(&mut self, mouse: MouseEvent, panel_area: Rect) -> Vec<PanelEvent> {
         // Handle scroll - if any popup is open, scroll always scrolls popup
         match mouse.kind {
             MouseEventKind::ScrollUp => {
@@ -388,8 +419,20 @@ impl Editor {
             MouseEventKind::Down(MouseButton::Left) => {
                 // Handle Ctrl+Click
                 if mouse.modifiers.contains(KeyModifiers::CONTROL) {
-                    // Check for hex color under cursor first
                     if let Some(line) = self.buffer.line(target_line) {
+                        // An address comes first: its `#fragment` may read
+                        // as a color.
+                        if let Some((_, link)) = link_at(&line, target_col) {
+                            self.close_hover_popup();
+                            self.lsp.cancel_hover_timer();
+                            self.lsp.pending_definition_request = None;
+                            self.input.click_tracker.skip_next_up = true;
+                            return vec![if mouse.modifiers.contains(KeyModifiers::ALT) {
+                                PanelEvent::OpenLinkExternal(link)
+                            } else {
+                                PanelEvent::OpenLink(link)
+                            }];
+                        }
                         if let Some((r, g, b, hex)) = extract_hex_color_at_col(&line, target_col) {
                             self.lsp.hover_popup = None;
                             self.lsp.hover_popup_rect = None;
@@ -503,6 +546,21 @@ impl Editor {
                 }
             }
             MouseEventKind::Moved => {
+                if mouse.modifiers.contains(KeyModifiers::CONTROL)
+                    && self.lsp.hover_popup.is_none()
+                    && self.lsp.completion_popup.is_none()
+                {
+                    if let Some((range, _)) = self
+                        .buffer
+                        .line(target_line)
+                        .and_then(|line| link_at(&line, target_col))
+                    {
+                        self.input.hovered_link = Some((target_line, range));
+                        self.lsp.cancel_hover_timer();
+                        return vec![];
+                    }
+                }
+
                 // Track mouse position for hover functionality
                 let new_pos = (mouse.column, mouse.row);
                 let old_pos = self.lsp.last_mouse_position;
