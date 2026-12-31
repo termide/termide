@@ -120,6 +120,8 @@ pub struct EditorContent<'a> {
     pub git_diff_cache: &'a Option<GitDiffCache>,
     pub show_git_diff: bool,
     pub syntax_highlighting_enabled: bool,
+    /// The line and graphemes of the address lit under the pointer.
+    pub hovered_link: &'a Option<(usize, std::ops::Range<usize>)>,
 }
 
 /// How the content is laid out in the area: its size beside the gutter,
@@ -161,6 +163,7 @@ pub fn render_editor_content<H: LineHighlighter>(
         git_diff_cache,
         show_git_diff,
         syntax_highlighting_enabled,
+        hovered_link,
     } = content;
     let ContentLayout {
         content_width,
@@ -207,6 +210,7 @@ pub fn render_editor_content<H: LineHighlighter>(
         visible_lines.clone(),
         tab_size,
     );
+    render_context.hovered_link = hovered_link.clone();
     render_context.breakpoint_lines = buffer.line_marks().clone();
     if let Some(path) = buffer.file_path() {
         render_context.execution_line = termide_debug::execution::line_in(path);

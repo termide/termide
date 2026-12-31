@@ -59,7 +59,7 @@ Notes:
 
 ## Opening a remote location
 
-Two ways to get a remote panel open:
+Three ways to get a remote panel open:
 
 1. **Go to path** — open the file manager's `Go to path` input and
    paste / type a VFS URL.
@@ -70,8 +70,12 @@ Two ways to get a remote panel open:
    `.termide/bookmarks.toml` if you keep team-shared shortcuts in the
    repo). The file can be edited by hand: adding or removing a bookmark in
    termide keeps its comments.
+3. **Links** — follow an `smb://`, `sftp://`, `ftps://` or `nfs://` address
+   in the terminal, the agent panel, the editor (`Ctrl+Click`) or a viewer. The address
+   of a file opens its directory with the file selected. An address ends at
+   the first space: write one in a path as `%20`.
 
-Both paths land you in a normal file manager view rooted at the
+All of them land you in a normal file manager view rooted at the
 remote directory; everything else (tree expand, copy, rename,
 properties on Space) is exactly the same as for local panels.
 

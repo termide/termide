@@ -40,6 +40,9 @@ pub struct RenderContext {
 
     /// The line a debugger stopped at, in this file.
     pub execution_line: Option<usize>,
+
+    /// The line and graphemes of the address lit under the pointer.
+    pub hovered_link: Option<(usize, std::ops::Range<usize>)>,
 }
 
 impl RenderContext {
@@ -92,6 +95,7 @@ impl RenderContext {
             breakpoint_lines: BTreeSet::new(),
             unverified_breakpoint_lines: BTreeSet::new(),
             execution_line: None,
+            hovered_link: None,
         }
     }
 

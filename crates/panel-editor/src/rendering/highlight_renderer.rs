@@ -5,7 +5,7 @@
 //! position. Diagnostics are surfaced as gutter markers and virtual diagnostic
 //! lines, not as per-character underlines.
 
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use termide_theme::Theme;
 
 use super::context::RenderContext;
@@ -19,6 +19,8 @@ use super::frame::FrameStyles;
 /// 3. Text selection
 /// 4. Cursor line (base style with accented background)
 /// 5. Base syntax highlighting style
+///
+/// A link lit under the pointer recolors the text of 4 and 5.
 pub(crate) fn determine_cell_style(
     line: usize,
     column: usize,
@@ -40,6 +42,18 @@ pub(crate) fn determine_cell_style(
             && (line < sel_end.line || (line == sel_end.line && column < sel_end.column))
     } else {
         false
+    };
+
+    let is_link = render_context
+        .hovered_link
+        .as_ref()
+        .is_some_and(|(at, columns)| *at == line && columns.contains(&column));
+    let base_style = if is_link {
+        base_style
+            .fg(theme.accented_fg)
+            .add_modifier(Modifier::UNDERLINED)
+    } else {
+        base_style
     };
 
     // Determine final style based on priority
@@ -109,6 +123,7 @@ mod tests {
             breakpoint_lines: Default::default(),
             unverified_breakpoint_lines: Default::default(),
             execution_line: None,
+            hovered_link: None,
         }
     }
 

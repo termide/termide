@@ -1,5 +1,7 @@
 //! Input-related state for the editor.
 
+use std::ops::Range;
+
 use crate::click_tracker::ClickTracker;
 
 /// Input-related state for the editor.
@@ -19,6 +21,9 @@ pub(crate) struct InputState {
     pub last_mouse_position: Option<(u16, u16)>,
     /// Content area bounds for auto-scroll checks: (x, y, width, height).
     pub content_bounds: Option<(u16, u16, u16, u16)>,
+    /// The address under the pointer while `Ctrl` is held, drawn as a link:
+    /// its line and the graphemes it spans.
+    pub hovered_link: Option<(usize, Range<usize>)>,
 }
 
 impl InputState {

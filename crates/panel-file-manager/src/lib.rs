@@ -477,6 +477,16 @@ impl FileManager {
         }
     }
 
+    /// Open the remote `url` a link names. Unlike [`Self::navigate_to_url`]
+    /// it may be a file's: its directory opens with the cursor on it.
+    pub fn follow_url(&mut self, url: &str) -> Result<()> {
+        let path =
+            termide_vfs::parse_vfs_url(url).map_err(|e| anyhow::anyhow!("Invalid URL: {}", e))?;
+        self.vfs
+            .follow(path)
+            .map_err(|e| anyhow::anyhow!("VFS navigation failed: {}", e))
+    }
+
     /// Get reference to VFS state (for network filesystem operations).
     pub fn vfs_state(&self) -> &VfsState {
         &self.vfs

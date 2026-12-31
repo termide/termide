@@ -1364,6 +1364,34 @@ fn panel_inside_an_expanded_remote_folder(dir: &TempDir) -> FileManager {
     fm
 }
 
+/// A link to a remote file opens its directory with the cursor on it, a link
+/// to a directory opens that directory. An archive stands in for the server.
+#[test]
+fn a_followed_link_opens_a_file_in_its_directory() {
+    let dir = TempDir::new().unwrap();
+    let archive = dir.path().join("pack.zip");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    zip.add_directory("folder/", options).unwrap();
+    for name in ["folder/a.txt", "folder/b.txt", "folder/c.txt"] {
+        zip.start_file(name, options).unwrap();
+    }
+    zip.finish().unwrap();
+    let at =
+        |inner: &str| termide_vfs::VfsPath::archive(termide_vfs::VfsPath::local(&archive), inner);
+
+    for (link, cursor) in [("/folder/b.txt", "b.txt"), ("/folder", "..")] {
+        let mut fm = FileManager::new_with_path(dir.path().to_path_buf());
+        fm.follow_url(&at(link).to_url_string()).unwrap();
+        wait_until(WORKER_WAIT, "the linked directory", || {
+            fm.on_tick();
+            fm.find_entry_index("c.txt").is_some()
+        });
+        assert_eq!(fm.vfs.current_path(), &at("/folder"), "{link}");
+        assert_eq!(fm.entry_at(fm.selected).unwrap().name, cursor, "{link}");
+    }
+}
+
 /// The request names the whole path on the server and the connection it is
 /// on, whatever is open or focused when the prompt is answered.
 #[test]
