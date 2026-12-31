@@ -1,7 +1,9 @@
 # SMB and NFS addresses (doc/en/vfs.md#smb-and-nfs): each is connected to,
 # not refused as unsupported; with no server listening the panel says the
-# connection failed and stays where it was.
+# connection failed and stays where it was. A link to one, written out in a
+# document, opens a file manager that connects the same way.
 project empty
+setup "printf 'films: smb://127.0.0.1:9/media/a.mkv\n' > links.md"
 start
 key Ctrl+G
 wait "Go to Path"
@@ -23,6 +25,14 @@ wait "Connection Error" 20
 expect-re "[Cc]onnection refused"
 expect-not "not supported"
 snapshot smb
+key Enter
+wait-gone "Connection Error"
+key End F3
+wait "films:"
+click "smb://127.0.0.1:9/media"
+wait "Connection Error" 20
+expect-re "[Cc]onnection refused"
+snapshot link
 key Enter
 wait-gone "Connection Error"
 quit --force

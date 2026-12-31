@@ -859,12 +859,12 @@ pub enum PanelEvent {
     /// Follow a link the user clicked — in the terminal, the agent panel or a
     /// viewer. The app opens it inside, the same way from any panel: an
     /// `http(s)` address fetched into a viewer (an `ftp://` one in the
-    /// browser, as the viewer cannot fetch it), a directory in the file
-    /// manager, a file by its type as Open… does.
+    /// browser, as the viewer cannot fetch it), a file server's address or a
+    /// directory in the file manager, a file by its type as Open… does.
     OpenLink(crate::links::LinkTarget),
 
-    /// Open a link outside termide — a web address in the browser, a local
-    /// path in its system application. The explicit "external" twin of
+    /// Open a link outside termide — a web address in the browser, a file
+    /// server's address in the system's handler of its scheme, a local path in its system application. The explicit "external" twin of
     /// [`PanelEvent::OpenLink`]: `O`/`Alt+Enter`/`Alt+Click` in a viewer,
     /// `Ctrl+Alt+Click` in the terminal and the agent panel.
     OpenLinkExternal(crate::links::LinkTarget),

@@ -68,6 +68,9 @@ impl FileManager {
             match result {
                 Ok(entries) => {
                     self.current_path = self.vfs.path_buf();
+                    if let Some(name) = self.vfs.take_followed_file() {
+                        self.navigation.save_for_going_up(name);
+                    }
                     self.update_entries_from_vfs(entries);
                 }
                 Err(e) => {

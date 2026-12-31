@@ -9,8 +9,8 @@ use std::time::Instant;
 
 use termide_core::{CredentialAttempt, SecretText};
 use termide_vfs::{
-    ConnectOptions, DirCache, HostKey, VfsEntry, VfsError, VfsManager, VfsMetadata, VfsOperation,
-    VfsPath, VfsProtocol, VfsResult,
+    ConnectOptions, DirCache, HostKey, VfsEntry, VfsError, VfsFileType, VfsManager, VfsMetadata,
+    VfsOperation, VfsPath, VfsProtocol, VfsResult,
 };
 
 /// `[vfs] connection_timeout_secs` until the panel is given the config.
@@ -42,6 +42,9 @@ pub enum PendingVfsOperation {
         /// Entry name, used for `navigate_down` when it resolves to a dir.
         name: String,
     },
+    /// Look up whether the current path, which a followed link named, is a
+    /// file or a directory.
+    StatFollowed(VfsOperation<VfsMetadata>),
 }
 
 /// Password handling for one remote connection attempt.
@@ -180,6 +183,13 @@ pub struct VfsState {
     /// An archive that needs a password: its root, and whether a password
     /// was given and rejected. Taken by the FileManager on the next tick.
     password_request: Option<(VfsPath, bool)>,
+    /// The path of a followed link until it is known to be a file or a
+    /// directory. Kept through a password or host key question; it applies
+    /// only while it is the current path.
+    followed: Option<VfsPath>,
+    /// Name of the file a followed link led to, whose directory is being
+    /// listed. Taken by the FileManager when the listing lands.
+    followed_file: Option<String>,
     /// This panel's id among the views sharing `manager`.
     view: u64,
     /// `[vfs] connection_timeout_secs`, handed to every remote connection.
@@ -217,6 +227,8 @@ impl VfsState {
             resolved_file_open: None,
             completed_create: None,
             password_request: None,
+            followed: None,
+            followed_file: None,
             view,
             connect_timeout_secs: DEFAULT_CONNECT_TIMEOUT_SECS,
         };
@@ -402,6 +414,36 @@ impl VfsState {
         // Already connected, just navigate
         self.current_path = path;
         Ok(())
+    }
+
+    /// Open the remote `path` a link names, a directory's or a file's: a
+    /// file's directory is listed, and [`Self::take_followed_file`] names it.
+    pub fn follow(&mut self, path: VfsPath) -> VfsResult<()> {
+        self.followed = Some(path.clone());
+        self.navigate_to(path)?;
+        if self.pending_operation.is_none() {
+            self.open_current();
+        }
+        Ok(())
+    }
+
+    /// Take the name of the file a followed link led to.
+    pub fn take_followed_file(&mut self) -> Option<String> {
+        self.followed_file.take()
+    }
+
+    /// List the connected current path, first looking up what it is when a
+    /// link named it.
+    fn open_current(&mut self) {
+        self.followed_file = None;
+        if self.followed.take().as_ref() == Some(&self.current_path) {
+            self.note_view_connection();
+            self.connection_status = Some(termide_i18n::t().status_vfs_loading().to_string());
+            let op = self.manager.metadata(&self.current_path);
+            self.pending_operation = Some(PendingVfsOperation::StatFollowed(op));
+        } else {
+            self.start_list_dir();
+        }
     }
 
     /// Navigate to parent directory.
@@ -647,7 +689,7 @@ impl VfsState {
                             }
                         }
 
-                        self.start_list_dir();
+                        self.open_current();
                         None
                     }
                     Some(Err(VfsError::AuthenticationFailed(msg)))
@@ -754,6 +796,22 @@ impl VfsState {
                         None
                     }
                 }
+            }
+            PendingVfsOperation::StatFollowed(op) => {
+                match op.try_recv() {
+                    Some(result) => {
+                        // A failed lookup is left to the listing to report.
+                        let is_file = result.is_ok_and(|meta| meta.file_type == VfsFileType::File);
+                        if is_file {
+                            self.followed_file = self.navigate_up();
+                        }
+                        self.start_list_dir();
+                    }
+                    None => {
+                        self.pending_operation = Some(PendingVfsOperation::StatFollowed(op));
+                    }
+                }
+                None
             }
             PendingVfsOperation::ResolveSymlink { op, target, name } => {
                 match op.try_recv() {

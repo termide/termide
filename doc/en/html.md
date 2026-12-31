@@ -67,13 +67,16 @@ The preview has a movable cursor and supports text selection:
   view opens in a new viewer, and a link to an **image** opens in the image
   preview. A link to a local file opens it where **Open…** would — a Markdown
   or HTML file in its viewer, any other text file in the read-only editor —
-  and a directory opens in the file manager; a `mailto:` link goes to the
+  and a directory opens in the file manager. An `smb://`, `sftp://`, `ftps://`
+  or `nfs://` link opens in a [file manager on that server](vfs.md), a file
+  selected in its directory; a `mailto:` link goes to the
   system's handler. A link followed with `Ctrl+Click` in the
   [terminal](terminal.md) or the [agent panel](agent.md) opens by the same
   rules.
 - **Open a link outside** — **`O`** or **`Alt+Enter`** on the link under the
-  cursor, or **`Alt+Click`** on it: a web address opens in the browser, a file
-  or image in its system application, as `O`/`Alt+Enter` do in the file
+  cursor, or **`Alt+Click`** on it: a web address opens in the browser, a
+  server address (`smb://`) in the system's handler for it, a file or image in
+  its system application, as `O`/`Alt+Enter` do in the file
   manager. The keys are `[viewer.keybindings] open_external`. (Some terminals
   take `Alt`/`Option`+click for themselves; the keys always work.)
 - **`[` / `]`** (or **`Backspace`** for back) step back / forward through the
