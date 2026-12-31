@@ -147,10 +147,10 @@ and later (asking for the reasoning's summary, which the newer models
 otherwise leave out), a thinking budget on Claude 4.5 and older and on a
 gateway's own models. Termide knows these hosted OpenAI-compatible
 APIs: `api.openai.com`, `generativelanguage.googleapis.com`, and the gateways
-`api.trustedrouter.com` and `openrouter.ai`. They get the level as
-`reasoning_effort` (OpenAI's models offer their own set of values, other models
-`low`, `medium` and `high`), and at the gateways termide also names itself
-(`app_attribution`). Any other
+`api.aiapi.network`, `api.trustedrouter.com` and `openrouter.ai`. They get the
+level as `reasoning_effort` (OpenAI's models offer their own set of values,
+other models `low`, `medium` and `high`), and at the last two termide also names
+itself (`app_attribution`). Any other
 server — whatever its address: llama.cpp on a rented machine is as likely as one
 at home — gets `chat_template_kwargs.enable_thinking`, the on/off switch of the
 Qwen3, GLM and DeepSeek chat templates on vLLM or llama.cpp, and so a

@@ -1,0 +1,1 @@
+- **AI API (aiapi.network) takes the reasoning level.** An OpenAI-compatible connection to `https://api.aiapi.network/v1` sends the level as `reasoning_effort`, so its **Reasoning** chip offers the levels of the model; it was taken for a server with a chat template and got only `off` and `high`.

@@ -361,6 +361,7 @@ fn is_hosted_api(url: &str) -> bool {
         "api.openai.com",
         "openrouter.ai",
         "api.trustedrouter.com",
+        "api.aiapi.network",
         "generativelanguage.googleapis.com",
     ]
     .iter()

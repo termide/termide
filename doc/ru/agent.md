@@ -145,10 +145,11 @@ HTTP и к `fetch`. Всё остальное в `[ai]` — предел выв�
 изложения рассуждений, которое новые модели иначе не возвращают), бюджет
 мышления у Claude 4.5 и старше и у собственных моделей шлюза.
 Termide знает такие облачные OpenAI-совместимые API: `api.openai.com`,
-`generativelanguage.googleapis.com` и шлюзы `api.trustedrouter.com` и
-`openrouter.ai`. Им уровень передаётся в `reasoning_effort` (модели OpenAI
-предлагают свой набор значений, остальные — `low`, `medium` и `high`), а шлюзам
-termide ещё и называет себя (`app_attribution`). Любой другой сервер — каким бы ни был
+`generativelanguage.googleapis.com` и шлюзы `api.aiapi.network`,
+`api.trustedrouter.com` и `openrouter.ai`. Им уровень передаётся в
+`reasoning_effort` (модели OpenAI предлагают свой набор значений, остальные —
+`low`, `medium` и `high`), а двум последним termide ещё и называет себя
+(`app_attribution`). Любой другой сервер — каким бы ни был
 его адрес: llama.cpp на арендованной машине так же вероятен, как дома, —
 получает `chat_template_kwargs.enable_thinking`, переключатель вкл/выкл в
 шаблонах чата Qwen3, GLM и DeepSeek на vLLM или llama.cpp, а с ним и чип
