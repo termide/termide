@@ -76,6 +76,7 @@ Timeouts are in seconds and default to 10.
 | `type "TEXT"` | Type text, one character at a time |
 | `paste "TEXT"` | Paste text as a bracketed paste |
 | `click "TEXT" [N]` | Click with the left button at the start of TEXT's Nth occurrence on the screen (1 the topmost, the default; -1 the bottommost) |
+| `drag "TEXT" "TARGET" [hold]` | Press the left button on TEXT, drag it to where TARGET starts and release, or keep it pressed with `hold` |
 | `wait "TEXT" [T]` | Wait until TEXT is on the screen |
 | `wait-re "REGEX" [T]` | Wait until the screen matches REGEX (multi-line mode) |
 | `wait-gone "TEXT" [T]` | Wait until TEXT is no longer on the screen |
@@ -160,6 +161,9 @@ first, `F9` opening the first menu shown and `→` walking the shown ones),
 open one selecting the row under the pointer, no panel moving),
 `narrow-menu-bar` (at 80 columns the network speed giving way so that CPU,
 RAM and the clock stay on the bar, and `←` reaching the clock),
+`menu-bar-indicators` (CPU dragged before RAM with its window following, `Esc`
+putting it back, the clock and the network speed hidden, all of it there after
+a restart),
 `project-overflow` (the Projects title counting the open projects when not all
 fit, `Projects 3▾`, its menu opening by click and by `←`),
 `window-rules` (the key that opened a window closing it, a click beside a

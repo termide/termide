@@ -109,6 +109,46 @@ static MENU_BAR: std::sync::RwLock<Option<Vec<usize>>> = std::sync::RwLock::new(
 /// Bumped when [`MENU_BAR`] changes, so the cached layouts are rebuilt.
 static MENU_BAR_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// The indicators of the bar, by navigation index, in the order it shows
+/// them.
+static INDICATOR_BAR: std::sync::RwLock<Option<Vec<usize>>> = std::sync::RwLock::new(None);
+
+const DEFAULT_INDICATORS: [usize; 5] = [
+    INDICATOR_NET_INDEX,
+    INDICATOR_BATTERY_INDEX,
+    INDICATOR_RAM_INDEX,
+    INDICATOR_CPU_INDEX,
+    INDICATOR_CLOCK_INDEX,
+];
+
+/// The config name of indicator `index`.
+pub fn indicator_name_of(index: usize) -> Option<&'static str> {
+    match index {
+        INDICATOR_NET_INDEX => Some("net"),
+        INDICATOR_BATTERY_INDEX => Some("battery"),
+        INDICATOR_RAM_INDEX => Some("ram"),
+        INDICATOR_CPU_INDEX => Some("cpu"),
+        INDICATOR_CLOCK_INDEX => Some("clock"),
+        _ => None,
+    }
+}
+
+/// Make the bar show the indicators of `order`, by navigation index, in that
+/// order.
+pub fn set_indicator_order(order: Vec<usize>) {
+    *INDICATOR_BAR.write().expect("indicator bar poisoned") = Some(order);
+}
+
+/// The indicators the bar shows where they fit, by navigation index, in its
+/// order.
+pub fn indicator_order() -> Vec<usize> {
+    INDICATOR_BAR
+        .read()
+        .ok()
+        .and_then(|guard| guard.clone())
+        .unwrap_or_else(|| DEFAULT_INDICATORS.to_vec())
+}
+
 /// The index of the menu named `name` in the config.
 pub fn menu_index_of(name: &str) -> Option<usize> {
     MENU_NAMES.iter().position(|&known| known == name)
@@ -119,13 +159,25 @@ pub fn menu_name_of(index: usize) -> Option<&'static str> {
     MENU_NAMES.get(index).copied()
 }
 
-/// Make the bar show the menus `menus` gives, in its order.
+/// Make the bar show the menus and the indicators `menus` gives, in its
+/// order.
 pub fn set_menu_bar(menus: &termide_config::MenuSettings) {
     set_menu_bar_order(
         menus
             .bar()
             .iter()
             .filter_map(|n| menu_index_of(n))
+            .collect(),
+    );
+    set_indicator_order(
+        menus
+            .indicator_bar()
+            .into_iter()
+            .filter_map(|name| {
+                DEFAULT_INDICATORS
+                    .into_iter()
+                    .find(|&index| indicator_name_of(index) == Some(name))
+            })
             .collect(),
     );
 }
@@ -166,8 +218,8 @@ pub fn menu_movable(index: usize) -> bool {
     index < MENU_ITEM_COUNT && index != PROJECTS_MENU_INDEX
 }
 
-/// Number of indicators (net, cpu, ram, clock + disk in status bar)
-pub const MENU_INDICATOR_COUNT: usize = 5;
+/// Number of indicators (net, cpu, ram, clock, battery + disk in status bar)
+pub const MENU_INDICATOR_COUNT: usize = 6;
 
 /// Total navigation positions: menu items + indicators
 pub const MENU_TOTAL_COUNT: usize = MENU_ITEM_COUNT + MENU_INDICATOR_COUNT;
@@ -180,8 +232,10 @@ pub const INDICATOR_CPU_INDEX: usize = MENU_ITEM_COUNT + 1;
 pub const INDICATOR_RAM_INDEX: usize = MENU_ITEM_COUNT + 2;
 /// Virtual navigation index for the clock indicator
 pub const INDICATOR_CLOCK_INDEX: usize = MENU_ITEM_COUNT + 3;
+/// Index of the battery indicator, which opens nothing: Left/Right pass it
+pub const INDICATOR_BATTERY_INDEX: usize = MENU_ITEM_COUNT + 4;
 /// Virtual navigation index for the disk indicator (status bar)
-pub const INDICATOR_DISK_INDEX: usize = MENU_ITEM_COUNT + 4;
+pub const INDICATOR_DISK_INDEX: usize = MENU_ITEM_COUNT + 5;
 
 /// Navigation index of the first project button; project button `i` (in
 /// the order of [`MenuRenderParams::projects`]) is `PROJECT_BUTTON_BASE + i`.
@@ -386,18 +440,21 @@ pub fn clock_text() -> String {
     Local::now().format("%H:%M").to_string()
 }
 
-/// The texts of the indicators on the right of the menu bar; `None` for one
-/// the bar has no room for, or that this system does not have.
+/// An indicator on the right of the menu bar.
+#[derive(Debug, Clone)]
+struct Indicator {
+    /// Its navigation index.
+    index: usize,
+    text: String,
+    /// The most columns it may come to take as its value changes.
+    reserved: usize,
+}
+
+/// The indicators the bar has room for, in its order.
 #[derive(Debug, Clone, Default)]
-struct IndicatorTexts {
-    net_down: Option<String>,
-    net_up: Option<String>,
-    cpu: Option<String>,
-    ram: Option<String>,
-    battery: Option<String>,
-    clock: Option<String>,
-    /// The most columns the indicators shown may come to take as their
-    /// values change.
+struct Indicators {
+    shown: Vec<Indicator>,
+    /// The most columns they may come to take as their values change.
     reserved: usize,
 }
 
@@ -407,94 +464,104 @@ const PERCENT_RESERVE: usize = "CPU 100% ".len();
 /// The same for the battery, whose icon takes two columns.
 const BATTERY_RESERVE: usize = 2 + "100% ".len();
 
-impl IndicatorTexts {
-    /// The indicators that fit in `room` columns. The clock is kept the
-    /// longest, then CPU, RAM (its percentage where the amounts don't fit),
-    /// the battery and the network.
-    fn fitting(params: &MenuRenderParams, room: usize) -> Self {
-        let t = i18n::t();
-        let ram_unit = match params.ram_unit {
-            RamUnit::Gigabytes => t.size_gigabytes(),
-            RamUnit::Megabytes => t.size_megabytes(),
+impl Indicators {
+    /// The indicators of `order` that fit in `room` columns: the leftmost go
+    /// first, and which ones do follows the width alone, not their values.
+    /// RAM shows its percentage where the amounts don't fit, or where they
+    /// would push CPU or the clock off.
+    fn fitting(params: &MenuRenderParams, order: &[usize], room: usize) -> Self {
+        let all = |ram_amounts| -> Vec<Indicator> {
+            order
+                .iter()
+                .filter_map(|&index| indicator(params, index, ram_amounts))
+                .collect()
         };
-        let clock = format!(" {} ", clock_text());
-        let ram = format!("RAM {}{} ", params.ram_value, ram_unit);
-        // As wide as with all of the memory in use, so that a digit more does
-        // not change what is shown.
-        let total = params.ram_value.rsplit('/').next().unwrap_or_default();
-        let ram_reserve = ram
-            .width()
-            .max(format!("RAM {total}/{total}{ram_unit} ").width());
-        let net_down = format!("↓{} ", format_net_speed(params.net_down_rate));
-        let net_up = format!("↑{} ", format_net_speed(params.net_up_rate));
-        let battery = params
-            .battery
-            .map(|b| format!("{}{}% ", battery_icon(b), b.percent));
-
-        // Each one is added while there is room; the first that has none
-        // ends it, so which ones show follows the width alone.
-        let mut shown = Self::default();
-        let mut used = clock.width();
-        if used > room {
-            return shown;
+        let whole = Self::rightmost(all(true), room);
+        let short = Self::rightmost(all(false), room);
+        let matters = |indicators: &Self| {
+            indicators
+                .shown
+                .iter()
+                .filter(|i| {
+                    matches!(
+                        i.index,
+                        INDICATOR_RAM_INDEX | INDICATOR_CPU_INDEX | INDICATOR_CLOCK_INDEX
+                    )
+                })
+                .count()
+        };
+        if matters(&short) > matters(&whole) {
+            short
+        } else {
+            whole
         }
-        shown.clock = Some(clock);
-        shown.reserved = used;
+    }
 
-        used += PERCENT_RESERVE;
-        if used > room {
-            return shown;
+    /// Those of `all` that fit in `room` columns, counted from the right up
+    /// to the first that does not.
+    fn rightmost(mut all: Vec<Indicator>, room: usize) -> Self {
+        let mut reserved = 0;
+        let mut first = all.len();
+        while first > 0 && reserved + all[first - 1].reserved <= room {
+            first -= 1;
+            reserved += all[first].reserved;
         }
-        shown.cpu = Some(format!("CPU {}% ", params.cpu_usage));
-        shown.reserved = used;
-
-        if used + ram_reserve > room {
-            if used + PERCENT_RESERVE <= room {
-                shown.reserved = used + PERCENT_RESERVE;
-                shown.ram = Some(format!("RAM {}% ", params.ram_percent));
-            }
-            return shown;
+        Self {
+            shown: all.split_off(first),
+            reserved,
         }
-        used += ram_reserve;
-        shown.ram = Some(ram);
-        shown.reserved = used;
-
-        if let Some(battery) = battery {
-            used += BATTERY_RESERVE;
-            if used > room {
-                return shown;
-            }
-            shown.battery = Some(battery);
-            shown.reserved = used;
-        }
-
-        used += net_down.width() + net_up.width();
-        if used <= room {
-            shown.net_down = Some(net_down);
-            shown.net_up = Some(net_up);
-            shown.reserved = used;
-        }
-        shown
     }
 
     fn width(&self) -> usize {
-        [
-            &self.net_down,
-            &self.net_up,
-            &self.cpu,
-            &self.ram,
-            &self.battery,
-            &self.clock,
-        ]
-        .into_iter()
-        .map(text_width)
-        .sum()
+        self.shown.iter().map(|i| i.text.width()).sum()
     }
 }
 
-/// The columns an indicator takes, none for one not shown.
-fn text_width(text: &Option<String>) -> usize {
-    text.as_deref().map_or(0, UnicodeWidthStr::width)
+/// The indicator `index` as it reads now; `None` for one this system does
+/// not have.
+fn indicator(params: &MenuRenderParams, index: usize, ram_amounts: bool) -> Option<Indicator> {
+    let (text, reserved) = match index {
+        INDICATOR_NET_INDEX => {
+            let (down, up) = net_texts(params);
+            (down + &up, 0)
+        }
+        INDICATOR_CPU_INDEX => (format!("CPU {}% ", params.cpu_usage), PERCENT_RESERVE),
+        INDICATOR_RAM_INDEX if ram_amounts => {
+            let t = i18n::t();
+            let unit = match params.ram_unit {
+                RamUnit::Gigabytes => t.size_gigabytes(),
+                RamUnit::Megabytes => t.size_megabytes(),
+            };
+            // As wide as with all of the memory in use, so that a digit more
+            // does not change what is shown.
+            let total = params.ram_value.rsplit('/').next().unwrap_or_default();
+            (
+                format!("RAM {}{unit} ", params.ram_value),
+                format!("RAM {total}/{total}{unit} ").width(),
+            )
+        }
+        INDICATOR_RAM_INDEX => (format!("RAM {}% ", params.ram_percent), PERCENT_RESERVE),
+        INDICATOR_BATTERY_INDEX => {
+            let battery = params.battery?;
+            let icon = battery_icon(battery);
+            (format!("{icon}{}% ", battery.percent), BATTERY_RESERVE)
+        }
+        INDICATOR_CLOCK_INDEX => (format!(" {} ", clock_text()), 0),
+        _ => return None,
+    };
+    Some(Indicator {
+        index,
+        reserved: reserved.max(text.width()),
+        text,
+    })
+}
+
+/// The two parts of the network indicator, coloured apart.
+fn net_texts(params: &MenuRenderParams) -> (String, String) {
+    (
+        format!("↓{} ", format_net_speed(params.net_down_rate)),
+        format!("↑{} ", format_net_speed(params.net_up_rate)),
+    )
 }
 
 /// Where everything in the menu bar goes. Drawing, clicks and keyboard
@@ -506,12 +573,9 @@ pub struct MenuBarLayout {
     pub projects_title: ProjectsTitle,
     /// The project buttons that fit.
     pub projects: ProjectStrip,
-    /// The columns of each indicator, empty for one the bar has no room for.
-    pub net: std::ops::Range<u16>,
-    pub cpu: std::ops::Range<u16>,
-    pub ram: std::ops::Range<u16>,
-    pub clock: std::ops::Range<u16>,
-    indicators: IndicatorTexts,
+    /// Where the indicators start.
+    indicators_start: u16,
+    indicators: Indicators,
 }
 
 impl MenuBarLayout {
@@ -519,13 +583,6 @@ impl MenuBarLayout {
     /// titles, the project buttons on screen, then the indicators shown and
     /// the disk one of the status bar.
     pub fn nav_order(&self) -> Vec<usize> {
-        let hidden = |index: &usize| match *index {
-            INDICATOR_NET_INDEX => self.net.is_empty(),
-            INDICATOR_CPU_INDEX => self.cpu.is_empty(),
-            INDICATOR_RAM_INDEX => self.ram.is_empty(),
-            INDICATOR_CLOCK_INDEX => self.clock.is_empty(),
-            _ => false,
-        };
         self.menus
             .iter()
             .copied()
@@ -535,8 +592,41 @@ impl MenuBarLayout {
                     .iter()
                     .map(|button| PROJECT_BUTTON_BASE + button.index),
             )
-            .chain((MENU_ITEM_COUNT..MENU_TOTAL_COUNT).filter(|index| !hidden(index)))
+            .chain(
+                self.indicators
+                    .shown
+                    .iter()
+                    .map(|indicator| indicator.index)
+                    .filter(|&index| index != INDICATOR_BATTERY_INDEX),
+            )
+            .chain(std::iter::once(INDICATOR_DISK_INDEX))
             .collect()
+    }
+
+    /// The columns of each indicator shown, with its navigation index.
+    fn indicator_ranges(&self) -> impl Iterator<Item = (usize, std::ops::Range<u16>)> + '_ {
+        self.indicators
+            .shown
+            .iter()
+            .scan(self.indicators_start, |x, indicator| {
+                let start = *x;
+                *x += indicator.text.width() as u16;
+                Some((indicator.index, start..*x))
+            })
+    }
+
+    /// The indicator at column `x`, by navigation index.
+    pub fn indicator_at(&self, x: u16) -> Option<usize> {
+        self.indicator_ranges()
+            .find(|(_, range)| range.contains(&x))
+            .map(|(index, _)| index)
+    }
+
+    /// The first column of indicator `index`, when it is shown.
+    pub fn indicator_x(&self, index: usize) -> Option<u16> {
+        self.indicator_ranges()
+            .find(|(shown, _)| *shown == index)
+            .map(|(_, range)| range.start)
     }
 
     /// The project button at column `x`, as an index into the projects.
@@ -562,9 +652,11 @@ impl MenuBarLayout {
 pub fn menu_bar_layout(area_width: u16, params: &MenuRenderParams) -> MenuBarLayout {
     let titles_end = |title| 1 + MenuLayout::with_title(title).total_width;
     // The indicators get what the titles leave.
+    let order = indicator_order();
     let fit_indicators = |title| {
-        IndicatorTexts::fitting(
+        Indicators::fitting(
             params,
+            &order,
             (area_width as usize).saturating_sub(titles_end(title)),
         )
     };
@@ -619,22 +711,12 @@ pub fn menu_bar_layout(area_width: u16, params: &MenuRenderParams) -> MenuBarLay
             fitted
         }
     };
-    let net_start = (area_width as usize).saturating_sub(indicators.width()) as u16;
-
-    let net_end =
-        net_start + (text_width(&indicators.net_down) + text_width(&indicators.net_up)) as u16;
-    let cpu_end = net_end + text_width(&indicators.cpu) as u16;
-    let ram_end = cpu_end + text_width(&indicators.ram) as u16;
-    let clock_start = ram_end + text_width(&indicators.battery) as u16;
-    let clock_end = clock_start + text_width(&indicators.clock) as u16;
+    let indicators_start = (area_width as usize).saturating_sub(indicators.width()) as u16;
     MenuBarLayout {
         menus: MenuLayout::plain().order.clone(),
         projects_title,
         projects,
-        net: net_start..net_end,
-        cpu: net_end..cpu_end,
-        ram: cpu_end..ram_end,
-        clock: clock_start..clock_end,
+        indicators_start,
         indicators,
     }
 }
@@ -652,7 +734,6 @@ pub fn render_menu(frame: &mut Frame, area: Rect, params: &MenuRenderParams) {
     if let Ok(mut drawn) = PROJECTS_TITLE.write() {
         *drawn = bar.projects_title;
     }
-    let indicators = bar.indicators;
 
     // Keyboard-selected style, shared by titles, buttons and indicators
     let selected_style = Style::default()
@@ -719,53 +800,36 @@ pub fn render_menu(frame: &mut Frame, area: Rect, params: &MenuRenderParams) {
         spans.push(Span::styled(button.label.clone(), style));
         column = column.max(button.x as usize) + button.label.width();
     }
-    pad(&mut spans, column, bar.net.start as usize);
+    pad(&mut spans, column, bar.indicators_start as usize);
 
-    let net_kbd = is_selected(INDICATOR_NET_INDEX);
-    let pick = |selected: bool, style: Style| if selected { selected_style } else { style };
-    let battery = params.battery.map_or(params.theme.success, |b| {
-        if b.charging {
-            params.theme.success
-        } else {
-            resource_color(100u8.saturating_sub(b.percent), params.theme)
-        }
-    });
-    let shown = [
-        (
-            indicators.net_down,
-            pick(net_kbd, Style::default().fg(params.theme.success)),
-        ),
-        (
-            indicators.net_up,
-            pick(net_kbd, Style::default().fg(params.theme.warning)),
-        ),
-        (
-            indicators.cpu,
-            pick(
-                is_selected(INDICATOR_CPU_INDEX),
-                Style::default().fg(resource_color(params.cpu_usage, params.theme)),
-            ),
-        ),
-        (
-            indicators.ram,
-            pick(
-                is_selected(INDICATOR_RAM_INDEX),
-                Style::default().fg(resource_color(params.ram_percent, params.theme)),
-            ),
-        ),
-        (indicators.battery, Style::default().fg(battery)),
-        (
-            indicators.clock,
-            pick(
-                is_selected(INDICATOR_CLOCK_INDEX),
-                Style::default()
-                    .fg(params.theme.fg)
-                    .add_modifier(Modifier::BOLD),
-            ),
-        ),
-    ];
-    for (text, style) in shown {
-        spans.extend(text.map(|text| Span::styled(text, style)));
+    for indicator in bar.indicators.shown {
+        let index = indicator.index;
+        let pick = |style: Style| {
+            if is_selected(index) {
+                selected_style
+            } else {
+                style
+            }
+        };
+        let colour = |colour| Style::default().fg(colour);
+        let style = match index {
+            INDICATOR_NET_INDEX => {
+                let (down, up) = net_texts(params);
+                spans.push(Span::styled(down, pick(colour(params.theme.success))));
+                spans.push(Span::styled(up, pick(colour(params.theme.warning))));
+                continue;
+            }
+            INDICATOR_CPU_INDEX => colour(resource_color(params.cpu_usage, params.theme)),
+            INDICATOR_RAM_INDEX => colour(resource_color(params.ram_percent, params.theme)),
+            INDICATOR_BATTERY_INDEX => colour(match params.battery {
+                Some(battery) if !battery.charging => {
+                    resource_color(100u8.saturating_sub(battery.percent), params.theme)
+                }
+                _ => params.theme.success,
+            }),
+            _ => colour(params.theme.fg).add_modifier(Modifier::BOLD),
+        };
+        spans.push(Span::styled(indicator.text, pick(style)));
     }
 
     let menu =
@@ -859,6 +923,7 @@ mod tests {
     fn menu_settings_map_onto_the_indices() {
         let menus = termide_config::MenuSettings {
             items: vec!["ai".into(), "bookmarks".into()],
+            ..Default::default()
         };
         let order: Vec<usize> = menus
             .bar()
@@ -914,7 +979,10 @@ mod tests {
         let first = &bar.projects.buttons[0];
         assert_eq!(first.x as usize, titles_end, "two columns after the titles");
         let last = bar.projects.buttons.last().unwrap();
-        assert!(last.range().end < bar.net.start, "clear of the indicators");
+        assert!(
+            last.range().end < bar.indicators_start,
+            "clear of the indicators"
+        );
         assert_eq!(bar.project_at(first.x), Some(0));
         assert_eq!(bar.project_at(last.x), Some(1));
         assert_eq!(bar.projects_title, ProjectsTitle::default());
@@ -983,11 +1051,11 @@ mod tests {
         assert!(row.contains("Projects  storefront"), "{row}");
 
         // The same number however many buttons are left.
-        let all = IndicatorTexts::fitting(&params, 200).reserved;
+        let all = Indicators::fitting(&params, &DEFAULT_INDICATORS, 200).reserved;
         let (bar, row) = drawn(&params, all + 16);
         assert_eq!(bar.projects.buttons.len(), 1);
         assert!(row.contains("Projects 3▾  storefront"), "{row}");
-        assert!(bar.projects.buttons[0].range().end < bar.net.start);
+        assert!(bar.projects.buttons[0].range().end < bar.indicators_start);
         let (bar, row) = drawn(&params, 16);
         assert!(bar.projects.buttons.is_empty());
         assert!(row.contains("Projects 3▾"), "{row}");
@@ -1060,7 +1128,11 @@ mod tests {
                 .draw(|frame| render_menu(frame, frame.area(), &params))
                 .unwrap();
             let bar = menu_bar_layout(width, &params);
-            assert!(bar.clock.end <= width, "{room}: past the edge");
+            let end = bar
+                .indicator_ranges()
+                .last()
+                .map_or(0, |(_, range)| range.end);
+            assert!(end <= width, "{room}: past the edge");
             let buffer = terminal.backend().buffer();
             let text: String = (titles as u16..width)
                 .map(|x| buffer[(x, 0)].symbol().to_string())
@@ -1082,7 +1154,8 @@ mod tests {
 
         // One not shown is neither walked to nor clicked.
         let (_, bar) = row(20);
-        assert!(bar.net.is_empty() && bar.ram.is_empty());
+        assert_eq!(bar.indicator_x(INDICATOR_NET_INDEX), None);
+        assert_eq!(bar.indicator_x(INDICATOR_RAM_INDEX), None);
         assert_eq!(
             bar.nav_order()[MENU_ITEM_COUNT..],
             [
@@ -1091,6 +1164,39 @@ mod tests {
                 INDICATOR_DISK_INDEX
             ]
         );
+    }
+
+    /// The order says what goes first, and a hidden one takes no room.
+    #[test]
+    fn the_indicators_follow_their_order_and_the_leftmost_goes_first() {
+        let _en = i18n::use_language_on_this_thread("en").unwrap();
+        let theme = Theme::default();
+        let mut params = params(&theme, &[]);
+        params.ram_percent = 45;
+        params.ram_value = "29/64".to_string();
+        let shown = |order: &[usize], room: usize| -> Vec<usize> {
+            let fitted = Indicators::fitting(&params, order, room);
+            assert!(fitted.width() <= fitted.reserved && fitted.reserved <= room);
+            fitted.shown.iter().map(|i| i.index).collect()
+        };
+        use {
+            INDICATOR_BATTERY_INDEX as BATTERY, INDICATOR_CLOCK_INDEX as CLOCK,
+            INDICATOR_CPU_INDEX as CPU, INDICATOR_NET_INDEX as NET, INDICATOR_RAM_INDEX as RAM,
+        };
+        let order = [CLOCK, BATTERY, CPU, NET];
+        assert_eq!(shown(&order, 80), [CLOCK, CPU, NET], "no battery here");
+        let all = Indicators::fitting(&params, &order, 80).reserved;
+        assert_eq!(shown(&order, all - 1), [CPU, NET]);
+        assert!(shown(&[], 80).is_empty());
+        // RAM shrinks before it pushes CPU off, whichever is further right.
+        for order in [[RAM, CPU, CLOCK], [CPU, RAM, CLOCK]] {
+            assert_eq!(shown(&order, 25), order);
+            let texts = Indicators::fitting(&params, &order, 25).shown;
+            assert!(texts.iter().any(|i| i.text == "RAM 45% "));
+        }
+        // But not for the network speed.
+        let net = Indicators::fitting(&params, &[NET, RAM, CLOCK], 30).shown;
+        assert_eq!(net[0].text, "RAM 29/64GB ");
     }
 
     #[test]

@@ -6,7 +6,7 @@
 size 80x24
 start
 wait "README.md"
-expect-row 0 "Options  Projects +CPU [0-9]+% RAM [0-9./]+[A-Z%]* .*[0-9][0-9]:[0-9][0-9]"
+expect-row 0 "Options  Projects +RAM [0-9./]+[A-Z%]* CPU [0-9]+% .*[0-9][0-9]:[0-9][0-9]"
 expect-not "kB/s"
 snapshot narrow
 key F9

@@ -1,0 +1,48 @@
+# The indicators of the menu bar (doc/en/ui.md, Choosing and ordering the
+# indicators): dragged along the bar, put back by Esc, hidden in the settings,
+# and as they were left after a restart.
+# Tall enough for all of the General settings.
+size 140x60
+start
+wait "README.md"
+# The battery is read after the first frame and moves what is laid out; the
+# harness keeps the indicators from redrawing on their own, a key does it.
+sleep 1
+key F9
+wait "Add bookmark..."
+key Esc
+wait-gone "Add bookmark..."
+expect-row 0 "↓.*↑.* RAM .* CPU [0-9]+% .*[0-9][0-9]:[0-9][0-9]"
+
+# The press opens the window; Esc during the drag puts the order back.
+drag "CPU " "RAM " hold
+wait-re "CPU [0-9]+% RAM "
+key Esc
+wait-re "^ Bookmarks.* RAM .* CPU [0-9]+%"
+wait "Top Processes"
+snapshot put-back
+click "CPU "
+wait-gone "Top Processes"
+
+drag "CPU " "RAM "
+wait-re "CPU [0-9]+% RAM "
+wait "Top Processes"
+snapshot dragged
+click "CPU "
+wait-gone "Top Processes"
+
+key Alt+P
+wait "Menu bar indicators"
+click "Network speed"
+wait-gone "kB/s"
+click "Clock"
+snapshot settings
+key Esc
+wait-gone "Menu bar indicators"
+expect-row 0 "CPU [0-9]+% RAM [^:]*$"
+quit
+restart
+wait "README.md"
+expect-row 0 "CPU [0-9]+% RAM [^:]*$"
+expect-not "kB/s"
+quit

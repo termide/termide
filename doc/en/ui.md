@@ -165,7 +165,7 @@ A dropdown opens with no item chosen — a menu item's, a project button's, a pa
 items = ["options", "windows", "commands", "bookmarks"]   # AI hidden
 ```
 
-A menu left out is hidden — `options` left out goes last instead — the order of the list is the order of the bar, and an unknown name is ignored; without `[menu]` every menu is shown in the usual order. `Alt+M`/`F9` (`toggle_menu`) start on the first menu shown, and `←`/`→` walk the shown ones only.
+A menu left out is hidden — `options` left out goes last instead — the order of the list is the order of the bar, and an unknown name is ignored; without `items` every menu is shown in the usual order. `Alt+M`/`F9` (`toggle_menu`) start on the first menu shown, and `←`/`→` walk the shown ones only.
 
 **Project buttons:** each open project has a button `name`, the only one included, between the menu items and the indicators: the project's directory name, with its parent when two open projects share a name, after 🔔 for one that waits. The current project's button has the menu items' colour; the others are dimmed. They follow the order of the `Projects` menu, kept apart by a dim `" | "` — none before the first and after the last — and start two columns after `Projects`, the last menu item, so the strip reads as a block of its own. When they do not fit, the names lose their start — a short name keeps its width and the long ones share the rest equally; no name is cut below six columns: buttons drop out instead — the selected or dragged one last, before it the current project and the waiting ones — and the current project's name is the last to be cut. Once a button drops out, the `Projects` title shows how many projects are open, `Projects 3▾`, with 🔔 in front when one without a button waits; its menu lists them all. Where not even one project fits, the title stands alone. A button opens its project's menu as a menu item opens its dropdown: **Switch to project** for another project, **Move project…** (`F6`), **Copy project…** (`F5`) and **Close** (`F8`, `Delete`), on the current project only while another is open; a close closes the menu with the project. A click switches to another project; a click on the current project's button opens its menu, and a second click closes it; dragging a button along the bar moves its project, and `Esc` during the drag puts it back. In the open menu `←`/`→` walk the buttons after the menu items and before the indicators, each opening its menu, and the status bar shows the project's full path, which its button may have cut. `Alt+PgUp`/`Alt+PgDn` move the selected button one place left or right, `Alt+Home`/`Alt+End` to the start or the end, as in the `Projects` menu.
 
@@ -179,7 +179,16 @@ A menu left out is hidden — `options` left out goes last instead — the order
 | `⚡NN%` / `🔋NN%` | Battery charge (⚡ = AC connected / charging / full, 🔋 = on battery). Hidden on systems without a battery. | — (informational) |
 | `DEVICE used/totalGB` (in status bar) | Disk usage | Top-10 processes by disk + filesystem partitions |
 
-On a bar too narrow for all of them, the ones that matter less are left out whole: the network speed first, then the battery; RAM shows its percentage (`RAM 45%`) where the amounts don't fit, and is left out before CPU. The clock stays the longest. `Left` / `Right` skip an indicator that is not shown.
+On a bar too narrow for all of them, they are left out whole from the left: the further right one stands, the longer it stays. By default the network speed goes first, then the battery, RAM and CPU, and the clock stays the longest. RAM shows its percentage (`RAM 45%`) where the amounts don't fit or would push CPU or the clock off. `Left` / `Right` skip an indicator that is not shown.
+
+**Choosing and ordering the indicators:** each of them, the clock included, can be hidden under **Settings → General → Menu bar indicators**; one shown again takes its usual place, and the project buttons get the room of a hidden one. Dragging an indicator along the bar moves it among the others, and with that says which ones a narrow bar keeps: its window opens on the press, as with a click; the new order is saved when you let go, and `Esc` during the drag puts it back. In `config.toml` both are one list:
+
+```toml
+[menu]
+indicators = ["cpu", "ram", "clock"]   # the network speed and the battery hidden
+```
+
+The names are `net`, `battery`, `ram`, `cpu` and `clock`; one left out is hidden, an unknown name is ignored, and without the key every indicator is shown in the usual order. The disk usage in the status bar is not among them.
 
 Clicking the same indicator again closes the window it opened (toggle); the same behaviour applies to the disk indicator in the status bar.
 

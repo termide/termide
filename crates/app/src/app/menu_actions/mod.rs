@@ -263,14 +263,7 @@ impl App {
             return;
         }
 
-        let bar = self.menu_bar();
-        let anchor_x = match menu_index {
-            INDICATOR_NET_INDEX => bar.net.start,
-            INDICATOR_CPU_INDEX => bar.cpu.start,
-            INDICATOR_RAM_INDEX => bar.ram.start,
-            INDICATOR_CLOCK_INDEX => bar.clock.start,
-            _ => 0,
-        };
+        let anchor_x = self.menu_bar().indicator_x(menu_index).unwrap_or(0);
 
         if menu_index == INDICATOR_CLOCK_INDEX {
             let modal = termide_modal::CalendarModal::new().with_anchor(anchor_x, 1);
