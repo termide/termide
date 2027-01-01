@@ -1,1 +1,0 @@
-- **A delegated task that hits a limit again keeps its own words.** Each new try put another "Carry this task on from where you stopped" before the task, for the agent to read and for the card to show in place of the task. The task is now kept as it was handed over.

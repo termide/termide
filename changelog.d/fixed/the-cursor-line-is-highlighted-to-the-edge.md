@@ -1,1 +1,0 @@
-- **The cursor line is highlighted to the right edge.** With word wrap off and the editor scrolled sideways, the highlight stopped short of the edge by as many columns as the text was scrolled.

@@ -1,1 +1,0 @@
-- **An open document follows a change of theme.** The Markdown and HTML viewers kept the old theme's colors when switching between two dark themes, or two light ones, until the panel was resized or the file reloaded.

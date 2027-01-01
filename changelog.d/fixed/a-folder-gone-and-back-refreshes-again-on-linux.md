@@ -1,1 +1,0 @@
-- **A folder that was removed and made again refreshes the panels on Linux.** After switching to a branch without a folder and back, changes to the files in it no longer reached the file panels and the git status until the repository was closed in all panels. A folder that comes back is now watched like a new one, with everything below it.

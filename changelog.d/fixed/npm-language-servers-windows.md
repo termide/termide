@@ -1,1 +1,0 @@
-- **Language servers installed with npm start on Windows.** npm installs `typescript-language-server`, `pyright` and the like as `.cmd` launchers, and only an `.exe` was looked for. A plugin whose command is such a launcher now starts too: the script npm puts beside it for other shells was taken instead.

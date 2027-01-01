@@ -1,1 +1,0 @@
-- **Reattaching takes the new terminal's colors.** A detached instance attached to from a terminal with different color support, such as a Linux console after a true-color one, kept the theme's colors as they were for the first; the theme is now adapted to the terminal that attaches.

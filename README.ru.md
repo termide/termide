@@ -158,33 +158,33 @@ winget install Termide.Termide                     # Windows
 
 ```bash
 # Linux x86_64 (также работает в WSL)
-wget https://github.com/termide/termide/releases/download/0.54.0/termide-0.54.0-x86_64-unknown-linux-gnu.tar.gz
-tar xzf termide-0.54.0-x86_64-unknown-linux-gnu.tar.gz
+wget https://github.com/termide/termide/releases/download/0.55.0/termide-0.55.0-x86_64-unknown-linux-gnu.tar.gz
+tar xzf termide-0.55.0-x86_64-unknown-linux-gnu.tar.gz
 ./termide
 
 # Linux x86_64 (статический musl — Alpine, distroless-контейнеры, любая система без glibc)
-wget https://github.com/termide/termide/releases/download/0.54.0/termide-0.54.0-x86_64-unknown-linux-musl.tar.gz
-tar xzf termide-0.54.0-x86_64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.55.0/termide-0.55.0-x86_64-unknown-linux-musl.tar.gz
+tar xzf termide-0.55.0-x86_64-unknown-linux-musl.tar.gz
 ./termide
 
 # macOS Intel (x86_64)
-curl -LO https://github.com/termide/termide/releases/download/0.54.0/termide-0.54.0-x86_64-apple-darwin.tar.gz
-tar xzf termide-0.54.0-x86_64-apple-darwin.tar.gz
+curl -LO https://github.com/termide/termide/releases/download/0.55.0/termide-0.55.0-x86_64-apple-darwin.tar.gz
+tar xzf termide-0.55.0-x86_64-apple-darwin.tar.gz
 ./termide
 
 # macOS Apple Silicon (ARM64)
-curl -LO https://github.com/termide/termide/releases/download/0.54.0/termide-0.54.0-aarch64-apple-darwin.tar.gz
-tar xzf termide-0.54.0-aarch64-apple-darwin.tar.gz
+curl -LO https://github.com/termide/termide/releases/download/0.55.0/termide-0.55.0-aarch64-apple-darwin.tar.gz
+tar xzf termide-0.55.0-aarch64-apple-darwin.tar.gz
 ./termide
 
 # Linux ARM64 (Raspberry Pi, ARM-серверы)
-wget https://github.com/termide/termide/releases/download/0.54.0/termide-0.54.0-aarch64-unknown-linux-gnu.tar.gz
-tar xzf termide-0.54.0-aarch64-unknown-linux-gnu.tar.gz
+wget https://github.com/termide/termide/releases/download/0.55.0/termide-0.55.0-aarch64-unknown-linux-gnu.tar.gz
+tar xzf termide-0.55.0-aarch64-unknown-linux-gnu.tar.gz
 ./termide
 
 # Linux ARM64 (статический musl — Android/Termux, Alpine ARM, любой ARM64 без glibc)
-wget https://github.com/termide/termide/releases/download/0.54.0/termide-0.54.0-aarch64-unknown-linux-musl.tar.gz
-tar xzf termide-0.54.0-aarch64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.55.0/termide-0.55.0-aarch64-unknown-linux-musl.tar.gz
+tar xzf termide-0.55.0-aarch64-unknown-linux-musl.tar.gz
 ./termide
 
 # Windows x86_64 (однострочник или скачайте .zip с Releases)
@@ -213,7 +213,7 @@ irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
 Устанавливается в `%LOCALAPPDATA%\Programs\termide` и добавляется в PATH.
 На ARM64 Windows 11 сборка x64 работает через эмуляцию.
 
-**Вручную:** скачайте `termide-0.54.0-x86_64-pc-windows-msvc.zip` с [GitHub Releases](https://github.com/termide/termide/releases), распакуйте и запустите `termide.exe`.
+**Вручную:** скачайте `termide-0.55.0-x86_64-pc-windows-msvc.zip` с [GitHub Releases](https://github.com/termide/termide/releases), распакуйте и запустите `termide.exe`.
 
 Сборки для Windows пока не подписаны: подпись через SignPath Foundation настраивается, а в описании каждого релиза указано, подписаны ли его сборки. См. [политику подписи кода](doc/ru/code-signing.md).
 
@@ -230,8 +230,8 @@ irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
 
 ```bash
 # Только x86_64 (для ARM64 используйте tar.gz выше)
-wget https://github.com/termide/termide/releases/download/0.54.0/termide_0.54.0-1_amd64.deb
-sudo apt install ./termide_0.54.0-1_amd64.deb
+wget https://github.com/termide/termide/releases/download/0.55.0/termide_0.55.0-1_amd64.deb
+sudo apt install ./termide_0.55.0-1_amd64.deb
 ```
 
 </details>
@@ -243,8 +243,8 @@ sudo apt install ./termide_0.54.0-1_amd64.deb
 
 ```bash
 # Только x86_64 (для ARM64 используйте tar.gz выше)
-wget https://github.com/termide/termide/releases/download/0.54.0/termide-0.54.0-1.x86_64.rpm
-sudo rpm -i termide-0.54.0-1.x86_64.rpm
+wget https://github.com/termide/termide/releases/download/0.55.0/termide-0.55.0-1.x86_64.rpm
+sudo rpm -i termide-0.55.0-1.x86_64.rpm
 ```
 
 </details>
@@ -318,8 +318,8 @@ nix profile install github:termide/termide
 
 ```bash
 pkg install git openssh   # инструменты, которые вызывает termide (а также нужные LSP-серверы)
-wget https://github.com/termide/termide/releases/download/0.54.0/termide-0.54.0-aarch64-unknown-linux-musl.tar.gz
-tar xzf termide-0.54.0-aarch64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.55.0/termide-0.55.0-aarch64-unknown-linux-musl.tar.gz
+tar xzf termide-0.55.0-aarch64-unknown-linux-musl.tar.gz
 ./termide
 ```
 
@@ -380,8 +380,8 @@ cargo build --release
 Проще всего взять готовый tarball из релиза:
 
 ```bash
-wget https://github.com/termide/termide/releases/download/0.54.0/termide-0.54.0-x86_64-unknown-linux-musl.tar.gz
-tar xzf termide-0.54.0-x86_64-unknown-linux-musl.tar.gz
+wget https://github.com/termide/termide/releases/download/0.55.0/termide-0.55.0-x86_64-unknown-linux-musl.tar.gz
+tar xzf termide-0.55.0-x86_64-unknown-linux-musl.tar.gz
 ./termide
 
 # Проверка полной статичности — нет разделяемых библиотек

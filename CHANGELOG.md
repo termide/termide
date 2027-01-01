@@ -5,6 +5,71 @@ All notable changes to Termide will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.55.0] - 2027-01-01
+
+[0.55.0]: https://github.com/termide/termide/releases/tag/0.55.0
+
+### Added
+
+- **A theme colors the code.** Each of the 44 built-in themes now highlights code in its own palette — Dracula, Nord, Gruvbox and the other well-known ones in their published colors — where all dark themes shared one palette and all light ones another. A `[syntax]` section in a theme file sets the color, bold, italic and underline of keywords, strings, comments and the other scopes, under names close to Helix's; it applies in the editor, the Markdown and HTML viewers and the agent's transcript. A custom theme without the section keeps the common colors.
+- **A background command shows its output.** A click on its card in the Operations panel, or `Enter` there, opens the output in a terminal panel, live and in color; closing the panel leaves the command running, and the next click shows it again. A command that fails keeps its card, with `✗` and the exit code, until you dismiss it, where it used to vanish like one that succeeded. Background commands now run in a terminal of their own and stop when termide quits, which asks first and names them.
+- **The menu bar's indicators can be hidden and reordered.** Settings → General → Menu bar indicators shows or hides the network speed, the battery, RAM, CPU and the clock, and dragging one along the bar moves it among the others; the project buttons get the room of a hidden one. The order also says which ones a narrow bar keeps: the leftmost goes first. For that, the usual order is now network speed, battery, RAM, CPU, clock. In `config.toml` it is `[menu] indicators`.
+- **Addresses in files and links to file servers can be followed.** `Ctrl+Click` in the editor opens a web or server address found anywhere in a file; elsewhere it still goes to the definition or shows a color. An `smb://`, `sftp://`, `ftps://` or `nfs://` address now opens from the editor, the terminal, the agent panel and the viewers alike, in a file manager on that server, with a file selected in its directory. `Alt` in the click hands the address to the system instead.
+- **Termide installs with WinGet on Windows.** `winget install Termide.Termide` installs it, `winget upgrade` updates it and `winget uninstall` removes it, with no script to run ([#76](https://github.com/termide/termide/issues/76)). A new release reaches WinGet some time after it is published, once Microsoft accepts it.
+
+### Changed
+
+- **A connection picked during a task always takes over at the next step.** Leaving Claude Code, Codex or Gemini CLI in the middle of a task used to wait for the whole task to end. Now the step under way finishes, the agent's turn is stopped there, and the task carries on on the new connection by itself, with the messages still queued. Moving onto a CLI agent no longer asks whether to wait for the task's end; switching to or from an external agent still does.
+- **MartLLM and AI API take the reasoning level.** An OpenAI-compatible connection to `https://api.martllm.com/v1` or `https://api.aiapi.network/v1` sends the level as `reasoning_effort`, so its **Reasoning** chip offers the levels of the model rather than only `off` and `high`. At MartLLM termide also names itself, and MartLLM ranks such apps publicly with their request and token counts; **Identify as Termide** on the connection's page turns that off.
+- **The menu bar tells how many projects are open when not all fit.** The title of the `Projects` menu then reads `Projects 3▾`, with 🔔 in front when a project without a button waits. Names are no longer cut to a letter or two: buttons drop out instead, the current project's name staying whole the longest.
+- **Moving or copying a project offers the folders your projects are in.** The prompt's folder tree starts with the folder the project is in and those of the other open projects, and no longer lists the project itself, where it cannot go.
+- **The cursor line's number is highlighted.** In the focused editor it is bold and in the theme's accent color; a line git marks as added or modified keeps that color.
+
+### Fixed
+
+#### Copying and moving
+
+- **Moving a remote item onto itself no longer deletes it.** When the server refused the rename, the item was uploaded over itself and then deleted as the move's source. A move onto itself now leaves the item where it is, a copy onto itself takes the next free name, and a copy or move into the item itself is refused, as for local files.
+- **A cancelled or broken upload over SMB, NFS or FTP leaves the file it was to replace as it was.** The server's file was emptied first, so a cancel or a lost connection cost its old content. The new content now goes to a hidden file beside the target and takes its place only once whole, as over SFTP; a server that takes no file beside the target still gets it written in place. Permission bits are kept over NFS, and over FTP where the server allows setting them.
+- **With two servers open, a copy or move uses the right one.** It took the file from the first remote panel rather than the one it was started in, and wrote to the source's server when the destination was on the other one; a transfer that waited its turn could reach the wrong server too. In an expanded tree the folder of the item was dropped, so a remote copy, rename or delete could hit another file of that name. Files now also go from one server to another.
+- **Moving a folder to or from a server removes it where it was.** A local folder moved to a server stayed on the disk though the move was reported as done, and an SMB or NFS server refused to delete a moved folder that still held its files. The source is now deleted once everything in it has arrived; what was left out, or added or changed meanwhile, stays, and the move says so.
+- **Copies and uploads of several files go through to the last one.** Opening any dialog meanwhile silently dropped the files not reached yet, and a second upload of several files stopped the first. An upload's card went away after its first file; it now counts the files and stays until the last, so the upload can be watched, paused and cancelled.
+- **Cancel and pause act on the operation they are asked for.** A waiting transfer that was cancelled left its card on the Operations panel for good, and `Space` could mark a background command, or a copy of several files under way, as paused though it ran on. The menu of an operation is now translated.
+- **A rename that changes only the letter case of a name takes effect on macOS and Windows.** Renaming `readme.md` to `README.md` reported success and left the old name; a folder was refused as copied into itself.
+
+#### Files, editor and panels
+
+- **Restored changes no longer overwrite a newer file.** When termide ended with unsaved changes and another program wrote the file before the next start, the changes came back without a word and a save replaced the newer text. The editor now shows `[changed on disk]` and refuses to save until you reload or save elsewhere.
+- **A row edit stays in the table it was made in.** Opening another table while the changes of a database row were still being saved sent the rest of them to the row with the same key there. They now go to the row they were made in, and to no other database when another one is opened: the panel then says the edit was not saved.
+- **A folder on a mount that does not answer no longer freezes the program.** The status bar read the permissions, owner and number of items of the folder under the cursor while the screen was being drawn. They are now read in the background, with `…` in their place until they come.
+- **A folder that was removed and made again refreshes the panels on Linux.** After switching to a branch without a folder and back, changes to the files in it no longer reached the file panels and the git status.
+- **The folder tree of a path prompt takes every click and shows what it opens.** A click on its top row went to the text field above it, and a folder expanded on the last visible row only turned its arrow, as if it were empty.
+- **The cursor line reads well in every theme and reaches the right edge.** Code as dark or as light as the line under it, as in `windows-98`, takes a color of the theme that reads there; scrolled sideways with word wrap off, the highlight no longer stops short of the edge.
+- **Colors follow the theme and the terminal.** The Markdown and HTML viewers kept the old colors when switching between two dark themes, or two light ones, and a detached instance kept those of the terminal it was first attached to.
+- **Resizing the window no longer blanks the screen.** The screen was cleared first and drawn only once everything was laid out at the new size, which showed as a flicker with long agent conversations open.
+- **`termide --detached` starts in every terminal.** In a terminal that answers queries quickly the new instance was killed as soon as the client attached to it, and the shell only said “Instance … ended with code 1”.
+
+#### Agent
+
+- **Reasoning goes back to DeepSeek and to the gateways.** A conversation with tools on DeepSeek's API could stop at your second message with "`reasoning_content` must be passed back". Termide now answers that demand with the reasoning of the whole conversation, on any server that makes it. Gateways such as OpenRouter and TrustedRouter get the current turn's reasoning between tool calls, signed and encrypted parts included, so a model there keeps its train of thought.
+- **A switch at the next step is no longer stalled, lost or made against your pause.** It held the very task the agent was waiting on, was dropped when a task still ran in the background, lost the messages queued before it, and overrode `/pause`. The delegated tasks now finish first, the switch is then made and the work carries on by itself, or waits for your `/continue` if you paused it.
+- **A task carried on keeps its connection, model and limits.** Carried on with `continue`, or after a restart or a usage limit, it went back to the session's own connection and model, and could use the tools you had switched off; the `auto` mode reviewer did not see what you had told the agent not to do, `/undo` did not cover its changes, and it could not ask you a question. It is now held to all of it, as when it was first handed over, and its card keeps showing the task in its own words.
+- **A delegated task's answer is no longer lost as the task moves to the background.** When the task finished at the very moment its call let go of it, the agent was told that it went on in the background, and the answer never came.
+- **A relative link with a non-Latin name in an agent's answer no longer crashes the program** when the pointer is over it.
+- **`adapter` in an `AGENT.md` is no longer reported as an unknown key.** The setting was read and worked all along.
+
+#### Windows
+
+- **Folders on SFTP and FTP servers open, and files in them can be copied, renamed and deleted.** Paths below the first folder went to the server with backslashes, which it takes for part of a name. On Linux and macOS, a file whose name holds a backslash is now found over FTP and NFS too.
+- **Save As into a folder picked from the tree saves the file there.** The whole old path was put after the picked folder, and the save failed.
+- **Language servers installed with npm start.** npm installs `typescript-language-server`, `pyright` and the like as `.cmd` launchers, and only an `.exe` was looked for. A plugin whose command is such a launcher now starts too.
+- **WSL distributions in the shell list start.** Their names were read in the wrong encoding.
+- **Plugins built on the Python library handle non-ASCII text.** It arrived garbled, and an edit after it landed in the wrong column. A plugin of your own carries a copy of the library: replace its `termide_plugin.py` with the one from `examples/plugins/sdk`.
+
+### Security
+
+- **A project cannot pick the model that reviews the agent.** A repository's `.termide/config.toml` could name the model that checks the agent's calls in `auto` mode, and so let through what yours would stop. `[ai.auto_reviewer]` and a connection's `reviewer` now count only in the global settings; found in a project, they are ignored with a line in the log.
+
 ## [0.54.0] - 2026-12-26
 
 [0.54.0]: https://github.com/termide/termide/releases/tag/0.54.0

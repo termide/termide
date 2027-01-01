@@ -1,1 +1,0 @@
-- **`adapter` in an `AGENT.md` is no longer reported as an unknown key.** The setting was read and worked, but the agent's definition was shown with a warning that nothing reads it.

@@ -1,1 +1,0 @@
-- **Plugins built on the Python library handle non-ASCII text on Windows.** The library read what termide sends in the system's code page instead of UTF-8, so such text arrived garbled and an edit after it landed in the wrong column. A plugin of your own carries a copy of the library: replace its `termide_plugin.py` with the one from `examples/plugins/sdk`.

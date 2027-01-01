@@ -1,1 +1,0 @@
-- **An upload of several files keeps its card to the last file.** The card, and the Operations panel with it, went away after the first file while the rest was still being sent, so the upload could be neither watched, paused nor cancelled. It now counts the files and stays until the last one is up.

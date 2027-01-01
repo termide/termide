@@ -1,1 +1,0 @@
-- **Resizing the window no longer blanks the screen.** The screen was cleared first and drawn only once everything was laid out at the new size, which showed as a flicker with long agent conversations open; both now reach the terminal together. Sizes that pile up while a window edge is dragged are skipped, only the last one being drawn.

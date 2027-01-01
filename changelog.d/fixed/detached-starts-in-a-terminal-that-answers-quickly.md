@@ -1,1 +1,0 @@
-- **`termide --detached` starts in every terminal.** In a terminal that answers queries quickly the new instance was killed as soon as the client attached to it, and the shell only said “Instance … ended with code 1”.

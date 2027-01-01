@@ -1,1 +1,0 @@
-- **`Space` pauses only the selected operation.** On the card of a background command it marked the command as paused though it ran on, and pausing any operation while several files were being copied marked that copy as paused too, so its next `Space` only cleared the mark.

@@ -1,1 +1,0 @@
-- **Moving a folder off an SMB or NFS server removes it there.** The files arrived, but the server refused to delete a folder that still held them, so the move ended as a copy with an error. The folder is now deleted with everything in it once all of it has arrived; one that did not arrive whole stays on the server.
