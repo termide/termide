@@ -1,0 +1,1 @@
+- **Termide installs with WinGet on Windows.** `winget install Termide.Termide` installs it, `winget upgrade` updates it and `winget uninstall` removes it, with no script to run ([#76](https://github.com/termide/termide/issues/76)).

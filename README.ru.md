@@ -142,6 +142,7 @@ curl -fsSL https://raw.githubusercontent.com/termide/termide/main/install.sh | s
 brew tap termide/termide && brew install termide   # macOS / Linux
 yay -S termide-bin                                 # Arch Linux (AUR)
 nix run github:termide/termide#termide-bin         # Nix, без установки
+winget install Termide.Termide                     # Windows
 ```
 
 На сервере достаточно скопировать [статический musl-бинарник](#portable-static-binary) и запустить — больше ничего ставить не нужно.
@@ -196,6 +197,12 @@ irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
 <summary><b>🪟 Windows</b></summary>
 
 Termide работает нативно на Windows 10+ через ConPTY. Для лучшего опыта используйте **Windows Terminal**.
+
+**WinGet:**
+
+```powershell
+winget install Termide.Termide
+```
 
 **Однострочник** (PowerShell 5.1+, права администратора не нужны):
 

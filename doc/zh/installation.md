@@ -281,6 +281,16 @@ xattr -d com.apple.quarantine termide
 
 Termide 通过 ConPTY 在 Windows 10+ 上原生运行。建议使用 Windows Terminal 以获得最佳体验。
 
+**WinGet：**
+
+```powershell
+winget install Termide.Termide     # 安装
+winget upgrade Termide.Termide     # 更新
+winget uninstall Termide.Termide   # 卸载
+```
+
+新版本发布后，需经 Microsoft 接受才会出现在 WinGet 中，因此会稍有延迟。如果之前用下面的一行安装脚本装过 Termide，请先[卸载那个副本](#windows原生)，否则两者都会在 PATH 中。
+
 **一行安装**（PowerShell 5.1+，无需管理员权限）：
 
 ```powershell
@@ -310,7 +320,8 @@ irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
 
 **卸载：**
 
-要删除 Termide 并将其从 PATH 中移除，请在 PowerShell 中运行以下命令；如果安装时设置过
+通过 WinGet 安装的 Termide 用 `winget uninstall Termide.Termide` 卸载。
+要删除一行安装脚本安装的 Termide 并将其从 PATH 中移除，请在 PowerShell 中运行以下命令；如果安装时设置过
 `TERMIDE_INSTALL_DIR`，请将其设为与安装时相同的值：
 
 ```powershell

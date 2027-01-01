@@ -82,6 +82,7 @@ impl Editor {
                 git_diff_cache: &self.git.diff_cache,
                 show_git_diff: config.editor.show_git_diff,
                 syntax_highlighting_enabled: self.config.syntax_highlighting,
+                hovered_link: &self.input.hovered_link,
             },
             rendering::ContentLayout {
                 content_width,
@@ -353,6 +354,7 @@ impl Editor {
                 git_diff_cache: &self.git.diff_cache,
                 show_git_diff: config.editor.show_git_diff,
                 syntax_highlighting_enabled: self.config.syntax_highlighting,
+                hovered_link: &self.input.hovered_link,
             },
             rendering::ContentLayout {
                 content_width,

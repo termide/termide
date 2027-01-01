@@ -4,7 +4,7 @@
 //! each tab, how to read/write them on a `Config`, and the type markers used
 //! by the renderer. It deliberately contains no UI state or rendering logic.
 
-use termide_config::{Config, LimitPolicy, SideModel, HIDEABLE_MENUS};
+use termide_config::{Config, LimitPolicy, SideModel, HIDEABLE_MENUS, INDICATORS};
 
 use termide_i18n as i18n;
 use termide_theme::Theme;
@@ -14,6 +14,9 @@ use super::SettingsTab;
 /// The General field of the first hideable menu; the others follow it in
 /// the order of [`HIDEABLE_MENUS`].
 pub(super) const MENU_FIELDS: usize = 12;
+/// The General field of the first menu bar indicator; the others follow it
+/// in the order of [`INDICATORS`].
+pub(super) const INDICATOR_FIELDS: usize = MENU_FIELDS + HIDEABLE_MENUS.len();
 
 /// Type of a settings field for rendering and editing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,6 +142,27 @@ pub(super) fn fields_for_tab(tab: SettingsTab) -> Vec<FieldDescriptor> {
             },
             FieldDescriptor {
                 label: t.menu_ai(),
+                field_type: FieldType::Bool,
+            },
+            // 16..21: the indicators of the menu bar, shown or hidden
+            FieldDescriptor {
+                label: t.settings_indicator_net(),
+                field_type: FieldType::Bool,
+            },
+            FieldDescriptor {
+                label: t.settings_indicator_battery(),
+                field_type: FieldType::Bool,
+            },
+            FieldDescriptor {
+                label: "RAM",
+                field_type: FieldType::Bool,
+            },
+            FieldDescriptor {
+                label: "CPU",
+                field_type: FieldType::Bool,
+            },
+            FieldDescriptor {
+                label: t.settings_indicator_clock(),
                 field_type: FieldType::Bool,
             },
         ],
@@ -351,6 +375,11 @@ pub(super) fn get_field_value(config: &Config, tab: SettingsTab, index: usize) -
             10 => bool_str(config.general.report_all_keys),
             11 => bool_str(config.git_log.unicode_graph),
             12..=15 => bool_str(config.menu.shows(HIDEABLE_MENUS[index - MENU_FIELDS])),
+            16..=20 => bool_str(
+                config
+                    .menu
+                    .shows_indicator(INDICATORS[index - INDICATOR_FIELDS]),
+            ),
             _ => String::new(),
         },
         SettingsTab::Editor => match index {
@@ -520,6 +549,11 @@ pub(super) fn toggle_field(config: &mut Config, tab: SettingsTab, index: usize) 
                 let menu = HIDEABLE_MENUS[index - MENU_FIELDS];
                 let shown = config.menu.shows(menu);
                 config.menu.set_shown(menu, !shown);
+            }
+            16..=20 => {
+                let indicator = INDICATORS[index - INDICATOR_FIELDS];
+                let shown = config.menu.shows_indicator(indicator);
+                config.menu.set_indicator_shown(indicator, !shown);
             }
             _ => {}
         },
@@ -1135,8 +1169,8 @@ mod field_index_tests {
         let fields = fields_for_tab(SettingsTab::General);
         assert_eq!(
             fields.len(),
-            index + 3 + HIDEABLE_MENUS.len(),
-            "only report_all_keys, unicode_graph and the menus follow restore_projects"
+            index + 3 + HIDEABLE_MENUS.len() + INDICATORS.len(),
+            "only report_all_keys, unicode_graph, the menus and the indicators follow restore_projects"
         );
         assert!(matches!(fields[index].field_type, FieldType::Bool));
 
@@ -1170,6 +1204,24 @@ mod field_index_tests {
             assert_eq!(config.menu.bar().len(), 5, "only {menu}");
             toggle_field(&mut config, SettingsTab::General, index);
             assert_eq!(config.menu, Config::default().menu, "{menu} back in place");
+        }
+    }
+
+    /// And each indicator field its own indicator.
+    #[test]
+    fn the_indicator_fields_hide_and_show_their_indicators() {
+        for (offset, indicator) in INDICATORS.iter().enumerate() {
+            let index = INDICATOR_FIELDS + offset;
+            let mut config = Config::default();
+            toggle_field(&mut config, SettingsTab::General, index);
+            assert!(!config.menu.shows_indicator(indicator));
+            assert_eq!(config.menu.indicators.len(), INDICATORS.len() - 1);
+            assert_eq!(
+                get_field_value(&config, SettingsTab::General, index),
+                bool_str(false)
+            );
+            toggle_field(&mut config, SettingsTab::General, index);
+            assert_eq!(config.menu, Config::default().menu);
         }
     }
 

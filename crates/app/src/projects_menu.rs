@@ -267,18 +267,9 @@ impl AppState {
             rows,
             items,
             selected: self.ui.projects_submenu.selected,
-            x: self.projects_menu_x(),
+            x: get_menu_item_x_position(PROJECTS_MENU_INDEX),
             y: 1,
         }
-    }
-
-    /// Where the Projects menu opens: under its title, or under the button
-    /// that stands in for it.
-    fn projects_menu_x(&self) -> u16 {
-        self.menu_bar().projects_button().map_or_else(
-            || get_menu_item_x_position(PROJECTS_MENU_INDEX),
-            |button| button.start,
-        )
     }
 
     /// The menu bar's layout as it is drawn now.

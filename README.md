@@ -142,6 +142,7 @@ Or with a package manager:
 brew tap termide/termide && brew install termide   # macOS / Linux
 yay -S termide-bin                                 # Arch Linux (AUR)
 nix run github:termide/termide#termide-bin         # Nix, without installing
+winget install Termide.Termide                     # Windows
 ```
 
 On a server, copy the [static musl binary](#portable-static-binary) and run it — nothing else needs installing.
@@ -197,6 +198,12 @@ irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
 
 Termide runs natively on Windows 10+ via ConPTY. Use **Windows Terminal** for
 the best experience.
+
+**WinGet:**
+
+```powershell
+winget install Termide.Termide
+```
 
 **One-line installer** (PowerShell 5.1+, no admin rights needed):
 

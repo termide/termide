@@ -179,7 +179,7 @@ impl EventHandler {
                 Some(self.coalesce_drag_events(mouse)?)
             }
             CrosstermEvent::Mouse(mouse) => Some(Event::Mouse(mouse)),
-            CrosstermEvent::Resize(width, height) => Some(Event::Resize(width, height)),
+            CrosstermEvent::Resize(width, height) => Some(self.coalesce_resizes(width, height)?),
             CrosstermEvent::FocusLost => Some(Event::FocusLost),
             CrosstermEvent::FocusGained => Some(Event::FocusGained),
             CrosstermEvent::Paste(text) => Some(Event::Paste(text)),
@@ -257,6 +257,24 @@ impl EventHandler {
         }
 
         Ok(Event::Mouse(latest))
+    }
+
+    /// The last of the sizes waiting: a window dragged by its edge reports many,
+    /// and each one laid out draws the whole screen anew.
+    fn coalesce_resizes(&self, mut width: u16, mut height: u16) -> Result<Event> {
+        while self.source.poll(Duration::ZERO)? {
+            let raw = self.source.read()?;
+            if let CrosstermEvent::Resize(w, h) = raw {
+                (width, height) = (w, h);
+            } else {
+                // Queued for later, as with drags.
+                if let Some(ev) = self.convert_crossterm_event(raw) {
+                    self.pending_events.borrow_mut().push_back(ev);
+                }
+                break;
+            }
+        }
+        Ok(Event::Resize(width, height))
     }
 
     /// On Windows, pasted text arrives as individual Key events because the console
@@ -434,6 +452,23 @@ mod tests {
             "ticked after {:?}",
             start.elapsed()
         );
+    }
+
+    #[test]
+    fn only_the_last_of_the_waiting_sizes_is_handed_out() {
+        let handler = scripted(
+            Duration::from_secs(10),
+            vec![
+                CrosstermEvent::Resize(100, 30),
+                CrosstermEvent::Resize(90, 30),
+                CrosstermEvent::Resize(80, 24),
+                CrosstermEvent::FocusLost,
+                CrosstermEvent::Resize(70, 20),
+            ],
+        );
+        assert!(matches!(handler.next().unwrap(), Event::Resize(80, 24)));
+        assert!(matches!(handler.next().unwrap(), Event::FocusLost));
+        assert!(matches!(handler.next().unwrap(), Event::Resize(70, 20)));
     }
 
     /// What follows input that comes to nothing is handed out in order,
@@ -824,12 +859,12 @@ pub enum PanelEvent {
     /// Follow a link the user clicked — in the terminal, the agent panel or a
     /// viewer. The app opens it inside, the same way from any panel: an
     /// `http(s)` address fetched into a viewer (an `ftp://` one in the
-    /// browser, as the viewer cannot fetch it), a directory in the file
-    /// manager, a file by its type as Open… does.
+    /// browser, as the viewer cannot fetch it), a file server's address or a
+    /// directory in the file manager, a file by its type as Open… does.
     OpenLink(crate::links::LinkTarget),
 
-    /// Open a link outside termide — a web address in the browser, a local
-    /// path in its system application. The explicit "external" twin of
+    /// Open a link outside termide — a web address in the browser, a file
+    /// server's address in the system's handler of its scheme, a local path in its system application. The explicit "external" twin of
     /// [`PanelEvent::OpenLink`]: `O`/`Alt+Enter`/`Alt+Click` in a viewer,
     /// `Ctrl+Alt+Click` in the terminal and the agent panel.
     OpenLinkExternal(crate::links::LinkTarget),

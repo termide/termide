@@ -1,0 +1,1 @@
+- **`Ctrl+Click` in the editor follows an address.** A web or server address (`https://`, `smb://`, `sftp://`…) in a comment, a string or anywhere else in a file lights up while `Ctrl` is held over it and opens inside termide, as from the terminal; `Ctrl+Alt+Click` opens it in the browser. Elsewhere `Ctrl+Click` still goes to the definition or shows a color.

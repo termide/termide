@@ -6,7 +6,8 @@ use anyhow::Result;
 use termide_agent_acp::{AcpProvider, AcpRuntime};
 use termide_agent_core::{AcpConfig, AcpFlavor, Provider};
 use termide_agent_providers::{
-    AnthropicProvider, Compat, OpenAiCompatProvider, ReasoningParam, Slots, SlottedProvider,
+    AnthropicProvider, Compat, OpenAiCompatProvider, ReasoningEcho, ReasoningParam, Slots,
+    SlottedProvider,
 };
 use termide_config::Connection;
 use termide_panel_agent::BackendFactory;
@@ -305,7 +306,7 @@ pub(super) fn build_provider(
                         let reasoning = reasoning_param(settings);
                         Compat {
                             reasoning,
-                            send_reasoning: sends_reasoning(settings),
+                            echo: reasoning_echo(settings),
                             prefill_progress: prefill_progress(settings),
                             prompt_cache: asks_for_prompt_cache(settings),
                             ..Compat::default()
@@ -323,18 +324,24 @@ pub(super) fn build_provider(
 /// machine is as likely as one at home. A server that refuses the template's
 /// `enable_thinking` is asked again without it (see the provider).
 pub(super) fn reasoning_param(connection: &Connection) -> ReasoningParam {
-    if is_hosted_api(&connection.base_url) {
+    if hosted_api(&connection.base_url).is_some() {
         ReasoningParam::Effort
     } else {
         ReasoningParam::EnableThinking
     }
 }
 
-/// Whether the model's reasoning goes back with the answers of the current
-/// turn: to every server but the hosted APIs, which keep reasoning their own
-/// way. A server that refuses the field is asked again without it.
-pub(super) fn sends_reasoning(connection: &Connection) -> bool {
-    !is_hosted_api(&connection.base_url)
+/// How the model's reasoning goes back with the answers of the current turn:
+/// a gateway gets it the way it sent it, a vendor's own API, which keeps it or
+/// signs the calls instead, not at all, and any other server for its chat
+/// template. A server that refuses the field is asked again without it, and
+/// one that demands all of it gets all of it (see the provider).
+pub(super) fn reasoning_echo(connection: &Connection) -> ReasoningEcho {
+    match hosted_api(&connection.base_url) {
+        Some(HostedApi::Vendor) => ReasoningEcho::None,
+        Some(HostedApi::Gateway) => ReasoningEcho::Gateway,
+        None => ReasoningEcho::Template,
+    }
 }
 
 /// Whether a connection asks its server for prompt-processing progress
@@ -342,7 +349,7 @@ pub(super) fn sends_reasoning(connection: &Connection) -> bool {
 /// the hosted APIs, which have none to give. One that refuses the field is
 /// asked again without it; others ignore it.
 pub(super) fn prefill_progress(connection: &Connection) -> bool {
-    !is_hosted_api(&connection.base_url)
+    hosted_api(&connection.base_url).is_none()
 }
 
 /// Whether a connection asks its gateway to cache the prompt of the models
@@ -354,18 +361,29 @@ pub(super) fn asks_for_prompt_cache(connection: &Connection) -> bool {
     host == "openrouter.ai" || host.ends_with(".openrouter.ai")
 }
 
-/// Whether `url` is one of the hosted APIs known to take `reasoning_effort`.
-fn is_hosted_api(url: &str) -> bool {
+/// Whose models a hosted API serves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HostedApi {
+    /// The vendor's own.
+    Vendor,
+    /// Those of many labs.
+    Gateway,
+}
+
+/// The hosted API at `url`, when it is one known to take `reasoning_effort`.
+fn hosted_api(url: &str) -> Option<HostedApi> {
     let host = termide_config::url_host(url);
     [
-        "api.openai.com",
-        "openrouter.ai",
-        "api.trustedrouter.com",
-        "api.aiapi.network",
-        "generativelanguage.googleapis.com",
+        ("api.openai.com", HostedApi::Vendor),
+        ("generativelanguage.googleapis.com", HostedApi::Vendor),
+        ("api.aiapi.network", HostedApi::Gateway),
+        ("api.martllm.com", HostedApi::Gateway),
+        ("openrouter.ai", HostedApi::Gateway),
+        ("api.trustedrouter.com", HostedApi::Gateway),
     ]
-    .iter()
-    .any(|known| host == *known || host.ends_with(&format!(".{known}")))
+    .into_iter()
+    .find(|(known, _)| host == *known || host.ends_with(&format!(".{known}")))
+    .map(|(_, kind)| kind)
 }
 
 /// The shipped default base URL, used to tell "left at default" from "set on

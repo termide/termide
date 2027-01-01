@@ -57,7 +57,7 @@ nfs://nas.local/srv/backup
 
 ## 打开远程位置
 
-打开远程面板的两种方式：
+打开远程面板的三种方式：
 
 1. **转到路径** — 在文件管理器的“转到路径”输入框中粘贴 / 输入
    VFS URL。
@@ -66,8 +66,11 @@ nfs://nas.local/srv/backup
    Linux 上为 `~/.config/termide/bookmarks.toml`，macOS 上为 `~/Library/Application Support/termide/bookmarks.toml`，Windows 上为 `%APPDATA%\termide\bookmarks.toml`（或项目本地的
    `.termide/bookmarks.toml`，用于团队共享）。该文件可以手动编辑：在 termide
    中添加或删除书签会保留其中的注释。
+3. **链接** — 在终端、代理面板、编辑器（`Ctrl+点击`）或查看器中跟随 `smb://`、
+   `sftp://`、`ftps://` 或 `nfs://` 地址。文件的地址会打开其所在目录并选中
+   该文件。地址在第一个空格处结束：路径中的空格写作 `%20`。
 
-两种方式都会打开一个根目录指向远程目录的普通文件管理器视图；其他
+这些方式都会打开一个根目录指向远程目录的普通文件管理器视图；其他
 所有操作（树展开、复制、重命名、按 `Space` 看属性）与本地面板完全
 一致。
 

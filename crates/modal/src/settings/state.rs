@@ -573,6 +573,13 @@ impl SettingsModal {
                 Field(13), // commands
                 Field(14), // windows
                 Field(15), // ai
+                Spacer,
+                Header(t.settings_header_indicators()),
+                Field(16), // menu.indicators: net
+                Field(17), // battery
+                Field(18), // ram
+                Field(19), // cpu
+                Field(20), // clock
             ],
             SettingsTab::Editor => vec![
                 Header(t.settings_header_typing()),

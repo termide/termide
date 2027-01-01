@@ -18,7 +18,7 @@ use termide_theme::Theme;
 use termide_ui::str_display_width;
 
 use crate::project_strip::{
-    fit_all_projects, fit_projects_without_title, ProjectButton, ProjectStrip, SEPARATOR,
+    fit_all_projects, fit_some_projects, ProjectButton, ProjectStrip, SEPARATOR,
 };
 
 /// Parameters for rendering the menu bar.
@@ -109,6 +109,46 @@ static MENU_BAR: std::sync::RwLock<Option<Vec<usize>>> = std::sync::RwLock::new(
 /// Bumped when [`MENU_BAR`] changes, so the cached layouts are rebuilt.
 static MENU_BAR_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// The indicators of the bar, by navigation index, in the order it shows
+/// them.
+static INDICATOR_BAR: std::sync::RwLock<Option<Vec<usize>>> = std::sync::RwLock::new(None);
+
+const DEFAULT_INDICATORS: [usize; 5] = [
+    INDICATOR_NET_INDEX,
+    INDICATOR_BATTERY_INDEX,
+    INDICATOR_RAM_INDEX,
+    INDICATOR_CPU_INDEX,
+    INDICATOR_CLOCK_INDEX,
+];
+
+/// The config name of indicator `index`.
+pub fn indicator_name_of(index: usize) -> Option<&'static str> {
+    match index {
+        INDICATOR_NET_INDEX => Some("net"),
+        INDICATOR_BATTERY_INDEX => Some("battery"),
+        INDICATOR_RAM_INDEX => Some("ram"),
+        INDICATOR_CPU_INDEX => Some("cpu"),
+        INDICATOR_CLOCK_INDEX => Some("clock"),
+        _ => None,
+    }
+}
+
+/// Make the bar show the indicators of `order`, by navigation index, in that
+/// order.
+pub fn set_indicator_order(order: Vec<usize>) {
+    *INDICATOR_BAR.write().expect("indicator bar poisoned") = Some(order);
+}
+
+/// The indicators the bar shows where they fit, by navigation index, in its
+/// order.
+pub fn indicator_order() -> Vec<usize> {
+    INDICATOR_BAR
+        .read()
+        .ok()
+        .and_then(|guard| guard.clone())
+        .unwrap_or_else(|| DEFAULT_INDICATORS.to_vec())
+}
+
 /// The index of the menu named `name` in the config.
 pub fn menu_index_of(name: &str) -> Option<usize> {
     MENU_NAMES.iter().position(|&known| known == name)
@@ -119,13 +159,25 @@ pub fn menu_name_of(index: usize) -> Option<&'static str> {
     MENU_NAMES.get(index).copied()
 }
 
-/// Make the bar show the menus `menus` gives, in its order.
+/// Make the bar show the menus and the indicators `menus` gives, in its
+/// order.
 pub fn set_menu_bar(menus: &termide_config::MenuSettings) {
     set_menu_bar_order(
         menus
             .bar()
             .iter()
             .filter_map(|n| menu_index_of(n))
+            .collect(),
+    );
+    set_indicator_order(
+        menus
+            .indicator_bar()
+            .into_iter()
+            .filter_map(|name| {
+                DEFAULT_INDICATORS
+                    .into_iter()
+                    .find(|&index| indicator_name_of(index) == Some(name))
+            })
             .collect(),
     );
 }
@@ -166,8 +218,8 @@ pub fn menu_movable(index: usize) -> bool {
     index < MENU_ITEM_COUNT && index != PROJECTS_MENU_INDEX
 }
 
-/// Number of indicators (net, cpu, ram, clock + disk in status bar)
-pub const MENU_INDICATOR_COUNT: usize = 5;
+/// Number of indicators (net, cpu, ram, clock, battery + disk in status bar)
+pub const MENU_INDICATOR_COUNT: usize = 6;
 
 /// Total navigation positions: menu items + indicators
 pub const MENU_TOTAL_COUNT: usize = MENU_ITEM_COUNT + MENU_INDICATOR_COUNT;
@@ -180,18 +232,16 @@ pub const INDICATOR_CPU_INDEX: usize = MENU_ITEM_COUNT + 1;
 pub const INDICATOR_RAM_INDEX: usize = MENU_ITEM_COUNT + 2;
 /// Virtual navigation index for the clock indicator
 pub const INDICATOR_CLOCK_INDEX: usize = MENU_ITEM_COUNT + 3;
+/// Index of the battery indicator, which opens nothing: Left/Right pass it
+pub const INDICATOR_BATTERY_INDEX: usize = MENU_ITEM_COUNT + 4;
 /// Virtual navigation index for the disk indicator (status bar)
-pub const INDICATOR_DISK_INDEX: usize = MENU_ITEM_COUNT + 4;
-
-/// Navigation index of `+N▾`, the button that opens the Projects menu when
-/// its title has left its room to the projects.
-pub const PROJECTS_BUTTON_INDEX: usize = MENU_TOTAL_COUNT;
+pub const INDICATOR_DISK_INDEX: usize = MENU_ITEM_COUNT + 5;
 
 /// Navigation index of the first project button; project button `i` (in
 /// the order of [`MenuRenderParams::projects`]) is `PROJECT_BUTTON_BASE + i`.
 /// Placed after the fixed positions so their indices never move; the order
 /// they are walked in is [`MenuBarLayout::nav_order`].
-pub const PROJECT_BUTTON_BASE: usize = PROJECTS_BUTTON_INDEX + 1;
+pub const PROJECT_BUTTON_BASE: usize = MENU_TOTAL_COUNT;
 
 /// The project button a navigation index stands for.
 pub fn project_button_of(menu_index: usize) -> Option<usize> {
@@ -220,6 +270,7 @@ pub const PROJECTS_MENU_INDEX: usize = 5;
 
 /// Pre-computed x positions and widths for all menu items, by index.
 /// Avoids repeated `get_menu_items()` allocations in hot paths.
+#[derive(Clone)]
 pub struct MenuLayout {
     /// X position of each menu item; a hidden one has none of its own and
     /// gets the left edge, should anything open it
@@ -232,60 +283,68 @@ pub struct MenuLayout {
     pub total_width: usize,
 }
 
-/// Menu layouts cached per UI language, one for each [`ProjectsTitle`]. Widths depend on the translated labels, so these are
-/// rebuilt (and leaked) alongside [`get_menu_items`] on a language switch;
-/// see that function for the leak/`&'static` rationale.
-/// The language and menu bar generations the cached layouts were built for.
+/// The language and menu bar generations the cached layout was built for.
 type LayoutGeneration = (u64, u64);
 
-static CACHED_LAYOUT: std::sync::RwLock<Option<(LayoutGeneration, [&'static MenuLayout; 3])>> =
+/// The layout with a plain Projects title, cached. Widths depend on the
+/// translated labels, so it is rebuilt (and leaked) alongside
+/// [`get_menu_items`] on a language switch; see that function for the
+/// leak/`&'static` rationale.
+static CACHED_LAYOUT: std::sync::RwLock<Option<(LayoutGeneration, &'static MenuLayout)>> =
     std::sync::RwLock::new(None);
 
-/// How the bar shows the title of the Projects menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ProjectsTitle {
-    Plain,
-    /// With the attention mark: a waiting project has no button on screen.
-    Marked,
-    /// Not at all: the projects need its room, and a button after them
-    /// opens the menu.
-    Gone,
+/// What the title of the Projects menu shows beside its name.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ProjectsTitle {
+    /// How many projects are open, when not all of them have a button on
+    /// screen.
+    pub count: Option<usize>,
+    /// The attention mark: a waiting project has no button on screen.
+    pub marked: bool,
 }
 
-/// The [`ProjectsTitle`] of the menu bar last drawn. The mark widens the
-/// title, so every position lookup (clicks, dropdown anchors) follows what
-/// is on screen.
-static PROJECTS_TITLE: std::sync::atomic::AtomicU8 =
-    std::sync::atomic::AtomicU8::new(ProjectsTitle::Plain as u8);
+impl ProjectsTitle {
+    /// What precedes the name, as icons precede text elsewhere.
+    fn mark(self) -> String {
+        if self.marked {
+            format!("{} ", termide_core::attention_mark())
+        } else {
+            String::new()
+        }
+    }
 
-/// What precedes the Projects title while a background project waits, as
-/// icons precede text elsewhere.
-fn projects_mark() -> String {
-    format!("{} ", termide_core::attention_mark())
+    /// What follows the name.
+    fn suffix(self) -> String {
+        self.count
+            .map_or_else(String::new, |count| format!(" {count}▾"))
+    }
+
+    fn extra_width(self) -> usize {
+        str_display_width(&self.mark()) + str_display_width(&self.suffix())
+    }
 }
+
+/// The [`ProjectsTitle`] of the menu bar last drawn. The mark and the count
+/// widen the title, so every position lookup (clicks, dropdown anchors)
+/// follows what is on screen.
+static PROJECTS_TITLE: std::sync::RwLock<ProjectsTitle> = std::sync::RwLock::new(ProjectsTitle {
+    count: None,
+    marked: false,
+});
 
 impl MenuLayout {
-    fn build(order: &[usize], title: ProjectsTitle) -> MenuLayout {
-        let order: Vec<usize> = order
-            .iter()
-            .copied()
-            .filter(|&i| i != PROJECTS_MENU_INDEX || title != ProjectsTitle::Gone)
-            .collect();
+    fn build(order: &[usize]) -> MenuLayout {
         let menu_items = get_menu_items();
         let mut x_positions = [1u16; MENU_ITEM_COUNT];
         let mut widths = [0u16; MENU_ITEM_COUNT];
         let mut x = 1u16; // initial " " padding
 
-        for &i in &order {
+        for &i in order {
             let Some(item) = menu_items.get(i) else {
                 continue;
             };
             x_positions[i] = x;
             widths[i] = str_display_width(item) as u16;
-            if i == PROJECTS_MENU_INDEX && title == ProjectsTitle::Marked {
-                widths[i] += str_display_width(&projects_mark()) as u16;
-            }
             x += widths[i] + 2; // item + "  " separator
         }
 
@@ -293,7 +352,7 @@ impl MenuLayout {
         MenuLayout {
             x_positions,
             widths,
-            order,
+            order: order.to_vec(),
             total_width,
         }
     }
@@ -307,44 +366,43 @@ impl MenuLayout {
     }
 
     /// The layout of the menu bar as last drawn.
-    pub fn compute() -> &'static Self {
-        let drawn = PROJECTS_TITLE.load(std::sync::atomic::Ordering::Relaxed);
-        Self::with_title(match drawn {
-            1 => ProjectsTitle::Marked,
-            2 => ProjectsTitle::Gone,
-            _ => ProjectsTitle::Plain,
-        })
+    pub fn compute() -> Self {
+        let drawn = PROJECTS_TITLE.read().map_or_else(|e| **e.get_ref(), |t| *t);
+        Self::with_title(drawn)
     }
 
-    /// The layout with the Projects title shown as `title`.
-    fn with_title(title: ProjectsTitle) -> &'static Self {
-        let at = title as usize;
+    /// The layout with the Projects title shown as `title`. Projects is the
+    /// last menu of the bar, so no other one moves.
+    fn with_title(title: ProjectsTitle) -> Self {
+        let mut layout = Self::plain().clone();
+        let extra = title.extra_width();
+        layout.widths[PROJECTS_MENU_INDEX] += extra as u16;
+        layout.total_width += extra;
+        layout
+    }
+
+    /// The layout with a plain Projects title.
+    fn plain() -> &'static Self {
         let generation = (
             i18n::language_generation(),
             MENU_BAR_GENERATION.load(std::sync::atomic::Ordering::Relaxed),
         );
         if let Ok(guard) = CACHED_LAYOUT.read() {
-            if let Some((cached_gen, layouts)) = *guard {
+            if let Some((cached_gen, layout)) = *guard {
                 if cached_gen == generation {
-                    return layouts[at];
+                    return layout;
                 }
             }
         }
         let mut guard = CACHED_LAYOUT.write().expect("menu layout cache poisoned");
-        if let Some((cached_gen, layouts)) = *guard {
+        if let Some((cached_gen, layout)) = *guard {
             if cached_gen == generation {
-                return layouts[at];
+                return layout;
             }
         }
-        let order = menu_bar_order();
-        let layouts = [
-            ProjectsTitle::Plain,
-            ProjectsTitle::Marked,
-            ProjectsTitle::Gone,
-        ]
-        .map(|title| &*Box::leak(Box::new(Self::build(&order, title))));
-        *guard = Some((generation, layouts));
-        layouts[at]
+        let layout: &'static MenuLayout = Box::leak(Box::new(Self::build(&menu_bar_order())));
+        *guard = Some((generation, layout));
+        layout
     }
 }
 
@@ -382,18 +440,21 @@ pub fn clock_text() -> String {
     Local::now().format("%H:%M").to_string()
 }
 
-/// The texts of the indicators on the right of the menu bar; `None` for one
-/// the bar has no room for, or that this system does not have.
+/// An indicator on the right of the menu bar.
+#[derive(Debug, Clone)]
+struct Indicator {
+    /// Its navigation index.
+    index: usize,
+    text: String,
+    /// The most columns it may come to take as its value changes.
+    reserved: usize,
+}
+
+/// The indicators the bar has room for, in its order.
 #[derive(Debug, Clone, Default)]
-struct IndicatorTexts {
-    net_down: Option<String>,
-    net_up: Option<String>,
-    cpu: Option<String>,
-    ram: Option<String>,
-    battery: Option<String>,
-    clock: Option<String>,
-    /// The most columns the indicators shown may come to take as their
-    /// values change.
+struct Indicators {
+    shown: Vec<Indicator>,
+    /// The most columns they may come to take as their values change.
     reserved: usize,
 }
 
@@ -403,94 +464,104 @@ const PERCENT_RESERVE: usize = "CPU 100% ".len();
 /// The same for the battery, whose icon takes two columns.
 const BATTERY_RESERVE: usize = 2 + "100% ".len();
 
-impl IndicatorTexts {
-    /// The indicators that fit in `room` columns. The clock is kept the
-    /// longest, then CPU, RAM (its percentage where the amounts don't fit),
-    /// the battery and the network.
-    fn fitting(params: &MenuRenderParams, room: usize) -> Self {
-        let t = i18n::t();
-        let ram_unit = match params.ram_unit {
-            RamUnit::Gigabytes => t.size_gigabytes(),
-            RamUnit::Megabytes => t.size_megabytes(),
+impl Indicators {
+    /// The indicators of `order` that fit in `room` columns: the leftmost go
+    /// first, and which ones do follows the width alone, not their values.
+    /// RAM shows its percentage where the amounts don't fit, or where they
+    /// would push CPU or the clock off.
+    fn fitting(params: &MenuRenderParams, order: &[usize], room: usize) -> Self {
+        let all = |ram_amounts| -> Vec<Indicator> {
+            order
+                .iter()
+                .filter_map(|&index| indicator(params, index, ram_amounts))
+                .collect()
         };
-        let clock = format!(" {} ", clock_text());
-        let ram = format!("RAM {}{} ", params.ram_value, ram_unit);
-        // As wide as with all of the memory in use, so that a digit more does
-        // not change what is shown.
-        let total = params.ram_value.rsplit('/').next().unwrap_or_default();
-        let ram_reserve = ram
-            .width()
-            .max(format!("RAM {total}/{total}{ram_unit} ").width());
-        let net_down = format!("↓{} ", format_net_speed(params.net_down_rate));
-        let net_up = format!("↑{} ", format_net_speed(params.net_up_rate));
-        let battery = params
-            .battery
-            .map(|b| format!("{}{}% ", battery_icon(b), b.percent));
-
-        // Each one is added while there is room; the first that has none
-        // ends it, so which ones show follows the width alone.
-        let mut shown = Self::default();
-        let mut used = clock.width();
-        if used > room {
-            return shown;
+        let whole = Self::rightmost(all(true), room);
+        let short = Self::rightmost(all(false), room);
+        let matters = |indicators: &Self| {
+            indicators
+                .shown
+                .iter()
+                .filter(|i| {
+                    matches!(
+                        i.index,
+                        INDICATOR_RAM_INDEX | INDICATOR_CPU_INDEX | INDICATOR_CLOCK_INDEX
+                    )
+                })
+                .count()
+        };
+        if matters(&short) > matters(&whole) {
+            short
+        } else {
+            whole
         }
-        shown.clock = Some(clock);
-        shown.reserved = used;
+    }
 
-        used += PERCENT_RESERVE;
-        if used > room {
-            return shown;
+    /// Those of `all` that fit in `room` columns, counted from the right up
+    /// to the first that does not.
+    fn rightmost(mut all: Vec<Indicator>, room: usize) -> Self {
+        let mut reserved = 0;
+        let mut first = all.len();
+        while first > 0 && reserved + all[first - 1].reserved <= room {
+            first -= 1;
+            reserved += all[first].reserved;
         }
-        shown.cpu = Some(format!("CPU {}% ", params.cpu_usage));
-        shown.reserved = used;
-
-        if used + ram_reserve > room {
-            if used + PERCENT_RESERVE <= room {
-                shown.reserved = used + PERCENT_RESERVE;
-                shown.ram = Some(format!("RAM {}% ", params.ram_percent));
-            }
-            return shown;
+        Self {
+            shown: all.split_off(first),
+            reserved,
         }
-        used += ram_reserve;
-        shown.ram = Some(ram);
-        shown.reserved = used;
-
-        if let Some(battery) = battery {
-            used += BATTERY_RESERVE;
-            if used > room {
-                return shown;
-            }
-            shown.battery = Some(battery);
-            shown.reserved = used;
-        }
-
-        used += net_down.width() + net_up.width();
-        if used <= room {
-            shown.net_down = Some(net_down);
-            shown.net_up = Some(net_up);
-            shown.reserved = used;
-        }
-        shown
     }
 
     fn width(&self) -> usize {
-        [
-            &self.net_down,
-            &self.net_up,
-            &self.cpu,
-            &self.ram,
-            &self.battery,
-            &self.clock,
-        ]
-        .into_iter()
-        .map(text_width)
-        .sum()
+        self.shown.iter().map(|i| i.text.width()).sum()
     }
 }
 
-/// The columns an indicator takes, none for one not shown.
-fn text_width(text: &Option<String>) -> usize {
-    text.as_deref().map_or(0, UnicodeWidthStr::width)
+/// The indicator `index` as it reads now; `None` for one this system does
+/// not have.
+fn indicator(params: &MenuRenderParams, index: usize, ram_amounts: bool) -> Option<Indicator> {
+    let (text, reserved) = match index {
+        INDICATOR_NET_INDEX => {
+            let (down, up) = net_texts(params);
+            (down + &up, 0)
+        }
+        INDICATOR_CPU_INDEX => (format!("CPU {}% ", params.cpu_usage), PERCENT_RESERVE),
+        INDICATOR_RAM_INDEX if ram_amounts => {
+            let t = i18n::t();
+            let unit = match params.ram_unit {
+                RamUnit::Gigabytes => t.size_gigabytes(),
+                RamUnit::Megabytes => t.size_megabytes(),
+            };
+            // As wide as with all of the memory in use, so that a digit more
+            // does not change what is shown.
+            let total = params.ram_value.rsplit('/').next().unwrap_or_default();
+            (
+                format!("RAM {}{unit} ", params.ram_value),
+                format!("RAM {total}/{total}{unit} ").width(),
+            )
+        }
+        INDICATOR_RAM_INDEX => (format!("RAM {}% ", params.ram_percent), PERCENT_RESERVE),
+        INDICATOR_BATTERY_INDEX => {
+            let battery = params.battery?;
+            let icon = battery_icon(battery);
+            (format!("{icon}{}% ", battery.percent), BATTERY_RESERVE)
+        }
+        INDICATOR_CLOCK_INDEX => (format!(" {} ", clock_text()), 0),
+        _ => return None,
+    };
+    Some(Indicator {
+        index,
+        reserved: reserved.max(text.width()),
+        text,
+    })
+}
+
+/// The two parts of the network indicator, coloured apart.
+fn net_texts(params: &MenuRenderParams) -> (String, String) {
+    (
+        format!("↓{} ", format_net_speed(params.net_down_rate)),
+        format!("↑{} ", format_net_speed(params.net_up_rate)),
+    )
 }
 
 /// Where everything in the menu bar goes. Drawing, clicks and keyboard
@@ -502,27 +573,16 @@ pub struct MenuBarLayout {
     pub projects_title: ProjectsTitle,
     /// The project buttons that fit.
     pub projects: ProjectStrip,
-    /// The columns of each indicator, empty for one the bar has no room for.
-    pub net: std::ops::Range<u16>,
-    pub cpu: std::ops::Range<u16>,
-    pub ram: std::ops::Range<u16>,
-    pub clock: std::ops::Range<u16>,
-    indicators: IndicatorTexts,
+    /// Where the indicators start.
+    indicators_start: u16,
+    indicators: Indicators,
 }
 
 impl MenuBarLayout {
     /// The navigation indices in the order Left/Right walk them: the menu
-    /// titles, the project buttons on screen and the one for the hidden
-    /// projects, then the indicators shown and the disk one of the status
-    /// bar.
+    /// titles, the project buttons on screen, then the indicators shown and
+    /// the disk one of the status bar.
     pub fn nav_order(&self) -> Vec<usize> {
-        let hidden = |index: &usize| match *index {
-            INDICATOR_NET_INDEX => self.net.is_empty(),
-            INDICATOR_CPU_INDEX => self.cpu.is_empty(),
-            INDICATOR_RAM_INDEX => self.ram.is_empty(),
-            INDICATOR_CLOCK_INDEX => self.clock.is_empty(),
-            _ => false,
-        };
         self.menus
             .iter()
             .copied()
@@ -533,13 +593,40 @@ impl MenuBarLayout {
                     .map(|button| PROJECT_BUTTON_BASE + button.index),
             )
             .chain(
-                self.projects
-                    .menu_button
-                    .as_ref()
-                    .map(|_| PROJECTS_BUTTON_INDEX),
+                self.indicators
+                    .shown
+                    .iter()
+                    .map(|indicator| indicator.index)
+                    .filter(|&index| index != INDICATOR_BATTERY_INDEX),
             )
-            .chain((MENU_ITEM_COUNT..MENU_TOTAL_COUNT).filter(|index| !hidden(index)))
+            .chain(std::iter::once(INDICATOR_DISK_INDEX))
             .collect()
+    }
+
+    /// The columns of each indicator shown, with its navigation index.
+    fn indicator_ranges(&self) -> impl Iterator<Item = (usize, std::ops::Range<u16>)> + '_ {
+        self.indicators
+            .shown
+            .iter()
+            .scan(self.indicators_start, |x, indicator| {
+                let start = *x;
+                *x += indicator.text.width() as u16;
+                Some((indicator.index, start..*x))
+            })
+    }
+
+    /// The indicator at column `x`, by navigation index.
+    pub fn indicator_at(&self, x: u16) -> Option<usize> {
+        self.indicator_ranges()
+            .find(|(_, range)| range.contains(&x))
+            .map(|(index, _)| index)
+    }
+
+    /// The first column of indicator `index`, when it is shown.
+    pub fn indicator_x(&self, index: usize) -> Option<u16> {
+        self.indicator_ranges()
+            .find(|(shown, _)| *shown == index)
+            .map(|(_, range)| range.start)
     }
 
     /// The project button at column `x`, as an index into the projects.
@@ -549,30 +636,6 @@ impl MenuBarLayout {
             .iter()
             .find(|button| button.range().contains(&x))
             .map(|button| button.index)
-    }
-
-    /// `index`, or what opens the Projects menu on this bar when `index` is
-    /// the title or the button that is not on it: the menu stays open as the
-    /// bar goes from one to the other.
-    pub fn on_bar(&self, index: usize) -> usize {
-        match index {
-            PROJECTS_MENU_INDEX | PROJECTS_BUTTON_INDEX => {
-                if self.projects_title == ProjectsTitle::Gone {
-                    PROJECTS_BUTTON_INDEX
-                } else {
-                    PROJECTS_MENU_INDEX
-                }
-            }
-            _ => index,
-        }
-    }
-
-    /// The columns of `+N▾`, when it stands in for the Projects title.
-    pub fn projects_button(&self) -> Option<std::ops::Range<u16>> {
-        self.projects
-            .menu_button
-            .as_ref()
-            .map(|(x, text)| *x..*x + text.width() as u16)
     }
 
     /// The first column of project button `index`, when it is shown.
@@ -588,15 +651,15 @@ impl MenuBarLayout {
 /// Lay the menu bar out in `area_width` columns.
 pub fn menu_bar_layout(area_width: u16, params: &MenuRenderParams) -> MenuBarLayout {
     let titles_end = |title| 1 + MenuLayout::with_title(title).total_width;
-    // The indicators get what the titles leave, the Projects one included:
-    // the room it gives up is for the projects.
+    // The indicators get what the titles leave.
+    let order = indicator_order();
     let fit_indicators = |title| {
-        IndicatorTexts::fitting(
+        Indicators::fitting(
             params,
+            &order,
             (area_width as usize).saturating_sub(titles_end(title)),
         )
     };
-    let mut indicators = fit_indicators(ProjectsTitle::Plain);
     // The project buttons get what is left between the two, one column clear
     // of the indicators. The titles end with a two-column gap: the strip
     // starts there, so two blank columns separate it from the last title.
@@ -605,51 +668,55 @@ pub fn menu_bar_layout(area_width: u16, params: &MenuRenderParams) -> MenuBarLay
             .saturating_sub(indicators_width + 1)
             .saturating_sub(titles_end(title))
     };
-    let beside_title = |indicators_width| {
+    let plain = ProjectsTitle::default();
+    let fit_all = |indicators_width| {
         fit_all_projects(
             params.projects,
-            titles_end(ProjectsTitle::Plain) as u16,
-            strip_width(ProjectsTitle::Plain, indicators_width),
+            titles_end(plain) as u16,
+            strip_width(plain, indicators_width),
         )
     };
-    let without_title = |indicators_width| {
-        fit_projects_without_title(
-            params.projects,
-            titles_end(ProjectsTitle::Gone) as u16,
-            strip_width(ProjectsTitle::Gone, indicators_width),
-        )
-    };
-    // Whether the title stays is settled by the widest the indicators may
-    // get, or it would come and go with the CPU load.
-    let (projects_title, projects) = if beside_title(indicators.reserved).is_some() {
-        (
-            ProjectsTitle::Plain,
-            beside_title(indicators.width()).unwrap_or_default(),
-        )
-    } else if !without_title(indicators.reserved).buttons.is_empty() {
-        (ProjectsTitle::Gone, without_title(indicators.width()))
-    } else if params.projects.iter().any(|project| project.attention) {
-        indicators = fit_indicators(ProjectsTitle::Marked);
-        (ProjectsTitle::Marked, ProjectStrip::default())
+    // Which buttons show, and with them what the title does, is settled by
+    // the widest the indicators may get, or both would come and go with the
+    // CPU load.
+    let indicators = fit_indicators(plain);
+    let (projects_title, projects, indicators) = if fit_all(indicators.reserved).is_some() {
+        let projects = fit_all(indicators.width()).unwrap_or_default();
+        (plain, projects, indicators)
     } else {
-        (ProjectsTitle::Plain, ProjectStrip::default())
+        let fit_some = |title| {
+            let indicators = fit_indicators(title);
+            let projects = fit_some_projects(
+                params.projects,
+                titles_end(title) as u16,
+                strip_width(title, indicators.reserved),
+            );
+            (title, projects, indicators)
+        };
+        // A single project needs no counting.
+        let counted = ProjectsTitle {
+            count: Some(params.projects.len()).filter(|&count| count > 1),
+            marked: false,
+        };
+        let fitted = fit_some(counted);
+        let hidden_waits = params.projects.iter().enumerate().any(|(index, project)| {
+            project.attention && !fitted.1.buttons.iter().any(|b| b.index == index)
+        });
+        if hidden_waits {
+            fit_some(ProjectsTitle {
+                marked: true,
+                ..counted
+            })
+        } else {
+            fitted
+        }
     };
-    let net_start = (area_width as usize).saturating_sub(indicators.width()) as u16;
-
-    let net_end =
-        net_start + (text_width(&indicators.net_down) + text_width(&indicators.net_up)) as u16;
-    let cpu_end = net_end + text_width(&indicators.cpu) as u16;
-    let ram_end = cpu_end + text_width(&indicators.ram) as u16;
-    let clock_start = ram_end + text_width(&indicators.battery) as u16;
-    let clock_end = clock_start + text_width(&indicators.clock) as u16;
+    let indicators_start = (area_width as usize).saturating_sub(indicators.width()) as u16;
     MenuBarLayout {
-        menus: MenuLayout::with_title(projects_title).order.clone(),
+        menus: MenuLayout::plain().order.clone(),
         projects_title,
         projects,
-        net: net_start..net_end,
-        cpu: net_end..cpu_end,
-        ram: cpu_end..ram_end,
-        clock: clock_start..clock_end,
+        indicators_start,
         indicators,
     }
 }
@@ -664,22 +731,16 @@ fn pad(spans: &mut Vec<Span<'_>>, from: usize, to: usize) {
 /// Render top menu in Midnight Commander style
 pub fn render_menu(frame: &mut Frame, area: Rect, params: &MenuRenderParams) {
     let bar = menu_bar_layout(area.width, params);
-    PROJECTS_TITLE.store(
-        bar.projects_title as u8,
-        std::sync::atomic::Ordering::Relaxed,
-    );
-    let selected_item = params
-        .selected_menu_item
-        .filter(|_| params.menu_open)
-        .map(|index| bar.on_bar(index));
-    let indicators = bar.indicators;
+    if let Ok(mut drawn) = PROJECTS_TITLE.write() {
+        *drawn = bar.projects_title;
+    }
 
     // Keyboard-selected style, shared by titles, buttons and indicators
     let selected_style = Style::default()
         .fg(params.theme.selected_fg)
         .bg(params.theme.selected_bg)
         .add_modifier(Modifier::BOLD);
-    let is_selected = |index: usize| selected_item == Some(index);
+    let is_selected = |index: usize| params.menu_open && params.selected_menu_item == Some(index);
 
     let mut spans = vec![Span::raw(" ")];
     let items = get_menu_items();
@@ -693,13 +754,16 @@ pub fn render_menu(frame: &mut Frame, area: Rect, params: &MenuRenderParams) {
             Style::default().fg(params.theme.accented_fg)
         };
 
-        if i == PROJECTS_MENU_INDEX && bar.projects_title == ProjectsTitle::Marked {
+        if i == PROJECTS_MENU_INDEX {
             // A mark, not a colour: several themes (the default included)
             // give menu titles the warning colour already, and a badge
             // reads as the selected item.
-            spans.push(Span::styled(projects_mark(), style));
+            let title = bar.projects_title;
+            let text = format!("{}{item}{}", title.mark(), title.suffix());
+            spans.push(Span::styled(text, style));
+        } else {
+            spans.push(Span::styled(item.as_str(), style));
         }
-        spans.push(Span::styled(item.as_str(), style));
         // The gap after the last title is left to the padding below: the
         // project buttons start two columns after it, so that the strip of
         // projects reads as a block of its own.
@@ -736,63 +800,36 @@ pub fn render_menu(frame: &mut Frame, area: Rect, params: &MenuRenderParams) {
         spans.push(Span::styled(button.label.clone(), style));
         column = column.max(button.x as usize) + button.label.width();
     }
-    if let Some((x, text)) = &bar.projects.menu_button {
-        pad(&mut spans, column, *x as usize);
-        let style = if is_selected(PROJECTS_BUTTON_INDEX) {
-            selected_style
-        } else {
-            Style::default().fg(params.theme.disabled)
-        };
-        spans.push(Span::styled(text.clone(), style));
-        column = column.max(*x as usize) + text.width();
-    }
-    pad(&mut spans, column, bar.net.start as usize);
+    pad(&mut spans, column, bar.indicators_start as usize);
 
-    let net_kbd = is_selected(INDICATOR_NET_INDEX);
-    let pick = |selected: bool, style: Style| if selected { selected_style } else { style };
-    let battery = params.battery.map_or(params.theme.success, |b| {
-        if b.charging {
-            params.theme.success
-        } else {
-            resource_color(100u8.saturating_sub(b.percent), params.theme)
-        }
-    });
-    let shown = [
-        (
-            indicators.net_down,
-            pick(net_kbd, Style::default().fg(params.theme.success)),
-        ),
-        (
-            indicators.net_up,
-            pick(net_kbd, Style::default().fg(params.theme.warning)),
-        ),
-        (
-            indicators.cpu,
-            pick(
-                is_selected(INDICATOR_CPU_INDEX),
-                Style::default().fg(resource_color(params.cpu_usage, params.theme)),
-            ),
-        ),
-        (
-            indicators.ram,
-            pick(
-                is_selected(INDICATOR_RAM_INDEX),
-                Style::default().fg(resource_color(params.ram_percent, params.theme)),
-            ),
-        ),
-        (indicators.battery, Style::default().fg(battery)),
-        (
-            indicators.clock,
-            pick(
-                is_selected(INDICATOR_CLOCK_INDEX),
-                Style::default()
-                    .fg(params.theme.fg)
-                    .add_modifier(Modifier::BOLD),
-            ),
-        ),
-    ];
-    for (text, style) in shown {
-        spans.extend(text.map(|text| Span::styled(text, style)));
+    for indicator in bar.indicators.shown {
+        let index = indicator.index;
+        let pick = |style: Style| {
+            if is_selected(index) {
+                selected_style
+            } else {
+                style
+            }
+        };
+        let colour = |colour| Style::default().fg(colour);
+        let style = match index {
+            INDICATOR_NET_INDEX => {
+                let (down, up) = net_texts(params);
+                spans.push(Span::styled(down, pick(colour(params.theme.success))));
+                spans.push(Span::styled(up, pick(colour(params.theme.warning))));
+                continue;
+            }
+            INDICATOR_CPU_INDEX => colour(resource_color(params.cpu_usage, params.theme)),
+            INDICATOR_RAM_INDEX => colour(resource_color(params.ram_percent, params.theme)),
+            INDICATOR_BATTERY_INDEX => colour(match params.battery {
+                Some(battery) if !battery.charging => {
+                    resource_color(100u8.saturating_sub(battery.percent), params.theme)
+                }
+                _ => params.theme.success,
+            }),
+            _ => colour(params.theme.fg).add_modifier(Modifier::BOLD),
+        };
+        spans.push(Span::styled(indicator.text, pick(style)));
     }
 
     let menu =
@@ -820,7 +857,7 @@ mod tests {
 
         // Layout rebuilds too: each width matches the *current* label, not the
         // first-seen one.
-        let layout = MenuLayout::compute();
+        let layout = MenuLayout::plain();
         for (i, label) in ru.iter().enumerate() {
             assert_eq!(
                 layout.widths[i],
@@ -836,17 +873,20 @@ mod tests {
     }
 
     #[test]
-    fn the_projects_mark_widens_projects_and_shifts_the_items_after_it() {
-        let plain = MenuLayout::build(&DEFAULT_ORDER, ProjectsTitle::Plain);
-        let marked = MenuLayout::build(&DEFAULT_ORDER, ProjectsTitle::Marked);
-        let extra = str_display_width(&projects_mark()) as u16;
+    fn the_mark_and_the_count_widen_the_projects_title_alone() {
+        let plain = MenuLayout::with_title(ProjectsTitle::default());
+        let title = ProjectsTitle {
+            count: Some(12),
+            marked: true,
+        };
+        let wide = MenuLayout::with_title(title);
+        let extra = title.mark().width() + " 12▾".width();
+        assert_eq!(wide.x_positions, plain.x_positions);
         for i in 0..MENU_ITEM_COUNT {
-            let width = plain.widths[i] + if i == PROJECTS_MENU_INDEX { extra } else { 0 };
-            assert_eq!(marked.widths[i], width);
-            let shift = if i > PROJECTS_MENU_INDEX { extra } else { 0 };
-            assert_eq!(marked.x_positions[i], plain.x_positions[i] + shift);
+            let more = if i == PROJECTS_MENU_INDEX { extra } else { 0 };
+            assert_eq!(wide.widths[i], plain.widths[i] + more as u16);
         }
-        assert_eq!(marked.total_width, plain.total_width + extra as usize);
+        assert_eq!(wide.total_width, plain.total_width + extra);
     }
 
     #[test]
@@ -857,8 +897,8 @@ mod tests {
             OPTIONS_MENU_INDEX,
             PROJECTS_MENU_INDEX,
         ];
-        let layout = MenuLayout::build(&order, ProjectsTitle::Plain);
-        let full = MenuLayout::build(&DEFAULT_ORDER, ProjectsTitle::Plain);
+        let layout = MenuLayout::build(&order);
+        let full = MenuLayout::build(&DEFAULT_ORDER);
         assert_eq!(layout.widths[AI_MENU_INDEX], 0);
         assert_eq!(layout.widths[COMMANDS_MENU_INDEX], 0);
         assert_eq!(
@@ -883,6 +923,7 @@ mod tests {
     fn menu_settings_map_onto_the_indices() {
         let menus = termide_config::MenuSettings {
             items: vec!["ai".into(), "bookmarks".into()],
+            ..Default::default()
         };
         let order: Vec<usize> = menus
             .bar()
@@ -934,14 +975,17 @@ mod tests {
         let theme = Theme::default();
         let projects = [project("one", true, false), project("two", false, false)];
         let bar = menu_bar_layout(200, &params(&theme, &projects));
-        let titles_end = 1 + MenuLayout::with_title(ProjectsTitle::Plain).total_width;
+        let titles_end = 1 + MenuLayout::plain().total_width;
         let first = &bar.projects.buttons[0];
         assert_eq!(first.x as usize, titles_end, "two columns after the titles");
         let last = bar.projects.buttons.last().unwrap();
-        assert!(last.range().end < bar.net.start, "clear of the indicators");
+        assert!(
+            last.range().end < bar.indicators_start,
+            "clear of the indicators"
+        );
         assert_eq!(bar.project_at(first.x), Some(0));
         assert_eq!(bar.project_at(last.x), Some(1));
-        assert_eq!(bar.projects_title, ProjectsTitle::Plain);
+        assert_eq!(bar.projects_title, ProjectsTitle::default());
 
         let order = bar.nav_order();
         let projects_at = MENU_ITEM_COUNT;
@@ -953,32 +997,48 @@ mod tests {
         assert_eq!(order[projects_at + 2], INDICATOR_NET_INDEX);
     }
 
+    /// The bar `room` columns wider than its plain titles, drawn.
+    fn drawn(params: &MenuRenderParams, room: usize) -> (MenuBarLayout, String) {
+        use ratatui::{backend::TestBackend, Terminal};
+        let width = (1 + MenuLayout::plain().total_width + room) as u16;
+        let mut terminal = Terminal::new(TestBackend::new(width, 1)).unwrap();
+        terminal
+            .draw(|frame| render_menu(frame, frame.area(), params))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let row = (0..width).map(|x| buffer[(x, 0)].symbol()).collect();
+        (menu_bar_layout(width, params), row)
+    }
+
     #[test]
     fn a_waiting_project_without_a_button_marks_the_projects_title() {
+        let _en = i18n::use_language_on_this_thread("en").unwrap();
         let theme = Theme::default();
         let projects = [
             project("storefront", true, false),
             project("newsletter", false, true),
         ];
-        let wide = menu_bar_layout(200, &params(&theme, &projects));
+        let params = params(&theme, &projects);
+        let (wide, _) = drawn(&params, 120);
         assert_eq!(
             wide.projects_title,
-            ProjectsTitle::Plain,
+            ProjectsTitle::default(),
             "its button shows the bell"
         );
 
-        // No room for a project even in the title's place: it carries the
-        // bell. The clock and CPU take what the titles leave.
-        let titles = 1 + MenuLayout::with_title(ProjectsTitle::Marked).total_width;
-        let narrow = menu_bar_layout((titles + 7 + 9) as u16, &params(&theme, &projects));
+        // No room for a project: the title counts them and carries the bell.
+        let (narrow, row) = drawn(&params, 16);
         assert!(narrow.projects.buttons.is_empty());
-        assert_eq!(narrow.projects_title, ProjectsTitle::Marked);
+        assert!(narrow.projects_title.marked);
+        let mark = narrow.projects_title.mark();
+        assert!(row.contains(mark.trim_end()), "{row}");
+        assert!(row.contains("Projects 2▾"), "{row}");
         assert_eq!(narrow.nav_order()[MENU_ITEM_COUNT - 1], PROJECTS_MENU_INDEX);
-        assert_eq!(narrow.projects_button(), None);
     }
 
     #[test]
-    fn the_projects_title_gives_its_room_to_projects_that_do_not_fit() {
+    fn the_projects_title_counts_the_open_ones_when_not_all_fit() {
+        let _en = i18n::use_language_on_this_thread("en").unwrap();
         let theme = Theme::default();
         let projects = [
             project("storefront", true, false),
@@ -986,32 +1046,35 @@ mod tests {
             project("dashboards", false, false),
         ];
         let params = params(&theme, &projects);
-        let wide = menu_bar_layout(200, &params);
-        assert_eq!(wide.projects_title, ProjectsTitle::Plain);
-        assert_eq!(wide.projects_button(), None);
-        assert_eq!(wide.on_bar(PROJECTS_BUTTON_INDEX), PROJECTS_MENU_INDEX);
+        let (wide, row) = drawn(&params, 120);
+        assert_eq!(wide.projects_title.count, None);
+        assert!(row.contains("Projects  storefront"), "{row}");
 
-        let all = IndicatorTexts::fitting(&params, 200).reserved;
-        let titles = 1 + MenuLayout::with_title(ProjectsTitle::Plain).total_width;
-        let bar = menu_bar_layout((titles + all + 16) as u16, &params);
-        assert_eq!(bar.projects_title, ProjectsTitle::Gone);
-        assert!(!bar.menus.contains(&PROJECTS_MENU_INDEX));
-        assert_eq!(bar.on_bar(PROJECTS_MENU_INDEX), PROJECTS_BUTTON_INDEX);
-        let button = bar.projects_button().expect("it opens the menu");
-        assert!(button.end < bar.net.start, "clear of the indicators");
-        assert_eq!(bar.project_at(button.start), None);
-        let order = bar.nav_order();
-        let at = order
-            .iter()
-            .position(|&index| index == PROJECTS_BUTTON_INDEX)
-            .unwrap();
-        assert_eq!(at, bar.menus.len() + bar.projects.buttons.len());
-        assert_eq!(order[at + 1], INDICATOR_NET_INDEX);
+        // The same number however many buttons are left.
+        let all = Indicators::fitting(&params, &DEFAULT_INDICATORS, 200).reserved;
+        let (bar, row) = drawn(&params, all + 16);
+        assert_eq!(bar.projects.buttons.len(), 1);
+        assert!(row.contains("Projects 3▾  storefront"), "{row}");
+        assert!(bar.projects.buttons[0].range().end < bar.indicators_start);
+        let (bar, row) = drawn(&params, 16);
+        assert!(bar.projects.buttons.is_empty());
+        assert!(row.contains("Projects 3▾"), "{row}");
     }
 
-    /// The title must not come and go with the values of the indicators.
     #[test]
-    fn the_projects_title_does_not_follow_the_load() {
+    fn a_single_project_without_room_is_not_counted() {
+        let _en = i18n::use_language_on_this_thread("en").unwrap();
+        let theme = Theme::default();
+        let projects = [project("storefront", true, false)];
+        let (bar, row) = drawn(&params(&theme, &projects), 16);
+        assert!(bar.projects.buttons.is_empty());
+        assert!(!row.contains('▾'), "{row}");
+    }
+
+    /// Neither the title nor the buttons shown may change with the values of
+    /// the indicators.
+    #[test]
+    fn the_projects_shown_do_not_follow_the_load() {
         let theme = Theme::default();
         let projects = [
             project("storefront", true, false),
@@ -1035,11 +1098,10 @@ mod tests {
         for width in 20..200 {
             let (idle, busy) = (menu_bar_layout(width, &idle), menu_bar_layout(width, &busy));
             assert_eq!(idle.projects_title, busy.projects_title, "at {width}");
-            assert_eq!(
-                idle.projects.buttons.is_empty(),
-                busy.projects.buttons.is_empty(),
-                "at {width}"
-            );
+            let shown = |bar: &MenuBarLayout| -> Vec<usize> {
+                bar.projects.buttons.iter().map(|b| b.index).collect()
+            };
+            assert_eq!(shown(&idle), shown(&busy), "at {width}");
         }
     }
 
@@ -1058,7 +1120,7 @@ mod tests {
             percent: 80,
             charging: true,
         });
-        let titles = 1 + MenuLayout::with_title(ProjectsTitle::Plain).total_width;
+        let titles = 1 + MenuLayout::plain().total_width;
         let row = |room: usize| {
             let width = (titles + room) as u16;
             let mut terminal = Terminal::new(TestBackend::new(width, 1)).unwrap();
@@ -1066,7 +1128,11 @@ mod tests {
                 .draw(|frame| render_menu(frame, frame.area(), &params))
                 .unwrap();
             let bar = menu_bar_layout(width, &params);
-            assert!(bar.clock.end <= width, "{room}: past the edge");
+            let end = bar
+                .indicator_ranges()
+                .last()
+                .map_or(0, |(_, range)| range.end);
+            assert!(end <= width, "{room}: past the edge");
             let buffer = terminal.backend().buffer();
             let text: String = (titles as u16..width)
                 .map(|x| buffer[(x, 0)].symbol().to_string())
@@ -1088,7 +1154,8 @@ mod tests {
 
         // One not shown is neither walked to nor clicked.
         let (_, bar) = row(20);
-        assert!(bar.net.is_empty() && bar.ram.is_empty());
+        assert_eq!(bar.indicator_x(INDICATOR_NET_INDEX), None);
+        assert_eq!(bar.indicator_x(INDICATOR_RAM_INDEX), None);
         assert_eq!(
             bar.nav_order()[MENU_ITEM_COUNT..],
             [
@@ -1097,6 +1164,39 @@ mod tests {
                 INDICATOR_DISK_INDEX
             ]
         );
+    }
+
+    /// The order says what goes first, and a hidden one takes no room.
+    #[test]
+    fn the_indicators_follow_their_order_and_the_leftmost_goes_first() {
+        let _en = i18n::use_language_on_this_thread("en").unwrap();
+        let theme = Theme::default();
+        let mut params = params(&theme, &[]);
+        params.ram_percent = 45;
+        params.ram_value = "29/64".to_string();
+        let shown = |order: &[usize], room: usize| -> Vec<usize> {
+            let fitted = Indicators::fitting(&params, order, room);
+            assert!(fitted.width() <= fitted.reserved && fitted.reserved <= room);
+            fitted.shown.iter().map(|i| i.index).collect()
+        };
+        use {
+            INDICATOR_BATTERY_INDEX as BATTERY, INDICATOR_CLOCK_INDEX as CLOCK,
+            INDICATOR_CPU_INDEX as CPU, INDICATOR_NET_INDEX as NET, INDICATOR_RAM_INDEX as RAM,
+        };
+        let order = [CLOCK, BATTERY, CPU, NET];
+        assert_eq!(shown(&order, 80), [CLOCK, CPU, NET], "no battery here");
+        let all = Indicators::fitting(&params, &order, 80).reserved;
+        assert_eq!(shown(&order, all - 1), [CPU, NET]);
+        assert!(shown(&[], 80).is_empty());
+        // RAM shrinks before it pushes CPU off, whichever is further right.
+        for order in [[RAM, CPU, CLOCK], [CPU, RAM, CLOCK]] {
+            assert_eq!(shown(&order, 25), order);
+            let texts = Indicators::fitting(&params, &order, 25).shown;
+            assert!(texts.iter().any(|i| i.text == "RAM 45% "));
+        }
+        // But not for the network speed.
+        let net = Indicators::fitting(&params, &[NET, RAM, CLOCK], 30).shown;
+        assert_eq!(net[0].text, "RAM 29/64GB ");
     }
 
     #[test]

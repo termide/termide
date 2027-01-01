@@ -109,7 +109,7 @@ Every server but the hosted APIs is asked for its prompt-processing progress
 others ignore; one that
 refuses the field is asked again without it.
 `app_attribution` identifies termide to an endpoint that keeps a breakdown of
-usage by the app that sent it, as the gateways listed under `reasoning` below
+usage by the app that sent it, as most gateways listed under `reasoning` below
 do. Termide
 names itself there: its name and address as the app and, where the endpoint
 takes them, the categories it belongs to. It is **on
@@ -147,17 +147,18 @@ and later (asking for the reasoning's summary, which the newer models
 otherwise leave out), a thinking budget on Claude 4.5 and older and on a
 gateway's own models. Termide knows these hosted OpenAI-compatible
 APIs: `api.openai.com`, `generativelanguage.googleapis.com`, and the gateways
-`api.aiapi.network`, `api.trustedrouter.com` and `openrouter.ai`. They get the
-level as `reasoning_effort` (OpenAI's models offer their own set of values,
-other models `low`, `medium` and `high`), and at the last two termide also names
-itself (`app_attribution`). Any other
+`api.aiapi.network`, `api.martllm.com`, `api.trustedrouter.com` and
+`openrouter.ai`. They get the level as `reasoning_effort` (OpenAI's models offer
+their own set of values, other models `low`, `medium` and `high`), and at the
+gateways other than `api.aiapi.network` termide also names itself
+(`app_attribution`). Any other
 server — whatever its address: llama.cpp on a rented machine is as likely as one
 at home — gets `chat_template_kwargs.enable_thinking`, the on/off switch of the
 Qwen3, GLM and DeepSeek chat templates on vLLM or llama.cpp, and so a
 **Reasoning** chip with `off` and `high`. The older
 `prefer_reasoning = true | false` still reads, as `high` or `off`.
 
-The same servers get the model's reasoning back for the current turn — the
+These other servers get the model's reasoning back for the current turn — the
 answers since your last message, between the turn's tool calls — as
 `reasoning_content` and as `reasoning` (the field Ollama reads), with
 `chat_template_kwargs.preserve_thinking`, without which the Qwen 3.6 chat
@@ -167,10 +168,19 @@ turns stays behind, as the Qwen and DeepSeek templates leave it out
 themselves: it would cost input tokens on every request for little the model
 uses.
 
+The gateways get the current turn's reasoning back too, in the form they sent
+it: `reasoning_details`, with its signatures and encrypted parts, or the text as
+`reasoning`. It goes only to the model that reasoned. OpenAI's and Google's own
+APIs get none. A server that demands the reasoning of the whole conversation, as
+DeepSeek's API does once a request has tools, answers 400 and says that
+`reasoning_content` is missing or must be passed back: it gets the request again
+at once with the reasoning of every answer, and so does every later request to
+that model there until termide restarts.
+
 None of this is a setting. A server that refuses one of these fields — a 400 or
 422 that names `chat_template_kwargs`, `reasoning_effort`, `return_progress`,
-`reasoning_content` or `reasoning` — gets the request again at once without
-it, and every session on that server leaves it out until termide restarts,
+`reasoning_content`, `reasoning` or `reasoning_details` — gets the request again
+at once without it, and every session on that server leaves it out until termide restarts,
 when an upgraded server is asked again.
 
 The settings modal (the gear, or the command palette) has all of it under
@@ -609,7 +619,7 @@ you have named or sent even one message to is always kept.
 | `Tab` | Move focus between the input and the chat; in the chat, `↑`/`↓` pick a block, `Space`/`Enter` fold or unfold it, `→`/`←` unfold or fold it as in the file manager's tree, `Shift+→`/`Shift+←` pan its diagram too wide for the panel, `o` opens it in its own panel (a picture in the image panel), `O` opens its picture or written page outside, and any other character goes back to the input and is typed there; on a fresh session's banner, `↑`/`↓` pick a recent session and `Enter` opens it |
 | Click an unfocused panel | Only focus the panel: the click selects no block, opens no session and places no cursor; click again where you meant to |
 | Click a block | Focus the chat and select that block (the selected block is shown inverted, success and error colours keeping their hue); click it again to fold or unfold it |
-| Ctrl+Click on a link | Follow it inside termide, as a link opens from the terminal (see [HTML preview](html.md)): a link in an answer, the file or page a tool call's headline names, or a web address or existing path written out in the text. Holding `Ctrl` over one lights it whole |
+| Ctrl+Click on a link | Follow it inside termide, as a link opens from the terminal (see [HTML preview](html.md)): a link in an answer, the file or page a tool call's headline names, or a web address, server address (`smb://`) or existing path written out in the text. Holding `Ctrl` over one lights it whole |
 | Ctrl+Alt+Click on a link | Open it outside — a web address in the browser, a file in its system application |
 | `Ctrl+C` | Copy: the selected prompt text, or — with a block selected in the chat — the block's text |
 | `Ctrl+X` / `Ctrl+V` | Cut / paste the prompt selection |

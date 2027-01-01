@@ -300,6 +300,16 @@ xattr -d com.apple.quarantine termide
 
 Termide работает нативно на Windows 10+ через ConPTY. Для лучшего опыта рекомендуется Windows Terminal.
 
+**WinGet:**
+
+```powershell
+winget install Termide.Termide     # установить
+winget upgrade Termide.Termide     # обновить
+winget uninstall Termide.Termide   # удалить
+```
+
+Новый релиз появляется в WinGet не сразу после публикации, а когда его примет Microsoft. Если раньше вы ставили Termide однострочником ниже, сначала [удалите ту копию](#windows-нативный): иначе в PATH окажутся обе.
+
 **Однострочник** (PowerShell 5.1+, права администратора не нужны):
 
 ```powershell
@@ -329,7 +339,8 @@ irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
 
 **Удаление:**
 
-Чтобы удалить Termide и убрать его из PATH, выполните в PowerShell — с тем же
+Termide, установленный через WinGet, удаляет `winget uninstall Termide.Termide`.
+Чтобы удалить установленное однострочником и убрать его из PATH, выполните в PowerShell — с тем же
 `TERMIDE_INSTALL_DIR`, что и при установке, если вы его задавали:
 
 ```powershell

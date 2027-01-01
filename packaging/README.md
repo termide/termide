@@ -63,10 +63,9 @@ brew install termide
 
 The package is `Termide.Termide` in [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs): a portable install of `termide.exe` from the release's `.zip`.
 
-The release workflow opens a pull request there for each new version, once this is set up:
-1. The first version is submitted to `winget-pkgs` by hand and merged.
-2. An account forks `winget-pkgs`; its classic token with the `public_repo` and `workflow` scopes becomes the `WINGET_TOKEN` secret. The token can write to every public repository of its account, so prefer an account without access to this one.
-3. The repository variable `WINGET_FORK_USER` names that account. Until it is set, the job is skipped.
+The release workflow opens a pull request there for each new version, once this is set up (the first version was submitted by hand):
+1. An account forks `winget-pkgs`; its classic token with the `public_repo` and `workflow` scopes becomes the `WINGET_TOKEN` secret. The token can write to every public repository of its account, so prefer an account without access to this one.
+2. The repository variable `WINGET_FORK_USER` names that account. Until it is set, the job is skipped.
 
 ## GitHub Actions
 

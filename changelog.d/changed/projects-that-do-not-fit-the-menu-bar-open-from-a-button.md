@@ -1,1 +1,0 @@
-- **More projects fit a narrow menu bar.** When the open projects don't fit, the `Projects` title leaves its room to them, and `+N▾` after them opens its menu by mouse or with `←`/`→`, counting the hidden ones and ringing 🔔 when one of them waits. Names are no longer cut to a letter or two: buttons drop out instead, the current project's name staying whole the longest.

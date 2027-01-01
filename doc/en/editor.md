@@ -327,7 +327,8 @@ saved: a file opens unfolded.
 - **Hold + move**: Text selection
 - **Shift+click** / **Alt+click**: Extend the current selection from its anchor (or the cursor, if no selection yet) to the click position. Alt+click exists because GNOME Terminal / VTE swallows Shift+click for its own native text selection; on terminals like kitty / alacritty / WezTerm both gestures work.
 - **Scroll wheel**: Scroll editor content
-- **Ctrl+Click**: Go to definition (LSP); or show color preview if cursor is on a hex color (e.g. `#ff0000`, `#abc`)
+- **Ctrl+Click**: On a web or server address (`https://`, `smb://`, `sftp://`…), in a comment, a string or anywhere else, follow it inside termide, as a link opens from the [terminal](terminal.md); `Ctrl` held over an address lights it whole. Elsewhere go to definition (LSP); or show color preview if cursor is on a hex color (e.g. `#ff0000`, `#abc`)
+- **Ctrl+Alt+Click on an address**: Open it outside — a web address in the browser
 - **Click on a line number**: Set or remove a breakpoint on that line, see [Breakpoints and Debugging](#breakpoints-and-debugging)
 
 **Color preview:** When you hold Ctrl and click on a hex color value, a small popup appears showing a color swatch and the hex code. The popup stays visible while the mouse button is held and disappears on release.

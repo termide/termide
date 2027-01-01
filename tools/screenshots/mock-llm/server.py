@@ -14,7 +14,9 @@ progress when asked (`return_progress`), its cache growing turn by turn;
 `openrouter` lists a gateway's models with their names and windows
 (`context_length`), streams the reasoning as `reasoning`, has no progress to
 give, and caches Anthropic's models only when the request asks
-(`cache_control`), as OpenRouter does. OpenRouter is reached by name, so its recordings map `openrouter.ai`
+(`cache_control`), as OpenRouter does; `deepseek` refuses a request with tools
+whose earlier answers lack their `reasoning_content`, as DeepSeek's API does.
+OpenRouter is reached by name, so its recordings map `openrouter.ai`
 to loopback and serve it on port 80 (see env/local-server-scene.sh).
 """
 
@@ -32,6 +34,7 @@ FLAVOR = "default"
 # model directory, with its window.
 MODELS = {
     "default": [{"id": MODEL, "object": "model", "max_model_len": CONTEXT_WINDOW}],
+    "deepseek": [{"id": "deepseek-flash", "object": "model"}],
     "llamacpp": [
         {
             "id": "qwen3.6-35b-a3b",
@@ -448,6 +451,12 @@ class Handler(BaseHTTPRequestHandler):
             # agent-failure-other-connection scenario moves off it.
             self.send_json({"error": {"message": "Incorrect API key provided"}}, 401)
             return
+        answers = [m for m in messages if m.get("role") == "assistant"]
+        if FLAVOR == "deepseek" and request.get("tools"):
+            if any("reasoning_content" not in m for m in answers):
+                error = "The `reasoning_content` in the thinking mode must be passed back to the API."
+                self.send_json({"error": {"message": error}}, 400)
+                return
         if not request.get("tools"):
             # A service call (title, compaction, judge): a short plain answer.
             # The /goal judge is told it is one in its system prompt
@@ -468,7 +477,14 @@ class Handler(BaseHTTPRequestHandler):
             # Only the user's request says DELEGATE: the subagent's task does
             # not, though the report back may repeat the task.
             main = any(DELEGATE in u for u in users)
-            if any(FORK in u for u in users):
+            if FLAVOR == "deepseek" and len(users) > 1:
+                # The TUI harness's agent-reasoning-demanded.
+                step = {
+                    "reasoning": "",
+                    "text": "All %d answers came with their reasoning." % len(answers),
+                    "tool": None,
+                }
+            elif any(FORK in u for u in users):
                 step = fork_step(done, users, model)
             elif any(BREAK in u for u in users):
                 step = BREAK_SCRIPT[done] if done < len(BREAK_SCRIPT) else lsp_echo(messages)
@@ -556,7 +572,7 @@ class Handler(BaseHTTPRequestHandler):
         cache = PROMPT_BASE + 180 * max(len(messages) - 2, 0) if len(messages) > 2 else 0
         if not self.caches:
             cache = 0
-        if FLAVOR == "default":
+        if FLAVOR in ("default", "deepseek"):
             prompt, cache = 2400 + 180 * len(messages), 0
             time.sleep(PREFILL_DELAY)
         elif FLAVOR == "openrouter":
@@ -623,7 +639,7 @@ def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 10000
     FLAVOR = sys.argv[2] if len(sys.argv) > 2 else "default"
     if FLAVOR not in MODELS:
-        sys.exit("mock-llm: flavor default, llamacpp, omlx or openrouter, not %r" % FLAVOR)
+        sys.exit("mock-llm: flavor default, deepseek, llamacpp, omlx or openrouter, not %r" % FLAVOR)
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 
 

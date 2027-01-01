@@ -246,6 +246,8 @@ impl Panel for Editor {
     }
 
     fn handle_key(&mut self, chord: termide_core::KeyChord) -> Vec<PanelEvent> {
+        // An edit would leave the light on other text.
+        self.input.hovered_link = None;
         let events = self.dispatch_key(chord);
         // Edits move breakpoints; keep the store in step.
         self.sync_breakpoints();

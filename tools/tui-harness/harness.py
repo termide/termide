@@ -32,6 +32,7 @@ import time
 from pathlib import Path
 
 import pyte
+from wcwidth import wcwidth  # comes with pyte
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -479,10 +480,41 @@ class Run:
         term.write(b"\x1b[200~" + text.encode() + b"\x1b[201~")
         term.pump(self.args.key_delay)
 
-    def v_click(self, text, nth="1"):
+    def v_ctrl_click(self, text, nth="1"):
+        """`click` with Ctrl held, as a link is followed."""
+        self.v_click(text, nth, button=16)
+
+    def v_click(self, text, nth="1", button=0):
         """Click the left button on the first cell of the `nth` occurrence of
         `text` on the screen (1 the topmost, -1 the bottommost), as an SGR
         mouse report: what a status-bar chip or a button needs."""
+        term = self.need_term()
+        row, col = self.spot(text, nth)
+        term.write(f"\x1b[<{button};{col + 1};{row + 1}M".encode())
+        term.write(f"\x1b[<{button};{col + 1};{row + 1}m".encode())
+        term.pump(self.args.key_delay)
+
+    def v_drag(self, text, target, hold=""):
+        """Press the left button on the first `text`, drag it column by column
+        to where the first `target` starts, and release; with `hold`, keep it
+        pressed."""
+        if hold not in ("", "hold"):
+            raise Failure(f"drag takes `hold` or nothing, not {hold!r}")
+        term = self.need_term()
+        row, col = self.spot(text)
+        to_row, to_col = self.spot(target)
+        term.write(f"\x1b[<0;{col + 1};{row + 1}M".encode())
+        term.pump(self.args.key_delay)
+        step = 1 if to_col > col else -1
+        for x in range(col, to_col + step, step):
+            term.write(f"\x1b[<32;{x + 1};{to_row + 1}M".encode())
+            term.pump(0.02)
+        if not hold:
+            term.write(f"\x1b[<0;{to_col + 1};{to_row + 1}m".encode())
+        term.pump(self.args.key_delay)
+
+    def spot(self, text, nth="1"):
+        """The row and column where the `nth` occurrence of `text` starts."""
         term = self.need_term()
         term.pump(0.05)
         spots = [
@@ -493,10 +525,10 @@ class Run:
         n = int(nth)
         if not spots or n == 0 or abs(n) > len(spots):
             raise Failure(f"no occurrence {nth} of {text!r} on the screen to click")
-        row, col = spots[n - 1 if n > 0 else n]
-        term.write(f"\x1b[<0;{col + 1};{row + 1}M".encode())
-        term.write(f"\x1b[<0;{col + 1};{row + 1}m".encode())
-        term.pump(self.args.key_delay)
+        row, at = spots[n - 1 if n > 0 else n]
+        # A wide character is one in the text and two columns on the screen.
+        before = term.text().split("\n")[row][:at]
+        return row, sum(max(wcwidth(ch), 0) for ch in before)
 
     def v_sleep(self, seconds):
         self.need_term().pump(float(seconds))

@@ -1085,11 +1085,7 @@ impl App {
                 [(termide_i18n::t().busy_stopping_plugins(), started)],
                 now,
             );
-            let _ = terminal.draw(|frame| {
-                render_fn(frame, &mut self.state, &mut self.layout_manager);
-                termide_core::mark_variation_selector_tails(frame.buffer_mut());
-                termide_core::pin_graphics_anchor_width(frame.buffer_mut());
-            });
+            let _ = self.draw(terminal, &render_fn);
         }
         if panicked {
             let shut_down = std::panic::catch_unwind(AssertUnwindSafe(|| self.shut_down(quit)));
@@ -1228,18 +1224,36 @@ impl App {
 
             // Render UI only when needed (reduces idle CPU from 24fps to near-zero)
             if self.state.needs_redraw {
-                terminal.draw(|frame| {
-                    render_fn(frame, &mut self.state, &mut self.layout_manager);
-                    // Keep the frame diff from emitting the spacer after a
-                    // VS16-widened emoji, which shifts the row on Ghostty.
-                    termide_core::mark_variation_selector_tails(frame.buffer_mut());
-                    // Graphics anchors are one column wide, whatever their symbol.
-                    termide_core::pin_graphics_anchor_width(frame.buffer_mut());
-                })?;
+                self.draw(terminal, &render_fn)?;
                 self.state.needs_redraw = false;
             }
             self.answer_slow_vault_prompt();
         }
+        Ok(())
+    }
+
+    /// Draw a frame, all of its output reaching the terminal at once: a new
+    /// size clears the screen first, and laying out a long conversation at it
+    /// would leave the screen blank meanwhile.
+    fn draw<B: Backend>(
+        &mut self,
+        terminal: &mut Terminal<B>,
+        render_fn: &impl Fn(&mut ratatui::Frame<'_>, &mut AppState, &mut LayoutManager),
+    ) -> Result<()>
+    where
+        B::Error: Send + Sync + 'static,
+    {
+        let held = termide_core::HeldFrame::begin();
+        terminal.draw(|frame| {
+            render_fn(frame, &mut self.state, &mut self.layout_manager);
+            // Keep the frame diff from emitting the spacer after a
+            // VS16-widened emoji, which shifts the row on Ghostty.
+            termide_core::mark_variation_selector_tails(frame.buffer_mut());
+            // Graphics anchors are one column wide, whatever their symbol.
+            termide_core::pin_graphics_anchor_width(frame.buffer_mut());
+        })?;
+        drop(held);
+        terminal.backend_mut().flush()?;
         Ok(())
     }
 

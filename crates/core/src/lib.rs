@@ -22,6 +22,7 @@ pub fn set_version(version: &'static str) {
 pub mod command;
 pub mod credentials;
 pub mod event;
+pub mod frame_writer;
 pub mod graphics_cells;
 pub mod hotkey_table;
 pub mod key_chord;
@@ -45,6 +46,7 @@ pub use event::{
     EventHandler, GitOperationType, InputAction, PanelEvent, ReferenceLocation, SelectAction,
     SnippetSource, SnippetWanted, TerminalPart, VimPanelDirection,
 };
+pub use frame_writer::{FrameWriter, HeldFrame};
 pub use graphics_cells::{pin_graphics_anchor_width, GraphicsCells};
 pub use hotkey_table::HotkeyTable;
 pub use key_chord::KeyChord;

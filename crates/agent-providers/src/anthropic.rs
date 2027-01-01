@@ -300,6 +300,7 @@ fn convert_messages(messages: &[Message], replay_model: Option<&str>) -> Vec<Val
                             text,
                             signature: Some(signature),
                             redacted,
+                            ..
                         } if replay => {
                             blocks.push(if *redacted {
                                 json!({ "type": "redacted_thinking", "data": signature })
@@ -675,6 +676,7 @@ impl Accumulator {
                         signature: (!partial.signature.is_empty())
                             .then(|| partial.signature.clone()),
                         redacted: false,
+                        details: None,
                     });
                 }
                 "redacted_thinking" if !partial.signature.is_empty() => {
@@ -682,6 +684,7 @@ impl Accumulator {
                         text: String::new(),
                         signature: Some(partial.signature.clone()),
                         redacted: true,
+                        details: None,
                     });
                 }
                 "text" if !partial.text.is_empty() => content.push(AssistantContent::Text {
@@ -864,6 +867,7 @@ mod tests {
             text: text.into(),
             signature: Some(signature.into()),
             redacted: false,
+            details: None,
         }
     }
 
@@ -1151,6 +1155,7 @@ mod tests {
                         text: String::new(),
                         signature: Some("opaque".into()),
                         redacted: true,
+                        details: None,
                     },
                     AssistantContent::ToolCall(call.clone()),
                 ],
@@ -1207,6 +1212,7 @@ mod tests {
                     text: String::new(),
                     signature: Some("xyz".into()),
                     redacted: true,
+                    details: None,
                 },
             ]
         );
