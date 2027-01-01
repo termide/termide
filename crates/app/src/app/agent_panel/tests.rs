@@ -325,6 +325,7 @@ fn hosted_apis_take_reasoning_effort_and_every_other_server_the_template() {
             "https://generativelanguage.googleapis.com/v1beta/openai",
             ReasoningEcho::None,
         ),
+        ("https://api.aiapi.network/v1", ReasoningEcho::Gateway),
         ("https://api.martllm.com/v1", ReasoningEcho::Gateway),
         ("https://openrouter.ai/api/v1", ReasoningEcho::Gateway),
         ("https://api.trustedrouter.com/v1", ReasoningEcho::Gateway),
@@ -344,6 +345,7 @@ fn hosted_apis_take_reasoning_effort_and_every_other_server_the_template() {
         "http://[fd00::5]:8080/v1",
         "https://api.openai.com.evil.example/v1",
         "https://api.trustedrouter.com.evil.example/v1",
+        "https://api.aiapi.network.evil.example/v1",
         "https://api.martllm.com.evil.example/v1",
     ] {
         assert_eq!(

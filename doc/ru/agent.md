@@ -110,7 +110,7 @@ Code, Codex и Gemini CLI сами держат свой разговор и о�
 обработки промпта (`return_progress`): llama.cpp и omlx (с 0.7.1) его сообщают, остальные
 пропускают мимо, а отклонивший поле сервер тут же получает запрос заново без
 него. `app_attribution` представляет termide endpoint'у, который ведёт разбивку
-использования по приложению, как делают шлюзы, перечисленные ниже, в описании
+использования по приложению, как делает большинство шлюзов, перечисленных ниже, в описании
 `reasoning`. Termide называет себя
 там: своё имя и адрес приложением, а где endpoint их принимает — и категории, к
 которым он относится. По умолчанию флаг
@@ -145,9 +145,10 @@ HTTP и к `fetch`. Всё остальное в `[ai]` — предел выв�
 изложения рассуждений, которое новые модели иначе не возвращают), бюджет
 мышления у Claude 4.5 и старше и у собственных моделей шлюза.
 Termide знает такие облачные OpenAI-совместимые API: `api.openai.com`,
-`generativelanguage.googleapis.com` и шлюзы `api.martllm.com`,
-`api.trustedrouter.com` и `openrouter.ai`. Им уровень передаётся в `reasoning_effort` (модели OpenAI
-предлагают свой набор значений, остальные — `low`, `medium` и `high`), а шлюзам
+`generativelanguage.googleapis.com` и шлюзы `api.aiapi.network`,
+`api.martllm.com`, `api.trustedrouter.com` и `openrouter.ai`. Им уровень
+передаётся в `reasoning_effort` (модели OpenAI предлагают свой набор значений,
+остальные — `low`, `medium` и `high`), а шлюзам, кроме `api.aiapi.network`,
 termide ещё и называет себя (`app_attribution`). Любой другой сервер — каким бы ни был
 его адрес: llama.cpp на арендованной машине так же вероятен, как дома, —
 получает `chat_template_kwargs.enable_thinking`, переключатель вкл/выкл в

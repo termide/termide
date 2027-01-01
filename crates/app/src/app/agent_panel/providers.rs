@@ -376,6 +376,7 @@ fn hosted_api(url: &str) -> Option<HostedApi> {
     [
         ("api.openai.com", HostedApi::Vendor),
         ("generativelanguage.googleapis.com", HostedApi::Vendor),
+        ("api.aiapi.network", HostedApi::Gateway),
         ("api.martllm.com", HostedApi::Gateway),
         ("openrouter.ai", HostedApi::Gateway),
         ("api.trustedrouter.com", HostedApi::Gateway),
