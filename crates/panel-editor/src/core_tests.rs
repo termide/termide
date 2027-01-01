@@ -306,7 +306,10 @@ fn open_php_file_renders_with_colors() {
     editor
         .render_cache
         .highlight
-        .set_light_theme(theme.is_light_theme());
+        .set_palette(termide_highlight::syntax_palette(
+            theme.syntax,
+            theme.is_light_theme(),
+        ));
     editor.render_cache.highlight.set_default_fg(theme.fg);
 
     let config = termide_config::Config::default();
@@ -1085,6 +1088,7 @@ fn unsaved_changes_to_a_file_are_backed_up_with_its_path() {
             path: Some(file.path().to_path_buf()),
             unsaved_buffer_file: None,
             remote: None,
+            base: None,
         })
     );
 
@@ -1093,7 +1097,7 @@ fn unsaved_changes_to_a_file_are_backed_up_with_its_path() {
     let Some(PanelState::Editor {
         path,
         unsaved_buffer_file: Some(backup),
-        remote: _,
+        ..
     }) = editor.to_state(project_dir.path())
     else {
         panic!("the changes were not backed up");
@@ -1257,4 +1261,80 @@ fn a_file_that_is_not_utf8_is_shown_and_never_edited() {
         Editor::open_file_with_config(plain.path().to_path_buf(), EditorConfig::default()).unwrap();
     assert!(!plain_editor.is_not_utf8());
     assert!(!plain_editor.is_read_only());
+}
+
+/// `Ctrl` over an address lights it whole, across the rows it wraps over;
+/// `Ctrl+Click` follows it inside, `Ctrl+Alt+Click` outside. Its fragment is
+/// no color, and a template's placeholder stays code.
+#[test]
+fn ctrl_lights_and_follows_an_address() {
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    use ratatui::{buffer::Buffer, layout::Rect, style::Modifier};
+    use termide_core::{LinkTarget, PanelEvent};
+
+    let url = "https://x.y/some/long/path#abcdef";
+    let content = format!("\u{44f} // see {url}, ok\nget(\"https://{{host}}/z\")\n");
+    let theme = *termide_theme::Theme::get_by_name("github-light");
+    let config = termide_config::Config::default();
+    for word_wrap in [false, true] {
+        let (mut editor, _file) = create_editor_with_content(&content);
+        editor.config.word_wrap = word_wrap;
+        let width = if word_wrap { 30 } else { 60 };
+        let area = Rect::new(0, 0, width, 8);
+        let draw = |editor: &mut Editor| {
+            let mut buf = Buffer::empty(area);
+            editor.render_content(area, &mut buf, &theme, &config, true, None);
+            buf
+        };
+        let underlined = |buf: &Buffer| -> String {
+            (0..area.height)
+                .flat_map(|y| (0..area.width).map(move |x| (x, y)))
+                .map(|at| &buf[at])
+                .filter(|cell| cell.modifier.contains(Modifier::UNDERLINED))
+                .map(|cell| cell.symbol())
+                .collect()
+        };
+        let buf = draw(&mut editor);
+        let find = |symbol: &str| {
+            (0..area.height)
+                .flat_map(|y| (0..area.width).map(move |x| (x, y)))
+                .find(|&at| buf[at].symbol() == symbol)
+                .unwrap()
+        };
+        let mouse = |editor: &mut Editor, kind, (x, y): (u16, u16), modifiers| {
+            let event = MouseEvent {
+                kind,
+                column: x + 1,
+                row: y + 1,
+                modifiers,
+            };
+            Panel::handle_mouse(editor, event, Rect::new(0, 0, width + 2, 10))
+        };
+        let ctrl = KeyModifiers::CONTROL;
+        let down = MouseEventKind::Down(MouseButton::Left);
+        let on_fragment = find("#");
+
+        let events = mouse(&mut editor, MouseEventKind::Moved, on_fragment, ctrl);
+        assert!(matches!(events.as_slice(), [PanelEvent::NeedsRedraw]));
+        assert_eq!(underlined(&draw(&mut editor)), url, "word_wrap={word_wrap}");
+
+        let events = mouse(
+            &mut editor,
+            MouseEventKind::Moved,
+            on_fragment,
+            KeyModifiers::NONE,
+        );
+        assert!(matches!(events.as_slice(), [PanelEvent::NeedsRedraw]));
+        assert_eq!(underlined(&draw(&mut editor)), "");
+
+        let link = LinkTarget::Url(url.into());
+        let events = mouse(&mut editor, down, on_fragment, ctrl);
+        assert!(matches!(events.as_slice(), [PanelEvent::OpenLink(to)] if *to == link));
+        let events = mouse(&mut editor, down, on_fragment, ctrl | KeyModifiers::ALT);
+        assert!(matches!(events.as_slice(), [PanelEvent::OpenLinkExternal(to)] if *to == link));
+        assert!(editor.lsp.pending_definition_request.is_none());
+
+        assert!(mouse(&mut editor, down, find("{"), ctrl).is_empty());
+        assert!(editor.lsp.pending_definition_request.is_some());
+    }
 }

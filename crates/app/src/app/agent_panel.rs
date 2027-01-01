@@ -25,7 +25,7 @@ use {
         UserMessage,
     },
     termide_agent_mcp::Connections,
-    termide_agent_providers::ReasoningParam,
+    termide_agent_providers::{ReasoningEcho, ReasoningParam},
     termide_agent_tools::{
         ForkedTask, JobsTool, OwnTasks, QuestionTool, SessionContext, SessionReply, SessionRequest,
         SessionShow, SkillTool, StartSession, StartSessionTool, SubagentOutcome, SubagentTask,
@@ -88,15 +88,15 @@ use {
     forks::{FORKED_REPORTING, FORK_TITLE_CHARS},
     panel_tasks::{background_report, PanelTasks},
     providers::{
-        asks_for_prompt_cache, build_provider, codex_config, prefill_progress, reasoning_param,
-        sends_reasoning,
+        asks_for_prompt_cache, build_provider, codex_config, prefill_progress, reasoning_echo,
+        reasoning_param,
     },
     steps::StepBudget,
     subagents::{
         run_error, subagent_mode, subagent_target, SessionStarter, SubagentReport, SubagentTarget,
         MAX_PARK_ATTEMPTS, SUBAGENT_MAX_TURNS,
     },
-    task_runs::park_or_answer,
+    task_runs::{let_go, park_or_answer},
 };
 
 impl App {

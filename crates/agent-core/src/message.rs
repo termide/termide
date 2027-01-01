@@ -184,6 +184,11 @@ pub enum AssistantContent {
         /// opaque data and `text` is empty.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         redacted: bool,
+        /// The reasoning as a gateway structured it (OpenRouter's
+        /// `reasoning_details`: signed, summarised or encrypted parts), which
+        /// goes back to the same model as it came. `text` may be empty.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        details: Option<Value>,
     },
     ToolCall(ToolCall),
 }
@@ -196,6 +201,7 @@ impl AssistantContent {
             text: text.into(),
             signature: None,
             redacted: false,
+            details: None,
         }
     }
 }

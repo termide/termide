@@ -14,3 +14,29 @@ disabled    = { rgb = [70, 95, 62] }
 success     = { rgb = [90, 190, 72] }
 warning     = { rgb = [196, 166, 52] }
 error       = { rgb = [188, 54, 50] }
+
+# Code - the balls on the baize
+[syntax]
+attribute = "#b79be0"
+comment = { fg = "#6f8c64", italic = true }
+constant = "#b79be0"
+"constant.builtin" = "#e87468"
+constructor = "#7fb2e0"
+embedded = "#c6deb2"
+escape = "#7fb2e0"
+function = "#9ad673"
+"function.builtin" = "#9ad673"
+keyword = "#e0bf45"
+label = "#b79be0"
+number = "#e87468"
+operator = "#c6deb2"
+property = "#a9d18e"
+punctuation = "#c6deb2"
+"punctuation.special" = "#e0bf45"
+string = "#e0894a"
+"string.special" = "#a9d18e"
+tag = "#e0bf45"
+type = "#7fb2e0"
+variable = "#c6deb2"
+"variable.builtin" = "#7fb2e0"
+"variable.parameter" = "#c6deb2"

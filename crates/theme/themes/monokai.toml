@@ -24,3 +24,29 @@ disabled = { rgb = [117, 113, 94] }
 success = { rgb = [166, 226, 46] }
 warning = { rgb = [230, 219, 116] }
 error = { rgb = [249, 38, 114] }
+
+# Code - Monokai's palette
+[syntax]
+attribute = "#a6e22e"
+comment = { fg = "#88846f", italic = true }
+constant = "#ae81ff"
+"constant.builtin" = "#ae81ff"
+constructor = "#66d9ef"
+embedded = "#f8f8f2"
+escape = "#ae81ff"
+function = "#a6e22e"
+"function.builtin" = "#66d9ef"
+keyword = "#f92672"
+label = "#a6e22e"
+number = "#ae81ff"
+operator = "#f92672"
+property = "#f8f8f2"
+punctuation = "#f8f8f2"
+"punctuation.special" = "#f92672"
+string = "#e6db74"
+"string.special" = "#66d9ef"
+tag = "#f92672"
+type = { fg = "#66d9ef", italic = true }
+variable = "#f8f8f2"
+"variable.builtin" = { fg = "#fd971f", italic = true }
+"variable.parameter" = { fg = "#fd971f", italic = true }

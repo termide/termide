@@ -13,3 +13,29 @@ disabled    = { rgb = [180, 155, 168] }
 success     = { rgb = [58, 148, 68] }
 warning     = { rgb = [188, 136, 22] }
 error       = { rgb = [192, 38, 58] }
+
+# Code - the rainbow on pink
+[syntax]
+attribute = "#8a6000"
+comment = { fg = "#916880", italic = true }
+constant = "#b0500a"
+"constant.builtin" = "#b0500a"
+constructor = "#1d6a9e"
+embedded = "#481e34"
+escape = "#b0500a"
+function = "#7038b8"
+"function.builtin" = "#7038b8"
+keyword = "#b01e6e"
+label = "#8a6000"
+number = "#b0500a"
+operator = "#481e34"
+property = "#8a3a6a"
+punctuation = "#481e34"
+"punctuation.special" = "#b01e6e"
+string = "#2b7a38"
+"string.special" = "#8a3a6a"
+tag = "#b01e6e"
+type = "#1d6a9e"
+variable = "#481e34"
+"variable.builtin" = "#1d6a9e"
+"variable.parameter" = "#481e34"

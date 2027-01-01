@@ -107,42 +107,46 @@ if new_width_if_split < config.auto_stack_threshold {
 
 #### 2.1 Трейт Panel
 
-**Расположение:** `crates/core/src/lib.rs`
+**Расположение:** `crates/core/src/panel.rs`
 
 Все панели реализуют трейт `Panel`, который определяет интерфейс для интерактивных терминальных панелей:
 
 ```rust
-pub trait Panel {
-    /// Отрисовать содержимое панели
-    fn render(
-        &mut self,
-        area: Rect,                // Доступная область рендеринга
-        buf: &mut Buffer,          // Буфер ratatui
-        is_focused: bool,          // Имеет ли эта панель фокус?
-        panel_index: usize,        // Индекс панели для идентификации
-        state: &AppState,          // Общее состояние приложения
-    );
+pub trait Panel: Any {
+    /// Имя типа панели, одинаковое во всех сессиях
+    fn name(&self) -> &'static str;
 
-    /// Обработать ввод с клавиатуры
-    fn handle_key(&mut self, key: KeyEvent) -> Result<()>;
-
-    /// Обработать ввод мыши
-    fn handle_mouse(&mut self, mouse: MouseEvent, panel_area: Rect) -> Result<()>;
-
-    /// Получить заголовок панели (показывается в шапке)
+    /// Заголовок панели, показывается в шапке
     fn title(&self) -> String;
 
-    /// Проверить, является ли это панелью приветствия (автоматически закрывается при открытии других)
-    fn is_welcome_panel(&self) -> bool { false }
+    /// Получить тему и конфиг перед отрисовкой
+    fn prepare_render(&mut self, theme: &Theme, config: &Arc<Config>) {}
 
-    /// Получить файл для открытия (для панелей, запрашивающих открытие файла)
-    fn take_file_to_open(&mut self) -> Option<PathBuf> { None }
+    /// Отрисовать содержимое; в `ctx` — тема, конфиг и фокус
+    fn render(&mut self, area: Rect, buf: &mut Buffer, ctx: &RenderContext);
 
-    /// Получить рабочую директорию для новых панелей
+    /// Обработать клавишу; возвращённые события просят приложение действовать
+    fn handle_key(&mut self, chord: KeyChord) -> Vec<PanelEvent>;
+
+    /// Обработать мышь
+    fn handle_mouse(&mut self, event: MouseEvent, panel_area: Rect) -> Vec<PanelEvent> { vec![] }
+
+    /// Периодическая работа: фоновые результаты, анимация
+    fn tick(&mut self) -> Vec<PanelEvent> { vec![] }
+
+    /// Команды приложения, например изменение файла или размера
+    fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult { CommandResult::None }
+
+    /// Закрыться без вопроса, когда показывать больше нечего
+    fn should_auto_close(&self) -> bool { false }
+
+    /// Вопрос перед закрытием, если он нужен
+    fn needs_close_confirmation(&self) -> Option<String> { None }
+
+    /// Рабочий каталог для новых панелей
     fn get_working_directory(&self) -> Option<PathBuf> { None }
 
-    /// Получить запрос модального окна (для панелей, открывающих модальные окна)
-    fn take_modal_request(&mut self) -> Option<(PendingAction, ActiveModal)> { None }
+    // ... другие методы
 }
 ```
 
@@ -179,7 +183,6 @@ pub trait Panel {
 **Journal** (`crates/panel-misc/src/journal/`)
 - Просмотр логов приложения
 - Информация о панелях
-- Мониторинг системных ресурсов
 
 **GitStatus** (`crates/panel-git-status/src/lib.rs`)
 - Обзор состояния репозитория
@@ -193,7 +196,7 @@ pub trait Panel {
 - Копирование хеша коммита
 
 **GitDiff** (`crates/panel-git-diff/src/lib.rs`)
-- Просмотр diff бок о бок или inline
+- Просмотр diff в одной колонке
 - Diff с подсветкой синтаксиса
 
 **Diagnostics** (`crates/panel-diagnostics/src/lib.rs`)
@@ -323,7 +326,7 @@ while !state.should_quit {
 - **Progress** — progress-bar для длительных операций
 - **Commit** / **Conflict** / **RenamePattern** / **Projects** / **DirectoryPicker** / **SaveAs** / **BookmarkAdd** / **Calendar** / **CommandPalette** / **ScriptCreate** — специализированные диалоги для отдельных операций
 
-Общие утилиты вынесены в `crates/modal/src/base.rs` (`render_modal_block`, `render_modal_frame`, `button_style`).
+Общие утилиты вынесены в `crates/modal/src/base.rs` (`render_modal_block`, `button_style`).
 
 **Захват ввода:**
 Когда модальное окно открыто, ввод с клавиатуры сначала идёт в модальное окно. Escape закрывает модальное окно.
@@ -419,7 +422,7 @@ pub struct AppState {
     pub terminal: TerminalState,                  // Ширина, высота
     pub active_modal: Option<ActiveModal>,        // Текущее модальное окно
     pub pending_action: Option<PendingAction>,    // Что делает ответ модального окна
-    pub batch: BatchOperationState,               // Идущая пакетная загрузка/удаление
+    pub batch: BatchOperationState,               // Идущий пакет, ожидающие, загрузки
     pub operation_manager: Option<OperationManager>, // Фоновые файловые операции
     pub theme: &'static Theme,                    // Текущая тема
     pub config: Arc<Config>,                      // Конфигурация пользователя
@@ -645,9 +648,10 @@ Alpine / musl.
   четыре доступны как явные варианты `AuthMethod` для тех, кто не хочет
   авто-цепочку.
 
-**Безопасность отмены:** передачи отменяются между чанками; для частичных файлов
-показывается модал «Удалить частичную загрузку?», чтобы сервер не хранил
-осиротевшие байты. Переименования в рамках одного соединения остаются на стороне
+**Безопасность отмены:** передачи отменяются между чанками. Загрузка пишется рядом с
+целевым файлом и переименовывается поверх него, когда дошла целиком
+(`remote_part.rs`, общий для всех удалённых провайдеров), поэтому после отмены
+остаётся только старый файл. Переименования в рамках одного соединения остаются на стороне
 сервера (без download-then-upload). Пользовательский взгляд — в
 `doc/ru/vfs.md`, поток отмены — в `doc/ru/operations.md`.
 
@@ -865,7 +869,7 @@ Alpine / musl.
 - `.termide/config.toml` проходит через `config::layer_rules`: из него
   отбрасываются программы (отладчики, LSP-серверы, шелл, браузер), файл
   журнала, адрес подключения и переменная с ключом, режим агента и правила
-  `allow`, предел сообщений между агентами и время блокировки хранилища; окно настроек показывает эти поля как только глобальные
+  `allow`, проверяющий режима `auto`, маршруты агентов, предел сообщений между агентами и время блокировки хранилища; окно настроек показывает эти поля как только глобальные
 - Плагины лежат только в глобальном каталоге плагинов; проект переключает
   плагин в пределах режима, заданного глобальным конфигом
 - MCP-серверы, хуки и команды `commands.toml` проекта запускаются только после

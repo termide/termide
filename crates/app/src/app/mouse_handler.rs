@@ -94,7 +94,8 @@ impl App {
             }
         }
 
-        // A menu title held to reorder the bar owns the mouse until release.
+        // A menu title or an indicator held to reorder the bar owns the mouse
+        // until release.
         if self.is_dragging_menu() {
             match mouse.kind {
                 MouseEventKind::Drag(MouseButton::Left) => {
@@ -565,7 +566,7 @@ impl App {
 
     /// Handle click on menu bar
     fn handle_menu_click(&mut self, x: u16) -> Result<()> {
-        // The layout of the bar as drawn, the Projects attention mark included
+        // The layout of the bar as drawn, the mark and count of Projects included
         let layout = termide_ui_render::MenuLayout::compute();
 
         if let Some(i) = layout.menu_at(x) {
@@ -599,24 +600,14 @@ impl App {
             return Ok(());
         }
 
-        // Check network/CPU/RAM/clock indicator clicks (right side of menu bar)
-        use termide_ui_render::{
-            INDICATOR_CLOCK_INDEX, INDICATOR_CPU_INDEX, INDICATOR_NET_INDEX, INDICATOR_RAM_INDEX,
-        };
-
-        let indicator = if bar.net.contains(&x) {
-            Some((INDICATOR_NET_INDEX, bar.net.start))
-        } else if bar.cpu.contains(&x) {
-            Some((INDICATOR_CPU_INDEX, bar.cpu.start))
-        } else if bar.ram.contains(&x) {
-            Some((INDICATOR_RAM_INDEX, bar.ram.start))
-        } else if bar.clock.contains(&x) {
-            Some((INDICATOR_CLOCK_INDEX, bar.clock.start))
-        } else {
-            None
-        };
-
-        if let Some((index, anchor_x)) = indicator {
+        // The indicators on the right side of the menu bar
+        if let Some(index) = bar.indicator_at(x) {
+            // Held and dragged along the bar, the indicator moves.
+            self.begin_menu_drag(index, x);
+            // The battery opens nothing.
+            if index == termide_ui_render::INDICATOR_BATTERY_INDEX {
+                return Ok(());
+            }
             // Toggle: if this indicator is already open, close it
             if self.state.is_menu_open() && self.state.ui.selected_menu_item == Some(index) {
                 self.state.close_indicator_modal();
@@ -629,20 +620,7 @@ impl App {
             self.state.ui.selected_menu_item = Some(index);
             self.state.ui.close_all_submenus();
 
-            if index == INDICATOR_CLOCK_INDEX {
-                let modal = termide_modal::CalendarModal::new().with_anchor(anchor_x, 1);
-                self.state.active_modal =
-                    Some(termide_modal::ActiveModal::Calendar(Box::new(modal)));
-                self.state.needs_redraw = true;
-            } else {
-                let kind = match index {
-                    INDICATOR_NET_INDEX => crate::state::ResourceModalKind::Network,
-                    INDICATOR_CPU_INDEX => crate::state::ResourceModalKind::Cpu,
-                    _ => crate::state::ResourceModalKind::Ram,
-                };
-                self.open_resource_modal_at(kind, Some((anchor_x, 1)));
-            }
-            return Ok(());
+            self.open_indicator_as_submenu(index);
         }
 
         Ok(())

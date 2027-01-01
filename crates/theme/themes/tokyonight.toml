@@ -14,3 +14,29 @@ disabled = { rgb = [86, 95, 137] }
 success = { rgb = [158, 206, 106] }
 warning = { rgb = [224, 175, 104] }
 error = { rgb = [247, 118, 142] }
+
+# Code - Tokyo Night's palette
+[syntax]
+attribute = "#bb9af7"
+comment = { fg = "#5a638f", italic = true }
+constant = "#ff9e64"
+"constant.builtin" = "#ff9e64"
+constructor = "#2ac3de"
+embedded = "#c0caf5"
+escape = "#89ddff"
+function = "#7aa2f7"
+"function.builtin" = "#0db9d7"
+keyword = "#bb9af7"
+label = "#bb9af7"
+number = "#ff9e64"
+operator = "#89ddff"
+property = "#73daca"
+punctuation = "#a9b1d6"
+"punctuation.special" = "#89ddff"
+string = "#9ece6a"
+"string.special" = "#73daca"
+tag = "#f7768e"
+type = "#2ac3de"
+variable = "#c0caf5"
+"variable.builtin" = { fg = "#f7768e", italic = true }
+"variable.parameter" = "#e0af68"

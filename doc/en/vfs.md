@@ -59,7 +59,7 @@ Notes:
 
 ## Opening a remote location
 
-Two ways to get a remote panel open:
+Three ways to get a remote panel open:
 
 1. **Go to path** — open the file manager's `Go to path` input and
    paste / type a VFS URL.
@@ -70,8 +70,12 @@ Two ways to get a remote panel open:
    `.termide/bookmarks.toml` if you keep team-shared shortcuts in the
    repo). The file can be edited by hand: adding or removing a bookmark in
    termide keeps its comments.
+3. **Links** — follow an `smb://`, `sftp://`, `ftps://` or `nfs://` address
+   in the terminal, the agent panel, the editor (`Ctrl+Click`) or a viewer. The address
+   of a file opens its directory with the file selected. An address ends at
+   the first space: write one in a path as `%20`.
 
-Both paths land you in a normal file manager view rooted at the
+All of them land you in a normal file manager view rooted at the
 remote directory; everything else (tree expand, copy, rename,
 properties on Space) is exactly the same as for local panels.
 
@@ -267,7 +271,9 @@ benefit. Remote size always shows blank.
 
 Pick files in one panel, hit `C` / `F5` (copy) or `M` / `F6` (move),
 and choose a destination — either a local path or another remote
-panel. The transfer registers as an operation in the
+panel. That panel may be on another server: the files then pass through a
+temporary directory on this machine, and both panels have to stay
+connected until the transfer ends. The transfer registers as an operation in the
 [Operations panel](operations.md), with:
 
 - A real progress bar (bytes + files), updated from the worker on
@@ -275,20 +281,28 @@ panel. The transfer registers as an operation in the
 - Pause / Resume that actually stops the byte stream (paused
   uploads / downloads sit idle on the worker side; the SFTP actor
   stays free for other panels' metadata requests).
-- Cancel that stops cleanly between chunks. If the cancelled
-  operation left a partial file on the server, the panel asks
-  whether to delete it — see the cancel-cleanup section in
+- Cancel that stops cleanly between chunks and leaves no half-written
+  file on the server; see the cancel-cleanup section in
   [Operations panel](operations.md).
-- A file that SFTP replaces, in either direction, is swapped for the
-  new one only once it has arrived whole, and keeps its permission
-  bits; a cancelled or broken transfer leaves it as it was. On a server
-  that offers `posix-rename@openssh.com` (OpenSSH does) an upload swaps
-  the files in one step, so the name always holds one of them; elsewhere
-  the old file steps aside for the moment of the swap. A symlink
-  on the server is written through rather than replaced. Downloads
-  from SMB, NFS and FTP replace a local file the same way; an FTP
-  upload writes the server's file in place, so a cancelled one leaves
-  what got there.
+- A file replaced, in either direction and on every protocol, is swapped
+  for the new one only once that has arrived whole; a cancelled or
+  broken transfer leaves it as it was. An upload is written beside its
+  target as `.name.termide-part.…` and renamed. SFTP servers with
+  `posix-rename@openssh.com` (OpenSSH has it), SMB, NFS and most FTP
+  servers swap the files in one step, so the name always holds one of
+  them; elsewhere the old file steps aside for the moment of the swap.
+  If the connection itself is lost, the part may stay on the server.
+- The file replaced keeps its permission bits over SFTP and NFS. FTP
+  sets them with `SITE CHMOD`: a server without it still gets the file,
+  unless its listing shows that the bits came out different. SMB has no
+  such bits: the new file takes the access rights of its folder, and a
+  file marked read-only is not replaced.
+- A symlink on the server is written through rather than replaced, so a
+  cut upload leaves its target cut.
+- An SMB, NFS or FTP server may refuse the hidden name. Termide then
+  tries `name.termide-part.…`, and when the folder takes no new file at
+  all, writes the target in place: the one case where a cut upload costs
+  a regular file its old content.
 - A directory download stops at an entry name the server lists with a
   path in it (`../x`, `a/b`), rather than writing outside the folder.
 - A new file on SFTP, SMB or NFS is created by the server only while
@@ -303,7 +317,13 @@ panel. The transfer registers as an operation in the
 A move within one connection is renamed on the server, not downloaded
 and uploaded again; on SMB within one share and on NFS within one
 export, as the protocols allow. Anywhere else the move copies and
-then deletes.
+then deletes, a folder with everything in it, once all of it has
+arrived. A folder that did not come off the server whole stays there,
+as does one on SMB or NFS holding symbolic links or special files,
+which are not downloaded: the move reports it. A folder moved from this
+machine to a server is deleted here file by file; what the upload leaves
+out (symbolic links, special files, names that are not UTF-8) and any
+file added or changed while it ran stays, and the move says so.
 
 ## Projects
 
@@ -441,8 +461,6 @@ the password before starting and asks again after a wrong one.
   privileged ports needs root on Linux; see [SMB and NFS](#smb-and-nfs).
 - No resume-from-byte-offset for interrupted transfers: cancelled
   uploads start over from the beginning if re-issued.
-- The passphrase of an encrypted SSH key is not asked for in remote
-  panels; load the key into your SSH agent.
 - Host certificates (`@cert-authority`) are not accepted, and user
   certificates (`CertificateFile`) are not offered.
 - `Match` blocks in the SSH configuration are skipped, `ProxyCommand` is

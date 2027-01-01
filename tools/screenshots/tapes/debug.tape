@@ -47,6 +47,10 @@ Enter
 Sleep 1.5s
 # hint: Enter "Debug reorder report" for=1.4s
 Enter
+Sleep 1.5s
+# The project's command is confirmed the first time.
+# hint: y "run it" for=1.2s
+Type "y"
 Sleep 2.5s
 # The debug panel opens stacked under the editor; unstack it.
 Ctrl+b

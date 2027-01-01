@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use crate::error::{VfsError, VfsResult};
 use crate::local_part::{is_plain_entry_name, LocalPart};
+use crate::remote_part::{upload_whole, Dest, NotWritten, Swap, Uploading};
 use crate::types::{
     DownloadProgress, UploadProgress, VfsDownloadOperation, VfsEntry, VfsFileType, VfsMetadata,
     VfsOperation, VfsPath, VfsUploadOperation,
@@ -32,7 +33,7 @@ pub(crate) trait ChunkRead: Send {
     fn next_chunk(&mut self) -> VfsResult<Option<Vec<u8>>>;
 }
 
-/// A remote file being written from its start; what it held is gone.
+/// A remote file being written from its start.
 pub(crate) trait ChunkWrite: Send {
     fn write_chunk(&mut self, data: &[u8]) -> VfsResult<()>;
     /// Make what was written stay, and close the file.
@@ -48,7 +49,20 @@ pub(crate) trait ChunkedRemote: Send + Sync + 'static {
     fn list(&self, path: &VfsPath) -> VfsResult<Vec<VfsEntry>>;
     fn create_dir_all(&self, path: &VfsPath) -> VfsResult<()>;
     fn open_read(&self, path: &VfsPath) -> VfsResult<Box<dyn ChunkRead>>;
+    /// Open `path` for writing, emptying a file that is there.
     fn open_write(&self, path: &VfsPath) -> VfsResult<Box<dyn ChunkWrite>>;
+    /// Create `path` for writing, with the permission bits `mode` where the
+    /// protocol has them; an error when the name is taken.
+    fn open_new(&self, path: &VfsPath, mode: Option<u32>) -> VfsResult<Box<dyn ChunkWrite>>;
+    /// Give `path` exactly the permission bits `mode`. Asked only for a
+    /// mode [`metadata`](Self::metadata) reported.
+    fn set_mode(&self, path: &VfsPath, mode: u32) -> VfsResult<()>;
+    fn rename(&self, from: &VfsPath, to: &VfsPath) -> VfsResult<()>;
+    /// Put `from` in place of the file `to` in one step; `false` when the
+    /// server will not, with both as they were.
+    fn rename_over(&self, from: &VfsPath, to: &VfsPath) -> VfsResult<bool>;
+    /// Delete the file `path`.
+    fn remove(&self, path: &VfsPath) -> VfsResult<()>;
 }
 
 /// The pause and cancel flags of one transfer.
@@ -175,6 +189,91 @@ fn count_remote(
     Ok((files, bytes))
 }
 
+/// One file on its way up.
+struct Upload<'a> {
+    remote: &'a dyn ChunkedRemote,
+    dest: &'a VfsPath,
+    source: fs::File,
+    file: Piecewise,
+    flags: &'a Flags,
+    progress: &'a Sender<UploadProgress>,
+    tally: &'a mut Tally,
+}
+
+impl Upload<'_> {
+    fn at(&self, path: &Path) -> VfsPath {
+        self.dest.with_path(path)
+    }
+
+    fn pump(&mut self, writer: &mut dyn ChunkWrite) -> VfsResult<()> {
+        let mut buf = vec![0; UPLOAD_PIECE];
+        loop {
+            self.flags.checkpoint()?;
+            let n = self.source.read(&mut buf)?;
+            if n == 0 {
+                return Ok(());
+            }
+            writer.write_chunk(&buf[..n])?;
+            self.file.done += n as u64;
+            self.tally.bytes_done += n as u64;
+            let _ = self.progress.send(self.tally.upload(&self.file));
+        }
+    }
+}
+
+impl Swap for Upload<'_> {
+    fn rename(&mut self, from: &Path, to: &Path) -> VfsResult<()> {
+        self.remote.rename(&self.at(from), &self.at(to))
+    }
+
+    fn rename_over(&mut self, from: &Path, to: &Path) -> VfsResult<bool> {
+        self.remote.rename_over(&self.at(from), &self.at(to))
+    }
+
+    fn remove(&mut self, file: &Path) -> VfsResult<()> {
+        self.remote.remove(&self.at(file))
+    }
+}
+
+impl Uploading for Upload<'_> {
+    fn existing(&mut self, target: &Path) -> VfsResult<Option<VfsMetadata>> {
+        match self.remote.metadata(&self.at(target)) {
+            Ok(meta) => Ok(Some(meta)),
+            Err(VfsError::NotFound { .. }) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn write(&mut self, path: &Path, dest: Dest) -> Result<(), NotWritten> {
+        let path = self.at(path);
+        let opened = match dest {
+            Dest::Part { mode } => self.remote.open_new(&path, mode),
+            Dest::Final => self.remote.open_write(&path),
+        };
+        let mut writer = opened.map_err(|e| match e {
+            // A name Samba vetoes is answered as not found.
+            VfsError::PermissionDenied { .. } | VfsError::NotFound { .. } => NotWritten::Refused(e),
+            e => NotWritten::NotOpened(e),
+        })?;
+        match self.pump(&mut *writer) {
+            Ok(()) => writer.finish(),
+            Err(e) => {
+                writer.abort();
+                Err(e)
+            }
+        }
+        .map_err(NotWritten::Cut)
+    }
+
+    fn set_mode(&mut self, part: &Path, mode: u32) -> VfsResult<()> {
+        self.remote.set_mode(&self.at(part), mode)
+    }
+
+    fn cancelled(&self) -> bool {
+        self.flags.cancel.load(Ordering::Relaxed)
+    }
+}
+
 fn upload_file(
     remote: &dyn ChunkedRemote,
     local: &Path,
@@ -183,33 +282,24 @@ fn upload_file(
     progress: &Sender<UploadProgress>,
     tally: &mut Tally,
 ) -> VfsResult<()> {
-    let mut source = fs::File::open(local)?;
-    let mut file = Piecewise {
+    let source = fs::File::open(local)?;
+    let file = Piecewise {
         name: local.file_name().map(|n| n.to_string_lossy().into_owned()),
         total: source.metadata().map(|m| m.len()).unwrap_or(0),
         done: 0,
     };
     let _ = progress.send(tally.upload(&file));
-    let mut writer = remote.open_write(dest)?;
-    let mut buf = vec![0; UPLOAD_PIECE];
-    let result = (|| loop {
-        flags.checkpoint()?;
-        let n = source.read(&mut buf)?;
-        if n == 0 {
-            return Ok(());
-        }
-        writer.write_chunk(&buf[..n])?;
-        file.done += n as u64;
-        tally.bytes_done += n as u64;
-        let _ = progress.send(tally.upload(&file));
-    })();
-    match result {
-        Ok(()) => writer.finish()?,
-        Err(e) => {
-            writer.abort();
-            return Err(e);
-        }
-    }
+    let mut upload = Upload {
+        remote,
+        dest,
+        source,
+        file,
+        flags,
+        progress,
+        tally,
+    };
+    upload_whole(&mut upload, &dest.path)?;
+    let Upload { file, tally, .. } = upload;
     tally.files_done += 1;
     let _ = progress.send(tally.upload(&file));
     Ok(())
@@ -530,6 +620,21 @@ mod tests {
             Ok(Box::new(Pieces(self.pieces.clone().into_iter())))
         }
         fn open_write(&self, _: &VfsPath) -> VfsResult<Box<dyn ChunkWrite>> {
+            unimplemented!()
+        }
+        fn open_new(&self, _: &VfsPath, _: Option<u32>) -> VfsResult<Box<dyn ChunkWrite>> {
+            unimplemented!()
+        }
+        fn set_mode(&self, _: &VfsPath, _: u32) -> VfsResult<()> {
+            unimplemented!()
+        }
+        fn rename(&self, _: &VfsPath, _: &VfsPath) -> VfsResult<()> {
+            unimplemented!()
+        }
+        fn rename_over(&self, _: &VfsPath, _: &VfsPath) -> VfsResult<bool> {
+            unimplemented!()
+        }
+        fn remove(&self, _: &VfsPath) -> VfsResult<()> {
             unimplemented!()
         }
     }

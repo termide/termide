@@ -77,7 +77,7 @@ fn lexically_normal(path: &Path) -> PathBuf {
     normal
 }
 
-fn with_slash(dir: String) -> String {
+pub(super) fn with_slash(dir: String) -> String {
     if dir.ends_with('/') {
         dir
     } else {
@@ -156,6 +156,7 @@ fn confirmed_destination(
             | PendingAction::MovePath {
                 sources,
                 target_directory,
+                ..
             },
         ) => {
             let input = value.get::<String>()?;
@@ -214,6 +215,7 @@ mod tests {
             target_directory: Some(PathBuf::from("/nowhere/src")),
             create_symlink: false,
             create_relative_symlink: false,
+            source_location: Default::default(),
         };
         let typed = termide_modal::ModalPayload::wrap("/nowhere/out/a.txt".to_string());
         assert_eq!(
@@ -224,6 +226,7 @@ mod tests {
         let rename = PendingAction::MovePath {
             sources: vec![PathBuf::from("/nowhere/src/a.txt")],
             target_directory: Some(PathBuf::from("/nowhere/src")),
+            source_location: Default::default(),
         };
         let input = ActiveModal::Input(Box::new(termide_modal::InputModal::new("t", "p")));
         let typed = termide_modal::ModalPayload::wrap("b.txt".to_string());

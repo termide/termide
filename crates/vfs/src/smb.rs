@@ -122,6 +122,36 @@ impl SmbProvider {
             f(client, tree, inner).await
         })
     }
+
+    /// Rename within a share; onto a taken name only as `options` say.
+    fn rename_with(
+        &self,
+        from: &VfsPath,
+        to: &VfsPath,
+        options: smb2::RenameOptions,
+    ) -> VfsOperation<()> {
+        let (Some((from_share, _)), Some((to_share, to_inner))) =
+            (split_share(from), split_share(to))
+        else {
+            return VfsOperation::error(VfsError::NotSupported(
+                "shares cannot be renamed".to_string(),
+            ));
+        };
+        if from_share != to_share {
+            return VfsOperation::error(VfsError::NotSupported(
+                "a rename cannot move between shares".to_string(),
+            ));
+        }
+        let shown = from.path.clone();
+        self.on_share(from, move |client, tree, inner| {
+            Box::pin(async move {
+                client
+                    .rename_with(tree, &inner, &to_inner, options)
+                    .await
+                    .map_err(|e| map_error(e, &shown))
+            })
+        })
+    }
 }
 
 /// A second handle on a provider's session, as transfers use it: one call
@@ -185,6 +215,42 @@ impl ChunkedRemote for SmbRemote {
             writer,
             shown: path.path.clone(),
         }))
+    }
+
+    fn open_new(&self, path: &VfsPath, _: Option<u32>) -> VfsResult<Box<dyn ChunkWrite>> {
+        let shown = path.path.clone();
+        let writer = self.on_share(path, move |client, tree, inner| {
+            Box::pin(async move {
+                client
+                    .create_file_writer_exclusive(tree, &inner)
+                    .await
+                    .map_err(|e| map_error(e, &shown))
+            })
+        })?;
+        Ok(Box::new(SmbWriter {
+            writer,
+            shown: path.path.clone(),
+        }))
+    }
+
+    fn set_mode(&self, _: &VfsPath, _: u32) -> VfsResult<()> {
+        Err(VfsError::NotSupported("SMB files have no mode".to_string()))
+    }
+
+    fn rename(&self, from: &VfsPath, to: &VfsPath) -> VfsResult<()> {
+        self.0.rename(from, to).recv()
+    }
+
+    /// `ReplaceIfExists`: the server swaps the file in itself, the name
+    /// never missing. A Windows server refuses while the file is open
+    /// elsewhere, as it refuses to write one.
+    fn rename_over(&self, from: &VfsPath, to: &VfsPath) -> VfsResult<bool> {
+        let options = smb2::RenameOptions::new().replace_if_exists(true);
+        self.0.rename_with(from, to, options).recv().map(|()| true)
+    }
+
+    fn remove(&self, path: &VfsPath) -> VfsResult<()> {
+        self.0.delete(path).recv()
     }
 }
 
@@ -623,27 +689,7 @@ impl VfsProvider for SmbProvider {
     }
 
     fn rename(&self, from: &VfsPath, to: &VfsPath) -> VfsOperation<()> {
-        let (Some((from_share, _)), Some((to_share, to_inner))) =
-            (split_share(from), split_share(to))
-        else {
-            return VfsOperation::error(VfsError::NotSupported(
-                "shares cannot be renamed".to_string(),
-            ));
-        };
-        if from_share != to_share {
-            return VfsOperation::error(VfsError::NotSupported(
-                "a rename cannot move between shares".to_string(),
-            ));
-        }
-        let shown = from.path.clone();
-        self.on_share(from, move |client, tree, inner| {
-            Box::pin(async move {
-                client
-                    .rename(tree, &inner, &to_inner)
-                    .await
-                    .map_err(|e| map_error(e, &shown))
-            })
-        })
+        self.rename_with(from, to, smb2::RenameOptions::new())
     }
 
     fn copy(&self, from: &VfsPath, to: &VfsPath) -> VfsOperation<()> {
@@ -809,6 +855,10 @@ mod tests {
             .recv()
             .unwrap();
         assert_eq!(std::fs::read(&back).unwrap(), big);
+        smb.upload(&back, &at("/termide-test/up.bin"))
+            .recv()
+            .unwrap();
+        // Again, over the file there: replaced, with no part left beside it.
         smb.upload(&back, &at("/termide-test/up.bin"))
             .recv()
             .unwrap();

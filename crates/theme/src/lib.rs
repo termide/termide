@@ -4,9 +4,11 @@
 
 mod colors;
 mod loader;
+mod syntax;
 
 pub use colors::{rgb_to_ansi16, Theme};
 pub use loader::load_theme;
+pub use syntax::{SyntaxStyle, SyntaxStyles};
 
 use ratatui::style::Color;
 use std::collections::HashMap;
@@ -418,6 +420,7 @@ fn get_hardcoded_fallback_theme(name: &'static str) -> Theme {
         warning: Color::Yellow,
         error: Color::Red,
         is_light: None,
+        syntax: SyntaxStyles::EMPTY,
     }
 }
 
@@ -567,6 +570,44 @@ mod tests {
                 assert_ne!(theme.current_match_bg(), theme.bg, "{}", entry.name);
             }
         }
+    }
+
+    /// Every built-in theme colors its code, and all of it can be read: on
+    /// the theme's background and on the cursor line, and on a 16-color
+    /// terminal, where near colors fall together, it does not vanish.
+    #[test]
+    fn code_is_readable_in_every_builtin_theme() {
+        for entry in BUILTIN_THEMES {
+            let theme = loader::load_theme_from_str(entry.content, entry.name).unwrap();
+            let ansi = theme.adapt_for_ansi16();
+            assert!(theme.syntax.scopes().count() > 0, "{}", entry.name);
+            for scope in theme.syntax.scopes() {
+                let color = |theme: &Theme| theme.syntax.get(scope).unwrap().fg.unwrap();
+                let fg = color(&theme);
+                let at = format!("{} {scope}", entry.name);
+                assert!(colors::contrast(fg, theme.bg).unwrap() >= 2.85, "{at}");
+                let line = colors::contrast(theme.on_cursor_line(fg), theme.accented_bg);
+                assert!(line.unwrap() >= 1.7, "{at} on the cursor line");
+                assert_ne!(color(&ansi), ansi.bg, "{at} in 16 colors");
+            }
+        }
+    }
+
+    #[test]
+    fn code_that_melts_into_the_cursor_line_takes_a_color_that_reads_there() {
+        let load = |name| *get_builtin_theme(name).unwrap();
+        // Dark code on silver, and a navy cursor line.
+        let dark_line = load("windows-98");
+        assert_eq!(
+            dark_line.on_cursor_line(dark_line.fg),
+            dark_line.accented_fg
+        );
+        let dracula = load("dracula");
+        for scope in ["keyword", "comment"] {
+            let fg = dracula.syntax.get(scope).unwrap().fg.unwrap();
+            assert_eq!(dracula.on_cursor_line(fg), fg);
+        }
+        assert_eq!(dracula.on_cursor_line(Color::Reset), Color::Reset);
     }
 
     /// A broken built-in TOML would silently fall back to the default theme,

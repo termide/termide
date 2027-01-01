@@ -16,13 +16,16 @@ use std::sync::LazyLock;
 pub enum LinkTarget {
     /// An `http(s)://` or `ftp://` address.
     Url(String),
+    /// A place on a file server the file manager browses: an `smb://`,
+    /// `sftp://`, `ftps://` or `nfs://` address.
+    Remote(String),
     /// A local file or directory, absolute.
     Path(PathBuf),
 }
 
 impl LinkTarget {
     /// The target of a link a document gives as `href` (a Markdown
-    /// `[text](href)`): a web address as it is, a `file://` URL or a path as
+    /// `[text](href)`): a web or file server address as it is, a `file://` URL or a path as
     /// a local path, taken from `base` when relative, its `#fragment` and
     /// `?query` dropped. `None` for a same-page `#anchor` or another scheme
     /// (`mailto:`), which a click does not open.
@@ -34,6 +37,9 @@ impl LinkTarget {
         }
         if is_web(href) {
             return Some(Self::Url(href.to_string()));
+        }
+        if is_remote(href) {
+            return Some(Self::Remote(href.to_string()));
         }
         let local = href.strip_prefix("file://").unwrap_or(href);
         if has_scheme(local) {
@@ -50,16 +56,18 @@ impl LinkTarget {
     #[must_use]
     pub fn text(&self) -> String {
         match self {
-            Self::Url(url) => url.clone(),
+            Self::Url(url) | Self::Remote(url) => url.clone(),
             Self::Path(path) => path.display().to_string(),
         }
     }
 }
 
-/// A web address as plain text writes one: a scheme, then up to the first
-/// space or closing delimiter.
+/// A web or file server address as plain text writes one: a scheme, then up
+/// to the first space, closing delimiter or backslash (the `\n` of a string
+/// in source code).
 static URL_REGEX: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r#"(?:https?|ftp)://[^\s)>\]\}"'`<]+"#).expect("URL regex pattern is valid")
+    regex::Regex::new(r#"(?:https?|sftp|ftps?|smb|cifs|nfs)://[^\s)>\]\}"'`<\\]+"#)
+        .expect("URL regex pattern is valid")
 });
 
 /// A path as plain text writes one: Unix `/a`, `./a`, `../a`, `~/a`, Windows
@@ -75,7 +83,7 @@ static PATH_REGEX: LazyLock<regex::Regex> = LazyLock::new(|| {
 /// Sentence punctuation a link written in prose ends with, not part of it.
 const TRAILING: [char; 6] = ['.', ',', ';', ':', '!', '?'];
 
-/// The web addresses written out in `text`, as byte ranges, less any sentence
+/// The web and file server addresses written out in `text`, as byte ranges, less any sentence
 /// punctuation they end with.
 #[must_use]
 pub fn url_ranges(text: &str) -> Vec<Range<usize>> {
@@ -86,7 +94,7 @@ pub fn url_ranges(text: &str) -> Vec<Range<usize>> {
         .collect()
 }
 
-/// The links written out in `text` — web addresses, and paths that exist,
+/// The links written out in `text` — addresses, and paths that exist,
 /// relative ones taken from `cwd` — as char ranges with their targets. A
 /// path is only looked for where no address is.
 #[must_use]
@@ -96,10 +104,12 @@ pub fn links_in(text: &str, cwd: &Path) -> Vec<(Range<usize>, LinkTarget)> {
         .into_iter()
         .map(|range| {
             let url = text[range.clone()].to_string();
-            (
-                char_at(range.start)..char_at(range.end),
-                LinkTarget::Url(url),
-            )
+            let target = if is_remote(&url) {
+                LinkTarget::Remote(url)
+            } else {
+                LinkTarget::Url(url)
+            };
+            (char_at(range.start)..char_at(range.end), target)
         })
         .collect();
     let urls: Vec<Range<usize>> = found.iter().map(|(range, _)| range.clone()).collect();
@@ -137,18 +147,29 @@ pub fn link_at(text: &str, at: usize, cwd: &Path) -> Option<(Range<usize>, LinkT
 }
 
 fn is_web(s: &str) -> bool {
-    ["http://", "https://", "ftp://"]
-        .iter()
-        .any(|scheme| s.len() > scheme.len() && s[..scheme.len()].eq_ignore_ascii_case(scheme))
+    opens_with(s, &["http://", "https://", "ftp://"])
+}
+
+fn is_remote(s: &str) -> bool {
+    opens_with(s, &["smb://", "cifs://", "sftp://", "ftps://", "nfs://"])
+}
+
+/// Whether `s` is one of `schemes`, in any letter case, and something after.
+fn opens_with(s: &str, schemes: &[&str]) -> bool {
+    schemes.iter().any(|scheme| {
+        s.len() > scheme.len()
+            && s.get(..scheme.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(scheme))
+    })
 }
 
 /// Whether `href` uses a scheme the app does not open itself (`mailto:`,
-/// `tel:`) — neither a web address nor a local file — so it is the system
+/// `tel:`) — neither a web or file server address nor a local file — so it is the system
 /// opener's to handle.
 #[must_use]
 pub fn is_foreign_scheme(href: &str) -> bool {
     let href = href.trim();
-    has_scheme(href) && !is_web(href) && !href.starts_with("file://")
+    has_scheme(href) && !is_web(href) && !is_remote(href) && !href.starts_with("file://")
 }
 
 /// Whether `s` opens with a URL scheme (`mailto:`, `data:`), not counting a
@@ -190,6 +211,43 @@ mod tests {
         let text = "see https://docs.rs/x. and (http://a.b/c), or ftp://f.g";
         let found: Vec<&str> = url_ranges(text).into_iter().map(|r| &text[r]).collect();
         assert_eq!(found, ["https://docs.rs/x", "http://a.b/c", "ftp://f.g"]);
+    }
+
+    #[test]
+    fn file_server_addresses_are_links() {
+        let text = "on smb://nas/media/a.mkv, sftp://me@host/srv or nfs://nas/x.";
+        let found: Vec<_> = links_in(text, Path::new("/"))
+            .into_iter()
+            .map(|(_, target)| target)
+            .collect();
+        let remote = |url: &str| LinkTarget::Remote(url.into());
+        assert_eq!(
+            found,
+            [
+                remote("smb://nas/media/a.mkv"),
+                remote("sftp://me@host/srv"),
+                remote("nfs://nas/x"),
+            ]
+        );
+        assert_eq!(
+            LinkTarget::from_href("smb://nas/media", Path::new("/")),
+            Some(remote("smb://nas/media"))
+        );
+        assert!(!is_foreign_scheme("smb://nas/media"));
+    }
+
+    #[test]
+    fn an_address_in_a_string_stops_at_its_escape() {
+        let text = r#"println!("see https://x.y/z\n");"#;
+        assert_eq!(&text[url_ranges(text)[0].clone()], "https://x.y/z");
+    }
+
+    #[test]
+    fn a_non_ascii_href_is_a_path() {
+        assert_eq!(
+            LinkTarget::from_href("документ.md", Path::new("/doc")),
+            Some(LinkTarget::Path(PathBuf::from("/doc/документ.md")))
+        );
     }
 
     #[test]

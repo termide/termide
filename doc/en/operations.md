@@ -15,6 +15,18 @@ panel goes along with you: it is shown in the project you switch to,
 not left behind in the one you left. A command's card names the
 project it runs in when that is not the current one.
 
+Several files copied or moved together share one card. They go on one
+after another whatever you open meanwhile; when one meets a taken name
+while a dialog is open, the question appears once that dialog is closed.
+Another copy of several files started in the meantime waits for the first
+to end, and the status bar says so. Uploads of files from this machine
+whose names are free on the server do not wait: two of them run side by
+side, each to its end.
+
+Two operations run at a time; a further one waits its turn, its card
+already shown, and can be cancelled while it waits. It then runs on the
+connection it was started on, whichever servers you opened meanwhile.
+
 It takes only the rows its cards need and leaves the rest of the column
 to the panels next to it, growing and shrinking as operations start and
 finish; with nothing to show it is a header and a one-line notice. It
@@ -38,6 +50,7 @@ silences it; it is on by default.
 |--------------------------------|---------------------------------------------------|
 | `↑` / `↓` (or `k` / `j`)       | Move the cursor between operations                |
 | `Home` / `End` (or `g` / `G`)  | Jump to the first / last operation                |
+| `Enter`                        | Show the output of the selected background command |
 | `Space`                        | Pause or resume the selected operation            |
 | `Esc` / `Delete` / `F8`        | Cancel the selected operation (asks to confirm)   |
 | Mouse wheel                    | Scroll the cards when they do not all fit         |
@@ -55,39 +68,46 @@ Clicking the bracketed type icon (`[↑]`, `[↓]`, `[⧉]`, `[➜]`, …) in
 an operation card's border opens a popup menu scoped to that
 operation:
 
+- **Show output** — same as `Enter`; background commands only.
 - **Pause** / **Resume** — same effect as `Space`. Toggles the paused
-  state of the operation.
+  state of the operation. A command cannot be paused: its menu has no
+  **Pause**, and `Space` on its card does nothing.
 - **Cancel** — same as `Esc` / `Delete`; asks for confirmation first.
 
 While an operation is paused a small `⏸` indicator appears between
 the bracketed type icon and the label (for example
 `[↑] ⏸ Copy (upload) 23%`).
 
+## Output of a background command
+
+A click on the card of a command with `mode = "background"`, or `Enter`
+on it, opens its output in a terminal panel: live, in color, with the
+scrollback. What you type there goes to the command, `Ctrl+C` included.
+Closing the panel does not stop the command, so nothing is asked, and
+the next click shows the output again. To stop the command, cancel it
+on its card.
+
+The card of a command that succeeded disappears as before. One that
+failed stays, with `✗`, its exit code and how long it ran, and still
+shows its output; `Esc` / `Delete` or **Close** in its menu takes it off
+the panel without asking. An output panel that is open when the command
+ends stays open with the last output until you close it.
+
+Quitting termide stops the background commands still running; the quit
+question names them. Closing a project does not stop them.
+
 ## Cancel cleanup
 
 Cancelling an operation that has already moved bytes does **not**
-silently leave junk behind. The panel asks what to do with the
-remnants:
+silently leave junk behind:
 
-### Remote upload (single file)
+### Remote upload
 
-If the cancelled operation is a remote upload, the panel surfaces a
-modal:
-
-```
-Upload was cancelled
-
-Delete partial upload 'filename'?
-```
-
-Choosing **Yes** (default) issues a remote delete of the in-flight
-file. **No** leaves it on the server, so you can pick up the transfer
-later — for example by re-running the same copy and letting your
-server-side resume mechanism handle the seek.
-
-An SFTP upload asks nothing: it writes a hidden file beside the target,
-removes it itself when cancelled, and leaves the file it would have
-replaced as it was.
+A cancelled upload asks nothing. The file under way was being written
+beside its target under a hidden name; Termide removes it, and a file it
+would have replaced stays as it was. Files of a folder that had already
+arrived stay on the server. The exceptions are in
+[Transferring files](vfs.md#transferring-files).
 
 ### Local / remote batch
 

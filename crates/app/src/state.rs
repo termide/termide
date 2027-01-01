@@ -114,25 +114,12 @@ pub enum GitJobOutput {
     StashDetails(Option<termide_git::StashInfo>),
 }
 
-/// A delete on a remote running in the background, polled each tick
-/// instead of waited for.
+/// The delete of the source of a move from a remote, running in the
+/// background, polled each tick instead of waited for.
 #[derive(Debug)]
 pub struct RemoteDelete {
     pub path: termide_vfs::VfsPath,
     pub op: termide_vfs::VfsOperation<()>,
-    pub kind: RemoteDeleteKind,
-}
-
-/// Why a [`RemoteDelete`] runs, which decides what its end shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RemoteDeleteKind {
-    /// The source of a move from a remote: one that stays is reported,
-    /// since the move then only copied.
-    MoveSource,
-    /// The partial file a cancelled upload left, removed on the user's
-    /// word: a failure (usually nothing had reached the server) only goes
-    /// to the log, and file managers re-list either way.
-    CancelledUpload,
 }
 
 /// A git command started from the interface, in flight: a commit's hooks may
@@ -273,7 +260,7 @@ pub struct AppState {
     /// panel; `None` without one, and for an error, which waits for a key.
     pub info_expires: Option<std::time::Instant>,
     /// Remote deletes still running, polled each tick: sources of finished
-    /// moves from a remote and partial files of cancelled uploads.
+    /// moves from a remote.
     pub remote_move_deletes: Vec<RemoteDelete>,
     /// SSH key passphrase entered for git network operations, cached in memory
     /// for the session so repeated push/fetch don't re-prompt. Never persisted,
@@ -281,8 +268,9 @@ pub struct AppState {
     pub git_ssh_passphrase: Option<termide_core::SecretText>,
     /// Handles for background command operations (.report. commands)
     pub command_operation_handles: Vec<CommandOperationHandle>,
-    /// Handles for background commands (.bg.) tracked in Operations panel: (op_id, receiver, pid)
-    pub bg_command_handles: Vec<(termide_file_ops::OperationId, mpsc::Receiver<()>, u32)>,
+    /// Background commands (`mode = "background"`), from their start until
+    /// their card leaves the Operations panel
+    pub background_commands: Vec<crate::app::BackgroundCommand>,
     /// Commands waiting for their directory's first direnv environment
     pub pending_command_launches: Vec<PendingCommandLaunch>,
     /// Pending editor download via OperationManager, for a remote file opened in an editor
@@ -477,7 +465,7 @@ impl AppState {
             remote_move_deletes: Vec::new(),
             git_ssh_passphrase: None,
             command_operation_handles: Vec::new(),
-            bg_command_handles: Vec::new(),
+            background_commands: Vec::new(),
             pending_command_launches: Vec::new(),
             pending_editor_download: None,
             batch: BatchOperationState {
@@ -576,6 +564,21 @@ impl AppState {
         let mut config = (*self.config).clone();
         config.general.theme = theme_name.to_string();
         self.config = Arc::new(config);
+    }
+
+    /// Take the theme shown again, a previewed one too, for a terminal whose
+    /// colour support differs from the last one's.
+    // Only Unix detaches and reattaches.
+    #[cfg(any(unix, test))]
+    pub(crate) fn reload_theme(&mut self) {
+        // By the configured name when it is that theme: a theme of the
+        // user's is found by its file's name, not the one written in it.
+        let configured = Theme::get_by_name(&self.config.general.theme);
+        self.theme = if configured.name == self.theme.name {
+            configured
+        } else {
+            Theme::get_by_name(self.theme.name)
+        };
     }
 
     /// Request application quit
@@ -974,6 +977,17 @@ impl AppState {
         }
     }
 
+    /// Ask a question of work going on in the background, replacing no
+    /// dialog at all: over any, a plain message too, it waits its turn.
+    pub fn ask_behind_dialogs(&mut self, action: PendingAction, modal: ActiveModal) {
+        if self.active_modal.is_some() || !self.queued_questions.is_empty() {
+            self.queued_questions.push_back((action, modal));
+        } else {
+            self.set_pending_action(action, modal);
+        }
+        self.needs_redraw = true;
+    }
+
     /// Give the screen to the next waiting question, then to the next
     /// waiting report, if the screen is clear. Returns whether it did.
     pub fn deliver_queued_modal(&mut self) -> bool {
@@ -1227,6 +1241,22 @@ mod message_queue_tests {
         AppState::with_config_and_theme(config.clone(), config, theme)
     }
 
+    /// A client on a terminal of other colour support gets the theme shown
+    /// in the colours it can draw, a previewed theme included.
+    #[test]
+    fn a_reattach_takes_the_shown_theme_in_the_new_terminals_colours() {
+        use termide_theme::Theme;
+        let mut state = state();
+        // As left by a terminal of 16 colours; this process adapts none.
+        for name in [state.config.general.theme.clone(), "dracula".into()] {
+            let full = Theme::get_by_name(&name);
+            state.theme = Box::leak(Box::new(full.adapt_for_ansi16()));
+            assert_ne!(state.theme.bg, full.bg);
+            state.reload_theme();
+            assert_eq!((state.theme.name, state.theme.bg), (full.name, full.bg));
+        }
+    }
+
     #[test]
     fn the_clock_is_checked_every_second_whatever_the_resource_interval() {
         let mut state = state();
@@ -1365,6 +1395,63 @@ mod message_queue_tests {
         assert!(s.deliver_queued_modal(), "the report comes last");
         assert!(format!("{:?}", s.active_modal()).contains("build"));
         assert!(s.queued_questions.is_empty() && s.queued_info_modals.is_empty());
+    }
+
+    fn batch() -> termide_state::BatchOperation {
+        termide_state::BatchOperation::new(
+            termide_state::BatchOperationType::Copy,
+            vec!["/src/a".into(), "/src/b".into()],
+            "/dst".into(),
+        )
+    }
+
+    /// The running batch is no dialog's business: one opened and dismissed
+    /// while its item is in flight leaves it to go on.
+    #[test]
+    fn a_dialog_leaves_the_running_batch() {
+        let mut s = state();
+        s.batch.running = Some(batch());
+
+        s.set_pending_action(PendingAction::QuitApplication, question("Quit?"));
+        s.pending_action = None;
+        s.close_modal();
+
+        assert!(s.batch_is_busy());
+        assert!(s.batch.running.is_some());
+    }
+
+    /// A batch's own question waits behind any dialog, one without an
+    /// answer too, holding the batch meanwhile: another does not start, and
+    /// a cancel still finds it.
+    #[test]
+    fn a_batch_question_waits_behind_any_dialog() {
+        let mut s = state();
+        s.show_message_modal(report("disk"));
+
+        s.ask_behind_dialogs(
+            PendingAction::ContinueBatchOperation { operation: batch() },
+            question("Conflict"),
+        );
+        assert!(format!("{:?}", s.active_modal()).contains("disk"));
+        assert!(s.pending_action.is_none());
+        assert!(s.batch_is_busy());
+
+        s.close_modal();
+        assert!(s.deliver_queued_modal());
+        assert!(format!("{:?}", s.active_modal()).contains("Conflict"));
+        assert!(s.batch_is_busy());
+
+        s.pending_action = None;
+        s.show_message_modal(report("disk"));
+        s.ask_behind_dialogs(
+            PendingAction::ContinueBatchOperation { operation: batch() },
+            question("Conflict"),
+        );
+        s.batch.sub_operation_id = Some(termide_file_ops::OperationId::new(1));
+        assert!(s.take_idle_batch().is_none(), "its worker ends it");
+        s.batch.sub_operation_id = None;
+        assert!(s.take_idle_batch().is_some());
+        assert!(!s.batch_is_busy() && s.queued_questions.is_empty());
     }
 
     /// With no question open a background question shows at once, over a

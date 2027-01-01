@@ -1,0 +1,55 @@
+# Projects the menu bar has no room for (doc/en/ui.md, Project buttons): the
+# Projects title counts the open ones, the current one keeps its whole name,
+# and the menu of the title lists them all, by mouse and by walking onto it.
+size 122x30
+project empty
+start
+wait " project "
+# The battery is read after the first frame and moves what is laid out; the
+# harness keeps the indicators from redrawing on their own, a key does it.
+sleep 1
+key F9
+wait "Add bookmark..."
+key Esc
+wait-gone "Add bookmark..."
+
+# Two copies open in the background beside the current project, asked for
+# in the menu of its button.
+click "project"
+wait "Copy project…"
+key F5
+wait "Copy 'project' to"
+type "-storefront"
+key Enter
+wait-gone "Copy 'project' to"
+wait-re "Options  Projects 2▾  project "
+click "project"
+wait "Copy project…"
+key F5
+wait "Copy 'project' to"
+type "-newsletter"
+key Enter
+wait-gone "Copy 'project' to"
+wait-re "Options  Projects 3▾  project "
+snapshot bar
+
+click "Projects 3▾"
+wait "New project"
+expect "project-storefront"
+expect "project-newsletter"
+snapshot by-mouse
+click "Projects 3▾"
+wait-gone "New project"
+
+# Right walks from it to the first project shown, and Left back.
+click "Projects 3▾"
+wait "New project"
+key Right
+wait "Copy project…"
+expect-not "New project"
+key Left
+wait "New project"
+snapshot by-keys
+key Esc
+wait-gone "New project"
+quit

@@ -1,5 +1,6 @@
 //! Conflict handling for file operations.
 
+use std::convert::Infallible;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -123,6 +124,19 @@ impl ConflictContext {
 /// Generate a unique path by appending a number suffix.
 /// Example: "file.txt" -> "file (1).txt", "file (1).txt" -> "file (2).txt"
 pub(crate) fn generate_unique_path(path: &Path) -> PathBuf {
+    // Not `exists`: a dangling link would count as a free name.
+    unique_path_where(path, |p| {
+        Ok::<_, Infallible>(fs::symlink_metadata(p).is_ok())
+    })
+    .unwrap_or_else(|never| match never {})
+}
+
+/// [`generate_unique_path`] wherever `taken` can tell whether something has
+/// a path, on a server too.
+pub(super) fn unique_path_where<E>(
+    path: &Path,
+    taken: impl Fn(&Path) -> Result<bool, E>,
+) -> Result<PathBuf, E> {
     let parent = path.parent().unwrap_or(Path::new(""));
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     let extension = path.extension().and_then(|e| e.to_str());
@@ -134,9 +148,8 @@ pub(crate) fn generate_unique_path(path: &Path) -> PathBuf {
             format!("{} ({})", stem, i)
         };
         let new_path = parent.join(&new_name);
-        // Not `exists`: a dangling link would count as a free name.
-        if fs::symlink_metadata(&new_path).is_err() {
-            return new_path;
+        if !taken(&new_path)? {
+            return Ok(new_path);
         }
     }
 
@@ -150,5 +163,5 @@ pub(crate) fn generate_unique_path(path: &Path) -> PathBuf {
     } else {
         format!("{}_{}", stem, timestamp)
     };
-    parent.join(&new_name)
+    Ok(parent.join(&new_name))
 }

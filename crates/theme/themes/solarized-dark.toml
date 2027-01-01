@@ -24,3 +24,29 @@ disabled = { rgb = [88, 110, 117] }
 success = { rgb = [133, 153, 0] }
 warning = { rgb = [181, 137, 0] }
 error = { rgb = [220, 50, 47] }
+
+# Code - Solarized's palette
+[syntax]
+attribute = "#b58900"
+comment = { fg = "#5a7178", italic = true }
+constant = "#cb4b16"
+"constant.builtin" = "#d33682"
+constructor = "#b58900"
+embedded = "#839496"
+escape = "#cb4b16"
+function = "#268bd2"
+"function.builtin" = "#268bd2"
+keyword = "#859900"
+label = "#b58900"
+number = "#d33682"
+operator = "#859900"
+property = "#839496"
+punctuation = "#839496"
+"punctuation.special" = "#cb4b16"
+string = "#2aa198"
+"string.special" = "#268bd2"
+tag = "#268bd2"
+type = "#b58900"
+variable = "#839496"
+"variable.builtin" = { fg = "#268bd2", italic = true }
+"variable.parameter" = "#839496"

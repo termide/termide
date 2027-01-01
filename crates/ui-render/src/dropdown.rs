@@ -1117,23 +1117,45 @@ pub fn get_project_action_menu_items(current: bool, can_close: bool) -> Vec<Drop
 
 pub const OPERATION_ACTION_PAUSE: &str = "__operation_action_pause__";
 pub const OPERATION_ACTION_RESUME: &str = "__operation_action_resume__";
+pub const OPERATION_ACTION_OUTPUT: &str = "__operation_action_output__";
 pub const OPERATION_ACTION_CANCEL: &str = "__operation_action_cancel__";
 
 /// Build items for the per-operation popup menu opened from the icon
 /// on an operations-panel card. The first item swaps label based on the
 /// current pause state. Command/script runs (`is_command`) can't be paused —
 /// there's no way to suspend an external process — so Pause/Resume is omitted
-/// for them and only Cancel (which kills the process) is offered.
-pub fn get_operation_action_menu_items(is_paused: bool, is_command: bool) -> Vec<DropdownItem> {
+/// for them and only Cancel (which kills the process) is offered, after the
+/// output for one that `has_output`. Of one that has `ended` the card is
+/// closed.
+pub fn get_operation_action_menu_items(
+    is_paused: bool,
+    is_command: bool,
+    has_output: bool,
+    ended: bool,
+) -> Vec<DropdownItem> {
+    let t = termide_i18n::t();
     let mut items = Vec::with_capacity(2);
+    if has_output {
+        items.push(DropdownItem::new(
+            t.operation_show_output(),
+            OPERATION_ACTION_OUTPUT,
+        ));
+    }
     if !is_command {
         if is_paused {
-            items.push(DropdownItem::new("Resume", OPERATION_ACTION_RESUME));
+            items.push(DropdownItem::new(
+                t.operation_resume(),
+                OPERATION_ACTION_RESUME,
+            ));
         } else {
-            items.push(DropdownItem::new("Pause", OPERATION_ACTION_PAUSE));
+            items.push(DropdownItem::new(
+                t.operation_pause(),
+                OPERATION_ACTION_PAUSE,
+            ));
         }
     }
-    items.push(DropdownItem::new("Cancel", OPERATION_ACTION_CANCEL));
+    let cancel = if ended { t.ui_close() } else { t.ui_cancel() };
+    items.push(DropdownItem::new(cancel, OPERATION_ACTION_CANCEL));
     items
 }
 
@@ -1262,12 +1284,12 @@ mod overflow_tests {
 #[cfg(test)]
 mod operation_menu_tests {
     use super::{
-        get_operation_action_menu_items, OPERATION_ACTION_CANCEL, OPERATION_ACTION_PAUSE,
-        OPERATION_ACTION_RESUME,
+        get_operation_action_menu_items, OPERATION_ACTION_CANCEL, OPERATION_ACTION_OUTPUT,
+        OPERATION_ACTION_PAUSE, OPERATION_ACTION_RESUME,
     };
 
     fn keys(is_paused: bool, is_command: bool) -> Vec<String> {
-        get_operation_action_menu_items(is_paused, is_command)
+        get_operation_action_menu_items(is_paused, is_command, false, false)
             .into_iter()
             .map(|i| i.key)
             .collect()
@@ -1292,6 +1314,17 @@ mod operation_menu_tests {
     fn command_operation_offers_only_cancel() {
         assert_eq!(keys(false, true), vec![OPERATION_ACTION_CANCEL]);
         assert_eq!(keys(true, true), vec![OPERATION_ACTION_CANCEL]);
+    }
+
+    #[test]
+    fn a_background_command_offers_its_output_first() {
+        for ended in [false, true] {
+            let keys: Vec<String> = get_operation_action_menu_items(false, true, true, ended)
+                .into_iter()
+                .map(|i| i.key)
+                .collect();
+            assert_eq!(keys, [OPERATION_ACTION_OUTPUT, OPERATION_ACTION_CANCEL]);
+        }
     }
 }
 

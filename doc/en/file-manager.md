@@ -4,8 +4,8 @@ The file manager panel provides an intuitive interface for navigating the file s
 
 Remote filesystems (SFTP / FTP / FTPS / SMB / NFS) appear in the same panel as
 local paths — see [Remote Filesystems](vfs.md) for URL syntax and
-authentication setup. ZIP and tar archives open like read-only
-directories — see [Archives](vfs.md#archives).
+authentication setup. ZIP and tar archives and ISO images open like
+read-only directories — see [Archives](vfs.md#archives).
 
 ## Navigation
 
@@ -96,8 +96,12 @@ are `delete` and `delete_permanently` under `[file_manager.keybindings]`.
 Copying or pasting an item into the directory it already lives in makes a
 copy next to it named `name (1).ext` (the next free number) instead of
 asking to overwrite the original; moving an item onto itself does nothing.
+Changing only the letter case of a name (`readme.md` to `README.md`) renames
+the item, also on the disks of macOS and Windows that take both for one name.
 A directory cannot be copied or moved into itself or any of its
 subdirectories — the operation is refused before anything is written.
+The same holds between two places on one server; there the paths are compared
+by name, so a link on the server leading back to the item is not noticed.
 
 A local copy is written next to its destination under a hidden temporary
 name and replaces the destination only once it is complete. Overwriting
@@ -264,7 +268,10 @@ Three consequences are worth knowing:
   away from fixed and a deleted original is not. The move itself happens
   inside termide, where the panel remembers what it cut.
 - **Remote and in-archive items stay text.** A `file://` URL cannot name an
-  SFTP or archive entry, so those panels keep copying path strings.
+  SFTP or archive entry, so those panels keep copying path strings. Pasted
+  in a file manager of the same termide, they are taken from the server they
+  were copied on while a panel is connected to it. Pasting in a remote panel
+  puts the files on its server; an archive refuses a paste.
 - **Symlinks stay text.** The file flavor asks the OS for the real path, so
   publishing a link would deliver its *target*, under the target's name. A
   selection holding a symlink therefore copies paths as text, and the link
@@ -339,16 +346,17 @@ The file manager can preview images and videos using console image viewers.
 | Raster images (PNG, JPG, JPEG, GIF, WebP, BMP, ICO, TIFF) | ImagePanel (native graphics) or xdg-open fallback |
 | Vector images (SVG) | xdg-open (system viewer) |
 | Videos (MP4, MKV, AVI, MOV, WebM, FLV, WMV, M4V) | xdg-open (system player) |
-| Binary files | xdg-open (system default) |
+| SQLite databases (`.db`, `.sqlite`, …) | [Database viewer](database.md) |
+| Binary files | Hex viewer |
 | Text files | Editor panel |
 | Text that is not valid UTF-8 | Editor panel, read-only, invalid bytes shown as `�`; `F4` opens a local one in the hex editor |
 | Executable files | Run in terminal |
 
 **Shortcuts:**
 - `Enter` → smart open (see table above)
-- `F3` → view file (like Enter, but executables open in editor instead of running)
+- `F3` → view: Markdown, Mermaid, CSV / TSV and HTML files open rendered, a SQLite database in its viewer, binary files in the hex viewer, other text read-only
 - `O` / `Alt+Enter` → force open with xdg-open (system default application)
-- `F4` → always open in editor
+- `F4` → edit: text in the editor, binary files and text that is not UTF-8 in the hex editor
 
 **Native Graphics:**
 termide automatically detects if the parent terminal supports graphics protocols (Kitty, Sixel, iTerm2). When supported, raster images are rendered directly in the ImagePanel without external tools.

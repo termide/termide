@@ -573,6 +573,13 @@ impl SettingsModal {
                 Field(13), // commands
                 Field(14), // windows
                 Field(15), // ai
+                Spacer,
+                Header(t.settings_header_indicators()),
+                Field(16), // menu.indicators: net
+                Field(17), // battery
+                Field(18), // ram
+                Field(19), // cpu
+                Field(20), // clock
             ],
             SettingsTab::Editor => vec![
                 Header(t.settings_header_typing()),
@@ -867,8 +874,8 @@ impl SettingsModal {
 
     /// Whether field `index` of the tab shown is one a project may not set
     /// while the settings are stored in the project: a program termide
-    /// starts, a file it writes, where a key is sent, the agent's mode, or a
-    /// limit the user set (agent messages, the vault's lock time). The
+    /// starts, a file it writes, where a key is sent, the agent's mode and
+    /// who reviews its calls, or a limit the user set (agent messages, the vault's lock time). The
     /// config loader drops these from a project file, so editing one here
     /// would last only until the next load.
     pub(super) fn is_global_only(&self, index: usize) -> bool {
@@ -884,6 +891,8 @@ impl SettingsModal {
                     index == fields::AI_CHROME_PATH_FIELD
                         || index == fields::AI_PERMISSION_MODE_FIELD
                         || index == fields::AI_MAX_AGENT_MESSAGES_FIELD
+                        || index == fields::AI_AUTO_REVIEWER_FIELD
+                        || index == fields::AI_AUTO_REVIEWER_FIELD + 1
                 }
                 _ => false,
             }
@@ -1213,6 +1222,10 @@ mod content_row_tests {
         assert!(!modal.is_global_only(field));
         modal.in_project = true;
         assert!(modal.is_global_only(field));
+        let reviewer = super::super::fields::AI_AUTO_REVIEWER_FIELD;
+        assert!(modal.is_global_only(reviewer) && modal.is_global_only(reviewer + 1));
+        let page = super::super::page::PageKind::Connection { auto_named: false };
+        assert!(page.is_global_only(super::super::connection::REVIEWER));
         modal.active_tab = SettingsTab::Vfs;
         assert!(modal.is_global_only(1), "the vault's lock time");
         assert!(!modal.is_global_only(0), "the connection timeout");

@@ -134,14 +134,14 @@ pub fn clear_cut() {
 /// writes the clipboard, which makes it a reliable "someone replaced it"
 /// signal without any unsafe.
 #[cfg(target_os = "macos")]
-fn pasteboard_change_count() -> Option<isize> {
+pub fn pasteboard_change_count() -> Option<isize> {
     use objc2_app_kit::NSPasteboard;
 
     Some(NSPasteboard::generalPasteboard().changeCount())
 }
 
 #[cfg(not(target_os = "macos"))]
-fn pasteboard_change_count() -> Option<isize> {
+pub fn pasteboard_change_count() -> Option<isize> {
     None
 }
 

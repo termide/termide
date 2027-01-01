@@ -1135,21 +1135,32 @@ pub const ORDERED_MENUS: [&str; 5] = ["bookmarks", "commands", "windows", "ai", 
 /// any title after it.
 pub const LAST_MENU: &str = "projects";
 
-/// The menu bar's menus.
+/// The indicators on the right of the menu bar, by name, in their default
+/// order. The further right, the longer one stays on a bar too narrow for
+/// all of them.
+pub const INDICATORS: [&str; 5] = ["net", "battery", "ram", "cpu", "clock"];
+
+/// What the menu bar shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MenuSettings {
     /// The menus the bar shows, in its order, by name: `bookmarks`,
     /// `commands`, `windows`, `ai`, `options`. A menu left out is hidden.
-    /// `options` is never hidden: left out, it goes last. `projects` is always shown, last, and may be listed or
-    /// not; an unknown name is ignored.
+    /// `options` is never hidden: left out, it goes last. `projects` is always
+    /// shown, last, and may be listed or not; an unknown name is ignored.
     pub items: Vec<String>,
+    /// The indicators the bar shows, in its order, by name: those of
+    /// [`INDICATORS`]. One left out is hidden, and all may be; the leftmost
+    /// is the first to go where they don't all fit. An unknown name is
+    /// ignored.
+    pub indicators: Vec<String>,
 }
 
 impl Default for MenuSettings {
     fn default() -> Self {
         Self {
             items: ORDERED_MENUS.iter().map(|name| name.to_string()).collect(),
+            indicators: INDICATORS.iter().map(|name| name.to_string()).collect(),
         }
     }
 }
@@ -1158,15 +1169,7 @@ impl MenuSettings {
     /// The menus of the bar, in its order: the ones `items` lists, each
     /// once, Options among them or after them, then Projects.
     pub fn bar(&self) -> Vec<&'static str> {
-        let mut bar: Vec<&'static str> = Vec::new();
-        for item in &self.items {
-            let name = item.trim().to_ascii_lowercase();
-            if let Some(&known) = ORDERED_MENUS.iter().find(|&&m| m == name) {
-                if !bar.contains(&known) {
-                    bar.push(known);
-                }
-            }
-        }
+        let mut bar = listed(&self.items, &ORDERED_MENUS);
         if !bar.contains(&"options") {
             bar.push("options");
         }
@@ -1185,23 +1188,59 @@ impl MenuSettings {
         if !HIDEABLE_MENUS.contains(&name) {
             return;
         }
-        let mut items: Vec<&'static str> = self
-            .bar()
-            .into_iter()
-            .filter(|m| ORDERED_MENUS.contains(m) && *m != name)
-            .collect();
-        if shown {
-            if let Some(&known) = HIDEABLE_MENUS.iter().find(|&&m| m == name) {
-                let rank = |m: &str| ORDERED_MENUS.iter().position(|&k| k == m);
-                let at = items
-                    .iter()
-                    .position(|m| rank(m) > rank(known))
-                    .unwrap_or(items.len());
-                items.insert(at, known);
-            }
-        }
+        let mut items = self.bar();
+        items.retain(|m| ORDERED_MENUS.contains(m));
+        set_listed(&mut items, &ORDERED_MENUS, name, shown);
         self.items = items.into_iter().map(str::to_string).collect();
     }
+
+    /// The indicators of the bar, in its order: the ones `indicators` lists,
+    /// each once.
+    pub fn indicator_bar(&self) -> Vec<&'static str> {
+        listed(&self.indicators, &INDICATORS)
+    }
+
+    /// Whether the indicator `name` is shown where it fits.
+    pub fn shows_indicator(&self, name: &str) -> bool {
+        self.indicator_bar().contains(&name)
+    }
+
+    /// Show or hide the indicator `name`, placed as a menu is when shown
+    /// again.
+    pub fn set_indicator_shown(&mut self, name: &str, shown: bool) {
+        let mut items = self.indicator_bar();
+        set_listed(&mut items, &INDICATORS, name, shown);
+        self.indicators = items.into_iter().map(str::to_string).collect();
+    }
+}
+
+/// The names of `known` that `items` lists, in its order, each once.
+fn listed(items: &[String], known: &[&'static str]) -> Vec<&'static str> {
+    let mut list: Vec<&'static str> = Vec::new();
+    for item in items {
+        let name = item.trim().to_ascii_lowercase();
+        if let Some(&name) = known.iter().find(|&&k| k == name) {
+            if !list.contains(&name) {
+                list.push(name);
+            }
+        }
+    }
+    list
+}
+
+/// Put `name` of `known` into `items` or take it out: put in, it goes before
+/// the first one there that comes after it in `known`.
+fn set_listed(items: &mut Vec<&'static str>, known: &[&'static str], name: &str, shown: bool) {
+    items.retain(|&item| item != name);
+    let rank = |name: &str| known.iter().position(|&k| k == name);
+    let Some(place) = rank(name).filter(|_| shown) else {
+        return;
+    };
+    let at = items
+        .iter()
+        .position(|item| rank(item) > Some(place))
+        .unwrap_or(items.len());
+    items.insert(at, known[place]);
 }
 
 /// Editor settings.

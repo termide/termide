@@ -248,6 +248,50 @@ impl RepoWatch {
         !self.full_walk_pending() && self.queue.is_empty()
     }
 
+    /// The directories to walk after `changed` in the repo at `root`: those
+    /// that may be new to it.
+    ///
+    /// A change of a watched directory itself is mostly its removal, and it
+    /// may be back already, as after switching branches and back. The OS
+    /// watch went with the old one, so the directory and what was below it
+    /// are let go here and count as new.
+    fn changed_dirs(
+        &mut self,
+        root: &Path,
+        changed: &[PathBuf],
+        os: &mut PathWatches,
+        watcher: &mut dyn notify::Watcher,
+    ) -> Vec<PathBuf> {
+        let touched: HashSet<&Path> = changed
+            .iter()
+            .map(PathBuf::as_path)
+            .filter(|path| *path != root && self.watched.contains(*path))
+            .collect();
+        if !touched.is_empty() {
+            self.watched.retain(|path| {
+                let gone = path.ancestors().any(|dir| touched.contains(dir));
+                if gone {
+                    os.lost(watcher, path, repo_watch_mode());
+                }
+                !gone
+            });
+        }
+        // A full walk still running covers them.
+        if self.full_walk_pending() {
+            return Vec::new();
+        }
+        // Below a directory the repo does not watch — one its rules
+        // exclude — nothing is the repo's to watch.
+        let held =
+            |dir: &Path| self.watched.contains(dir) || self.queue.iter().any(|path| path == dir);
+        changed
+            .iter()
+            .filter(|path| path.starts_with(root) && !self.watched.contains(*path))
+            .filter(|path| path.parent().is_some_and(held))
+            .cloned()
+            .collect()
+    }
+
     /// Take a finished walk's result into the install queue.
     fn land(
         &mut self,
@@ -319,6 +363,9 @@ fn repo_watch_mode() -> RecursiveMode {
 struct PathHolders {
     recursive: usize,
     flat: usize,
+    /// The path was removed or replaced: whatever is there now has no OS
+    /// watch until the next holder asks for one.
+    lost: bool,
 }
 
 impl PathHolders {
@@ -364,14 +411,16 @@ impl PathWatches {
         mode: RecursiveMode,
     ) -> notify::Result<()> {
         let before = self.paths.get(path).copied().unwrap_or_default();
+        let installed = before.mode().filter(|_| !before.lost);
         let mut after = before;
+        after.lost = false;
         *after.count(mode) += 1;
-        if let Some(wanted) = after.mode().filter(|m| Some(*m) != before.mode()) {
-            if before.mode().is_some() {
+        if let Some(wanted) = after.mode().filter(|m| Some(*m) != installed) {
+            if installed.is_some() {
                 let _ = watcher.unwatch(path);
             }
             if let Err(err) = watcher.watch(path, wanted) {
-                if let Some(previous) = before.mode() {
+                if let Some(previous) = installed {
                     let _ = watcher.watch(path, previous);
                 }
                 return Err(err);
@@ -379,6 +428,16 @@ impl PathWatches {
         }
         self.paths.insert(path.to_path_buf(), after);
         Ok(())
+    }
+
+    /// Let go of one hold of `path` in `mode`, the directory there removed
+    /// or replaced: the OS watch is on the old one, whoever still holds it.
+    fn lost(&mut self, watcher: &mut dyn notify::Watcher, path: &Path, mode: RecursiveMode) {
+        self.release(watcher, path, mode);
+        if let Some(holders) = self.paths.get_mut(path) {
+            holders.lost = true;
+            let _ = watcher.unwatch(path);
+        }
     }
 
     /// Let go of one hold of `path` in `mode`: the last holder removes the
@@ -779,9 +838,10 @@ impl UnifiedWatcher {
 
     /// Install non-recursive watches for directories that appeared inside an
     /// already-watched git repo after registration (e.g. a terminal/agent ran
-    /// `mkdir`). The initial repo walk only covers directories that existed at
-    /// registration time, and watches are non-recursive — so without this a new
-    /// subtree emits no events at all.
+    /// `mkdir`, or a checkout removed one and brought it back). The initial
+    /// repo walk only covers directories that existed at registration time, and
+    /// watches are non-recursive — so without this a new subtree emits no
+    /// events at all.
     ///
     /// Telling directories from files and walking the new subtrees takes a
     /// `stat` per changed path and a walk per new directory — a `git clone` or
@@ -803,32 +863,12 @@ impl UnifiedWatcher {
             return;
         }
 
-        let mut candidates: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
-        for path in changed {
-            for (root, repo) in &self.repos {
-                // A full walk still running covers it; a watched path is known.
-                if !path.starts_with(root)
-                    || repo.full_walk_pending()
-                    || repo.watched.contains(path)
-                {
-                    continue;
-                }
-                // Below a directory the repo does not watch — one its rules
-                // exclude — nothing is the repo's to watch.
-                let parent_held = path.parent().is_some_and(|parent| {
-                    repo.watched.contains(parent) || repo.queue.iter().any(|p| p == parent)
-                });
-                if !parent_held {
-                    continue;
-                }
-                candidates
-                    .entry(root.clone())
-                    .or_default()
-                    .push(path.clone());
+        let watcher = self.debouncer.watcher();
+        for (root, repo) in &mut self.repos {
+            let mut paths = repo.changed_dirs(root, changed, &mut self.os_watches, watcher);
+            if paths.is_empty() {
+                continue;
             }
-        }
-
-        for (root, mut paths) in candidates {
             // A subtree's walk covers every path below it.
             paths.sort();
             let mut tops: Vec<PathBuf> = Vec::new();
@@ -847,9 +887,7 @@ impl UnifiedWatcher {
                     ignore: None,
                 });
             });
-            if let Some(repo) = self.repos.get_mut(&root) {
-                repo.walks.push((WalkKind::Extend, rx));
-            }
+            repo.walks.push((WalkKind::Extend, rx));
         }
     }
 
@@ -1466,6 +1504,64 @@ mod tests {
         assert!(fake.active.is_empty());
     }
 
+    /// A removed directory takes its watches along, so once it is back it is
+    /// a new one to the repo, with all that is below it. The bookkeeping is
+    /// that of per-directory watches, checked wherever the tests run.
+    #[test]
+    fn a_directory_that_is_removed_counts_as_new_when_it_is_back() {
+        let root = Path::new("/repo");
+        let [src, deep, docs] = ["src", "src/deep", "docs"].map(|dir| root.join(dir));
+        let mode = repo_watch_mode();
+        let mut os = PathWatches::default();
+        let mut fake = FakeWatcher::default();
+        let mut repo = RepoWatch {
+            refs: 1,
+            watched: HashSet::new(),
+            queue: Vec::new(),
+            walks: Vec::new(),
+            ignore: None,
+            git: GitDirs {
+                git_dir: root.join(".git"),
+                common_dir: root.join(".git"),
+            },
+        };
+        for dir in [root, &src, &deep, &docs] {
+            os.acquire(&mut fake, dir, mode).unwrap();
+            repo.watched.insert(dir.to_path_buf());
+        }
+        // Another repo around this one holds the directory as well.
+        os.acquire(&mut fake, &src, mode).unwrap();
+
+        // A file changed: nothing is new, and nothing is let go.
+        let file = src.join("a.rs");
+        let changed = [file.clone(), root.to_path_buf()];
+        assert_eq!(
+            repo.changed_dirs(root, &changed, &mut os, &mut fake),
+            [file]
+        );
+        assert_eq!(repo.watched.len(), 4);
+
+        // Removed, and maybe back within the same debounce.
+        let changed = [deep.clone(), src.clone()];
+        let new = repo.changed_dirs(root, &changed, &mut os, &mut fake);
+        assert_eq!(new, std::slice::from_ref(&src));
+        let left: HashSet<PathBuf> = [root.to_path_buf(), docs].into();
+        assert_eq!(repo.watched, left);
+        assert_eq!(fake.active.keys().cloned().collect::<HashSet<_>>(), left);
+
+        // The walk that finds them again has them installed anew.
+        let walk = RepoWalk {
+            paths: vec![src.clone(), deep.clone()],
+            ignore: None,
+        };
+        repo.land(WalkKind::Extend, walk, &mut os, &mut fake);
+        assert_eq!(repo.queue, [src.clone(), deep.clone()]);
+        for dir in [&src, &deep] {
+            os.acquire(&mut fake, dir, mode).unwrap();
+            assert!(fake.active.contains_key(dir), "{dir:?}");
+        }
+    }
+
     /// A refused install holds nothing and leaves an existing watch intact.
     #[test]
     fn a_refused_watch_holds_nothing() {
@@ -1489,8 +1585,8 @@ mod tests {
         assert_eq!(
             os.paths[held],
             PathHolders {
-                recursive: 0,
-                flat: 1
+                flat: 1,
+                ..Default::default()
             }
         );
     }
@@ -1553,6 +1649,31 @@ mod tests {
         let mut permissions = std::fs::metadata(&file).unwrap().permissions();
         permissions.set_readonly(true);
         std::fs::set_permissions(&file, permissions).unwrap();
+        wait_for_change(&mut w, &file);
+    }
+
+    /// As when switching to a branch without the directory and back.
+    #[test]
+    fn a_directory_removed_and_made_again_is_still_heard() {
+        let (_tmp, root) = temp_repo(None);
+        let src = root.join("src");
+        let mut w = UnifiedWatcher::new().unwrap();
+        w.watch_repository(root.clone()).unwrap();
+        wait_until_watched(&mut w, &root);
+
+        std::fs::remove_dir_all(&src).unwrap();
+        wait_for_change(&mut w, &src);
+        std::fs::create_dir(&src).unwrap();
+        wait_for_change(&mut w, &src);
+        drive_until(&mut w, "the new directory is watched", |w| {
+            let repo = &w.repos[&root];
+            repo.walks.is_empty()
+                && repo.queue.is_empty()
+                && (RECURSIVE_ROOT_WATCH || repo.watched.contains(&src))
+        });
+
+        let file = src.join("new.rs");
+        std::fs::write(&file, b"x").unwrap();
         wait_for_change(&mut w, &file);
     }
 

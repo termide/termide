@@ -1,0 +1,1 @@
+- **Moving or copying a project offers the folders your projects are in.** The prompt's folder tree starts with the folder the project is in and those of the other open projects, and no longer lists the project itself, where it cannot go.

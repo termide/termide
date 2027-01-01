@@ -54,6 +54,9 @@ pub(crate) struct PendingSwitch {
     /// The run was asked to pause to take a deferred switch at its next
     /// step: once the switch is made on the pause, the run carries on.
     resume_run: bool,
+    /// The user was told the deferred switch waits for the tasks in the
+    /// background.
+    wait_told: bool,
     /// The switch the card asking when to make it is about.
     asked_when: Option<RunSwitch>,
     /// Set while a pick of the user's is applied: a switch that would lose
@@ -156,10 +159,17 @@ impl PendingSwitch {
 
     /// Leave `switch` for the end of the run, or the pause it was asked for.
     pub(crate) fn defer(&mut self, switch: RunSwitch) {
+        self.wait_told = false;
         match switch {
             RunSwitch::Connection(name) => self.deferred_connection = Some(name),
             RunSwitch::Agent(name) => self.deferred_agent = Some(name),
         }
+    }
+
+    /// The deferred switch waits for the tasks in the background; `true` the
+    /// first time, when the user is to be told.
+    pub(crate) fn tell_wait(&mut self) -> bool {
+        !std::mem::replace(&mut self.wait_told, true)
     }
 
     pub(crate) fn has_deferred(&self) -> bool {

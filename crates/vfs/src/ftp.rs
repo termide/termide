@@ -11,15 +11,16 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use suppaftp::{RustlsConnector, RustlsFtpStream};
+use suppaftp::{FtpError, RustlsConnector, RustlsFtpStream, Status};
 
 use crate::error::{VfsError, VfsResult};
 use crate::local_part::LocalPart;
+use crate::remote_part::{upload_whole, Dest, NotWritten, Swap, Uploading};
 use crate::traits::VfsProvider;
 use crate::types::{
-    AuthMethod, ConnectOptions, ConnectionState, DownloadProgress, UploadProgress,
-    VfsDownloadOperation, VfsEntry, VfsFileType, VfsMetadata, VfsOperation, VfsPath, VfsProtocol,
-    VfsUploadOperation,
+    remote_path_text, AuthMethod, ConnectOptions, ConnectionState, DownloadProgress,
+    UploadProgress, VfsDownloadOperation, VfsEntry, VfsFileType, VfsMetadata, VfsOperation,
+    VfsPath, VfsProtocol, VfsUploadOperation,
 };
 
 /// Default FTP port.
@@ -119,7 +120,7 @@ impl FtpProvider {
                 path
             )));
         }
-        Ok(path.path.display().to_string())
+        Ok(remote_path_text(&path.path))
     }
 
     /// Check if connected and return the stream.
@@ -339,8 +340,148 @@ fn download_file(
     Ok(())
 }
 
-/// Upload `local` into `remote`. FTP's STOR writes the file in place, so
-/// a cancel or a cut connection leaves what got there.
+/// One file on its way up.
+struct Upload<'a> {
+    ftp: &'a mut RustlsFtpStream,
+    source: std::fs::File,
+    pause: &'a AtomicBool,
+    cancel: &'a AtomicBool,
+    progress: &'a Sender<UploadProgress>,
+    report: UploadProgress,
+}
+
+/// Whether `e` is the server saying no, rather than the connection failing.
+fn is_refusal(e: &FtpError) -> bool {
+    matches!(e, FtpError::UnexpectedResponse(_))
+}
+
+impl Swap for Upload<'_> {
+    fn rename(&mut self, from: &Path, to: &Path) -> VfsResult<()> {
+        self.ftp
+            .rename(remote_path_text(from), remote_path_text(to))
+            .map_err(|e| VfsError::Ftp(format!("rename to {}: {e}", remote_path_text(to))))
+    }
+
+    /// Most servers replace the file on `RNTO`; some, IIS among them,
+    /// refuse a taken name.
+    fn rename_over(&mut self, from: &Path, to: &Path) -> VfsResult<bool> {
+        match self
+            .ftp
+            .rename(remote_path_text(from), remote_path_text(to))
+        {
+            Ok(()) => Ok(true),
+            Err(e) if is_refusal(&e) => Ok(false),
+            Err(e) => Err(VfsError::Ftp(format!(
+                "rename to {}: {e}",
+                remote_path_text(to)
+            ))),
+        }
+    }
+
+    fn remove(&mut self, file: &Path) -> VfsResult<()> {
+        TreeOps::remove_file(self.ftp, &remote_path_text(file))
+    }
+}
+
+impl Uploading for Upload<'_> {
+    /// `SIZE` tells whether a file is there; the listing, asked for only
+    /// then, whether it is a link and what its mode is. A file the listing
+    /// leaves out, as some servers do hidden ones, is taken for a regular one.
+    fn existing(&mut self, target: &Path) -> VfsResult<Option<VfsMetadata>> {
+        match self.ftp.size(remote_path_text(target)) {
+            Ok(_) => Ok(Some(
+                listed(self.ftp, target).unwrap_or_else(|| VfsMetadata::file(0)),
+            )),
+            Err(FtpError::UnexpectedResponse(reply)) if reply.status == Status::FileUnavailable => {
+                Ok(None)
+            }
+            // A server without `SIZE`.
+            Err(e) if is_refusal(&e) => Ok(listed(self.ftp, target)),
+            Err(e) => Err(VfsError::Ftp(format!(
+                "size {}: {e}",
+                remote_path_text(target)
+            ))),
+        }
+    }
+
+    fn write(&mut self, path: &Path, _: Dest) -> Result<(), NotWritten> {
+        let path = remote_path_text(path);
+        let failed = |e: FtpError| VfsError::Ftp(format!("stor {path}: {e}"));
+        let mut data = self.ftp.put_with_stream(&path).map_err(|e| match &e {
+            FtpError::UnexpectedResponse(reply)
+                if matches!(reply.status, Status::FileUnavailable | Status::BadFilename) =>
+            {
+                NotWritten::Refused(failed(e))
+            }
+            _ => NotWritten::NotOpened(failed(e)),
+        })?;
+        let (report, progress) = (&mut self.report, self.progress);
+        let pumped = pump(&mut self.source, &mut data, self.pause, self.cancel, |n| {
+            report.bytes_uploaded += n;
+            report.current_file_bytes += n;
+            let _ = progress.send(report.clone());
+        });
+        // Closing the data channel ends the upload either way; the reply is
+        // what tells a whole one.
+        let finished = self.ftp.finalize_put_stream(data).map_err(failed);
+        pumped.and(finished).map_err(NotWritten::Cut)
+    }
+
+    /// `SITE CHMOD`, which not every server has. One refusing it is forgiven
+    /// unless its listing shows that the part got another mode.
+    fn set_mode(&mut self, part: &Path, mode: u32) -> VfsResult<()> {
+        let path = remote_path_text(part);
+        let Err(e) = self.ftp.site(format!("CHMOD {mode:o} {path}")) else {
+            return Ok(());
+        };
+        let has = listed(self.ftp, part).and_then(|meta| meta.permissions);
+        if is_refusal(&e) && has.is_none_or(|has| has == mode) {
+            log::info!("{path}: mode {mode:o} not set: {e}");
+            return Ok(());
+        }
+        Err(VfsError::Ftp(format!("chmod {path}: {e}")))
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+}
+
+/// `path` as its directory's listing shows it, a link not followed.
+fn listed(ftp: &mut RustlsFtpStream, path: &Path) -> Option<VfsMetadata> {
+    let name = path.file_name()?.to_string_lossy();
+    let lines = TreeOps::list(ftp, &remote_path_text(path.parent()?)).ok()?;
+    lines.iter().find_map(|line| {
+        let (file_type, size, listed) = list_line_entry(line)?;
+        (listed == name).then(|| VfsMetadata {
+            file_type,
+            permissions: line.split_whitespace().next().and_then(list_line_mode),
+            ..VfsMetadata::file(size)
+        })
+    })
+}
+
+/// The permission bits of a Unix-style listing's first field, `-rwxr-xr-x`.
+fn list_line_mode(perms: &str) -> Option<u32> {
+    let flags = perms.as_bytes().get(1..10)?;
+    let mut mode = 0;
+    for (i, flag) in flags.iter().enumerate() {
+        let bit = 1 << (8 - i);
+        // setuid, setgid and sticky show in place of the three `x`.
+        let special = 0o4000 >> (i / 3);
+        mode |= match (i % 3, flag) {
+            (_, b'-') => 0,
+            (0, b'r') | (1, b'w') | (2, b'x') => bit,
+            (2, b's' | b't') => bit | special,
+            (2, b'S' | b'T') => special,
+            _ => return None,
+        };
+    }
+    Some(mode)
+}
+
+/// Upload `local` to `remote`, through a part beside it: STOR itself writes
+/// the file in place, and a cut one would cost what it held.
 fn upload_file(
     ftp: &mut RustlsFtpStream,
     local: &Path,
@@ -349,9 +490,9 @@ fn upload_file(
     cancel: &AtomicBool,
     progress: &Sender<UploadProgress>,
 ) -> VfsResult<()> {
-    let mut source = std::fs::File::open(local)?;
+    let source = std::fs::File::open(local)?;
     let total = source.metadata().map(|m| m.len()).unwrap_or(0);
-    let mut report = UploadProgress {
+    let report = UploadProgress {
         bytes_uploaded: 0,
         total_bytes: total,
         current_file: local.file_name().map(|n| n.to_string_lossy().into_owned()),
@@ -361,21 +502,16 @@ fn upload_file(
         current_file_total: total,
     };
     let _ = progress.send(report.clone());
-    let mut data = ftp
-        .put_with_stream(remote)
-        .map_err(|e| VfsError::Ftp(format!("stor {remote}: {e}")))?;
-    let pumped = pump(&mut source, &mut data, pause, cancel, |n| {
-        report.bytes_uploaded += n;
-        report.current_file_bytes += n;
-        let _ = progress.send(report.clone());
-    });
-    // Closing the data channel ends the upload either way; the reply is
-    // what tells a whole one.
-    let finished = ftp
-        .finalize_put_stream(data)
-        .map_err(|e| VfsError::Ftp(format!("stor {remote}: {e}")));
-    pumped?;
-    finished?;
+    let mut upload = Upload {
+        ftp,
+        source,
+        pause,
+        cancel,
+        progress,
+        report,
+    };
+    upload_whole(&mut upload, Path::new(remote))?;
+    let mut report = upload.report;
     report.files_uploaded = 1;
     let _ = progress.send(report);
     Ok(())
@@ -656,7 +792,7 @@ impl VfsProvider for FtpProvider {
         // The lookup takes the connection's lock itself, so this waits for
         // it before locking rather than going through `run`.
         let lookup = self.symlink_metadata(path);
-        let shown = path.path.clone();
+        let shown = PathBuf::from(&remote_path);
 
         spawn(move || {
             match lookup.recv() {
@@ -1005,6 +1141,140 @@ mod tests {
                 "rmd /srv/x",
             ]
         );
+    }
+
+    /// Name to mode and content: the one directory of an FTP server.
+    type Files = Arc<Mutex<std::collections::BTreeMap<String, (String, Vec<u8>)>>>;
+
+    /// An FTP server for one connection, holding `files` in `/d`. With
+    /// `!replaces`, `RNTO` refuses a taken name.
+    fn serve(files: Files, replaces: bool) -> u16 {
+        use std::io::{BufRead, BufReader};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            let (control, _) = listener.accept().unwrap();
+            let mut answers = control.try_clone().unwrap();
+            let mut say = move |text: &str| answers.write_all(format!("{text}\r\n").as_bytes());
+            let mut data = None;
+            let mut renamed = String::new();
+            say("220 ready").unwrap();
+            for line in BufReader::new(control).lines() {
+                let Ok(line) = line else { return };
+                let (command, arg) = line.split_once(' ').unwrap_or((&line, ""));
+                let name = arg.rsplit('/').next().unwrap_or_default().to_string();
+                let taken = files.lock().unwrap().contains_key(&name);
+                let answer = match command {
+                    "USER" => "331 password".to_string(),
+                    "PASS" => "230 in".to_string(),
+                    "TYPE" => "200 ok".to_string(),
+                    "CWD" => "250 ok".to_string(),
+                    "SIZE" if taken => format!("213 {}", files.lock().unwrap()[&name].1.len()),
+                    "PASV" => {
+                        let channel = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                        let port = channel.local_addr().unwrap().port();
+                        data = Some(channel);
+                        format!("227 at (127,0,0,1,{},{})", port / 256, port % 256)
+                    }
+                    "LIST" => {
+                        let (mut channel, _) = data.take().unwrap().accept().unwrap();
+                        say("150 here").unwrap();
+                        for (name, (mode, held)) in files.lock().unwrap().iter() {
+                            let size = held.len();
+                            write!(channel, "{mode} 1 u g {size} Jan 01 12:00 {name}\r\n").unwrap();
+                        }
+                        "226 done".to_string()
+                    }
+                    "STOR" => {
+                        let (mut channel, _) = data.take().unwrap().accept().unwrap();
+                        let mut fresh = ("-rw-r--r--".to_string(), Vec::new());
+                        if let Some((mode, _)) = files.lock().unwrap().get(&name) {
+                            fresh.0 = mode.clone();
+                        }
+                        files.lock().unwrap().insert(name.clone(), fresh);
+                        say("150 go on").unwrap();
+                        let mut piece = [0; 4096];
+                        while let Ok(n @ 1..) = channel.read(&mut piece) {
+                            let mut files = files.lock().unwrap();
+                            files.get_mut(&name).unwrap().1.extend(&piece[..n]);
+                        }
+                        "226 done".to_string()
+                    }
+                    "SITE" if arg.starts_with("CHMOD 600 ") => {
+                        files.lock().unwrap().get_mut(&name).unwrap().0 = "-rw-------".into();
+                        "200 ok".to_string()
+                    }
+                    "RNFR" if taken => {
+                        renamed = name;
+                        "350 to".to_string()
+                    }
+                    "RNTO" if replaces || !taken => {
+                        let mut files = files.lock().unwrap();
+                        let held = files.remove(&renamed).unwrap();
+                        files.insert(name, held);
+                        "250 ok".to_string()
+                    }
+                    "DELE" if taken => {
+                        files.lock().unwrap().remove(&name);
+                        "250 ok".to_string()
+                    }
+                    _ => "550 no".to_string(),
+                };
+                if say(&answer).is_err() {
+                    return;
+                }
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn an_upload_replaces_a_file_only_once_whole() {
+        for replaces in [true, false] {
+            let old = ("-rw-------".to_string(), b"old".to_vec());
+            let files = Files::default();
+            files.lock().unwrap().insert("f".into(), old.clone());
+            let port = serve(Arc::clone(&files), replaces);
+            let mut ftp = FtpProvider::new("127.0.0.1", Some(port), Some("u"), false);
+            ftp.connect(ConnectOptions::with_password("p"))
+                .recv()
+                .unwrap();
+            let target = VfsPath::remote(VfsProtocol::Ftp, "127.0.0.1", "/d/f");
+            let dir = tempfile::tempdir().unwrap();
+            let local = dir.path().join("f");
+            // More than the sockets hold, so a cancel finds it under way.
+            std::fs::write(&local, vec![b'n'; 40_000_000]).unwrap();
+
+            let upload = ftp.upload_with_progress(&local, &target);
+            while upload
+                .drain_progress()
+                .is_none_or(|p| p.bytes_uploaded == 0)
+            {
+                thread::sleep(Duration::from_millis(1));
+            }
+            upload.cancel();
+            let result = loop {
+                if let Some(result) = upload.try_recv() {
+                    break result;
+                }
+                thread::sleep(Duration::from_millis(1));
+            };
+            assert!(matches!(result, Err(VfsError::Cancelled)), "{result:?}");
+            assert_eq!(*files.lock().unwrap(), [("f".to_string(), old)].into());
+
+            std::fs::write(&local, b"new").unwrap();
+            ftp.upload(&local, &target).recv().unwrap();
+            let new = ("-rw-------".to_string(), b"new".to_vec());
+            assert_eq!(*files.lock().unwrap(), [("f".to_string(), new)].into());
+        }
+    }
+
+    #[test]
+    fn a_listing_tells_the_mode() {
+        assert_eq!(list_line_mode("-rw-r-----"), Some(0o640));
+        assert_eq!(list_line_mode("-rwsr-xr-t+"), Some(0o5755));
+        assert_eq!(list_line_mode("-rw-r-Sr--"), Some(0o2644));
+        assert_eq!(list_line_mode("01-02-26"), None);
     }
 
     #[test]

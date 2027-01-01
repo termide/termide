@@ -1,7 +1,9 @@
 # 代码签名政策
 
-Termide 的 Windows 发布版二进制文件经过签名，以免在 Windows 上触发安全警告
+本政策适用于 Termide 的 Windows 发布版二进制文件，签名是为了避免在 Windows 上触发安全警告
 （SmartScreen、Smart App Control）。
+
+签名仍在配置中，目前已发布的二进制文件尚未签名。每个版本的发布说明都会注明其二进制文件是否已签名。
 
 免费代码签名由 [SignPath.io](https://about.signpath.io/) 提供，证书来自
 [SignPath Foundation](https://signpath.org/)。

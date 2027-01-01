@@ -8,12 +8,14 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+use termide_theme::SyntaxStyles;
 use tree_sitter::InputEdit;
 use tree_sitter_highlight::{HighlightEvent, Highlighter};
 
 use crate::document::{DocumentHighlight, DocumentRevision, DocumentSource};
 use crate::keyword::{keyword_line_segments, KeywordSyntax};
 use crate::languages::{injection_language_alias, HIGHLIGHT_NAMES};
+use crate::palette::{syntax_palette, SyntaxPalette};
 use crate::TreeSitterHighlighter;
 
 /// Maximum highlight cache size (lines)
@@ -76,10 +78,10 @@ pub struct HighlightCache {
     language: Option<String>,
     /// Global SyntaxHighlighter (static)
     syntax_highlighter: &'static TreeSitterHighlighter,
-    /// Light or dark theme
-    is_light_theme: bool,
+    /// The theme's palette.
+    palette: &'static SyntaxPalette,
     /// Whether highlights take [`crate::syntax_slot`] colors, the same in
-    /// every theme, in place of the light or dark palette.
+    /// every theme, in place of the palette's.
     slots: bool,
     /// Access counter for LRU
     access_counter: u64,
@@ -98,29 +100,31 @@ pub struct HighlightCache {
 }
 
 impl HighlightCache {
-    /// Create a new cache.
+    /// Create a new cache with the built-in light or dark palette (see
+    /// [`Self::set_palette`] for a theme's own).
     pub fn new(
         syntax_highlighter: &'static TreeSitterHighlighter,
         is_light_theme: bool,
         default_fg: Color,
     ) -> Self {
+        let palette = syntax_palette(SyntaxStyles::EMPTY, is_light_theme);
         Self {
             lines: HashMap::new(),
             language: None,
             syntax_highlighter,
-            is_light_theme,
+            palette,
             slots: false,
             access_counter: 0,
             default_fg,
             document: DocumentHighlight::new(),
-            highlight_styles: highlight_styles(syntax_highlighter, is_light_theme, false),
+            highlight_styles: palette.styles().to_vec(),
             custom: None,
         }
     }
 
     /// A cache whose highlights take [`crate::syntax_slot`] colors: what it
     /// highlights is the same in every theme, and
-    /// [`crate::resolve_syntax_slot`] gives the real colors on output.
+    /// [`SyntaxPalette::resolve_slot`] gives the real styles on output.
     /// `default_fg` is usually a slot of its own too.
     pub fn with_slots(
         syntax_highlighter: &'static TreeSitterHighlighter,
@@ -128,7 +132,9 @@ impl HighlightCache {
     ) -> Self {
         Self {
             slots: true,
-            highlight_styles: highlight_styles(syntax_highlighter, false, true),
+            highlight_styles: (0..HIGHLIGHT_NAMES.len())
+                .map(|i| Style::default().fg(crate::syntax_slot(i)))
+                .collect(),
             ..Self::new(syntax_highlighter, false, default_fg)
         }
     }
@@ -367,22 +373,12 @@ impl HighlightCache {
 
         // Config-driven keyword highlighter (extensions without a grammar).
         if let Some(ref syntax) = self.custom {
-            let default_fg = self.default_fg;
-            let is_light = self.is_light_theme;
-            let slots = self.slots;
-            let hl = self.syntax_highlighter;
+            // The tokenizer's names are all highlights; "" is plain text.
             let style = |name: &str| {
-                if name.is_empty() {
-                    Style::default().fg(default_fg)
-                } else if slots {
-                    let style = hl.style_for_name(name, false);
-                    match HIGHLIGHT_NAMES.iter().position(|known| *known == name) {
-                        Some(index) => style.fg(crate::syntax_slot(index)),
-                        None => style.fg(default_fg),
-                    }
-                } else {
-                    hl.style_for_name(name, is_light)
-                }
+                HIGHLIGHT_NAMES
+                    .iter()
+                    .position(|known| *known == name)
+                    .map_or(default_style, |index| self.highlight_styles[index])
             };
             let segs = keyword_line_segments(line_text, syntax, &style);
             return if segs.is_empty() {
@@ -509,11 +505,12 @@ impl HighlightCache {
         self.document.clear_lines();
     }
 
-    /// Change theme (light/dark).
-    pub fn set_light_theme(&mut self, is_light: bool) {
-        if self.is_light_theme != is_light {
-            self.is_light_theme = is_light;
-            self.highlight_styles = highlight_styles(self.syntax_highlighter, is_light, self.slots);
+    /// Change the theme's palette. A cache [`Self::with_slots`] is the same in
+    /// every one.
+    pub fn set_palette(&mut self, palette: &'static SyntaxPalette) {
+        if !self.slots && !std::ptr::eq(self.palette, palette) {
+            self.palette = palette;
+            self.highlight_styles = palette.styles().to_vec();
             self.invalidate_all();
         }
     }
@@ -570,26 +567,6 @@ impl LineHighlighter for HighlightCache {
     fn sync_document(&mut self, doc: &dyn DocumentSource, visible_lines: Range<usize>) {
         HighlightCache::sync_document(self, doc, visible_lines);
     }
-}
-
-/// Style per highlight index, for `is_light_theme`, or with
-/// [`crate::syntax_slot`] colors for `slots` (the modifiers are the same in
-/// both palettes).
-fn highlight_styles(
-    highlighter: &TreeSitterHighlighter,
-    is_light_theme: bool,
-    slots: bool,
-) -> Vec<Style> {
-    (0..HIGHLIGHT_NAMES.len())
-        .map(|i| {
-            let style = highlighter.style_for_highlight(i, is_light_theme);
-            if slots {
-                style.fg(crate::syntax_slot(i))
-            } else {
-                style
-            }
-        })
-        .collect()
 }
 
 /// Text highlighted once as a whole, outside any buffer. Every instance is a
@@ -784,7 +761,7 @@ mod tests {
         let doc = WholeText::new("<?php\n$a = 1;\n");
         cache.sync_document(&doc, 0..3);
         assert!(cache.document.lines[1].is_some());
-        cache.set_light_theme(true);
+        cache.set_palette(syntax_palette(SyntaxStyles::EMPTY, true));
         assert!(cache.document.lines[1].is_none());
         cache.sync_document(&doc, 0..3);
         assert!(cache.document.lines[1].is_some());

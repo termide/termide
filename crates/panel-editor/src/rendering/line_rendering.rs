@@ -107,15 +107,9 @@ fn render_line_gutter(
         line_number_width,
         ..
     } = *frame;
-    // Get separate colors for line number and LSP marker
-    let (line_num_fg, line_num_bg) =
-        git::get_line_number_git_style(line_idx, frame.git_diff_cache, frame.show_git_diff, theme);
     let lsp_marker = git::get_lsp_marker(diagnostic_severity, breakpoint, execution, theme);
-    // Render the line number with git bg color — write digits directly to avoid format!()
-    let mut line_num_style = Style::default().fg(line_num_fg);
-    if let Some(bg) = line_num_bg {
-        line_num_style = line_num_style.bg(bg);
-    }
+    // Render the line number — write digits directly to avoid format!()
+    let line_num_style = frame.line_number_style(line_idx);
     let digit_cells = line_number_width.saturating_sub(super::LINE_NUMBER_MARKER_CELLS as u16);
     let mut num_buf = [0u8; 20];
     let num_str = super::itoa_right_align(line_idx + 1, digit_cells as usize, &mut num_buf);
@@ -253,7 +247,7 @@ fn render_line_regular<H: LineHighlighter>(
                             is_cursor_line,
                             render_context,
                             &frame.styles,
-                            theme.accented_bg,
+                            theme,
                         );
                         cell.set_style(final_style);
                     }
@@ -387,7 +381,7 @@ fn render_line_with_inline_diff<H: LineHighlighter>(
                                 is_cursor_line,
                                 render_context,
                                 &frame.styles,
-                                theme.accented_bg,
+                                theme,
                             );
                             // If unchanged and no highlight, apply diff style if inserted
                             if change_type == InlineChangeType::Inserted
@@ -428,16 +422,14 @@ fn fill_line_remainder(buf: &mut Buffer, frame: &Frame<'_>, row: usize, visual_l
         left_column,
         ..
     } = *frame;
-    for col in visual_line_width..content_width {
-        if col >= left_column {
-            let x = area.x + line_number_width + (col - left_column) as u16;
-            let y = area.y + row as u16;
+    for col in visual_line_width.max(left_column)..left_column + content_width {
+        let x = area.x + line_number_width + (col - left_column) as u16;
+        let y = area.y + row as u16;
 
-            if x < area.x + area.width && y < area.y + area.height {
-                if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_char(' ');
-                    cell.set_style(frame.styles.cursor_line);
-                }
+        if x < area.x + area.width && y < area.y + area.height {
+            if let Some(cell) = buf.cell_mut((x, y)) {
+                cell.set_char(' ');
+                cell.set_style(frame.styles.cursor_line);
             }
         }
     }
@@ -821,7 +813,35 @@ mod tests {
             success: Color::Green,
             warning: Color::Yellow,
             is_light: Some(false),
+            syntax: termide_theme::SyntaxStyles::EMPTY,
         }
+    }
+
+    /// Scrolled sideways, the cursor line is highlighted up to the panel's
+    /// right edge all the same.
+    #[test]
+    fn the_cursor_line_is_filled_to_the_edge_when_scrolled_sideways() {
+        let area = Rect::new(0, 0, 26, 1);
+        let theme = test_theme();
+        // 20 columns of text shown from column 8; the line is 12 long.
+        super::super::frame::with_test_frame(area, 6, 20, &theme, |frame| {
+            let mut frame = Frame {
+                left_column: 8,
+                ..*frame
+            };
+            frame.styles.cursor_line = Style::default().bg(theme.accented_bg);
+            let filled = |width: usize| {
+                let mut buf = Buffer::empty(area);
+                fill_line_remainder(&mut buf, &frame, 0, width);
+                (0..area.width)
+                    .filter(|&x| buf[(x, 0)].bg == theme.accented_bg)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(filled(12), (10..26).collect::<Vec<_>>());
+            // A line scrolled out of view, and one past the right edge.
+            assert_eq!(filled(3), (6..26).collect::<Vec<_>>());
+            assert!(filled(40).is_empty());
+        });
     }
 
     fn gutter_text(line_idx: usize, line_number_width: u16) -> String {
@@ -856,6 +876,27 @@ mod tests {
         // marker/separator cells stay to its right.
         assert_eq!(gutter_text(12_344, 7), "12345  ");
         assert_eq!(gutter_text(41, 7), "   42  ");
+    }
+
+    #[test]
+    fn the_cursor_lines_number_stands_out_while_the_panel_has_the_focus() {
+        use ratatui::style::Modifier;
+        let theme = test_theme();
+        let plain = Style::default().fg(theme.disabled);
+        super::super::frame::with_test_frame(Rect::new(0, 0, 20, 3), 6, 0, &theme, |frame| {
+            assert_eq!(
+                frame.line_number_style(0),
+                Style::default()
+                    .fg(theme.accented_fg)
+                    .add_modifier(Modifier::BOLD)
+            );
+            assert_eq!(frame.line_number_style(1), plain);
+            let unfocused = Frame {
+                is_focused: false,
+                ..*frame
+            };
+            assert_eq!(unfocused.line_number_style(0), plain);
+        });
     }
 
     #[test]

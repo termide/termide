@@ -41,6 +41,11 @@ impl OperationType {
         matches!(self, Self::CommandBackground | Self::CommandReport)
     }
 
+    /// Whether its output can be shown while it runs.
+    pub fn has_live_output(&self) -> bool {
+        matches!(self, Self::CommandBackground)
+    }
+
     /// Returns true if this operation involves data transfer (not delete/rename/command)
     pub fn has_data_progress(&self) -> bool {
         !matches!(
@@ -97,6 +102,14 @@ pub struct TrackedOperation {
     pub total_bytes: u64,
 }
 
+/// How a command ended whose card stays: one that failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommandEnd {
+    pub exit_code: u32,
+    /// How long it ran.
+    pub ran: std::time::Duration,
+}
+
 /// An active file operation being tracked in the Operations panel
 #[derive(Debug)]
 pub struct ActiveOperation {
@@ -126,6 +139,9 @@ pub struct ActiveOperation {
     /// outlive a switch of project, and a command runs in the project it
     /// was started from.
     pub project: std::path::PathBuf,
+    /// Set once a background command has failed: its card stays until
+    /// dismissed.
+    pub ended: Option<CommandEnd>,
 }
 
 impl ActiveOperation {
@@ -157,6 +173,7 @@ impl ActiveOperation {
             batch_current_file_total: 0,
             is_scanning: false,
             project,
+            ended: None,
         }
     }
 }

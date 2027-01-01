@@ -15,3 +15,29 @@ disabled = { rgb = [90, 85, 78] }
 success = { rgb = [127, 176, 105] }
 warning = { rgb = [227, 194, 91] }
 error = { rgb = [194, 96, 76] }
+
+# Code - lit grass and the fireflies' glow
+[syntax]
+attribute = "#b59ac0"
+comment = { fg = "#837c72", italic = true }
+constant = "#d67a62"
+"constant.builtin" = "#d67a62"
+constructor = "#86b8a0"
+embedded = "#d3cdbf"
+escape = "#86b8a0"
+function = "#f0d070"
+"function.builtin" = "#f0d070"
+keyword = "#9cc26a"
+label = "#b59ac0"
+number = "#d67a62"
+operator = "#d3cdbf"
+property = "#c7b98c"
+punctuation = "#d3cdbf"
+"punctuation.special" = "#9cc26a"
+string = "#d9985a"
+"string.special" = "#c7b98c"
+tag = "#9cc26a"
+type = "#86b8a0"
+variable = "#d3cdbf"
+"variable.builtin" = "#86b8a0"
+"variable.parameter" = { fg = "#d3cdbf", italic = true }

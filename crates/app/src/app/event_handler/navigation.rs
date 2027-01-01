@@ -31,7 +31,8 @@ impl App {
 
     /// Follow a link clicked in any panel, inside termide: an `http(s)`
     /// address fetched into a viewer (an `ftp://` one in the browser, as the
-    /// viewer cannot fetch it); a local path as Open… opens one — an image in
+    /// viewer cannot fetch it); a file server's address in a file manager; a
+    /// local path as Open… opens one — an image in
     /// the image preview. [`Self::event_open_link_external`] is the outside twin.
     pub(super) fn event_open_link(&mut self, link: termide_core::LinkTarget) -> Result<()> {
         use termide_core::LinkTarget;
@@ -42,6 +43,15 @@ impl App {
                 } else {
                     self.open_external_detached(&url);
                 }
+            }
+            LinkTarget::Remote(url) => {
+                let mut fm = termide_panel_file_manager::FileManager::new();
+                if let Err(e) = fm.follow_url(&url) {
+                    self.show_error_modal(e.to_string());
+                    return Ok(());
+                }
+                self.add_panel(Box::new(fm));
+                self.auto_save_layout();
             }
             LinkTarget::Path(path) => {
                 if !path.exists() {
@@ -56,15 +66,16 @@ impl App {
         Ok(())
     }
 
-    /// Open a link outside termide: a web address in the browser, a local
-    /// path in its system application.
+    /// Open a link outside termide: a web address in the browser, a file
+    /// server's address in the system's handler, a local path in its system
+    /// application.
     pub(super) fn event_open_link_external(
         &mut self,
         link: termide_core::LinkTarget,
     ) -> Result<()> {
         use termide_core::LinkTarget;
         match link {
-            LinkTarget::Url(url) => self.open_external_detached(&url),
+            LinkTarget::Url(url) | LinkTarget::Remote(url) => self.open_external_detached(&url),
             LinkTarget::Path(path) => {
                 if !path.exists() {
                     self.show_error_modal(

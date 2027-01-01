@@ -80,7 +80,13 @@ impl PageKind {
         use super::{connection, lsp_server};
         match self {
             Self::Connection { .. } => {
-                index == connection::BASE_URL || index == connection::API_KEY_ENV
+                matches!(
+                    index,
+                    connection::BASE_URL
+                        | connection::API_KEY_ENV
+                        | connection::REVIEWER
+                        | connection::REVIEWER_MODEL
+                )
             }
             Self::LspServer { .. } => index == lsp_server::COMMAND || index == lsp_server::ARGS,
             Self::Debugger => index == debugger::COMMAND || index == debugger::ARGS,

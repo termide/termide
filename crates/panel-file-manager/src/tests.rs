@@ -113,7 +113,14 @@ fn the_status_bar_reads_a_file_once_per_listing() {
     fm.load_directory().unwrap();
     wait_for_local_listing(&mut fm);
     fm.selected = fm.find_entry_index("a.txt").unwrap();
-    let size = || fm.get_current_file_info().unwrap().size;
+    let size = || {
+        // A loaded machine may take longer than drawing waits.
+        wait_until(WORKER_WAIT, "the file is read", || {
+            fm.poll_local_info();
+            fm.get_current_file_info().unwrap().mode != "…"
+        });
+        fm.get_current_file_info().unwrap().size
+    };
     let first = size();
 
     std::fs::write(&file, "x".repeat(4096)).unwrap();
@@ -122,7 +129,52 @@ fn the_status_bar_reads_a_file_once_per_listing() {
     fm.load_directory().unwrap();
     wait_for_local_listing(&mut fm);
     fm.selected = fm.find_entry_index("a.txt").unwrap();
+    wait_until(WORKER_WAIT, "the file is read again", || {
+        fm.poll_local_info();
+        fm.get_current_file_info().unwrap().mode != "…"
+    });
     assert_ne!(fm.get_current_file_info().unwrap().size, first);
+}
+
+/// A folder on a mount that does not answer holds neither the frame nor its
+/// info window, and what it answers at last is not shown for another file.
+#[test]
+fn a_folder_that_does_not_answer_holds_nothing() {
+    use file_info::{LocalInfoMemo, LocalRead};
+
+    let temp_dir = TempDir::new().unwrap();
+    std::fs::create_dir(temp_dir.path().join("hung")).unwrap();
+    std::fs::write(temp_dir.path().join("a.txt"), "x").unwrap();
+    let mut fm = FileManager::new_with_path(temp_dir.path().to_path_buf());
+    fm.load_directory().unwrap();
+    wait_for_local_listing(&mut fm);
+    fm.selected = fm.find_entry_index("hung").unwrap();
+    let path = fm.tree_entry_at(fm.selected).unwrap().full_path.clone();
+    let (tx, answer) = std::sync::mpsc::channel();
+    *fm.local_info_memo.borrow_mut() = Some(LocalInfoMemo {
+        path,
+        read: LocalRead::Pending {
+            answer,
+            outdated: false,
+        },
+    });
+
+    let info = fm.get_current_file_info().unwrap();
+    assert_eq!((info.name.as_str(), info.mode.as_str()), ("hung", "…"));
+    assert!(info.target_is_dir);
+    fm.show_file_info();
+    assert!(matches!(
+        fm.modal_request.take(),
+        Some((_, ActiveModal::Info(_)))
+    ));
+    // A listing read again waits for the same answer, not for another.
+    fm.forget_file_info_memo();
+    assert!(!fm.poll_local_info());
+    assert_eq!(fm.get_current_file_info().unwrap().mode, "…");
+
+    fm.selected = fm.find_entry_index("a.txt").unwrap();
+    assert_eq!(fm.get_current_file_info().unwrap().name, "a.txt");
+    assert!(tx.send(None).is_err(), "nobody waits for the folder now");
 }
 
 fn wait_for_local_listing(fm: &mut FileManager) {
@@ -285,6 +337,7 @@ fn a_pasted_cut_moves_and_the_confirmation_says_move() {
         PendingAction::MovePath {
             sources,
             target_directory,
+            ..
         } => {
             assert_eq!(sources, std::slice::from_ref(&path));
             assert_eq!(target_directory, Some(dir.clone()));
@@ -1281,4 +1334,99 @@ fn test_file_manager_panel_trait_needs_close_confirmation() {
     let (fm, _temp_dir) = create_file_manager_in_temp();
     // FileManager doesn't need close confirmation by default
     assert!(fm.needs_close_confirmation().is_none());
+}
+
+/// A panel on `folder/` of an archive, as a cloned remote panel opens, with
+/// `sub/` expanded and the cursor on `inner.txt` in it.
+fn panel_inside_an_expanded_remote_folder(dir: &TempDir) -> FileManager {
+    let archive = dir.path().join("pack.zip");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    zip.add_directory("folder/", options).unwrap();
+    zip.add_directory("folder/sub/", options).unwrap();
+    zip.start_file("folder/sub/inner.txt", options).unwrap();
+    zip.finish().unwrap();
+
+    let folder = termide_vfs::VfsPath::archive(termide_vfs::VfsPath::local(&archive), "/folder");
+    let manager = std::sync::Arc::new(termide_vfs::VfsManager::new());
+    manager
+        .connect_archive(&folder, Default::default())
+        .recv()
+        .unwrap();
+    let mut fm = FileManager::new_with_vfs_url(&folder.to_url_string(), manager).unwrap();
+    wait_for_vfs(&mut fm);
+    fm.expand_dir(fm.find_entry_index("sub").unwrap());
+    wait_until(WORKER_WAIT, "the folder's listing", || {
+        fm.on_tick();
+        fm.find_entry_index("inner.txt").is_some()
+    });
+    fm.selected = fm.find_entry_index("inner.txt").unwrap();
+    fm
+}
+
+/// A link to a remote file opens its directory with the cursor on it, a link
+/// to a directory opens that directory. An archive stands in for the server.
+#[test]
+fn a_followed_link_opens_a_file_in_its_directory() {
+    let dir = TempDir::new().unwrap();
+    let archive = dir.path().join("pack.zip");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    zip.add_directory("folder/", options).unwrap();
+    for name in ["folder/a.txt", "folder/b.txt", "folder/c.txt"] {
+        zip.start_file(name, options).unwrap();
+    }
+    zip.finish().unwrap();
+    let at =
+        |inner: &str| termide_vfs::VfsPath::archive(termide_vfs::VfsPath::local(&archive), inner);
+
+    for (link, cursor) in [("/folder/b.txt", "b.txt"), ("/folder", "..")] {
+        let mut fm = FileManager::new_with_path(dir.path().to_path_buf());
+        fm.follow_url(&at(link).to_url_string()).unwrap();
+        wait_until(WORKER_WAIT, "the linked directory", || {
+            fm.on_tick();
+            fm.find_entry_index("c.txt").is_some()
+        });
+        assert_eq!(fm.vfs.current_path(), &at("/folder"), "{link}");
+        assert_eq!(fm.entry_at(fm.selected).unwrap().name, cursor, "{link}");
+    }
+}
+
+/// The request names the whole path on the server and the connection it is
+/// on, whatever is open or focused when the prompt is answered.
+#[test]
+fn a_remote_copy_names_its_own_connection_and_the_full_path() {
+    let dir = TempDir::new().unwrap();
+    let mut fm = panel_inside_an_expanded_remote_folder(&dir);
+    fm.execute_command(keyboard::FmCommand::CopyFiles);
+    let (action, _) = fm.modal_request.take().expect("a copy request");
+    let PendingAction::CopyPath {
+        sources,
+        source_location,
+        ..
+    } = action
+    else {
+        panic!("expected a copy, got {action:?}");
+    };
+    assert_eq!(sources, [PathBuf::from("/folder/sub/inner.txt")]);
+    let termide_state::SourceLocation::Vfs { manager, directory } = source_location else {
+        panic!("expected the panel's connection, got {source_location:?}");
+    };
+    assert!(std::sync::Arc::ptr_eq(&manager, &fm.vfs_manager_arc()));
+    assert_eq!(&directory, fm.vfs.current_path());
+
+    // A remote delete takes the same path.
+    let paths = fm.get_selected_vfs_paths();
+    assert_eq!(paths, [directory.with_path("/folder/sub/inner.txt")]);
+
+    // So does a paste, in whichever panel.
+    clipboard_origin::record(sources.clone(), fm.source_location());
+    assert!(matches!(
+        clipboard_origin::of(&sources),
+        termide_state::SourceLocation::Vfs { directory: from, .. } if from == directory
+    ));
+    assert!(matches!(
+        clipboard_origin::of(&[PathBuf::from("/folder/other.txt")]),
+        termide_state::SourceLocation::Unknown
+    ));
 }

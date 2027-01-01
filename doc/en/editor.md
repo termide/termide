@@ -120,11 +120,13 @@ anything when termide was started with file arguments.
 
 On the next start the file reopens with your changes on top of it: the buffer
 shows as modified and the file on disk is untouched until you save, so undo
-goes back to the disk version. If the file is gone, the changes open in an
-editor of their own. The **Journal** lists what was kept and what was
-restored. Started with file arguments (as `$EDITOR`), termide saves no layout,
-so the changes are recovered as separate editors the next time termide opens
-that directory as a project.
+goes back to the disk version. If another program wrote the file in between,
+the title shows `[changed on disk]` and saving is refused, as for a file
+changed while it is open. If the file is gone, the changes open in an editor of
+their own. The **Journal** lists what was kept and what was restored. Started
+with file arguments (as `$EDITOR`), termide saves no layout, so the changes are
+recovered as separate editors the next time termide opens that directory as a
+project.
 
 ## Search and Replace
 
@@ -254,7 +256,7 @@ track multi-line constructs (a block comment must open and close on one line);
 when the language stabilises, a real tree-sitter grammar gives richer,
 scope-aware highlighting.
 
-The Structure panel also recognizes Alatyr `.al` files. It lists bindings and
+The Outline panel also recognizes Alatyr `.al` files. It lists bindings and
 classifies `fn`, `struct`, `enum`, `union`, `mod`, and `brand` right-hand-side
 introducers, including declarations inside inline `mod { ... }` values.
 
@@ -325,7 +327,8 @@ saved: a file opens unfolded.
 - **Hold + move**: Text selection
 - **Shift+click** / **Alt+click**: Extend the current selection from its anchor (or the cursor, if no selection yet) to the click position. Alt+click exists because GNOME Terminal / VTE swallows Shift+click for its own native text selection; on terminals like kitty / alacritty / WezTerm both gestures work.
 - **Scroll wheel**: Scroll editor content
-- **Ctrl+Click**: Go to definition (LSP); or show color preview if cursor is on a hex color (e.g. `#ff0000`, `#abc`)
+- **Ctrl+Click**: On a web or server address (`https://`, `smb://`, `sftp://`…), in a comment, a string or anywhere else, follow it inside termide, as a link opens from the [terminal](terminal.md); `Ctrl` held over an address lights it whole. Elsewhere go to definition (LSP); or show color preview if cursor is on a hex color (e.g. `#ff0000`, `#abc`)
+- **Ctrl+Alt+Click on an address**: Open it outside — a web address in the browser
 - **Click on a line number**: Set or remove a breakpoint on that line, see [Breakpoints and Debugging](#breakpoints-and-debugging)
 
 **Color preview:** When you hold Ctrl and click on a hex color value, a small popup appears showing a color swatch and the hex code. The popup stays visible while the mouse button is held and disappears on release.
@@ -417,6 +420,8 @@ Line numbers use background highlighting to show the status compared to HEAD. Th
 - **Green or yellow digits, no background** - The line's change is staged: the index has it as it stands
 - **Red marker (▶)** - Marks a deletion point (lines were deleted after this line)
 - **Default color** - Line unchanged from HEAD
+
+The number of the cursor line is bold and, where it has no color of these, in the theme's accent (`accented_fg`), while the editor has the focus.
 
 ### Deletion Markers
 

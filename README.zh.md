@@ -46,7 +46,7 @@
 
 ## 设计原则
 
-- **自给自足** - 单个静态二进制文件，无任何运行时依赖：SSH、TLS 和加密均为纯 Rust 实现，因此同一个文件可在 Alpine、distroless 容器或 Termux 中运行。系统中已有的工具 —— git、语言服务器、供智能体网页搜索使用的浏览器 —— 存在时会自动使用。
+- **自给自足** - 单个静态二进制文件，无任何运行时依赖：SSH 和 TLS 使用 Rust 库，不依赖 OpenSSL 或 libssh2，因此同一个文件可在 Alpine、distroless 容器或 Termux 中运行。系统中已有的工具 —— git、语言服务器、供智能体网页搜索使用的浏览器 —— 存在时会自动使用。
 - **桌面与服务器皆宜** - 在工作站上支持原生图形和系统剪贴板；通过 SSH 使用时，`termide --detached` 让编辑器、shell 和任务在断线后继续运行（[可分离实例](doc/zh/detached-instances.md)），文件管理器可通过 SFTP / FTP 访问其他主机。
 - **你的数据归你所有** - 没有遥测，也不检查更新：termide 只连接你指定的服务器、数据库和模型端点。在你配置模型之前，智能体处于关闭状态；使用本地模型时，你的代码永远不会离开本机。
 - **机密受到保护** - 连接密码保存在由主密码保护的加密保险库中（Argon2、X25519 和 XChaCha20-Poly1305），绝不会出现在书签、布局或日志中（[密码保险库](doc/zh/passwords.md)）；智能体连接的 API 密钥取自环境变量或同一保险库。
@@ -74,7 +74,7 @@
 ### 编程智能体
 
 - **自带模型** - 任意 OpenAI 或 Anthropic 兼容端点：本机上的 llama.cpp、Ollama、vLLM、omlx，或托管服务
-- **未经你同意不做任何修改** - 每次工具调用都需许可，或在 auto 模式下交由审查模型决定；`/undo` 和检查点可撤回修改
+- **权限由你决定** - 逐项批准每次更改，或使用 auto 模式：它直接编辑项目，其余由审查模型判断；`/undo` 和检查点可撤回修改
 - **计划模式与子代理** - 智能体在写出计划之前与你逐轮敲定待决问题；子代理可并行工作
 - **工具** - 读取、编辑、shell、网页搜索与抓取、检索以往会话、git 历史和项目文件的 `recall`、调试器，以及 MCP 服务器
 - **同一面板中的其他智能体** - 通过 Agent Client Protocol 接入 Claude Code、Codex 和 Gemini CLI
@@ -142,6 +142,7 @@ curl -fsSL https://raw.githubusercontent.com/termide/termide/main/install.sh | s
 brew tap termide/termide && brew install termide   # macOS / Linux
 yay -S termide-bin                                 # Arch Linux（AUR）
 nix run github:termide/termide#termide-bin         # Nix，无需安装
+winget install Termide.Termide                     # Windows
 ```
 
 在服务器上，只需复制[静态 musl 二进制文件](#portable-static-binary)并运行，无需安装其他任何东西。
@@ -198,6 +199,12 @@ irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
 Termide 通过 ConPTY 在 Windows 10+ 上原生运行。建议使用 **Windows Terminal**
 以获得最佳体验。
 
+**WinGet：**
+
+```powershell
+winget install Termide.Termide
+```
+
 **一行安装**（PowerShell 5.1+，无需管理员权限）：
 
 ```powershell
@@ -209,7 +216,7 @@ irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
 
 **手动安装：** 从 [GitHub Releases](https://github.com/termide/termide/releases) 下载 `termide-0.54.0-x86_64-pc-windows-msvc.zip`，解压后运行 `termide.exe`。
 
-Windows 二进制文件通过 SignPath Foundation 签名：参见 [Code signing policy](doc/zh/code-signing.md)。
+Windows 二进制文件目前尚未签名：通过 SignPath Foundation 的签名正在配置中，每个版本的发布说明都会注明其二进制文件是否已签名。参见[代码签名政策](doc/zh/code-signing.md)。
 
 配置、项目布局和日志均位于 `%APPDATA%\termide\`。
 
@@ -365,8 +372,8 @@ cargo build --release
 <summary><b>📦 便携静态二进制文件（Alpine / 任意 Linux）</b></summary>
 
 每个版本都会发布完全静态的 musl 构建。它不链接任何共享库，可在任意 Linux
-发行版上运行，包括 Alpine 和精简容器。整个工程是纯 Rust（rustls + russh +
-russh-sftp —— 无 OpenSSL、无 libssh2），因此这与普通构建是相同的代码，只是
+发行版上运行，包括 Alpine 和精简容器。SSH 和 TLS 使用 Rust 库（rustls + russh +
+russh-sftp —— 无 OpenSSL、无 libssh2），少量 C 代码（如 SQLite）已编译在内，因此这与普通构建是相同的代码，只是
 针对 musl 编译。
 
 最简单的方式是从发行版下载预编译的 tarball：

@@ -16,3 +16,29 @@ disabled    = { rgb = [128, 142, 112] }
 success     = { rgb = [40, 125, 38] }
 warning     = { rgb = [148, 122, 28] }
 error       = { rgb = [162, 42, 40] }
+
+# Code - banknote inks
+[syntax]
+attribute = "#6a3060"
+comment = { fg = "#56624a", italic = true }
+constant = "#6a4a00"
+"constant.builtin" = "#6a4a00"
+constructor = "#2d3f6e"
+embedded = "#2a3022"
+escape = "#6a4a00"
+function = "#1f4a5c"
+"function.builtin" = "#1f4a5c"
+keyword = { fg = "#194416", bold = true }
+label = "#6a3060"
+number = "#6a4a00"
+operator = "#2a3022"
+property = "#3b4a20"
+punctuation = "#2a3022"
+"punctuation.special" = "#194416"
+string = "#7d2018"
+"string.special" = "#3b4a20"
+tag = "#194416"
+type = "#2d3f6e"
+variable = "#2a3022"
+"variable.builtin" = "#2d3f6e"
+"variable.parameter" = "#2a3022"

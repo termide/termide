@@ -20,13 +20,14 @@ use crate::sse::Accumulator;
 /// of which a server may refuse: the top-level ones and, on assistant
 /// messages, the reasoning sent back. A server that names one in a 400 or
 /// 422 gets the request again without it, and never again after.
-const OPTIONAL_FIELDS: [&str; 6] = [
+const OPTIONAL_FIELDS: [&str; 7] = [
     "chat_template_kwargs",
     "reasoning_effort",
     "return_progress",
     "cache_control",
     "reasoning_content",
     "reasoning",
+    "reasoning_details",
 ];
 
 /// Vendor quirks, expressed as data.
@@ -37,13 +38,11 @@ pub struct Compat {
     pub max_tokens_field: String,
     /// How the server is asked for reasoning.
     pub reasoning: ReasoningParam,
-    /// Echo previous `reasoning_content` back in assistant messages and ask
-    /// the chat template to keep it (`chat_template_kwargs.preserve_thinking`,
-    /// Qwen 3.6 and later), so a model reads its earlier reasoning. The
-    /// kwarg goes with the echo, not with [`ReasoningParam::EnableThinking`]:
-    /// on, it is sent whichever field the reasoning level went in, or none.
-    /// Off by default: DeepSeek's API rejects the field, most servers ignore it.
-    pub send_reasoning: bool,
+    /// How the current turn's reasoning goes back to the model. It does not
+    /// follow from `reasoning`, the field the level goes in. A server that
+    /// demands reasoning back gets it whatever this says (see
+    /// [`demands_reasoning`]).
+    pub echo: ReasoningEcho,
     /// Ask for prompt-processing progress while streaming (llama.cpp's
     /// `return_progress`). Off by default: OpenAI rejects unknown fields;
     /// the app turns it on for every server but the hosted APIs.
@@ -64,7 +63,7 @@ impl Default for Compat {
         Self {
             max_tokens_field: "max_tokens".into(),
             reasoning: ReasoningParam::None,
-            send_reasoning: false,
+            echo: ReasoningEcho::None,
             prefill_progress: false,
             prompt_cache: false,
             extra_body: Map::new(),
@@ -83,6 +82,36 @@ pub enum ReasoningParam {
     /// `chat_template_kwargs.enable_thinking`, the on/off switch of the
     /// chat templates of Qwen3, GLM and DeepSeek on vLLM or llama.cpp.
     EnableThinking,
+}
+
+/// How a model's reasoning goes back between the steps of a turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReasoningEcho {
+    /// Not at all: the API keeps it, or never shows it (OpenAI, Gemini).
+    #[default]
+    None,
+    /// To a server that renders a chat template: as `reasoning_content` and
+    /// `reasoning`, with `chat_template_kwargs.preserve_thinking`, without
+    /// which Qwen 3.6 and later drop it. The kwarg goes with the echo,
+    /// whichever field the reasoning level went in.
+    Template,
+    /// To a gateway (OpenRouter): the `reasoning_details` it sent, unchanged,
+    /// or the text as `reasoning` where there were none. Only to the model
+    /// that reasoned: the details are signed or encrypted for it.
+    Gateway,
+}
+
+/// What of an assistant message's reasoning goes into one request.
+#[derive(Debug, Clone, Copy, Default)]
+struct EchoScope<'a> {
+    /// The message belongs to the current turn.
+    in_turn: bool,
+    /// The server demands `reasoning_content` on every assistant message.
+    demanded: bool,
+    /// The server refused `reasoning_details`.
+    no_details: bool,
+    /// The model the request goes to.
+    model: &'a str,
 }
 
 pub struct OpenAiCompatProvider {
@@ -131,7 +160,10 @@ impl OpenAiCompatProvider {
         // the user's last message, between its tool calls — where the model
         // needs its train of thought. Earlier turns' reasoning is dropped,
         // as the Qwen and DeepSeek templates drop it themselves: it would
-        // cost input tokens on every request for little the model uses.
+        // cost input tokens on every request for little the model uses. A
+        // server that demands all of it (DeepSeek's API) gets all of it.
+        let refused = self.refused_fields();
+        let demanded = demands_reasoning(&self.transport.base_url, &request.model.id);
         let turn_start = request
             .messages
             .iter()
@@ -142,7 +174,13 @@ impl OpenAiCompatProvider {
                 Message::ToolResult(result) => tool_images.extend(result.images().map(image_part)),
                 _ => flush_tool_images(&mut messages, &mut tool_images),
             }
-            messages.extend(self.convert(message, index >= turn_start));
+            let scope = EchoScope {
+                in_turn: index >= turn_start,
+                demanded,
+                no_details: refused.contains("reasoning_details"),
+                model: &request.model.id,
+            };
+            messages.extend(self.convert(message, scope));
         }
         flush_tool_images(&mut messages, &mut tool_images);
 
@@ -192,22 +230,16 @@ impl OpenAiCompatProvider {
                     body.insert("reasoning_effort".into(), json!(effort));
                 }
                 ReasoningParam::EnableThinking => {
-                    let mut kwargs = json!({ "enable_thinking": level != ThinkingLevel::Off });
-                    if self.compat.send_reasoning {
-                        kwargs["preserve_thinking"] = json!(true);
-                    }
-                    body.insert("chat_template_kwargs".into(), kwargs);
+                    body.insert(
+                        "chat_template_kwargs".into(),
+                        json!({ "enable_thinking": level != ThinkingLevel::Off }),
+                    );
                 }
             }
         }
-        // The echo rides on its own switch. A user who asked for the model's
-        // reasoning back gets `preserve_thinking` whichever field the level
-        // went in — `enable_thinking`, `reasoning_effort`, or nowhere at all:
-        // a template that ignores the kwarg ignores it, and one that needs it
-        // to keep earlier turns, llama.cpp's among them, keeps them. Left
-        // inside the `enable_thinking` branch, an explicit `send_reasoning`
-        // never reached the template when the host left the level unserved.
-        if self.compat.send_reasoning {
+        // Beside the level's field, not inside its branch: the template needs
+        // the kwarg to keep the reasoning wherever the level went.
+        if self.compat.echo == ReasoningEcho::Template {
             let kwargs = body
                 .entry("chat_template_kwargs")
                 .or_insert_with(|| Value::Object(Map::new()));
@@ -218,14 +250,15 @@ impl OpenAiCompatProvider {
         }
         // What the server refused stays out; `extra_body`, the user's own,
         // still goes as written.
-        let refused = self.refused_fields();
         for field in &refused {
             body.remove(*field);
         }
-        if refused.contains("reasoning_content") || refused.contains("reasoning") {
-            if let Some(Value::Array(messages)) = body.get_mut("messages") {
-                for message in messages.iter_mut().filter_map(Value::as_object_mut) {
-                    for field in &refused {
+        if let Some(Value::Array(messages)) = body.get_mut("messages") {
+            for message in messages.iter_mut().filter_map(Value::as_object_mut) {
+                for field in &refused {
+                    // One model behind a gateway may demand what another
+                    // refused.
+                    if !(demanded && *field == "reasoning_content") {
                         message.remove(*field);
                     }
                 }
@@ -246,12 +279,11 @@ impl OpenAiCompatProvider {
         Value::Object(body)
     }
 
-    /// One message in the wire shape; `in_turn` says an assistant message
-    /// belongs to the current turn, whose reasoning may go back. An
-    /// assistant message with nothing to send — no text, no calls, no
-    /// reasoning going back — is `None`: servers reject an assistant message
-    /// with null content and no calls.
-    fn convert(&self, message: &Message, in_turn: bool) -> Option<Value> {
+    /// One message in the wire shape; `scope` says what of an assistant
+    /// message's reasoning goes back. An assistant message with nothing to
+    /// send — no text, no calls, no reasoning going back — is `None`: servers
+    /// reject an assistant message with null content and no calls.
+    fn convert(&self, message: &Message, scope: EchoScope<'_>) -> Option<Value> {
         Some(match message {
             // Plain text stays a string, which every compatible server takes;
             // only a message with images needs the list of parts.
@@ -301,30 +333,58 @@ impl OpenAiCompatProvider {
                 if !calls.is_empty() {
                     object.insert("tool_calls".into(), Value::Array(calls));
                 }
-                if self.compat.send_reasoning && in_turn {
-                    let reasoning: String = assistant
-                        .content
-                        .iter()
-                        .filter_map(|block| match block {
-                            AssistantContent::Thinking { text, .. } => Some(text.as_str()),
-                            _ => None,
-                        })
-                        .collect();
-                    // Under both names: llama.cpp, vLLM and DeepSeek read
-                    // `reasoning_content`, Ollama's OpenAI layer only
-                    // `reasoning` (ollama/ollama#18534) — as both are read
-                    // from a stream.
-                    if !reasoning.is_empty() {
-                        object.insert("reasoning_content".into(), json!(reasoning));
-                        object.insert("reasoning".into(), json!(reasoning));
-                    }
-                }
-                if object.len() == 2 && object["content"].is_null() {
+                let silent = object.len() == 2 && text.is_empty();
+                self.echo_reasoning(&mut object, assistant, scope);
+                // DeepSeek takes no message of reasoning alone.
+                if silent && (scope.demanded || object.len() == 2) {
                     return None;
                 }
                 Value::Object(object)
             }
         })
+    }
+
+    /// Put the reasoning of `assistant` that goes back into its wire `object`.
+    fn echo_reasoning(
+        &self,
+        object: &mut Map<String, Value>,
+        assistant: &AssistantMessage,
+        scope: EchoScope<'_>,
+    ) {
+        let reasoning = assistant.thinking_text();
+        if scope.in_turn {
+            match self.compat.echo {
+                ReasoningEcho::None => {}
+                // Under both names: llama.cpp and vLLM read
+                // `reasoning_content`, Ollama's OpenAI layer only `reasoning`
+                // (ollama/ollama#18534) — as both are read from a stream.
+                ReasoningEcho::Template if !reasoning.is_empty() => {
+                    object.insert("reasoning_content".into(), json!(reasoning));
+                    object.insert("reasoning".into(), json!(reasoning));
+                }
+                ReasoningEcho::Gateway if assistant.model == scope.model => {
+                    let details = assistant.content.iter().find_map(|block| match block {
+                        AssistantContent::Thinking { details, .. } => details.as_ref(),
+                        _ => None,
+                    });
+                    match details {
+                        Some(details) if !scope.no_details => {
+                            object.insert("reasoning_details".into(), details.clone());
+                        }
+                        _ if !reasoning.is_empty() => {
+                            object.insert("reasoning".into(), json!(reasoning));
+                        }
+                        _ => {}
+                    }
+                }
+                ReasoningEcho::Template | ReasoningEcho::Gateway => {}
+            }
+        }
+        // Empty where the answer has none — another model's, or one whose
+        // reasoning was pruned: the server checks that the field is there.
+        if scope.demanded {
+            object.insert("reasoning_content".into(), json!(reasoning));
+        }
     }
 
     fn attempt(
@@ -410,6 +470,15 @@ impl Provider for OpenAiCompatProvider {
             on_event,
             |on_event| loop {
                 match self.attempt(&body.to_string(), model, on_event, cancel) {
+                    // The server wants a field it did not get, not one gone:
+                    // taken for a refusal, the reasoning it demands would be
+                    // left out for good.
+                    Err(failure) if misses_reasoning(&failure) => {
+                        if !learn_demand(&self.transport.base_url, model) {
+                            return Err(failure);
+                        }
+                        body = self.build_body(request);
+                    }
                     Err(failure) => {
                         // Only a field not refused before is news: one that
                         // `extra_body` puts back would otherwise go round.
@@ -450,6 +519,53 @@ pub(crate) fn refusals_of(base_url: &str) -> Refusals {
     )
 }
 
+/// The models that demand their reasoning back, by base URL: DeepSeek's API
+/// refuses a request with tools unless every earlier answer carries its
+/// `reasoning_content`. By model, as a gateway serves others that do not; for
+/// the life of the process, as [`refusals_of`].
+static DEMANDS: Mutex<BTreeSet<(String, String)>> = Mutex::new(BTreeSet::new());
+
+/// Whether `model` at `base_url` is known to demand its reasoning back.
+fn demands_reasoning(base_url: &str, model: &str) -> bool {
+    DEMANDS
+        .lock_ok()
+        .contains(&(base_url.to_string(), model.to_string()))
+}
+
+/// Note that `model` at `base_url` demands its reasoning back; `false` when
+/// that was known, and the failure stands.
+fn learn_demand(base_url: &str, model: &str) -> bool {
+    let added = DEMANDS
+        .lock_ok()
+        .insert((base_url.to_string(), model.to_string()));
+    if added {
+        log::info!("{model} demands its reasoning back; sending all of it from now on");
+    }
+    added
+}
+
+/// Whether `failure` says that `reasoning_content` is missing, rather than
+/// unknown. The wordings are DeepSeek's ("must be passed back to the API",
+/// "Missing `reasoning_content` field") and Moonshot's ("reasoning_content is
+/// missing in assistant tool call message").
+fn misses_reasoning(failure: &Failure) -> bool {
+    is_rejection(failure)
+        && [&failure.message, &failure.detail].into_iter().any(|text| {
+            let text = text.to_ascii_lowercase();
+            names_field(&text, "reasoning_content")
+                && ["passed back", "pass back", "missing"]
+                    .iter()
+                    .any(|wording| text.contains(wording))
+        })
+}
+
+/// Whether the server turned the request itself down: a 400 or 422.
+fn is_rejection(failure: &Failure) -> bool {
+    ["HTTP 400", "HTTP 422"]
+        .iter()
+        .any(|status| failure.message.starts_with(status))
+}
+
 /// Note in `refused` the fields among `optional` that `failure` refuses in
 /// `body`, for the request to go again without them; `false` when it names
 /// none not refused before, and the failure stands.
@@ -479,10 +595,7 @@ pub(crate) fn learn_refusals(
 /// rejection can not loop, and a name counts only as a whole word
 /// (`reasoning` is not named by `reasoning_effort`).
 fn refused_in(failure: &Failure, body: &Value, optional: &[&'static str]) -> Vec<&'static str> {
-    let rejected = ["HTTP 400", "HTTP 422"]
-        .iter()
-        .any(|status| failure.message.starts_with(status));
-    if !rejected {
+    if !is_rejection(failure) {
         return Vec::new();
     }
     let carries = |field: &str| {
@@ -616,11 +729,16 @@ mod tests {
     fn a_message_with_images_goes_as_parts() {
         let provider = OpenAiCompatProvider::new("p", "http://x/v1/");
         let plain = provider
-            .convert(&Message::User(UserMessage::text("hi")), false)
+            .convert(
+                &Message::User(UserMessage::text("hi")),
+                EchoScope::default(),
+            )
             .unwrap();
         assert_eq!(plain, json!({ "role": "user", "content": "hi" }));
         let shot = UserMessage::text("see").with_images(vec![("image/png".into(), "QUJD".into())]);
-        let wire = provider.convert(&Message::User(shot), false).unwrap();
+        let wire = provider
+            .convert(&Message::User(shot), EchoScope::default())
+            .unwrap();
         assert_eq!(
             wire["content"],
             json!([
@@ -708,7 +826,7 @@ mod tests {
     fn body_has_openai_shape_and_honours_compat() {
         let mut compat = Compat {
             reasoning: ReasoningParam::Effort,
-            send_reasoning: true,
+            echo: ReasoningEcho::Template,
             prefill_progress: true,
             ..Compat::default()
         };
@@ -901,7 +1019,7 @@ mod tests {
     fn a_chat_template_keeps_the_reasoning_sent_back() {
         let mut compat = Compat {
             reasoning: ReasoningParam::EnableThinking,
-            send_reasoning: true,
+            echo: ReasoningEcho::Template,
             ..Compat::default()
         };
         compat.extra_body.insert(
@@ -997,7 +1115,7 @@ mod tests {
         assert_eq!(roles, ["user", "user"]);
         // Sent back, the current turn's reasoning-only reply goes.
         let echoing = OpenAiCompatProvider::new("p", "http://x/v1").with_compat(Compat {
-            send_reasoning: true,
+            echo: ReasoningEcho::Template,
             ..Compat::default()
         });
         let body = echoing.build_body(&request);
@@ -1006,10 +1124,8 @@ mod tests {
         assert_eq!(wire[2]["reasoning_content"], "only thought");
     }
 
-    /// The switch that sends reasoning back is the user's word, so it reaches
-    /// the chat template even where the reasoning level went elsewhere: a
-    /// server whose host is not recognized takes no `enable_thinking` at all,
-    /// and llama.cpp then drops the earlier reasoning unless asked to keep it.
+    /// The echo reaches the chat template even where the reasoning level went
+    /// elsewhere: llama.cpp drops the reasoning unless asked to keep it.
     #[test]
     fn preserve_thinking_rides_on_the_echo_not_on_the_level() {
         let messages = vec![
@@ -1025,10 +1141,10 @@ mod tests {
                 timestamp: 0,
             }),
         ];
-        let body_at = |reasoning, send_reasoning| {
+        let body_at = |reasoning, echo| {
             let provider = OpenAiCompatProvider::new("p", "http://x/v1").with_compat(Compat {
                 reasoning,
-                send_reasoning,
+                echo,
                 ..Compat::default()
             });
             provider.build_body(&Request {
@@ -1041,7 +1157,7 @@ mod tests {
         };
 
         // No field for the level: the echo still asks the template to keep it.
-        let unserved = body_at(ReasoningParam::None, true);
+        let unserved = body_at(ReasoningParam::None, ReasoningEcho::Template);
         assert_eq!(
             unserved["chat_template_kwargs"],
             json!({ "preserve_thinking": true })
@@ -1049,7 +1165,7 @@ mod tests {
         assert_eq!(unserved["messages"][1]["reasoning_content"], "plan");
 
         // Effort takes the level; the kwarg comes along, not instead.
-        let effort = body_at(ReasoningParam::Effort, true);
+        let effort = body_at(ReasoningParam::Effort, ReasoningEcho::Template);
         assert_eq!(effort["reasoning_effort"], "high");
         assert_eq!(
             effort["chat_template_kwargs"],
@@ -1057,19 +1173,19 @@ mod tests {
         );
 
         // The switch stays in the template's own field untouched.
-        let thinking = body_at(ReasoningParam::EnableThinking, true);
+        let thinking = body_at(ReasoningParam::EnableThinking, ReasoningEcho::Template);
         assert_eq!(
             thinking["chat_template_kwargs"],
             json!({ "enable_thinking": true, "preserve_thinking": true })
         );
 
-        // Off asks for nothing: DeepSeek's API rejects what it is not asked for.
+        // Off asks for nothing.
         for reasoning in [
             ReasoningParam::None,
             ReasoningParam::Effort,
             ReasoningParam::EnableThinking,
         ] {
-            let body = body_at(reasoning, false);
+            let body = body_at(reasoning, ReasoningEcho::None);
             assert!(
                 body["messages"][1].get("reasoning_content").is_none(),
                 "{reasoning:?} echoes reasoning"
@@ -1085,7 +1201,7 @@ mod tests {
         // `extra_body` merges last, so the user can still take it back.
         let mut compat = Compat {
             reasoning: ReasoningParam::None,
-            send_reasoning: true,
+            echo: ReasoningEcho::Template,
             ..Compat::default()
         };
         compat.extra_body.insert(
@@ -1329,7 +1445,7 @@ data: [DONE]\n";
         ]);
         let compat = Compat {
             reasoning: ReasoningParam::EnableThinking,
-            send_reasoning: true,
+            echo: ReasoningEcho::Template,
             ..Compat::default()
         };
         let provider = provider(&url).with_compat(compat.clone());
@@ -1379,6 +1495,183 @@ data: [DONE]\n";
             assert!(body["messages"][1].get("reasoning").is_none(), "{body}");
             assert_eq!(body["messages"][1]["reasoning_content"], "plan");
         }
+    }
+
+    fn reply(model: &str, content: Vec<AssistantContent>) -> Message {
+        Message::Assistant(AssistantMessage {
+            content,
+            stop_reason: StopReason::ToolUse,
+            usage: Usage::default(),
+            provider: "p".into(),
+            model: model.into(),
+            error_message: None,
+            failure: None,
+            timestamp: 0,
+        })
+    }
+
+    fn read_call(id: &str) -> ToolCall {
+        ToolCall {
+            id: id.into(),
+            name: "read".into(),
+            arguments: json!({}),
+            extra_content: None,
+        }
+    }
+
+    /// DeepSeek's API wants the reasoning of every earlier answer, and says
+    /// so in an error that names the field: it goes back whole from then on,
+    /// to that model alone, rather than being taken for refused.
+    #[test]
+    fn a_server_that_demands_reasoning_back_gets_all_of_it() {
+        let ok = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n";
+        let demand = "{\"error\":{\"message\":\"The `reasoning_content` in the thinking mode must be passed back to the API.\"}}";
+        for echo in [
+            ReasoningEcho::None,
+            ReasoningEcho::Template,
+            ReasoningEcho::Gateway,
+        ] {
+            let (url, bodies) = serve(vec![status(400, demand), sse(ok), sse(ok), sse(ok)]);
+            let provider = provider(&url).with_compat(Compat {
+                echo,
+                ..Compat::default()
+            });
+            let messages = vec![
+                Message::User(UserMessage::text("one")),
+                reply(
+                    "qwen",
+                    vec![
+                        AssistantContent::thinking("first"),
+                        AssistantContent::ToolCall(read_call("c1")),
+                    ],
+                ),
+                Message::ToolResult(ToolResultMessage::text(&read_call("c1"), "x")),
+                reply("other", vec![AssistantContent::Text { text: "ok".into() }]),
+                reply("qwen", vec![AssistantContent::thinking("cut short")]),
+                Message::User(UserMessage::text("two")),
+                reply(
+                    "qwen",
+                    vec![
+                        AssistantContent::thinking("second"),
+                        AssistantContent::ToolCall(read_call("c2")),
+                    ],
+                ),
+                Message::ToolResult(ToolResultMessage::text(&read_call("c2"), "y")),
+            ];
+            let ask = |id: &str| {
+                let model = ModelSpec {
+                    id: id.into(),
+                    ..model()
+                };
+                let request = Request {
+                    model: &model,
+                    system_prompt: "",
+                    messages: &messages,
+                    tools: &[],
+                    thinking: ThinkingLevel::High,
+                };
+                let answer = provider.stream(&request, &mut |_| {}, &CancelToken::new());
+                assert_eq!(answer.plain_text(), "done", "{echo:?}: {answer:?}");
+            };
+            ask("qwen");
+            ask("qwen");
+            ask("another-model");
+
+            let sent: Vec<Vec<Value>> = bodies
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|body| {
+                    let body: Value = serde_json::from_str(body).unwrap();
+                    let messages = body["messages"].as_array().unwrap();
+                    messages
+                        .iter()
+                        .filter(|m| m["role"] == "assistant")
+                        .map(|m| m["reasoning_content"].clone())
+                        .collect()
+                })
+                .collect();
+            assert_eq!(sent.len(), 4, "{echo:?}");
+            // An answer with no reasoning says so; one of reasoning alone,
+            // which the API does not take, stays out.
+            let all = vec![json!("first"), json!(""), json!("second")];
+            assert_eq!(sent[1], all, "{echo:?}");
+            assert_eq!(sent[2], all, "{echo:?}");
+            assert!(sent[3][0].is_null(), "{echo:?}: {:?}", sent[3]);
+        }
+    }
+
+    /// A demand that stands after the reasoning went back is an error to
+    /// show, not a round trip to repeat.
+    #[test]
+    fn a_demand_for_reasoning_is_met_once() {
+        let demand = "{\"error\":{\"message\":\"Missing `reasoning_content` field in the assistant message at message index 1\"}}";
+        let (url, bodies) = serve(vec![status(400, demand), status(400, demand)]);
+        let provider = provider(&url);
+        let messages = vec![Message::User(UserMessage::text("hi"))];
+        let request = Request {
+            model: &model(),
+            system_prompt: "",
+            messages: &messages,
+            tools: &[],
+            thinking: ThinkingLevel::High,
+        };
+        let answer = provider.stream(&request, &mut |_| {}, &CancelToken::new());
+        assert_eq!(answer.stop_reason, StopReason::Error);
+        assert_eq!(bodies.lock().unwrap().len(), 2);
+        assert!(provider.refused_fields().is_empty());
+    }
+
+    #[test]
+    fn a_gateway_gets_the_turns_reasoning_as_it_sent_it() {
+        let details = json!([{ "type": "reasoning.text", "text": "plan", "signature": "sig" }]);
+        let detailed = || AssistantContent::Thinking {
+            text: "plan".into(),
+            signature: None,
+            redacted: false,
+            details: Some(details.clone()),
+        };
+        let call = || AssistantContent::ToolCall(read_call("c"));
+        let messages = vec![
+            Message::User(UserMessage::text("one")),
+            reply("qwen", vec![detailed(), call()]),
+            Message::User(UserMessage::text("two")),
+            reply("qwen", vec![detailed(), call()]),
+            reply("qwen", vec![AssistantContent::thinking("plain"), call()]),
+            reply("other", vec![detailed(), call()]),
+        ];
+        let gateway =
+            OpenAiCompatProvider::new("p", "http://gateway.test/v1").with_compat(Compat {
+                reasoning: ReasoningParam::Effort,
+                echo: ReasoningEcho::Gateway,
+                ..Compat::default()
+            });
+        let build = || {
+            gateway.build_body(&Request {
+                model: &model(),
+                system_prompt: "",
+                messages: &messages,
+                tools: &[],
+                thinking: ThinkingLevel::High,
+            })
+        };
+        let body = build();
+        assert!(body.get("chat_template_kwargs").is_none(), "{body}");
+        let sent = |body: &Value, at: usize| {
+            let message = &body["messages"][at];
+            (
+                message["reasoning_details"].clone(),
+                message["reasoning"].clone(),
+            )
+        };
+        assert_eq!(sent(&body, 1), (Value::Null, Value::Null), "earlier turn");
+        assert_eq!(sent(&body, 3), (details.clone(), Value::Null));
+        assert_eq!(sent(&body, 4), (Value::Null, json!("plain")));
+        assert_eq!(sent(&body, 5), (Value::Null, Value::Null), "another model");
+
+        // A gateway that refuses the details gets the text.
+        gateway.refused.lock_ok().insert("reasoning_details");
+        assert_eq!(sent(&build(), 3), (Value::Null, json!("plan")));
     }
 
     #[test]

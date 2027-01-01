@@ -5,7 +5,7 @@
 //! its first value the tree lists the quick destinations (the panels'
 //! directories, recent destinations, mount points) as roots, the ones not
 //! a panel's marked; once the path is edited it lists the directory the
-//! path names up to its last `/`, filtered fuzzily by what follows.
+//! path names up to its last separator, filtered fuzzily by what follows.
 //!
 //! The tree takes up to [`MAX_DROPDOWN_ROWS`] rows, fewer on a short
 //! screen, and keeps the cursor among the rows it shows.
@@ -25,7 +25,7 @@ use ratatui::{
     widgets::{Block, Borders, Widget},
 };
 use std::cell::Cell;
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use unicode_width::UnicodeWidthStr;
 
 use crate::base::{drag_field, press_field_box, render_text_input};
@@ -123,7 +123,7 @@ pub(crate) struct PathField {
     /// Where a relative path is taken from.
     base_dir: PathBuf,
     /// The field names a file in a directory: picking a directory keeps the
-    /// name after the last `/`.
+    /// name after the last separator.
     keeps_name: bool,
     /// The tree, while it is open.
     tree: Option<DirTree>,
@@ -213,7 +213,7 @@ impl PathField {
         self.base_dir = dir;
     }
 
-    /// Keep the file name after the last `/` when a directory is picked.
+    /// Keep the file name after the last separator when a directory is picked.
     pub(crate) fn set_keeps_name(&mut self, keeps: bool) {
         self.keeps_name = keeps;
     }
@@ -307,14 +307,11 @@ impl PathField {
         }
     }
 
-    /// The directory the text names up to its last `/`, made absolute, and
-    /// what follows that `/`.
+    /// The directory the text names up to its last separator, made absolute,
+    /// and what follows that separator.
     fn split_text(&self) -> (PathBuf, String) {
         let text = self.input.text();
-        let (dir, tail) = match text.rfind('/') {
-            Some(i) => (&text[..=i], &text[i + 1..]),
-            None => ("", text),
-        };
+        let (dir, tail) = text.split_at(name_start(text, MAIN_SEPARATOR));
         let dir = if dir.is_empty() {
             self.base_dir.clone()
         } else {
@@ -370,16 +367,8 @@ impl PathField {
             return;
         }
         let dir = tree.selected_path().display().to_string();
-        let mut text = if dir.ends_with('/') {
-            dir
-        } else {
-            format!("{dir}/")
-        };
-        if self.keeps_name {
-            let current = self.input.text();
-            let name = current.rsplit('/').next().unwrap_or(current);
-            text.push_str(name);
-        }
+        let kept = self.keeps_name.then(|| self.input.text());
+        let text = path_in(dir, kept, MAIN_SEPARATOR);
         self.input.set_text(text);
     }
 
@@ -593,7 +582,11 @@ impl PathField {
             .border_style(border);
         let inner = block.inner(box_area);
         block.render(box_area, buf);
-        self.last_box_area = Some(box_area);
+        // Open, the box has no bottom border: the tree's first row is there.
+        self.last_box_area = Some(Rect {
+            height: if open { 2 } else { 3 },
+            ..box_area
+        });
 
         let text_area = Rect::new(inner.x, inner.y, inner.width.saturating_sub(2), 1);
         render_text_input(
@@ -641,6 +634,24 @@ impl PathField {
     }
 }
 
+/// Where the name after the last separator starts in `text`: `/`, or the
+/// platform's own `separator`. On Unix a backslash is a character of a name.
+fn name_start(text: &str, separator: char) -> usize {
+    text.rfind(['/', separator]).map_or(0, |i| i + 1)
+}
+
+/// `dir` as it goes into the field, ending in a separator, with the file name
+/// of the path `kept` after it.
+fn path_in(mut dir: String, kept: Option<&str>, separator: char) -> String {
+    if !dir.ends_with(['/', separator]) {
+        dir.push('/');
+    }
+    if let Some(kept) = kept {
+        dir.push_str(&kept[name_start(kept, separator)..]);
+    }
+    dir
+}
+
 /// The field's share of the file manager keys.
 fn field_hotkeys(keybindings: &FileManagerKeybindings) -> HotkeyTable {
     let mut table = HotkeyTable::new();
@@ -649,4 +660,53 @@ fn field_hotkeys(keybindings: &FileManagerKeybindings) -> HotkeyTable {
     table.insert("delete", &keybindings.delete);
     table.insert("toggle_hidden", &keybindings.toggle_hidden);
     table
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The separator is given, so that both platforms' rules are checked on
+    /// either.
+    #[test]
+    fn a_picked_folder_keeps_the_name_after_the_platforms_last_separator() {
+        let picked = |dir: &str, kept, separator| path_in(dir.to_string(), kept, separator);
+        let windows = Some(r"C:\proj\untitled.txt");
+        assert_eq!(picked(r"D:\dst", windows, '\\'), r"D:\dst/untitled.txt");
+        assert_eq!(picked(r"D:\", windows, '\\'), r"D:\untitled.txt");
+        assert_eq!(picked(r"D:\dst", Some("C:/a/b.txt"), '\\'), r"D:\dst/b.txt");
+        assert_eq!(picked(r"D:\dst", None, '\\'), r"D:\dst/");
+
+        let unix = Some(r"/proj/a\b.txt");
+        assert_eq!(picked("/dst", unix, '/'), r"/dst/a\b.txt");
+        assert_eq!(picked("/", unix, '/'), r"/a\b.txt");
+        assert_eq!(picked(r"/odd\", None, '/'), r"/odd\/");
+    }
+
+    #[test]
+    fn a_typed_path_splits_at_the_platforms_last_separator() {
+        let split = |text: &'static str, separator| text.split_at(name_start(text, separator));
+        assert_eq!(split(r"D:\data\fo", '\\'), (r"D:\data\", "fo"));
+        assert_eq!(split(r"D:\data/fo", '\\'), (r"D:\data/", "fo"));
+        assert_eq!(split(r"/data/a\fo", '/'), ("/data/", r"a\fo"));
+        assert_eq!(split("fo", '\\'), ("", "fo"));
+    }
+
+    /// The names a Unix tree lists may hold a backslash.
+    #[cfg(unix)]
+    #[test]
+    fn a_backslash_is_typed_as_part_of_a_name_on_unix() {
+        let dir =
+            std::env::temp_dir().join(format!("termide-path-field-name-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(r"a\b")).unwrap();
+        std::fs::create_dir_all(dir.join("other")).unwrap();
+        let mut field = PathField::new("", Vec::new());
+        field.set_base_dir(dir.clone());
+        field.open();
+        field.set_text(format!(r"{}/a\", dir.display()));
+        let shown = field.tree_len();
+        std::fs::remove_dir_all(&dir).unwrap();
+        // `..` and the folder whose name matches.
+        assert_eq!(shown, 2);
+    }
 }

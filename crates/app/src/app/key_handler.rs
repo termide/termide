@@ -60,8 +60,8 @@ impl App {
             self.release_project_drag();
         }
 
-        // Esc puts back a menu title held by the mouse; any other key lets
-        // it go where it is.
+        // Esc puts back a menu title or an indicator held by the mouse; any
+        // other key lets it go where it is.
         if self.is_dragging_menu() {
             if key.code == crossterm::event::KeyCode::Esc {
                 self.cancel_menu_drag();

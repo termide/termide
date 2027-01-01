@@ -103,6 +103,11 @@ You can also edit the configuration file directly with any text editor:
 ~/Library/Application Support/termide/config.toml
 ```
 
+**Windows:**
+```
+%APPDATA%\termide\config.toml
+```
+
 **Windows (WSL):**
 ```bash
 ~/.config/termide/config.toml
@@ -133,6 +138,11 @@ You can create your own themes by placing TOML files in the themes directory.
 ~/Library/Application Support/termide/themes/
 ```
 
+**Windows:**
+```
+%APPDATA%\termide\themes\
+```
+
 **Windows (WSL):**
 ```bash
 ~/.config/termide/themes/
@@ -150,6 +160,7 @@ You can create your own themes by placing TOML files in the themes directory.
 
 3. Set your theme in the configuration:
    ```toml
+   [general]
    theme = "my-theme"
    ```
 
@@ -180,14 +191,14 @@ selected_fg = "White"                 # Selection foreground
 disabled = "Gray"                     # Disabled items color
 
 # Semantic colors (status indicators)
-success = "Green"                     # Success messages, high resources
-warning = "Yellow"                    # Warning messages, medium resources
-error = "Red"                         # Error messages, low resources
+success = "Green"                     # Success messages, low resource use
+warning = "Yellow"                    # Warning messages, medium resource use
+error = "Red"                         # Error messages, high resource use
 ```
 
 ### Color Formats
 
-Colors can be specified in two ways:
+Colors can be specified in three ways:
 
 **1. Named Colors:**
 ```toml
@@ -219,6 +230,34 @@ bg = "Reset"
 Setting a color to `"Reset"` makes it transparent — the terminal's background shows through. This is useful when you want termide to blend into your terminal's native color scheme. All theme colors support `"Reset"`, but it's most commonly used for `bg` (panel backgrounds) and `accented_bg` (status bar / menu background).
 
 > **Tip:** light/dark auto-detection reads the background colour, and `"Reset"` is treated as dark. If your terminal uses a light background, set `is_light = true` explicitly (see the theme's top-level `is_light` field) so syntax highlighting picks the light palette.
+
+### Code Colors
+
+Every built-in theme colors code in its own palette: the published one where the theme has it (Dracula, Nord, Gruvbox and others), with colors too faint for their background made a little stronger. The colors are in the `[syntax]` section of the theme file. A custom theme without the section gets a common palette, one for dark themes and one for light ones. Add the section to set the colors scope by scope:
+
+```toml
+[syntax]
+keyword = "#c792ea"
+string = { rgb = [195, 232, 141] }
+comment = { fg = "#697098", italic = true }
+function = "#82aaff"
+"function.builtin" = { fg = "#82aaff", bold = true }
+```
+
+A value is a color in any of the formats above, or a table with `fg`, `bold`, `italic` and `underline`, all optional.
+
+The scopes are `attribute`, `comment`, `constant`, `constant.builtin`, `constructor`, `embedded`, `escape`, `function`, `function.builtin`, `function.method`, `keyword`, `label`, `number`, `operator`, `property`, `punctuation`, `punctuation.bracket`, `punctuation.delimiter`, `punctuation.special`, `string`, `string.special`, `tag`, `type`, `type.builtin`, `variable`, `variable.builtin` and `variable.parameter`.
+
+- A scope the section leaves out takes the style of the one above it (`function.builtin` that of `function`), and with neither set, the built-in one.
+- An entry replaces the whole style: `keyword = "#c792ea"` is not bold, though the built-in keyword is. A table without `fg` keeps the color the scope would have without it.
+- Put a scope with a dot in quotes, as above.
+- An entry that cannot be read, or a scope termide does not know, is skipped with a warning in the log; the rest of the theme works.
+
+The colors apply wherever code is highlighted: in the editor, in code blocks of the Markdown and HTML viewers, and in the agent's transcript. A theme file is read once, so restart termide to see an edit.
+
+To recolor the code of a built-in theme, copy [its file](https://github.com/termide/termide/tree/main/crates/theme/themes) to the themes directory under the same name and edit its `[syntax]` section.
+
+**From a Helix theme:** most scopes have the same name. Those that differ: Helix's `constant.numeric` is `number`, `constant.character.escape` is `escape`, and `variable.other.member` is `property`. Finer Helix scopes such as `keyword.control` have no counterpart. Write `modifiers = ["italic"]` as `italic = true`, and names from Helix's `[palette]` as the colors themselves.
 
 ## Theme Color Usage
 

@@ -243,6 +243,9 @@ class Plugin:
 
     def run(self):
         """Serve termide until it says `exit`."""
+        # termide speaks UTF-8; Windows would have the pipe read in its code page.
+        sys.stdin.reconfigure(encoding="utf-8")
+        sys.stdout.reconfigure(encoding="utf-8")
         out = sys.stdout
         self._out = out
         for line in sys.stdin:

@@ -11,11 +11,12 @@
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
 
+use termide_file_ops::{OperationId, OperationPath};
 use termide_vfs::{VfsManager, VfsPath};
 
 use super::super::App;
 use super::batch_handler::RemoteBatchTarget;
-use crate::state::{BatchOperation, BatchOperationType, PendingAction, PendingBatchUpload};
+use crate::state::{BatchOperation, BatchOperationType, PendingBatchUpload};
 use crate::PanelExt;
 
 /// The error when the resolving thread ended without an answer, which only
@@ -32,9 +33,9 @@ pub(in crate::app::modal) enum AfterResolve {
         remote_url: String,
         vfs_manager: Arc<VfsManager>,
     },
-    /// A single entry copied or moved on its own server.
+    /// A single entry copied or moved between servers, or on one.
     RemoteToRemote(RemoteToRemoteCopy),
-    /// The current item of the batch operation held in `pending_action`:
+    /// The current item of the running batch:
     /// with `ask`, a taken name is settled as the batch's conflict mode
     /// says; without, the user already chose to overwrite it.
     BatchItem {
@@ -49,14 +50,16 @@ pub(in crate::app::modal) enum AfterResolve {
     },
 }
 
-/// A single entry copied or moved on its own server, waiting for its
-/// destination to be resolved.
+/// A single entry copied or moved between servers, or on one, waiting for
+/// its destination to be resolved.
 pub(in crate::app::modal) struct RemoteToRemoteCopy {
     pub(in crate::app::modal) operation_type: BatchOperationType,
     pub(in crate::app::modal) sources: Vec<PathBuf>,
     pub(in crate::app::modal) remote_url: String,
+    /// Reaches both ends.
     pub(in crate::app::modal) vfs_manager: Arc<VfsManager>,
-    pub(in crate::app::modal) vfs_current_path: VfsPath,
+    pub(in crate::app::modal) source_manager: Arc<VfsManager>,
+    pub(in crate::app::modal) source_directory: VfsPath,
     pub(in crate::app::modal) vfs_source: VfsPath,
 }
 
@@ -80,12 +83,28 @@ impl DestinationResolves {
         self.resolves.is_empty()
     }
 
-    /// Whether the batch operation in `pending_action` waits for one: until
+    /// Whether the running batch waits for one: until
     /// it is answered nothing else may take the batch on.
     pub(in crate::app) fn holds_batch(&self) -> bool {
         self.resolves
             .iter()
             .any(|r| matches!(r.then, AfterResolve::BatchItem { .. }))
+    }
+
+    /// Forget the one the running batch waits for, the batch cancelled.
+    fn drop_batch(&mut self) {
+        self.resolves
+            .retain(|r| !matches!(r.then, AfterResolve::BatchItem { .. }));
+    }
+
+    /// Forget the one the upload with the card `card` goes on after;
+    /// `false` when there is none.
+    fn drop_next_upload(&mut self, card: OperationId) -> bool {
+        let before = self.resolves.len();
+        self.resolves.retain(
+            |r| !matches!(&r.then, AfterResolve::NextUpload { upload, .. } if upload.card == card),
+        );
+        self.resolves.len() < before
     }
 
     /// The connections asked, each once.
@@ -225,11 +244,9 @@ impl App {
         self.show_destination_waits();
     }
 
-    /// Carry on with the destinations resolved since the last tick. Not
-    /// while a dialog is open: a question about a taken name would replace
-    /// it, so the answer waits as a batch does between its items.
+    /// Carry on with the destinations resolved since the last tick.
     pub(in crate::app) fn check_destination_resolves(&mut self) {
-        if self.destination_resolves.is_empty() || self.state.has_modal() {
+        if self.destination_resolves.is_empty() {
             return;
         }
         let finished = self.destination_resolves.take_finished();
@@ -241,6 +258,22 @@ impl App {
         for (answer, then) in finished {
             self.after_destination_resolve(answer, then);
         }
+    }
+
+    /// The running batch was cancelled while it waited for the server.
+    pub(in crate::app) fn drop_batch_resolve(&mut self) {
+        self.destination_resolves.drop_batch();
+        self.show_destination_waits();
+    }
+
+    /// The upload with the card `card` was cancelled between two files;
+    /// `false` when it is not there.
+    pub(in crate::app) fn drop_next_upload(&mut self, card: OperationId) -> bool {
+        let dropped = self.destination_resolves.drop_next_upload(card);
+        if dropped {
+            self.show_destination_waits();
+        }
+        dropped
     }
 
     /// Mark the file managers showing a server a destination is being
@@ -293,18 +326,14 @@ impl App {
                 source,
                 ask,
             } => {
-                let operation = match self.state.pending_action.take() {
-                    Some(PendingAction::ContinueBatchOperation { operation }) => operation,
-                    other => {
-                        // Nothing in this module lets the batch go while
-                        // it waits; should it be gone, the item is too.
-                        log::warn!(
-                            "The batch waiting on the destination of {} is gone",
-                            source.display()
-                        );
-                        self.state.pending_action = other;
-                        return;
-                    }
+                let Some(operation) = self.state.batch.running.take() else {
+                    // Nothing lets the batch go while it waits; should it
+                    // be gone, the item is too.
+                    log::warn!(
+                        "The batch waiting on the destination of {} is gone",
+                        source.display()
+                    );
+                    return;
                 };
                 self.continue_remote_batch_item(operation, target, source, answer, ask);
             }
@@ -313,13 +342,15 @@ impl App {
                 next_source,
             } => match answer {
                 Some((final_remote, true)) => {
+                    // From here on it is a batch, with a card of its own.
+                    self.state.untrack_operation(upload.card);
                     self.ask_about_upload_conflict(upload, next_source, &final_remote);
                 }
                 Some((final_remote, false)) => {
                     self.start_next_batch_upload(upload, next_source, final_remote);
                 }
                 None => {
-                    self.state.close_modal();
+                    self.state.untrack_operation(upload.card);
                     self.show_error_modal(termide_i18n::t().op_upload_failed_fmt(RESOLVE_FAILED));
                 }
             },
@@ -343,10 +374,12 @@ impl App {
             );
             operation.increment_error();
             operation.advance();
-            self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
+            self.state.batch.running = Some(operation);
             return;
         };
-        if ask && exists {
+        // Onto itself is no conflict: the worker gives a copy a fresh name.
+        let onto_itself = matches!(&target.source, OperationPath::Remote(path) if *path == dest);
+        if ask && exists && !onto_itself {
             let shown = PathBuf::from(dest.to_url_string());
             match self.settle_batch_conflict(operation, &source, &shown) {
                 Some(proceed) => operation = proceed,
@@ -381,12 +414,23 @@ mod tests {
                 dest_base_url: String::new(),
                 vfs_manager: Arc::new(VfsManager::new()),
                 is_move: false,
-                current_source: PathBuf::new(),
                 current_remote_target: None,
-                operation_id: None,
+                card: OperationId::new(7),
             },
             next_source: PathBuf::new(),
         }
+    }
+
+    #[test]
+    fn an_upload_cancelled_between_two_files_goes_no_further() {
+        let mut resolves = DestinationResolves::default();
+        let answer = || (VfsPath::local("/srv/b.txt"), false);
+        resolves.spawn("sftp://host".into(), answer, next_upload());
+
+        assert!(!resolves.drop_next_upload(OperationId::new(8)));
+        assert!(!resolves.is_empty());
+        assert!(resolves.drop_next_upload(OperationId::new(7)));
+        assert!(resolves.is_empty());
     }
 
     #[test]

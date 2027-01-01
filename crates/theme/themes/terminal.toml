@@ -23,3 +23,29 @@ disabled = { rgb = [120, 120, 120] }
 success = { rgb = [78, 201, 76] }
 warning = { rgb = [229, 192, 56] }
 error = { rgb = [232, 72, 85] }
+
+# Code - the colors of a terminal
+[syntax]
+attribute = "#e5c038"
+comment = "#8a8a8a"
+constant = "#d78fe6"
+"constant.builtin" = "#d78fe6"
+constructor = "#e5c038"
+embedded = "#cccccc"
+escape = "#e88a6a"
+function = "#5fd7d7"
+"function.builtin" = "#5fd7d7"
+keyword = "#6ea8ff"
+label = "#e5c038"
+number = "#d78fe6"
+operator = "#cccccc"
+property = "#cccccc"
+punctuation = "#cccccc"
+"punctuation.special" = "#6ea8ff"
+string = "#4ec94c"
+"string.special" = "#6ea8ff"
+tag = "#6ea8ff"
+type = "#e5c038"
+variable = "#cccccc"
+"variable.builtin" = "#e5c038"
+"variable.parameter" = "#cccccc"

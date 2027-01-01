@@ -1,0 +1,1 @@
+- **WSL distributions in the shell list start on Windows.** The list `wsl` prints was read in the wrong encoding, leaving an unseen character after each letter of the name, so `wsl` was asked for a distribution it does not have.

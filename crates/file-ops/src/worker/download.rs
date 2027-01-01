@@ -320,12 +320,13 @@ impl DownloadWorker {
         )
     }
 
-    /// Delete remote source after successful download.
+    /// Delete the remote source of a move, all of it downloaded: a download
+    /// that left entries out fails.
     fn delete_remote_source(
         &self,
         path: &VfsPath,
         control: &OperationControl,
     ) -> Result<(), OperationError> {
-        super::poll_vfs_delete(self.vfs_manager.delete(path), control)
+        super::poll_vfs_delete(self.vfs_manager.delete_recursive(path), control)
     }
 }

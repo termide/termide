@@ -287,7 +287,8 @@ All pull requests are automatically checked by our CI pipeline:
 
 - ✅ **Formatting** - `cargo fmt --all -- --check`
 - ✅ **Clippy** - `cargo clippy --workspace --all-targets -- -D warnings` (strict mode; it covers compilation)
-- ✅ **Tests** - `cargo nextest run --workspace --profile ci` on Linux and macOS, plus
+- ✅ **Tests** - `cargo nextest run --workspace --profile ci` on Linux and macOS, the crates
+  that deal with paths, programs and shells on Windows, plus
   `cargo test --release -p termide-highlight` on Linux (the grammars' C code optimised as released)
 - ✅ **Doctests** - `cargo test --workspace --doc` (nextest does not run them)
 - ✅ **Unused dependencies** - `cargo machete`

@@ -10,6 +10,9 @@ use termide_ui::system_monitor::DiskSpaceInfo;
 /// What the git line of a file info modal shows until the worker answers.
 pub const GIT_INFO_PLACEHOLDER: &str = "…";
 
+/// What the status bar shows of a file before the file system answers.
+const INFO_PLACEHOLDER: &str = "…";
+
 /// The git lines of a file info modal, read on a worker once it is open:
 /// they replace its placeholder line.
 pub struct FileGitInfo {
@@ -97,10 +100,36 @@ pub(crate) struct LocalInfo {
     target_is_dir: bool,
     /// A file's size in bytes; `None` for a directory.
     file_size: Option<u64>,
+    /// How many items a directory holds, not counting those further down.
+    item_count: usize,
     owner: String,
     group: String,
     mode: String,
 }
+
+/// The status bar's reading of one local path.
+pub(crate) struct LocalInfoMemo {
+    pub(crate) path: std::path::PathBuf,
+    pub(crate) read: LocalRead,
+}
+
+pub(crate) enum LocalRead {
+    /// A worker is at it.
+    Pending {
+        answer: mpsc::Receiver<Option<LocalInfo>>,
+        /// The listing was read again meanwhile: the answer may be older than
+        /// it. Kept rather than started over, so that a mount that does not
+        /// answer holds one worker and not one for each reload.
+        outdated: bool,
+    },
+    /// `None` when the path could not be read.
+    Done(Option<LocalInfo>),
+}
+
+/// How long drawing the status bar waits for a read just started. A disk that
+/// answers does so well within it, and the bar does not flicker as the cursor
+/// moves; one that hangs costs no more than this.
+const LOCAL_READ_GRACE: std::time::Duration = std::time::Duration::from_millis(10);
 
 impl LocalInfo {
     /// Read `path`'s entry, following a symlink for size, owner and mode;
@@ -128,6 +157,11 @@ impl LocalInfo {
         let metadata = fs::metadata(path).unwrap_or(symlink_metadata);
         let target_is_dir = metadata.is_dir();
         let file_size = (!target_is_dir).then_some(metadata.len());
+        let item_count = if target_is_dir {
+            fs::read_dir(path).map_or(0, Iterator::count)
+        } else {
+            0
+        };
 
         #[cfg(unix)]
         let (owner, group, mode) = {
@@ -155,6 +189,7 @@ impl LocalInfo {
             symlink_target,
             target_is_dir,
             file_size,
+            item_count,
             owner,
             group,
             mode,
@@ -164,23 +199,76 @@ impl LocalInfo {
 
 impl FileManager {
     /// What the status bar shows of the local `path`, read once while the
-    /// cursor stays on it and the listing is not read again.
-    fn local_info(&self, path: &std::path::Path) -> Option<LocalInfo> {
+    /// cursor stays on it and the listing is not read again. The outer `None`
+    /// is a read still going on.
+    ///
+    /// A read of another path is dropped with its receiver, so a late answer
+    /// is never shown for the file the cursor has moved to.
+    fn local_info(&self, path: &std::path::Path) -> Option<Option<LocalInfo>> {
         let mut memo = self.local_info_memo.borrow_mut();
-        match &*memo {
-            Some((memo_path, info)) if memo_path == path => info.clone(),
-            _ => {
-                let info = LocalInfo::read(path);
-                *memo = Some((path.to_path_buf(), info.clone()));
-                info
-            }
+        if memo.as_ref().is_none_or(|memo| memo.path != path) {
+            let (tx, answer) = mpsc::channel();
+            let read_path = path.to_path_buf();
+            std::thread::spawn(move || {
+                let _ = tx.send(LocalInfo::read(&read_path));
+            });
+            let read = match answer.recv_timeout(LOCAL_READ_GRACE) {
+                Ok(info) => LocalRead::Done(info),
+                Err(_) => LocalRead::Pending {
+                    answer,
+                    outdated: false,
+                },
+            };
+            *memo = Some(LocalInfoMemo {
+                path: path.to_path_buf(),
+                read,
+            });
         }
+        match &memo.as_ref()?.read {
+            LocalRead::Done(info) => Some(info.clone()),
+            LocalRead::Pending { .. } => None,
+        }
+    }
+
+    /// Take the answer of the status bar's read, if it has come. Returns
+    /// whether the bar has something new to show.
+    pub(crate) fn poll_local_info(&self) -> bool {
+        let mut slot = self.local_info_memo.borrow_mut();
+        let Some(memo) = slot.as_mut() else {
+            return false;
+        };
+        let LocalRead::Pending { answer, outdated } = &memo.read else {
+            return false;
+        };
+        let info = match answer.try_recv() {
+            Ok(info) => info,
+            Err(mpsc::TryRecvError::Empty) => return false,
+            Err(mpsc::TryRecvError::Disconnected) => None,
+        };
+        if *outdated {
+            // Read again by the next frame.
+            *slot = None;
+        } else {
+            memo.read = LocalRead::Done(info);
+        }
+        true
+    }
+
+    /// Whether the file system has yet to answer the status bar about `path`.
+    fn is_reading(&self, path: &std::path::Path) -> bool {
+        self.local_info_memo
+            .borrow()
+            .as_ref()
+            .is_some_and(|memo| memo.path == path && matches!(memo.read, LocalRead::Pending { .. }))
     }
 
     /// Forget what the status bar read of files, for a listing read again.
     pub(crate) fn forget_file_info_memo(&self) {
-        self.local_info_memo.borrow_mut().take();
-        self.dir_item_count_memo.borrow_mut().take();
+        let mut slot = self.local_info_memo.borrow_mut();
+        match slot.as_mut().map(|memo| &mut memo.read) {
+            Some(LocalRead::Pending { outdated, .. }) => *outdated = true,
+            _ => *slot = None,
+        }
     }
 
     /// Get information about the currently selected file
@@ -251,15 +339,40 @@ impl FileManager {
             te.full_path.clone()
         };
 
+        let Some(info) = self.local_info(&file_path) else {
+            // What the listing knows, until the file system answers.
+            let unknown = || INFO_PLACEHOLDER.to_string();
+            let file_type = if entry.is_symlink {
+                "Symlink"
+            } else if entry.is_dir {
+                "Directory"
+            } else {
+                "File"
+            };
+            return Some(FileInfo {
+                name: entry.name.clone(),
+                file_type: file_type.to_string(),
+                size: entry
+                    .size
+                    .filter(|_| !entry.is_dir)
+                    .map_or_else(unknown, utils::format_size),
+                owner: unknown(),
+                group: unknown(),
+                mode: unknown(),
+                symlink_target: None,
+                target_is_dir: entry.is_dir,
+            });
+        };
         let LocalInfo {
             file_type,
             symlink_target,
             target_is_dir,
             file_size,
+            item_count,
             owner,
             group,
             mode,
-        } = self.local_info(&file_path)?;
+        } = info?;
 
         let name = entry.name.clone();
 
@@ -268,24 +381,13 @@ impl FileManager {
         // populates; `…` until known) plus the immediate, non-recursive child
         // count in parentheses — matching the info modal, e.g. "3.0 KB (5 items)".
         let size = if target_is_dir {
-            // Memoized by path so repeated redraws on the same folder don't
-            // re-read the directory.
-            let mut memo = self.dir_item_count_memo.borrow_mut();
-            let count = match &*memo {
-                Some((p, n)) if *p == file_path => *n,
-                _ => {
-                    let n = fs::read_dir(&file_path).map(|rd| rd.count()).unwrap_or(0);
-                    *memo = Some((file_path.clone(), n));
-                    n
-                }
-            };
             let t = termide_i18n::t();
             let size_part = match utils::shared_dir_size_cache().get(&file_path) {
                 Some(o) if o.overflowed => format!("{}+", utils::format_size(o.size)),
                 Some(o) => utils::format_size(o.size),
-                None => "…".to_string(),
+                None => INFO_PLACEHOLDER.to_string(),
             };
-            format!("{} ({})", size_part, t.file_info_items(count))
+            format!("{} ({})", size_part, t.file_info_items(item_count))
         } else {
             file_size.map(utils::format_size).unwrap_or_default()
         };
@@ -388,6 +490,31 @@ impl FileManager {
 
         // Local file handling
         let file_path = te.full_path.clone();
+
+        // A file system that has not answered the status bar would hold the
+        // window, and the program with it: show what is known.
+        if self.is_reading(&file_path) {
+            let t = termide_i18n::t();
+            let title = if entry.is_symlink {
+                t.file_info_title_symlink(&entry.name)
+            } else if entry.is_dir {
+                t.file_info_title_directory(&entry.name)
+            } else {
+                t.file_info_title_file(&entry.name)
+            };
+            let data = vec![
+                (
+                    t.file_info_path().to_string(),
+                    termide_core::util::shorten_home_path(&file_path.display().to_string()),
+                ),
+                (t.file_info_size().to_string(), INFO_PLACEHOLDER.to_string()),
+            ];
+            self.modal_request = Some((
+                PendingAction::ClosePanel,
+                ActiveModal::Info(Box::new(termide_modal::InfoModal::new(title, data))),
+            ));
+            return;
+        }
 
         // Use symlink_metadata to detect symlinks before following them
         let symlink_meta = fs::symlink_metadata(&file_path).ok();

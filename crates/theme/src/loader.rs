@@ -1,11 +1,11 @@
 //! Theme loading from TOML files.
 
 use anyhow::Result;
-use ratatui::style::Color;
+use ratatui::style::{Color, Modifier};
 use serde::Deserialize;
 use std::path::Path;
 
-use crate::Theme;
+use crate::{SyntaxStyle, SyntaxStyles, Theme};
 
 /// Color representation in TOML.
 #[derive(Debug, Clone, Deserialize)]
@@ -102,6 +102,9 @@ struct TomlTheme {
     /// Optional override for light/dark classification (auto-detected from bg if not specified)
     #[serde(default)]
     is_light: Option<bool>,
+    /// Colors of code by scope, read by [`syntax_styles`].
+    #[serde(default)]
+    syntax: toml::Table,
 }
 
 impl TomlTheme {
@@ -120,8 +123,78 @@ impl TomlTheme {
             warning: c.warning.to_color("warning"),
             error: c.error.to_color("error"),
             is_light: self.is_light,
+            syntax: syntax_styles(&self.syntax),
         }
     }
+}
+
+/// The `[syntax]` section: a color or `{ fg, bold, italic, underline }` per
+/// scope. A value that is neither is left out with a warning, so one mistake
+/// does not cost the theme.
+fn syntax_styles(table: &toml::Table) -> SyntaxStyles {
+    let mut styles = Vec::new();
+    for (scope, value) in table {
+        read_scope(scope, value, &mut styles);
+    }
+    SyntaxStyles::leak(styles)
+}
+
+fn read_scope(scope: &str, value: &toml::Value, styles: &mut Vec<(String, SyntaxStyle)>) {
+    let mut style = SyntaxStyle {
+        fg: None,
+        modifiers: Modifier::empty(),
+    };
+    let table = match value {
+        toml::Value::Table(table) if !table.contains_key("rgb") => table,
+        color => {
+            style.fg = syntax_color(scope, color);
+            if style.fg.is_some() {
+                styles.push((scope.to_string(), style));
+            }
+            return;
+        }
+    };
+    let mut styled = false;
+    for (key, value) in table {
+        let modifier = match key.as_str() {
+            "fg" => {
+                style.fg = syntax_color(scope, value);
+                styled |= style.fg.is_some();
+                continue;
+            }
+            "bold" => Modifier::BOLD,
+            "italic" => Modifier::ITALIC,
+            "underline" => Modifier::UNDERLINED,
+            // `function.builtin = …` without quotes is a table in TOML.
+            _ => {
+                read_scope(&format!("{scope}.{key}"), value, styles);
+                continue;
+            }
+        };
+        match value.as_bool() {
+            Some(on) => {
+                style.modifiers.set(modifier, on);
+                styled = true;
+            }
+            None => log::warn!("theme syntax {scope}.{key} = {value} is not true or false"),
+        }
+    }
+    if styled {
+        styles.push((scope.to_string(), style));
+    }
+}
+
+/// The color `value` gives `scope`; `None`, with a warning, when it is none.
+fn syntax_color(scope: &str, value: &toml::Value) -> Option<Color> {
+    let color = match value.clone().try_into() {
+        Ok(TomlColor::Named(name)) => named_color(&name),
+        Ok(TomlColor::Rgb { rgb: [r, g, b] }) => Some(Color::Rgb(r, g, b)),
+        Err(_) => None,
+    };
+    if color.is_none() {
+        log::warn!("theme syntax {scope} = {value} is not a color; ignored");
+    }
+    color
 }
 
 /// Load theme from TOML file.
@@ -196,5 +269,56 @@ error = "Red"
         assert_eq!(theme.bg, Color::Rgb(0, 0, 0));
         assert_eq!(theme.fg, Color::Rgb(255, 255, 255));
         assert_eq!(theme.selected_bg, Color::Rgb(0, 0x78, 0xd7));
+    }
+
+    #[test]
+    fn the_syntax_section_is_read_and_its_mistakes_left_out() {
+        let (builtin, _) = include_str!("../themes/dracula.toml")
+            .split_once("[syntax]")
+            .unwrap();
+        let plain = load_theme_from_str(builtin, "plain").unwrap();
+        assert_eq!(plain.syntax, SyntaxStyles::EMPTY);
+
+        let theme = load_theme_from_str(
+            &format!(
+                r##"{builtin}
+[syntax]
+keyword = "#c792ea"
+comment = {{ fg = "#697098", italic = true }}
+string = {{ rgb = [1, 2, 3] }}
+"variable.builtin" = {{ bold = true, underline = true }}
+function.builtin = "Red"
+number = "nonsense"
+type = 5
+operator = {{ fg = "Blue", bold = "yes", modifiers = ["bold"] }}
+"##
+            ),
+            "syntax",
+        )
+        .unwrap();
+        let style = |fg, modifiers| Some(SyntaxStyle { fg, modifiers });
+        let none = Modifier::empty();
+        let get = |scope| theme.syntax.get(scope);
+        assert_eq!(
+            get("keyword"),
+            style(Some(Color::Rgb(0xc7, 0x92, 0xea)), none)
+        );
+        assert_eq!(
+            get("comment"),
+            style(Some(Color::Rgb(0x69, 0x70, 0x98)), Modifier::ITALIC)
+        );
+        assert_eq!(
+            get("string.special"),
+            style(Some(Color::Rgb(1, 2, 3)), none)
+        );
+        assert_eq!(
+            get("variable.builtin"),
+            style(None, Modifier::BOLD | Modifier::UNDERLINED)
+        );
+        assert_eq!(get("function.builtin"), style(Some(Color::Red), none));
+        assert_eq!(get("operator"), style(Some(Color::Blue), none));
+        for scope in ["function", "variable", "number", "type"] {
+            assert_eq!(get(scope), None, "{scope}");
+        }
     }
 }

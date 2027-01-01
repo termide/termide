@@ -315,20 +315,23 @@ fn hosted_apis_take_reasoning_effort_and_every_other_server_the_template() {
         };
         (
             reasoning_param(&connection),
-            sends_reasoning(&connection),
+            reasoning_echo(&connection),
             prefill_progress(&connection),
         )
     };
-    for hosted in [
-        "https://api.openai.com/v1",
-        "https://openrouter.ai/api/v1",
-        "https://api.trustedrouter.com/v1",
-        "https://api.martllm.com/v1",
-        "https://generativelanguage.googleapis.com/v1beta/openai",
+    for (hosted, echo) in [
+        ("https://api.openai.com/v1", ReasoningEcho::None),
+        (
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            ReasoningEcho::None,
+        ),
+        ("https://api.martllm.com/v1", ReasoningEcho::Gateway),
+        ("https://openrouter.ai/api/v1", ReasoningEcho::Gateway),
+        ("https://api.trustedrouter.com/v1", ReasoningEcho::Gateway),
     ] {
         assert_eq!(
             at(hosted),
-            (ReasoningParam::Effort, false, false),
+            (ReasoningParam::Effort, echo, false),
             "{hosted}"
         );
     }
@@ -345,7 +348,11 @@ fn hosted_apis_take_reasoning_effort_and_every_other_server_the_template() {
     ] {
         assert_eq!(
             at(server),
-            (ReasoningParam::EnableThinking, true, true),
+            (
+                ReasoningParam::EnableThinking,
+                ReasoningEcho::Template,
+                true
+            ),
             "{server}"
         );
     }
@@ -649,6 +656,7 @@ fn a_tasks_reviews_are_logged_with_the_task() {
             model: "haiku",
             context_window: None,
             agent: "search",
+            route: None,
         },
     );
     let reviews = termide_agent_core::SpentMeter::default();
@@ -706,6 +714,7 @@ fn a_subagent_on_a_cli_agent_runs_its_task_to_the_end() {
             model: "haiku",
             context_window: None,
             agent: "search",
+            route: None,
         },
     );
     let task = UserMessage::text("find it").with_origin(MessageOrigin {
@@ -811,6 +820,7 @@ fn a_paused_subagent_on_a_cli_agent_carries_on_in_its_session() {
             model: "",
             context_window: None,
             agent: "search",
+            route: None,
         },
     );
     control.pause();
@@ -2014,6 +2024,143 @@ fn a_task_stopped_at_its_step_limit_is_carried_on_by_its_id() {
     assert!(unknown.answer.unwrap_err().contains("no task s9"));
 }
 
+/// A task the user agreed to have run on a model of their choice goes on
+/// there when it is carried on, not on its agent's own route.
+#[test]
+fn a_task_is_carried_on_where_the_user_agreed_to_have_it_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let provider = Arc::new(Notes(std::sync::Mutex::new(Vec::new())));
+    let subagents = subagents_on(tmp.path(), provider.clone());
+    let ctx = ToolContext::new(tmp.path().to_path_buf());
+    let first = subagents.run(
+        "lead",
+        &SubagentTask {
+            route: Some(termide_agent_tools::RouteChoice {
+                model: "chosen-model".into(),
+                ..Default::default()
+            }),
+            agent: DEFAULT_AGENT,
+            prompt: "do it",
+            call: "r1",
+            background: false,
+            panel: false,
+            report: true,
+            fork: None,
+        },
+        &ctx,
+        &CancelToken::new(),
+        &mut |_| {},
+    );
+    assert!(first.answer.is_ok(), "{:?}", first.answer);
+    // The model is one of the connection it ran on, and stays with it.
+    let log = Session::open(first.session.as_deref().unwrap()).unwrap();
+    let kept = log.header().route.clone().expect("the choice is logged");
+    assert_eq!(
+        (kept.connection.as_str(), kept.model.as_str()),
+        ("local", "chosen-model")
+    );
+    drop(log);
+
+    let starter = SessionStarter {
+        runner: Some(subagents.clone()),
+        project_root: tmp.path().to_path_buf(),
+        caller: "lead".into(),
+        external: false,
+    };
+    let carried = starter.start(
+        &SessionRequest {
+            route: Default::default(),
+            agent: None,
+            prompt: "and the rest",
+            title: None,
+            context: SessionContext::Fresh,
+            focus: None,
+            reply: SessionReply::Wait,
+            show: SessionShow::Background,
+            call: "r2",
+            carry_on: Some("r1"),
+        },
+        &ctx,
+        &CancelToken::new(),
+        &mut |_| {},
+    );
+    assert!(carried.answer.is_ok(), "{:?}", carried.answer);
+    let models: Vec<String> = provider
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(model, _)| model.clone())
+        .collect();
+    assert_eq!(models, ["chosen-model", "chosen-model"]);
+}
+
+/// A task its panel carries on, after a restart or a limit, is held to what
+/// the panel's session hands down, as one its call started: the guards, the
+/// user's words for the reviewer, the user to ask.
+#[test]
+fn a_task_a_panel_carries_on_is_held_to_what_the_panel_hands_down() {
+    let panel = 7311;
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("notes.txt"), "the notes").unwrap();
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        tool_reply(
+            vec![("t1", "read", serde_json::json!({ "path": "notes.txt" }))],
+            termide_agent_core::StopReason::ToolUse,
+        ),
+        text_reply("done"),
+    ]));
+    let subagents = subagents_on(tmp.path(), provider.clone());
+    let log = Session::create_delegate(
+        &tmp.path().join("sessions"),
+        tmp.path(),
+        SessionParent {
+            session: Some("lead-session".into()),
+            agent: "lead".into(),
+            call: "k1".into(),
+            silent: true,
+        },
+    )
+    .unwrap();
+    let session = log.path().to_path_buf();
+    drop(log);
+
+    let (asker, _questions) = termide_agent_core::question_channel(CancelToken::new());
+    let started = subagents.restart_background(
+        panel,
+        "lead",
+        &termide_core::DelegateRestart {
+            agent: DEFAULT_AGENT.into(),
+            session,
+            call: "k1".into(),
+            task: "read the notes".into(),
+        },
+        termide_panel_agent::HandedDown {
+            inherited: Some(termide_agent_core::InheritedHooks(Arc::new(|| {
+                vec![Box::new(Refuses) as Box<dyn termide_agent_core::Hooks>]
+            }))),
+            asker: Some(asker),
+            session: None,
+        },
+    );
+    assert!(started);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while provider.seen_requests().len() < 2 {
+        assert!(std::time::Instant::now() < deadline, "it never went on");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let told = provider.seen_requests().last().unwrap().clone();
+    let results: Vec<String> = told
+        .iter()
+        .filter_map(|message| match message {
+            Message::ToolResult(result) => Some(result.plain_text()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(results.len(), 1, "{results:?}");
+    assert!(results[0].contains("held by a hook"), "{results:?}");
+}
+
 /// Near its limit a subagent is told how many steps are left, in the request
 /// alone: its log keeps no count gone stale.
 #[test]
@@ -2340,6 +2487,7 @@ fn a_delegate_stopped_by_a_limit_is_parked_rather_than_answered() {
             failure: Some(quota),
         },
         "claude-code",
+        true,
         Some(Path::new("/logs/d1.jsonl")),
     );
     assert!(outcome.parked, "the limit is not the task's answer");
@@ -2374,6 +2522,7 @@ fn a_delegate_stopped_by_a_limit_is_parked_rather_than_answered() {
             failure: None,
         },
         "omlx",
+        true,
         Some(Path::new("/logs/d1.jsonl")),
     );
     assert_eq!(done.answer.as_deref(), Ok("shipped"));
@@ -2415,6 +2564,7 @@ fn a_stopped_policy_ends_a_parked_task_with_words_that_point_forward() {
         &task,
         report.into_outcome(false),
         "claude-code",
+        true,
         None,
     );
     assert!(!outcome.parked);
@@ -2423,6 +2573,97 @@ fn a_stopped_policy_ends_a_parked_task_with_words_that_point_forward() {
     assert!(words.contains("resets"), "{words}");
     assert!(words.contains("switch the connection"), "{words}");
     assert!(termide_panel_agent::live::parked_of(panel).is_empty());
+}
+
+/// A task that stops at a limit again as it is carried on keeps the words it
+/// was handed over in, not those that carried it on.
+#[test]
+fn a_task_parked_again_keeps_its_own_words() {
+    let panel = 7312;
+    let tmp = tempfile::tempdir().unwrap();
+    let limited = || {
+        let mut reply = AssistantMessage::failed(
+            "m",
+            "m",
+            termide_agent_core::StopReason::Error,
+            "You've hit your usage limit",
+        );
+        reply.failure = Some(Failure::new(FailureKind::QuotaExhausted));
+        reply
+    };
+    let provider = Arc::new(ScriptedProvider::new(vec![limited(), limited()]));
+    let subagents = subagents_on(tmp.path(), provider);
+    let log = Session::create_delegate(
+        &tmp.path().join("sessions"),
+        tmp.path(),
+        SessionParent {
+            session: Some("lead-session".into()),
+            agent: "lead".into(),
+            call: "k7".into(),
+            silent: true,
+        },
+    )
+    .unwrap();
+    let session = log.path().to_path_buf();
+    drop(log);
+    let mut task = "cut the release".to_string();
+    for attempts in 1..=2 {
+        assert!(subagents.restart_background(
+            panel,
+            "lead",
+            &termide_core::DelegateRestart {
+                agent: DEFAULT_AGENT.into(),
+                session: session.clone(),
+                call: "k7".into(),
+                task: task.clone(),
+            },
+            termide_panel_agent::HandedDown {
+                inherited: None,
+                asker: None,
+                session: None,
+            },
+        ));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let parked = loop {
+            let parked = termide_panel_agent::live::parked_of(panel);
+            if let Some(parked) = parked.into_iter().find(|p| p.attempts == attempts) {
+                break parked;
+            }
+            assert!(std::time::Instant::now() < deadline, "it never parked");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        assert_eq!(parked.task, "cut the release");
+        task = parked.task;
+        // The try holds the log until its thread is done with it.
+        while Session::is_open(&session) {
+            assert!(std::time::Instant::now() < deadline, "the log stays open");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    termide_panel_agent::live::unpark(panel, "k7");
+}
+
+/// A task that ends as its call lets go of it, its thread about to send the
+/// outcome, still answers the call.
+#[test]
+fn an_outcome_on_its_way_as_the_call_lets_go_is_not_lost() {
+    let outcome = || SubagentOutcome::from(Ok("found it".to_string()));
+    let (tx, done) = std::sync::mpsc::channel();
+    let waiting = std::sync::Mutex::new(Some(tx));
+    // Still at work: nothing to wait for, and nobody to send to.
+    assert!(let_go(&waiting, &done).is_none());
+    assert!(waiting.lock().unwrap().is_none());
+
+    let (tx, done) = std::sync::mpsc::channel();
+    let waiting = std::sync::Mutex::new(Some(tx));
+    let sender = waiting.lock().unwrap().take().unwrap();
+    let thread = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        sender.send(outcome()).is_ok()
+    });
+    let got = let_go(&waiting, &done).expect("the call has its answer");
+    assert_eq!(got.answer.as_deref(), Ok("found it"));
+    assert!(thread.join().unwrap());
 }
 
 /// A failure waiting does not cure — a sign-in, a refused request — is
@@ -2454,6 +2695,7 @@ fn a_failure_that_waits_for_nothing_is_not_parked() {
                 failure: Some(Failure::new(kind)),
             },
             "claude-code",
+            true,
             None,
         );
         assert!(!outcome.parked, "{kind:?} waits for nothing");
@@ -2472,6 +2714,7 @@ fn a_failure_that_waits_for_nothing_is_not_parked() {
             failure: Some(Failure::new(FailureKind::QuotaExhausted)),
         },
         "claude-code",
+        true,
         None,
     );
     assert_eq!(outcome.answer.unwrap_err(), "limit");
@@ -2508,6 +2751,7 @@ fn a_task_parked_past_its_tries_is_given_up() {
             &task,
             stopped(),
             "claude-code",
+            true,
             Some(Path::new("/logs/d4.jsonl")),
         );
         assert!(outcome.parked, "try {attempt} parks");
@@ -2522,6 +2766,7 @@ fn a_task_parked_past_its_tries_is_given_up() {
         &task,
         stopped(),
         "claude-code",
+        true,
         Some(Path::new("/logs/d4.jsonl")),
     );
     assert!(!outcome.parked, "past its tries it ends");
@@ -2548,6 +2793,7 @@ fn a_held_task_is_left_paused_in_its_log() {
             model: "gpt",
             context_window: None,
             agent: DEFAULT_AGENT,
+            route: None,
         },
     );
     log.note_run_start();
@@ -3079,17 +3325,7 @@ fn an_agents_route_places_its_panel_and_its_tasks() {
     );
 
     let definition = dirs.agent("scout");
-    let task = |route| SubagentTask {
-        route,
-        agent: "scout",
-        prompt: "look",
-        call: "c1",
-        background: false,
-        panel: false,
-        report: true,
-        fork: None,
-    };
-    let routed = delegate::task_route(&settings, &definition, "local", &task(None)).unwrap();
+    let routed = delegate::task_route(&settings, &definition, "local", None).unwrap();
     assert_eq!(
         (
             routed.connection.as_str(),
@@ -3104,7 +3340,7 @@ fn an_agents_route_places_its_panel_and_its_tasks() {
         model: String::new(),
         reasoning: "low".into(),
     };
-    let moved = delegate::task_route(&settings, &definition, "local", &task(Some(chosen))).unwrap();
+    let moved = delegate::task_route(&settings, &definition, "local", Some(&chosen)).unwrap();
     assert_eq!(
         (
             moved.connection.as_str(),
@@ -3117,6 +3353,6 @@ fn an_agents_route_places_its_panel_and_its_tasks() {
         connection: "gone".into(),
         ..Default::default()
     };
-    let refused = delegate::task_route(&settings, &definition, "local", &task(Some(gone)));
+    let refused = delegate::task_route(&settings, &definition, "local", Some(&gone));
     assert!(refused.unwrap_err().contains("not configured"));
 }

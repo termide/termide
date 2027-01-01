@@ -343,6 +343,59 @@ fn a_new_session_keeps_what_the_last_switched_off() {
     assert_eq!(session.current_toolset(), Some(vec!["shell".to_string()]));
 }
 
+/// A delegate carried on before the panel ran anything — a session reopened
+/// after a restart — is held to the session as one its call starts: the user's
+/// earlier words, what is switched off, the snapshots `/undo` restores.
+#[test]
+fn a_reopened_session_hands_its_limits_down_before_its_first_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("work");
+    let mut panel = asked(&dir, &["never touch the config"], &[]);
+    panel.toolset.offer_tools(&["read", "shell"]);
+    panel.apply_toolset(&["read".to_string()]);
+    let path = panel.session_path().unwrap().to_path_buf();
+    drop(panel);
+
+    let mut panel = AgentPanel::new(AgentPanelSetup {
+        cwd: dir.clone(),
+        session_dir: Some(dir.join("sessions")),
+        session: Some(Session::open(&path).unwrap()),
+        ..setup(vec![])
+    });
+    panel.toolset.offer_tools(&["read", "shell"]);
+    let handed = panel.handed_down();
+    let view = handed.session.expect("the session as it stands");
+    assert!(
+        format!("{:?}", view.intent).contains("never touch the config"),
+        "{view:?}"
+    );
+    assert!(handed.asker.is_some(), "the user can be asked");
+
+    let file = dir.join("kept.txt");
+    std::fs::write(&file, "before").unwrap();
+    let mut hooks = (handed.inherited.expect("the session's guards").0)();
+    assert_eq!(hooks.len(), 2, "the switched-off tools and the snapshots");
+    // A tool switched off after the hand-over is refused just the same.
+    panel.transcript.push(Item::User {
+        text: "go".into(),
+        at: String::new(),
+        command: None,
+        images: Vec::new(),
+    });
+    panel.apply_toolset(&[]);
+    let call = ToolCall {
+        id: "t1".into(),
+        name: "read".into(),
+        arguments: serde_json::json!({ "path": "kept.txt" }),
+        extra_content: None,
+    };
+    let ctx = ToolContext::new(dir);
+    assert!(hooks.iter_mut().any(|hook| matches!(
+        hook.before_tool_call(&call, &ctx),
+        termide_agent_core::ToolDecision::Block { .. }
+    )));
+}
+
 #[test]
 fn switching_off_mid_session_refuses_until_a_compaction_takes_it_out() {
     let mut panel = panel(vec![]);
@@ -743,12 +796,18 @@ impl Reconnecting {
 }
 
 impl Backend for Reconnecting {
-    termide_agent_core::null_backend!(except prompt, abort, is_busy, update, compact);
+    termide_agent_core::null_backend!(except prompt, steer, queue_lens, abort, is_busy, update, compact);
     fn prompt(&self, _message: UserMessage) -> Result<(), PromptError> {
         Err(PromptError::Busy)
     }
     fn take_queued(&self) -> Vec<UserMessage> {
         std::mem::take(&mut *self.queue.lock().unwrap())
+    }
+    fn steer(&self, message: UserMessage) {
+        self.queue.lock().unwrap().push(message);
+    }
+    fn queue_lens(&self) -> (usize, usize) {
+        (self.queue.lock().unwrap().len(), 0)
     }
     fn abort(&self) {
         self.stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -1044,29 +1103,91 @@ fn a_step_switch_does_not_hold_the_task_the_run_waits_on() {
     drop(waited);
 }
 
-/// A switch onto a CLI agent refused at the step boundary — a task in the
-/// background holds the restart back — leaves the run going on where it was
-/// rather than paused.
-#[test]
-fn a_step_switch_refused_at_the_pause_carries_the_run_on() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut panel, runtime) = running_panel(dir.path());
-    let background = crate::live::register(crate::live::LiveTask {
+/// A task handed over in the background, for as long as it is held.
+fn background_task(panel: &AgentPanel, call: &str) -> crate::live::Registration {
+    crate::live::register(crate::live::LiveTask {
         panel: Some(panel.panel_id()),
-        call: "call-bg-step",
+        call,
         from: "default",
         agent: "search",
         task: "find the loader",
         session: None,
         background: true,
         in_panel: false,
-    });
+    })
+}
+
+/// A run stopped at its step boundary for a switch onto a CLI agent, which a
+/// task in the background holds back.
+fn held_switch(
+    dir: &std::path::Path,
+    call: &str,
+) -> (AgentPanel, Reconnecting, crate::live::Registration) {
+    let (mut panel, runtime) = running_panel(dir);
+    let background = background_task(&panel, call);
     assert!(!panel.switch_connection("cli"));
     panel.apply(AgentEvent::Paused);
     runtime.end_run();
     panel.apply(AgentEvent::AgentEnd);
     panel.tick();
+    panel.tick();
+    (panel, runtime, background)
+}
+
+/// A task in the background holds the switch at the step boundary: the run
+/// waits at its pause, the pick is kept, and the switch is made once the task
+/// is over. A message that comes meanwhile goes on with the run.
+#[test]
+fn a_step_switch_waits_at_the_pause_for_background_tasks() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime, background) = held_switch(dir.path(), "call-bg-step");
     assert_eq!(panel.connection, "local");
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "→ cli");
+    assert!(panel.paused);
+    assert_eq!(runtime.resumes.load(std::sync::atomic::Ordering::SeqCst), 0);
+    let told = notices(&panel)
+        .iter()
+        .filter(|n| n.contains("delegated tasks still running"))
+        .count();
+    assert_eq!(told, 1, "said once");
+
+    // The stand-in refuses a request: a message sent as one would not queue.
+    panel.send_message(UserMessage::text("and the tests"));
+    assert!(panel.paused);
+    assert_eq!(panel.queued_texts.len(), 1);
+
+    drop(background);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+    assert!(panel.external);
+    assert!(!panel.paused, "the run carries on on the new connection");
+}
+
+/// `/continue` before the task is over lets the run go on where it is; the
+/// switch then waits for the run's end.
+#[test]
+fn a_run_continued_before_its_switch_takes_it_at_its_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime, background) = held_switch(dir.path(), "call-bg-continue");
+    panel.resume();
+    assert_eq!(runtime.resumes.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(!panel.paused);
+    drop(background);
+    panel.tick();
+    assert_eq!(panel.connection, "local");
+    runtime.end_run();
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+}
+
+/// A pick back while the switch waits for a task lets the run go on.
+#[test]
+fn a_pick_back_at_the_pause_carries_the_run_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime, background) = held_switch(dir.path(), "call-bg-back");
+    assert!(panel.switch_connection("local"));
+    assert_eq!(chip(&panel, CONNECTION_ACTION), "local");
     assert!(!panel.paused);
     assert_eq!(runtime.resumes.load(std::sync::atomic::Ordering::SeqCst), 1);
     drop(background);
@@ -1089,6 +1210,75 @@ fn a_step_switch_keeps_a_pause_the_user_asked_for() {
     assert!(panel.paused);
     assert_eq!(panel.restored, Some(unfinished::Restored::Prompt));
     assert!(panel.pause_start.is_some());
+}
+
+/// A pause the user asks for once a switch waits for the step's end is
+/// theirs as well: the switch does not carry the run on.
+#[test]
+fn a_pause_asked_for_after_a_step_switch_keeps_the_run_paused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime) = running_panel(dir.path());
+    assert!(!panel.switch_connection("cli"));
+    assert!(panel.request_pause());
+    panel.apply(AgentEvent::Paused);
+    runtime.end_run();
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+    assert!(panel.paused, "it waits for the user's /continue");
+}
+
+/// Paused by the user while a background task holds the switch, the task is
+/// held with the run, and `/continue` lets both go on: the switch then comes
+/// at the run's end.
+#[test]
+fn a_pause_asked_for_while_a_switch_waits_for_a_task_holds_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, runtime, background) = held_switch(dir.path(), "call-bg-pause");
+    assert!(panel.request_pause());
+    assert!(crate::live::is_paused(panel.panel_id(), "call-bg-pause"));
+    panel.tick();
+    assert!(panel.paused);
+    assert_eq!(panel.connection, "local");
+
+    panel.resume();
+    assert!(!panel.paused);
+    assert!(!crate::live::is_paused(panel.panel_id(), "call-bg-pause"));
+    drop(background);
+    runtime.end_run();
+    panel.apply(AgentEvent::AgentEnd);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+}
+
+/// A task that ends all the same during the user's pause lets the switch be
+/// made, and its answer waits for `/continue` with the run.
+#[test]
+fn an_answer_during_a_users_pause_does_not_carry_the_run_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut panel, _runtime, background) = held_switch(dir.path(), "call-bg-answer");
+    assert!(panel.request_pause());
+    drop(background);
+    let answer = UserMessage::text("The background task is over").with_origin(
+        termide_agent_core::MessageOrigin {
+            session: String::new(),
+            agent: "search".into(),
+            kind: termide_agent_core::OriginKind::Reply,
+            panel: None,
+            hops: 1,
+        },
+    );
+    panel.deliver(answer).unwrap();
+    assert!(panel.paused, "the answer starts no turn");
+    assert_eq!(panel.held_reports.len(), 1);
+    panel.tick();
+    assert_eq!(panel.connection, "cli");
+    assert!(panel.paused);
+    assert_eq!(panel.held_reports.len(), 1, "kept through the restart");
+
+    panel.resume();
+    assert!(!panel.paused);
+    assert!(panel.held_reports.is_empty(), "gone on with the run");
 }
 
 /// A pick back to the connection in use drops a switch waiting for the next

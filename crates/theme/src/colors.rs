@@ -2,6 +2,8 @@
 
 use ratatui::style::Color;
 
+use crate::SyntaxStyles;
+
 /// Standard ANSI-16 color palette (used for Linux TTY/framebuffer console).
 ///
 /// Indices 0-7 are the normal colors, 8-15 are bright variants.
@@ -86,6 +88,56 @@ fn adapt_color_to_ansi16(color: Color) -> Color {
     }
 }
 
+/// The RGB a color is drawn as, by the standard palette for one of the 16;
+/// `None` for the terminal's own.
+fn approximate_rgb(color: Color) -> Option<(u8, u8, u8)> {
+    let index = match color {
+        Color::Rgb(r, g, b) => return Some((r, g, b)),
+        Color::Indexed(index) => index,
+        Color::Reset => return None,
+        Color::Black => 0,
+        Color::Red => 1,
+        Color::Green => 2,
+        Color::Yellow => 3,
+        Color::Blue => 4,
+        Color::Magenta => 5,
+        Color::Cyan => 6,
+        Color::Gray => 7,
+        Color::DarkGray => 8,
+        Color::LightRed => 9,
+        Color::LightGreen => 10,
+        Color::LightYellow => 11,
+        Color::LightBlue => 12,
+        Color::LightMagenta => 13,
+        Color::LightCyan => 14,
+        Color::White => 15,
+    };
+    Some(index_to_rgb(index))
+}
+
+/// The WCAG contrast ratio of two colors, 1 to 21; `None` when one of them
+/// is the terminal's own.
+pub(crate) fn contrast(a: Color, b: Color) -> Option<f32> {
+    let luminance = |color| {
+        let (r, g, b) = approximate_rgb(color)?;
+        let linear = |channel: u8| {
+            let c = f32::from(channel) / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        Some(0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b))
+    };
+    let (a, b) = (luminance(a)?, luminance(b)?);
+    Some((a.max(b) + 0.05) / (a.min(b) + 0.05))
+}
+
+/// Contrast below which code is taken to melt into the cursor line. Low, as
+/// popular palettes dim their comments to about 2 there.
+const MIN_CURSOR_LINE_CONTRAST: f32 = 1.7;
+
 /// Application theme with semantic color assignments.
 ///
 /// The theme uses a minimal 10-color palette:
@@ -132,6 +184,10 @@ pub struct Theme {
     // === Theme classification ===
     /// Optional override for light/dark classification (auto-detected from bg if None)
     pub is_light: Option<bool>,
+
+    /// The colors of code; what it leaves out is drawn in the built-in light
+    /// or dark palette.
+    pub syntax: SyntaxStyles,
 }
 
 impl Theme {
@@ -180,6 +236,29 @@ impl Theme {
         .unwrap_or(self.accented_fg)
     }
 
+    /// The color code of color `fg` takes on the cursor line: its own, unless
+    /// that melts into `accented_bg`, as dark code on a light background does
+    /// where a theme's cursor line is dark. Then a color of the theme that
+    /// reads there.
+    #[must_use]
+    pub fn on_cursor_line(&self, fg: Color) -> Color {
+        let on_line = |color| contrast(color, self.accented_bg);
+        if on_line(fg).is_none_or(|ratio| ratio >= MIN_CURSOR_LINE_CONTRAST) {
+            return fg;
+        }
+        let candidates = [self.accented_fg, self.fg, self.selected_fg, self.bg];
+        let ratio = |color: &Color| on_line(*color).unwrap_or(0.0);
+        candidates
+            .into_iter()
+            .find(|color| ratio(color) >= 3.0)
+            .or_else(|| {
+                candidates
+                    .into_iter()
+                    .max_by(|a, b| ratio(a).total_cmp(&ratio(b)))
+            })
+            .unwrap_or(fg)
+    }
+
     /// Adapt theme colors for ANSI-16 limited palette (Linux TTY/framebuffer).
     ///
     /// Converts all RGB and 256-color values to the nearest ANSI-16 color,
@@ -198,6 +277,7 @@ impl Theme {
             warning: adapt_color_to_ansi16(self.warning),
             error: adapt_color_to_ansi16(self.error),
             is_light: self.is_light,
+            syntax: self.syntax.map_colors(adapt_color_to_ansi16),
         }
     }
 }
@@ -282,6 +362,13 @@ mod tests {
             warning: Color::Rgb(200, 200, 0), // Yellow
             error: Color::Rgb(200, 0, 0), // Red
             is_light: Some(false),
+            syntax: SyntaxStyles::leak(vec![(
+                "keyword".to_string(),
+                crate::SyntaxStyle {
+                    fg: Some(Color::Rgb(200, 0, 0)),
+                    modifiers: ratatui::style::Modifier::BOLD,
+                },
+            )]),
         };
 
         let adapted = theme.adapt_for_ansi16();
@@ -297,6 +384,10 @@ mod tests {
         assert!(matches!(adapted.success, Color::Indexed(_)));
         assert!(matches!(adapted.warning, Color::Indexed(_)));
         assert!(matches!(adapted.error, Color::Indexed(_)));
+
+        let keyword = adapted.syntax.get("keyword").unwrap();
+        assert!(matches!(keyword.fg, Some(Color::Indexed(_))));
+        assert_eq!(keyword.modifiers, ratatui::style::Modifier::BOLD);
 
         // Name and is_light should be preserved
         assert_eq!(adapted.name, "test");

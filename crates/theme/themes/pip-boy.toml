@@ -24,3 +24,29 @@ disabled = { rgb = [30, 100, 55] }
 success = { rgb = [50, 255, 130] }
 warning = { rgb = [200, 255, 50] }
 error = { rgb = [255, 80, 60] }
+
+# Code - phosphor green and amber
+[syntax]
+attribute = "#ffb040"
+comment = "#2f8a55"
+constant = "#ffb040"
+"constant.builtin" = "#ffb040"
+constructor = "#40e0d0"
+embedded = "#12ff80"
+escape = "#ffb040"
+function = "#b0ffd0"
+"function.builtin" = "#b0ffd0"
+keyword = "#c8ff32"
+label = "#ffb040"
+number = "#ffb040"
+operator = "#12ff80"
+property = "#80f0b0"
+punctuation = "#12ff80"
+"punctuation.special" = "#c8ff32"
+string = "#ffd060"
+"string.special" = "#80f0b0"
+tag = "#c8ff32"
+type = "#40e0d0"
+variable = "#12ff80"
+"variable.builtin" = "#40e0d0"
+"variable.parameter" = "#12ff80"

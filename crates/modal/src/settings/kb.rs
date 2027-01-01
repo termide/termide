@@ -816,7 +816,8 @@ mod tests {
     /// has to show up there too.
     #[test]
     fn the_keybindings_doc_lists_every_action_with_its_defaults() {
-        let doc = include_str!("../../../../doc/en/keybindings.md");
+        // A checkout on Windows may end its lines in CRLF.
+        let doc = include_str!("../../../../doc/en/keybindings.md").replace("\r\n", "\n");
         let mut config = Config::default();
         config.normalize();
         for section in 0..KB_SECTIONS.len() {

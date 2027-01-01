@@ -2,11 +2,13 @@
 
 Termide has a built-in coding agent: a panel where you describe a task in
 plain language and a language model carries it out by reading files, editing
-them and running shell commands in your project. Every action it takes that
-could change something asks for your permission first.
+them and running shell commands in your project. In the default `auto` mode it
+edits the files of the project without asking, and a reviewer model judges the
+rest of what could do harm; in `ask` mode you approve each change yourself — see
+[Permissions](#permissions).
 
 Open it with `Alt+A`, from **Windows → Agent**, or from the command palette
-(**Open Agent**).
+(**Open coding agent**).
 
 ## Configuring a model
 
@@ -155,7 +157,7 @@ Qwen3, GLM and DeepSeek chat templates on vLLM or llama.cpp, and so a
 **Reasoning** chip with `off` and `high`. The older
 `prefer_reasoning = true | false` still reads, as `high` or `off`.
 
-The same servers get the model's reasoning back for the current turn — the
+These other servers get the model's reasoning back for the current turn — the
 answers since your last message, between the turn's tool calls — as
 `reasoning_content` and as `reasoning` (the field Ollama reads), with
 `chat_template_kwargs.preserve_thinking`, without which the Qwen 3.6 chat
@@ -165,10 +167,19 @@ turns stays behind, as the Qwen and DeepSeek templates leave it out
 themselves: it would cost input tokens on every request for little the model
 uses.
 
+The gateways get the current turn's reasoning back too, in the form they sent
+it: `reasoning_details`, with its signatures and encrypted parts, or the text as
+`reasoning`. It goes only to the model that reasoned. OpenAI's and Google's own
+APIs get none. A server that demands the reasoning of the whole conversation, as
+DeepSeek's API does once a request has tools, answers 400 and says that
+`reasoning_content` is missing or must be passed back: it gets the request again
+at once with the reasoning of every answer, and so does every later request to
+that model there until termide restarts.
+
 None of this is a setting. A server that refuses one of these fields — a 400 or
 422 that names `chat_template_kwargs`, `reasoning_effort`, `return_progress`,
-`reasoning_content` or `reasoning` — gets the request again at once without
-it, and every session on that server leaves it out until termide restarts,
+`reasoning_content`, `reasoning` or `reasoning_details` — gets the request again
+at once without it, and every session on that server leaves it out until termide restarts,
 when an upgraded server is asked again.
 
 The settings modal (the gear, or the command palette) has all of it under
@@ -280,8 +291,15 @@ already writing with no more calls to make ends the task first. Picking the
 connection in use drops a switch that waits, and the pause asked for it. A paused run outlives the restart: the pause
 stands and goes on counting, a `/goal` or `/loop` with it, and `/continue`
 carries the run on with the new agent — a CLI agent is told to go on, and
-termide's own loop resumes it where it stopped. Background tasks still hold such a switch back
-until they finish.
+termide's own loop resumes it where it stopped. Background tasks hold such a switch back
+until they finish: the run waits for them at its pause, a notice says how many
+are left, messages sent meanwhile queue for the new agent, and the switch is
+then made by itself. `/continue` lets the run go on without waiting, and the
+switch comes at its end; stopping the tasks makes it at once. `/pause` typed
+while a switch waits holds the run for you: the switch is still made, and the
+work then waits for `/continue` instead of going on by itself. Background tasks
+are held with it, and a switch that waits for them waits too, unless they end
+all the same.
 
 For a hosted OpenAI-compatible endpoint, keep `provider = "openai_compatible"` and point
 the connection's `base_url` and `api_key_env` at it, for example OpenAI itself
@@ -600,7 +618,7 @@ you have named or sent even one message to is always kept.
 | `Tab` | Move focus between the input and the chat; in the chat, `↑`/`↓` pick a block, `Space`/`Enter` fold or unfold it, `→`/`←` unfold or fold it as in the file manager's tree, `Shift+→`/`Shift+←` pan its diagram too wide for the panel, `o` opens it in its own panel (a picture in the image panel), `O` opens its picture or written page outside, and any other character goes back to the input and is typed there; on a fresh session's banner, `↑`/`↓` pick a recent session and `Enter` opens it |
 | Click an unfocused panel | Only focus the panel: the click selects no block, opens no session and places no cursor; click again where you meant to |
 | Click a block | Focus the chat and select that block (the selected block is shown inverted, success and error colours keeping their hue); click it again to fold or unfold it |
-| Ctrl+Click on a link | Follow it inside termide, as a link opens from the terminal (see [HTML preview](html.md)): a link in an answer, the file or page a tool call's headline names, or a web address or existing path written out in the text. Holding `Ctrl` over one lights it whole |
+| Ctrl+Click on a link | Follow it inside termide, as a link opens from the terminal (see [HTML preview](html.md)): a link in an answer, the file or page a tool call's headline names, or a web address, server address (`smb://`) or existing path written out in the text. Holding `Ctrl` over one lights it whole |
 | Ctrl+Alt+Click on a link | Open it outside — a web address in the browser, a file in its system application |
 | `Ctrl+C` | Copy: the selected prompt text, or — with a block selected in the chat — the block's text |
 | `Ctrl+X` / `Ctrl+V` | Cut / paste the prompt selection |
@@ -743,7 +761,8 @@ last block, with the time it ended and how: `✻ 3m41s · 21:03:41 ✗`.
 finishes — not at the end of the whole step, so a step that fetches several
 pages stops after the current one. The tasks the panel handed to delegates
 wait with it: each holds before its next request or call, and `/continue`
-lets every one of them go on where it stood. That includes the task the run
+lets every one of them go on where it stood. The answer of one that ends during
+the pause waits for `/continue` as well. The hold includes the task the run
 waits on: the call in progress, it holds the run's pause with it, so the
 pause stays asked for, its `[▶]` withdrawing it and letting the delegate go
 on. A delegate run by an external agent runs its own loop, which no pause
@@ -1832,9 +1851,11 @@ any code — a build script, a test, a git hook — and that code can read, chan
 or send anything you can; `auto` and `all` do not ask at all. An external agent
 that runs its own tools may sandbox them itself; termide does not.
 
-Nothing that changes your project happens without your say-so. When the agent
-wants to do something that is not already allowed, a card appears in the
-panel above the input. Its title is the intent — "Agent wants to run shell:" —
+The mode says what reaches you: in `auto`, the default, edits inside the
+project go ahead and a reviewer model judges the rest, and `/undo` takes edits
+back; in `ask` each change waits for you. When a call is yours to decide, a
+card appears in the panel above the input. Its title is the intent — "Agent
+wants to run shell:" —
 and under it, dim, exactly what that is (the command or path); a long one
 folds to five lines that a click unfolds. The rows follow: allow once, allow
 for this session, in `configured` and `auto` also allow always in this project and
@@ -2573,8 +2594,10 @@ named, or after a wait that doubles with each try when none was stated — and
 **at once when the panel moves to another connection**, which is how a spent
 subscription is got past: switch to a local or second connection in the status
 strip and every parked task of that panel starts again there on the spot, out
-of its own log, without repeating what it already did. `on_limit` governs them
-too: `ask` and `ask_else_wait` raise a card over the parked tasks (`Try again
+of its own log, without repeating what it already did. A task that ran on a
+connection of its own, by its agent's route or by your choice, waits for that
+one instead: the panel's move does not free it. `on_limit` governs them too:
+`ask` and `ask_else_wait` raise a card over the parked tasks (`Try again
 now` / `Give up the task`, with `Keep waiting` to leave them be), `wait` asks
 nothing, `stop` ends the task as any other failure does. A card left unanswered
 under `ask_else_wait` goes again at the moment its row already names. Six
@@ -2703,8 +2726,9 @@ role** runs it there and writes what the call named into
 **Don't start** refuses it, telling the agent its route. Where no one is
 there to answer — `termide --prompt`, a subagent, a `/loop` or a `/goal`
 going — a route off the agent's own is refused. A fork runs on the session's
-connection and model, and a task carried on with `continue` where it ran, so
-neither takes these arguments.
+connection and model, and a task carried on with `continue` where it ran — on
+the connection, model and level you agreed to, if it was off the agent's
+route — so neither takes these arguments.
 
 #### In the background
 
@@ -3009,6 +3033,11 @@ You are a coding agent working inside termide, an all-in-one terminal workspace 
 - Be concise.
 - Ask for reads, searches, look-only commands and delegated tasks that do not depend on each other in one reply: they run side by side.
 - Check the facts of the moment with a tool rather than guess them: run `date` for today's date, read a file for its contents, `git log` for history. State plainly when you did not check.
+- Use each tool result: do not look up the same information or run the same command again when you already have the answer.
+- Write prose in one language, the language of the conversation, with even grammar and style. Do not mix in words or phrases from another language. Keep another language only where it belongs: a quoted term, a verbatim command, code, or a proper name. Rephrase borrowed jargon into the conversation's language instead of dropping it in.
+- When the same action applies to many files or items, consider a short shell or Python script instead of repeating it one by one. If the script errors, fall back to doing it step by step.
+- After a change, verify it with the one check that covers the requirement — the task's own test, the build, or the command the user asked for. Do not re-verify, and do not add your own test harness unless nothing else can check it.
+- When the requirement is met and verified, stop. Do not polish, clean up, or re-check what already passed.
 {{guidelines}}
 
 {{if skills}}
@@ -3519,8 +3548,8 @@ compact result the model reads. (The `shell` tool also cleans output on its own;
 a shim is the part you control.)
 
 ```sh
-# ~/.config/termide/ai/shims/rg  (chmod +x)
 #!/bin/sh
+# ~/.config/termide/ai/shims/rg  (chmod +x)
 # Cap ripgrep at a few matches per file, then hand the rest to the real one.
 exec /usr/bin/rg --max-count 5 "$@"
 ```

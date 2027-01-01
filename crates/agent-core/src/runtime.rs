@@ -296,6 +296,11 @@ pub trait Backend: Send {
     fn handed_over(&self) -> usize {
         0
     }
+    /// The session as its tools' calls see it: what the user asked for is
+    /// there from the start, before any run. The default tells of none.
+    fn session_view(&self) -> Option<crate::SessionView> {
+        None
+    }
     /// Ask the active run to stop.
     fn abort(&self);
     /// What it can do of what the panel offers, as of now: an external
@@ -505,6 +510,10 @@ pub trait Backend: Send {
 }
 
 impl Backend for AgentRuntime {
+    fn session_view(&self) -> Option<crate::SessionView> {
+        Some(self.session.clone())
+    }
+
     fn prompt(&self, message: UserMessage) -> Result<(), PromptError> {
         AgentRuntime::prompt(self, message)
     }
@@ -587,6 +596,7 @@ pub struct AgentRuntime {
     cancel: CancelToken,
     busy: Arc<AtomicBool>,
     worker: Option<JoinHandle<Agent>>,
+    session: crate::SessionView,
 }
 
 impl AgentRuntime {
@@ -607,6 +617,7 @@ impl AgentRuntime {
         let (commands, command_rx) = mpsc::channel::<WorkerCommand>();
         let (event_tx, events) = mpsc::channel::<AgentEvent>();
         let queues = agent.queues();
+        let session = agent.session_view();
         let busy = Arc::new(AtomicBool::new(false));
 
         let worker_cancel = cancel.clone();
@@ -674,6 +685,7 @@ impl AgentRuntime {
             cancel,
             busy,
             worker: Some(worker),
+            session,
         }
     }
 

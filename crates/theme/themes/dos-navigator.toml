@@ -22,3 +22,29 @@ disabled = { rgb = [85, 85, 85] }
 success = { rgb = [0, 255, 0] }
 warning = { rgb = [255, 255, 0] }
 error = { rgb = [255, 85, 85] }
+
+# Code - DOS text-mode colors
+[syntax]
+attribute = "#ffb060"
+comment = "#a0a0a0"
+constant = "#ff80ff"
+"constant.builtin" = "#ff80ff"
+constructor = "#55ffff"
+embedded = "#00aaaa"
+escape = "#ff80ff"
+function = "#ffff55"
+"function.builtin" = "#ffff55"
+keyword = { fg = "#ffffff", bold = true }
+label = "#ffb060"
+number = "#ff80ff"
+operator = "#00aaaa"
+property = "#00d0d0"
+punctuation = "#00aaaa"
+"punctuation.special" = "#ffffff"
+string = "#55ff55"
+"string.special" = "#00d0d0"
+tag = "#ffffff"
+type = "#55ffff"
+variable = "#00aaaa"
+"variable.builtin" = "#55ffff"
+"variable.parameter" = "#00aaaa"

@@ -1,0 +1,64 @@
+# A background command's output (doc/en/operations.md): its card opens it in
+# a terminal panel, closing the panel leaves the command running, a failed
+# command's card stays until dismissed, and quitting asks about one running.
+project empty
+setup "mkdir -p \"$TERMIDE_CONFIG\" && printf '[ticker]\nname = \"Ticker\"\ncommand = \"echo $$ > pid; while [ ! -e stop ]; do i=$((i+1)); echo tick-$i-; sleep 0.2; done; echo last-words; exit 3\"\nmode = \"background\"\nkey = \"Shift+F5\"\n' > \"$TERMIDE_CONFIG/commands.toml\""
+start
+key Shift+F5
+wait "] Ticker"
+
+# The card's body, not its icon: the output, live.
+click "Ticker"
+wait-re "tick-\d+-"
+snapshot output
+
+# Closing the panel asks nothing; the command runs on and shows again.
+key Alt+X
+wait-gone "tick-"
+expect-not "terminate"
+expect "] Ticker"
+sleep 0.5
+
+# A command cannot be paused: Space on its card does nothing.
+key Space
+sleep 0.5
+expect-not "⏸"
+click "Ticker"
+wait-re "tick-\d+-"
+
+# Quitting names it, and No goes back.
+key Alt+Q
+wait "Background commands will be stopped: Ticker"
+snapshot quit
+key n
+wait-gone "will be stopped"
+
+# It fails: the card stays, and so does the panel with the last output.
+run "touch stop"
+wait "✗ Ticker"
+wait "Exited with code 3"
+expect "last-words"
+snapshot failed
+key Alt+X
+wait-gone "last-words"
+click "Ticker"
+wait "last-words"
+key Alt+X
+wait-gone "last-words"
+
+# Its menu closes the card.
+click "[⚙] ✗"
+wait "Show output"
+snapshot menu
+click "Close"
+wait-gone "Ticker"
+
+# Confirmed, quitting ends a command still running.
+run "rm stop pid"
+key Shift+F5
+wait "] Ticker"
+run "while [ ! -s pid ]; do sleep 0.1; done; kill -0 $(cat pid)"
+key Alt+Q
+wait "will be stopped: Ticker"
+key y
+run "for i in $(seq 50); do kill -0 $(cat pid) 2>/dev/null || exit 0; sleep 0.1; done; exit 1"

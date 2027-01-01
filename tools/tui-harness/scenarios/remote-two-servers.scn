@@ -1,0 +1,40 @@
+# Two servers open side by side: a copy from the second one's panel takes
+# the file from there, by its full path in an expanded folder, and one sent
+# to the other server lands on that server.
+project empty
+ftp one
+ftp two
+setup "mkdir -p ../one/sub ../two/sub && echo from-one > ../one/sub/a.txt && echo wrong > ../two/a.txt && echo from-two > ../two/sub/a.txt && echo b > ../two/b.txt && echo c > ../two/c.txt"
+start
+key Ctrl+G
+wait "Go to Path"
+key Ctrl+A
+type "{ftp:one}/"
+key Enter
+wait "/sub"
+key Alt+Right
+key Ctrl+G
+wait "Go to Path"
+key Ctrl+A
+type "{ftp:two}/"
+key Enter
+wait "a.txt"
+key Home Right
+wait "└─  a.txt"
+key Down
+key F5
+wait "Copy 'a.txt'"
+expect "{ftp:one}/a.txt"
+key Enter
+wait-re "sub .*\n.*  a\.txt .*9 B"
+run "grep -qx from-two ../one/a.txt"
+
+# Several go one by one through the batch, to the same server.
+key End Shift+Up Shift+Up
+key F5
+wait "Copy 2"
+snapshot several
+key Enter
+wait-re "c\.txt .*2 B"
+run "test -e ../one/b.txt && test -e ../one/c.txt"
+quit --force

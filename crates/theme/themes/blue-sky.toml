@@ -13,3 +13,29 @@ disabled    = { rgb = [148, 168, 192] }
 success     = { rgb = [42, 142, 62] }
 warning     = { rgb = [178, 138, 28] }
 error       = { rgb = [188, 42, 48] }
+
+# Code - sky, dusk and treetops
+[syntax]
+attribute = "#8a5a00"
+comment = { fg = "#62758e", italic = true }
+constant = "#a8460f"
+"constant.builtin" = "#a8460f"
+constructor = "#0f6f80"
+embedded = "#182a44"
+escape = "#a8460f"
+function = "#6a3fa8"
+"function.builtin" = "#6a3fa8"
+keyword = "#1f55a5"
+label = "#8a5a00"
+number = "#a8460f"
+operator = "#182a44"
+property = "#2b4d7a"
+punctuation = "#182a44"
+"punctuation.special" = "#1f55a5"
+string = "#23743a"
+"string.special" = "#2b4d7a"
+tag = "#1f55a5"
+type = "#0f6f80"
+variable = "#182a44"
+"variable.builtin" = "#0f6f80"
+"variable.parameter" = "#182a44"

@@ -23,3 +23,29 @@ disabled = { rgb = [120, 60, 55] }
 success = { rgb = [96, 196, 32] }
 warning = { rgb = [255, 160, 30] }
 error = { rgb = [255, 50, 30] }
+
+# Code - HUD reds and ambers
+[syntax]
+attribute = "#ff8a60"
+comment = "#98584f"
+constant = "#ffa01e"
+"constant.builtin" = "#ffa01e"
+constructor = "#e88aa0"
+embedded = "#dcb4aa"
+escape = "#60c420"
+function = "#ffb070"
+"function.builtin" = "#ffb070"
+keyword = { fg = "#ff4a3a", bold = true }
+label = "#ff8a60"
+number = "#ffa01e"
+operator = "#dcb4aa"
+property = "#e8a890"
+punctuation = "#dcb4aa"
+"punctuation.special" = "#ff4a3a"
+string = "#e8cf80"
+"string.special" = "#e8a890"
+tag = "#ff4a3a"
+type = "#e88aa0"
+variable = "#dcb4aa"
+"variable.builtin" = "#e88aa0"
+"variable.parameter" = "#dcb4aa"

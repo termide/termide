@@ -145,6 +145,18 @@ impl FileState {
         self.external_change_detected = false;
     }
 
+    /// The file as it was at the last load or save; `None` for one on a
+    /// server, whose own time tells.
+    pub fn stamp(&self) -> Option<termide_project::FileStamp> {
+        if self.is_remote() {
+            return None;
+        }
+        Some(termide_project::FileStamp {
+            modified: self.mtime?,
+            size: self.disk_size?,
+        })
+    }
+
     /// Set upload state (for remote files).
     pub fn set_uploading(&mut self, uploading: bool) {
         self.uploading = uploading;

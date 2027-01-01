@@ -93,8 +93,9 @@ Now you can run `termide` from anywhere in your terminal.
 
 Every release also ships a fully static **musl** build that links no shared
 libraries and runs on any Linux distribution, including Alpine and minimal
-containers. The whole project is pure-Rust (rustls + russh + russh-sftp — no
-OpenSSL, no libssh2), so it is the same code, just compiled against musl.
+containers. SSH and TLS are Rust libraries (rustls + russh + russh-sftp — no
+OpenSSL, no libssh2), and the little C there is, such as SQLite, is compiled
+in, so it is the same code, just compiled against musl.
 
 ```bash
 wget https://github.com/termide/termide/releases/download/0.54.0/termide-0.54.0-x86_64-unknown-linux-musl.tar.gz
@@ -297,6 +298,16 @@ xattr -d com.apple.quarantine termide
 
 Termide runs natively on Windows 10+ using ConPTY. Requires Windows Terminal for best experience.
 
+**WinGet:**
+
+```powershell
+winget install Termide.Termide     # install
+winget upgrade Termide.Termide     # update
+winget uninstall Termide.Termide   # remove
+```
+
+A new release reaches WinGet some time after it is published, once Microsoft accepts it. If the one-line installer below put Termide on this machine before, [uninstall that copy](#windows-native) first: both would be on PATH.
+
 **One-line installer** (PowerShell 5.1+, no admin rights needed):
 
 ```powershell
@@ -326,7 +337,8 @@ The installer verifies the download against the `.sha256` file published beside 
 
 **Uninstalling:**
 
-To remove Termide and its PATH entry, run in PowerShell, with
+Installed with WinGet, Termide is removed by `winget uninstall Termide.Termide`.
+To remove what the one-line installer installed, and its PATH entry, run in PowerShell, with
 `TERMIDE_INSTALL_DIR` set as it was for the install if you set it then:
 
 ```powershell

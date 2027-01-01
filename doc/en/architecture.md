@@ -108,42 +108,46 @@ This ensures panels always have enough space to be usable.
 
 #### 2.1 Panel Trait
 
-**Location:** `crates/core/src/lib.rs`
+**Location:** `crates/core/src/panel.rs`
 
 All panels implement the `Panel` trait, which defines the interface for interactive terminal panels:
 
 ```rust
-pub trait Panel {
-    /// Render panel content
-    fn render(
-        &mut self,
-        area: Rect,                // Available rendering area
-        buf: &mut Buffer,          // Ratatui buffer
-        is_focused: bool,          // Is this panel focused?
-        panel_index: usize,        // Panel index for identification
-        state: &AppState,          // Shared application state
-    );
+pub trait Panel: Any {
+    /// The panel's type name, stable across sessions
+    fn name(&self) -> &'static str;
 
-    /// Handle keyboard input
-    fn handle_key(&mut self, key: KeyEvent) -> Result<()>;
-
-    /// Handle mouse input
-    fn handle_mouse(&mut self, mouse: MouseEvent, panel_area: Rect) -> Result<()>;
-
-    /// Get panel title (shown in header)
+    /// Panel title, shown in the header
     fn title(&self) -> String;
 
-    /// Check if this is a welcome panel (auto-closes on other panel open)
-    fn is_welcome_panel(&self) -> bool { false }
+    /// Take the theme and config before rendering
+    fn prepare_render(&mut self, theme: &Theme, config: &Arc<Config>) {}
 
-    /// Get file to open (for panels that request file opening)
-    fn take_file_to_open(&mut self) -> Option<PathBuf> { None }
+    /// Render the content; `ctx` carries the theme, the config and the focus
+    fn render(&mut self, area: Rect, buf: &mut Buffer, ctx: &RenderContext);
 
-    /// Get working directory for new panels
+    /// Handle a key; the events returned ask the app to act
+    fn handle_key(&mut self, chord: KeyChord) -> Vec<PanelEvent>;
+
+    /// Handle the mouse
+    fn handle_mouse(&mut self, event: MouseEvent, panel_area: Rect) -> Vec<PanelEvent> { vec![] }
+
+    /// Periodic work: background results, animations
+    fn tick(&mut self) -> Vec<PanelEvent> { vec![] }
+
+    /// Commands from the app, such as a file change or a resize
+    fn handle_command(&mut self, cmd: PanelCommand<'_>) -> CommandResult { CommandResult::None }
+
+    /// Close with no question once nothing is left to show
+    fn should_auto_close(&self) -> bool { false }
+
+    /// The question to ask before closing, if any
+    fn needs_close_confirmation(&self) -> Option<String> { None }
+
+    /// Working directory for new panels
     fn get_working_directory(&self) -> Option<PathBuf> { None }
 
-    /// Get modal request (for panels that open modals)
-    fn take_modal_request(&mut self) -> Option<(PendingAction, ActiveModal)> { None }
+    // ... other methods
 }
 ```
 
@@ -180,7 +184,6 @@ pub trait Panel {
 **Journal** (`crates/panel-misc/src/journal/`)
 - Application log viewer
 - Panel information
-- System resource monitoring
 
 **GitStatus** (`crates/panel-git-status/src/lib.rs`)
 - Repository status overview
@@ -194,7 +197,7 @@ pub trait Panel {
 - Commit hash copying
 
 **GitDiff** (`crates/panel-git-diff/src/lib.rs`)
-- Side-by-side or inline diff view
+- Inline diff view
 - Syntax-highlighted diffs
 
 **Diagnostics** (`crates/panel-diagnostics/src/lib.rs`)
@@ -324,7 +327,7 @@ Handles interactive modal dialogs:
 - **Progress** — progress bar for long-running operations
 - **Commit** / **Conflict** / **RenamePattern** / **Projects** / **DirectoryPicker** / **SaveAs** / **BookmarkAdd** / **Calendar** / **CommandPalette** / **ScriptCreate** — specialised dialogs for individual operations
 
-Shared helpers live in `crates/modal/src/base.rs` (`render_modal_block`, `render_modal_frame`, `button_style`).
+Shared helpers live in `crates/modal/src/base.rs` (`render_modal_block`, `button_style`).
 
 **Input Capture:**
 When modal is open, keyboard input goes to modal first. Escape closes modal.
@@ -420,7 +423,7 @@ pub struct AppState {
     pub terminal: TerminalState,                  // Width, height
     pub active_modal: Option<ActiveModal>,        // Current modal
     pub pending_action: Option<PendingAction>,    // What the modal's answer does
-    pub batch: BatchOperationState,               // In-flight batch upload/delete
+    pub batch: BatchOperationState,               // Running batch, those waiting, uploads
     pub operation_manager: Option<OperationManager>, // Background file operations
     pub theme: &'static Theme,                    // Current theme
     pub config: Arc<Config>,                      // User configuration
@@ -644,9 +647,10 @@ statically on Alpine / musl.
   → password, with all four selectable as explicit `AuthMethod`
   variants for users who don't want the auto chain.
 
-**Cancel safety:** transfers cancel between chunks; partial files
-get a "Delete partial upload?" modal so the server doesn't keep
-stranded bytes. Same-connection renames stay server-side
+**Cancel safety:** transfers cancel between chunks. Uploads go to a part
+beside the target and are renamed over it once whole (`remote_part.rs`,
+shared by all remote providers), so a cancel leaves the old file and
+nothing else. Same-connection renames stay server-side
 (no download-then-upload). See `doc/en/vfs.md` for the user view
 and `doc/en/operations.md` for the cancel flow.
 
@@ -864,8 +868,8 @@ A project's files come with the repository, so nothing in them decides what
 termide runs, where a key is sent, or how freely the agent acts.
 - `.termide/config.toml` passes through `config::layer_rules`: programs
   (debuggers, LSP servers, shell, browser), the log file, a connection's
-  address and key variable, the agent's mode and `allow` rules, the limit on
-  the messages agents pass one another and the vault's lock time are dropped
+  address and key variable, the agent's mode and `allow` rules, the `auto`
+  mode reviewer, where the agents run, the limit on the messages agents pass one another and the vault's lock time are dropped
   from it; the settings modal shows those fields as global-only
 - Plugins live only in the global plugins directory; a project switches one
   within the mode the global config gives it

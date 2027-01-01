@@ -5,7 +5,9 @@
 use anyhow::Result;
 
 use super::super::App;
-use super::batch_handler::{is_copyable_local_source, make_copy_or_move_request};
+use super::batch_handler::{
+    is_copyable_local_source, local_item_destination, make_copy_or_move_request, worker_destination,
+};
 use crate::state::{
     ActiveModal, BatchOperation, BatchOperationType, ConflictMode, PendingAction,
     PendingRemoteDelete,
@@ -71,14 +73,13 @@ impl App {
                             );
                             operation.increment_error();
                             operation.advance();
-                            self.state.pending_action =
-                                Some(PendingAction::ContinueBatchOperation { operation });
+                            self.state.batch.running = Some(operation);
                             return Ok(());
                         }
 
                         // A remote source is downloaded to the local destination.
                         if operation.source_is_remote(&source) {
-                            if let Some((vfs_manager, _, vfs_source)) =
+                            if let Some((vfs_manager, vfs_source)) =
                                 self.remote_batch_source(&operation, &source)
                             {
                                 let final_dest =
@@ -105,14 +106,7 @@ impl App {
                                 item_destination(&operation, &source, renamed.as_deref());
                             let is_move = operation.operation_type == BatchOperationType::Move;
                             operation.note_item_destination(&final_dest);
-                            let worker_dest = if source.is_dir() && final_dest.is_dir() {
-                                final_dest
-                                    .parent()
-                                    .map(|p| p.to_path_buf())
-                                    .unwrap_or_else(|| final_dest.clone())
-                            } else {
-                                final_dest
-                            };
+                            let worker_dest = worker_destination(&source, final_dest, is_move);
                             let request = make_copy_or_move_request(
                                 OperationPath::Local(source),
                                 OperationPath::Local(worker_dest),
@@ -135,8 +129,7 @@ impl App {
                     operation.advance();
 
                     // Store and return to allow UI update
-                    self.state.pending_action =
-                        Some(PendingAction::ContinueBatchOperation { operation });
+                    self.state.batch.running = Some(operation);
                 }
                 ConflictResolution::Skip => {
                     // Skip this file
@@ -144,16 +137,14 @@ impl App {
                     operation.advance();
 
                     // Store and return to allow UI update
-                    self.state.pending_action =
-                        Some(PendingAction::ContinueBatchOperation { operation });
+                    self.state.batch.running = Some(operation);
                 }
                 ConflictResolution::OverwriteAll => {
                     // Set "overwrite all" mode
                     operation.set_conflict_mode(ConflictMode::OverwriteAll);
 
                     // Store and return to allow UI update
-                    self.state.pending_action =
-                        Some(PendingAction::ContinueBatchOperation { operation });
+                    self.state.batch.running = Some(operation);
                 }
                 ConflictResolution::SkipAll => {
                     // Set "skip all" mode
@@ -162,8 +153,7 @@ impl App {
                     operation.advance();
 
                     // Store and return to allow UI update
-                    self.state.pending_action =
-                        Some(PendingAction::ContinueBatchOperation { operation });
+                    self.state.batch.running = Some(operation);
                 }
                 ConflictResolution::Rename => {
                     // Request rename pattern for single file
@@ -290,16 +280,20 @@ impl App {
                         operation.destination_is_directory(),
                     );
 
-                    if std::fs::symlink_metadata(&new_dest).is_ok() {
+                    let case_rename = operation.operation_type == BatchOperationType::Move
+                        && !operation.source_is_remote(&source)
+                        && termide_file_ops::is_case_rename(&source, &new_dest);
+                    if std::fs::symlink_metadata(&new_dest).is_ok() && !case_rename {
                         // Show ConflictModal again
                         let remaining_items = operation
                             .sources
                             .len()
                             .saturating_sub(operation.current_index + 1);
                         let modal = ConflictModal::new(&source, &new_dest, remaining_items);
-                        self.state.pending_action =
-                            Some(PendingAction::ContinueBatchOperation { operation });
-                        self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
+                        self.state.ask_behind_dialogs(
+                            PendingAction::ContinueBatchOperation { operation },
+                            ActiveModal::Conflict(Box::new(modal)),
+                        );
                         return Ok(());
                     }
 
@@ -312,7 +306,7 @@ impl App {
                     // a cancel may clean up.
                     operation.note_item_destination(&new_dest);
                     if operation.source_is_remote(&source) {
-                        if let Some((vfs_manager, _, vfs_source)) =
+                        if let Some((vfs_manager, vfs_source)) =
                             self.remote_batch_source(&operation, &source)
                         {
                             let is_move = operation.operation_type == BatchOperationType::Move;
@@ -324,20 +318,21 @@ impl App {
                                 });
                             }
                             self.start_batch_sub_operation(request, vfs_manager, operation);
+                        } else {
+                            log::error!("No connection to the source {}", source.display());
+                            operation.increment_error();
+                            operation.advance();
+                            self.state.batch.running = Some(operation);
                         }
-                    } else if let Some(panel) = self.layout_manager.active_panel_mut() {
-                        if let Some(_fm) = panel.as_file_manager_mut() {
-                            let is_move = operation.operation_type == BatchOperationType::Move;
-                            let request = make_copy_or_move_request(
-                                OperationPath::Local(source),
-                                OperationPath::Local(new_dest),
-                                is_move,
-                            );
-
-                            let vfs_manager = std::sync::Arc::new(termide_vfs::VfsManager::new());
-
-                            self.start_batch_sub_operation(request, vfs_manager, operation);
-                        }
+                    } else {
+                        let is_move = operation.operation_type == BatchOperationType::Move;
+                        let request = make_copy_or_move_request(
+                            OperationPath::Local(source),
+                            OperationPath::Local(new_dest),
+                            is_move,
+                        );
+                        let vfs_manager = std::sync::Arc::new(termide_vfs::VfsManager::new());
+                        self.start_batch_sub_operation(request, vfs_manager, operation);
                     }
                 }
             } else {
@@ -383,12 +378,7 @@ fn item_destination(
             name,
             operation.destination_is_directory(),
         ),
-        None => path_utils::resolve_batch_destination_path(
-            source,
-            &operation.destination,
-            operation.sources.len() == 1,
-            operation.destination_is_directory(),
-        ),
+        None => local_item_destination(operation, source),
     }
 }
 

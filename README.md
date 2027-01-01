@@ -46,7 +46,7 @@ Editor, LSP, terminal, git and project layouts are a given among terminal editor
 
 ## Principles
 
-- **Self-contained** - One static binary with no runtime dependencies: SSH, TLS and crypto are pure Rust, so the same file runs on Alpine, in a distroless container or in Termux. Tools you already have — git, language servers, a browser for the agent's web search — are picked up when present.
+- **Self-contained** - One static binary with no runtime dependencies: SSH and TLS are Rust libraries, with no OpenSSL or libssh2, so the same file runs on Alpine, in a distroless container or in Termux. Tools you already have — git, language servers, a browser for the agent's web search — are picked up when present.
 - **At home on a desktop and on a server** - Native graphics and the system clipboard on a workstation; over SSH, `termide --detached` keeps editors, shells and jobs alive across disconnects ([Detached Instances](doc/en/detached-instances.md)), and the file manager reaches other hosts over SFTP / FTP.
 - **Your data stays yours** - No telemetry, no update checks: termide connects only to the servers, databases and model endpoints you point it at. The agent stays off until you configure a model, and with a local one your code never leaves the machine.
 - **Secrets are guarded** - Connection passwords live in an encrypted vault under a master password (Argon2, X25519 and XChaCha20-Poly1305), never in bookmarks, layouts or logs ([Password Vault](doc/en/passwords.md)); an agent connection's API key comes from an environment variable or the same vault.
@@ -74,7 +74,7 @@ Editor, LSP, terminal, git and project layouts are a given among terminal editor
 ### Coding agent
 
 - **Bring your own model** - Any OpenAI- or Anthropic-compatible endpoint: llama.cpp, Ollama, vLLM, omlx on your machine, or a hosted provider
-- **Nothing changes without you** - Permission per tool call, or a reviewer model in auto mode; `/undo` and checkpoints take edits back
+- **You set how much it may do** - Approve every change, or let auto mode edit the project while a reviewer model judges the rest; `/undo` and checkpoints take edits back
 - **Plan mode and subagents** - The agent settles open decisions with you before it writes a plan; subagents work in parallel
 - **Tools** - Read, edit, shell, web search and fetch, `recall` over earlier sessions, git history and project files, the debugger, and MCP servers
 - **Other agents in the same panel** - Claude Code, Codex and Gemini CLI over the Agent Client Protocol
@@ -142,6 +142,7 @@ Or with a package manager:
 brew tap termide/termide && brew install termide   # macOS / Linux
 yay -S termide-bin                                 # Arch Linux (AUR)
 nix run github:termide/termide#termide-bin         # Nix, without installing
+winget install Termide.Termide                     # Windows
 ```
 
 On a server, copy the [static musl binary](#portable-static-binary) and run it — nothing else needs installing.
@@ -198,6 +199,12 @@ irm https://raw.githubusercontent.com/termide/termide/main/install.ps1 | iex
 Termide runs natively on Windows 10+ via ConPTY. Use **Windows Terminal** for
 the best experience.
 
+**WinGet:**
+
+```powershell
+winget install Termide.Termide
+```
+
 **One-line installer** (PowerShell 5.1+, no admin rights needed):
 
 ```powershell
@@ -209,7 +216,7 @@ On ARM64 Windows 11, the x64 build runs under emulation.
 
 **Manual:** download `termide-0.54.0-x86_64-pc-windows-msvc.zip` from [GitHub Releases](https://github.com/termide/termide/releases), extract and run `termide.exe`.
 
-Windows binaries are signed through SignPath Foundation: see the [Code signing policy](doc/en/code-signing.md).
+Windows binaries are not signed yet: signing through SignPath Foundation is being set up, and the notes of each release say whether its binaries are signed. See the [Code signing policy](doc/en/code-signing.md).
 
 Configuration, project layouts and logs live under `%APPDATA%\termide\`.
 
@@ -367,8 +374,9 @@ cargo build --release
 
 A fully static musl build is published with every release. It links
 no shared libraries and runs on any Linux distribution, including
-Alpine and minimal containers. The whole workspace is pure-Rust
-(rustls + russh + russh-sftp — no OpenSSL, no libssh2), so this is
+Alpine and minimal containers. SSH and TLS are Rust libraries
+(rustls + russh + russh-sftp — no OpenSSL, no libssh2), and the little C
+there is, such as SQLite, is compiled in, so this is
 the same code, just compiled against musl.
 
 The easiest way is to grab the pre-built tarball from the release:

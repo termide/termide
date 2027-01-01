@@ -149,7 +149,7 @@ impl RemoteDeleteWorker {
             let _ = progress_tx.send(OperationProgress::scanning_details(
                 count,
                 0,
-                Some(path.path.display().to_string()),
+                Some(path.path_text()),
             ));
         }
 

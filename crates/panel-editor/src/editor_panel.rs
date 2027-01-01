@@ -182,10 +182,13 @@ impl Panel for Editor {
         self.config.auto_close_brackets = config.editor.auto_close_brackets;
         self.git.blame_enabled = config.editor.show_blame;
 
-        // Sync highlight cache with theme's light/dark mode and default foreground color
+        // Sync highlight cache with theme's code palette and default foreground color
         self.render_cache
             .highlight
-            .set_light_theme(theme.is_light_theme());
+            .set_palette(termide_highlight::syntax_palette(
+                theme.syntax,
+                theme.is_light_theme(),
+            ));
         self.render_cache.highlight.set_default_fg(theme.fg);
 
         if self.last_config.changed(config) {
@@ -243,6 +246,8 @@ impl Panel for Editor {
     }
 
     fn handle_key(&mut self, chord: termide_core::KeyChord) -> Vec<PanelEvent> {
+        // An edit would leave the light on other text.
+        self.input.hovered_link = None;
         let events = self.dispatch_key(chord);
         // Edits move breakpoints; keep the store in step.
         self.sync_breakpoints();
@@ -791,8 +796,13 @@ impl Panel for Editor {
                         }
                     }
                 });
+            let base = unsaved_buffer_file
+                .is_some()
+                .then(|| self.file_state.stamp())
+                .flatten();
             Some(PanelState::Editor {
                 path: Some(path.to_path_buf()),
+                base,
                 unsaved_buffer_file,
                 remote: self
                     .file_state
@@ -826,6 +836,7 @@ impl Panel for Editor {
                 path: None,
                 unsaved_buffer_file: Some(filename),
                 remote: None,
+                base: None,
             })
         } else {
             // Unnamed buffer without changes - don't save

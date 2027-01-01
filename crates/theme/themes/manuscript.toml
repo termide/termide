@@ -23,3 +23,29 @@ disabled = { rgb = [160, 140, 110] }
 success = { rgb = [60, 110, 40] }
 warning = { rgb = [190, 140, 20] }
 error = { rgb = [170, 30, 20] }
+
+# Code - rubric, lapis and verdigris
+[syntax]
+attribute = "#1f5a5a"
+comment = { fg = "#74623f", italic = true }
+constant = "#7a4a00"
+"constant.builtin" = "#7a4a00"
+constructor = "#6a2a6a"
+embedded = "#281e14"
+escape = "#7a4a00"
+function = "#1f3f7a"
+"function.builtin" = "#1f3f7a"
+keyword = { fg = "#9a1a12", bold = true }
+label = "#1f5a5a"
+number = "#7a4a00"
+operator = "#281e14"
+property = "#5a3a1a"
+punctuation = "#281e14"
+"punctuation.special" = "#9a1a12"
+string = "#2f5a20"
+"string.special" = "#5a3a1a"
+tag = "#9a1a12"
+type = "#6a2a6a"
+variable = "#281e14"
+"variable.builtin" = "#6a2a6a"
+"variable.parameter" = "#281e14"

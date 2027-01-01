@@ -17,7 +17,7 @@ use termide_core::{
     PanelState, RenderContext, ThemeColors, WidthPreference,
 };
 use termide_file_ops::OperationId;
-use termide_state::{ActiveOperation, OperationProgress, OperationType};
+use termide_state::{ActiveOperation, CommandEnd, OperationProgress, OperationType};
 use termide_theme::Theme;
 use termide_ui::ListCursor;
 
@@ -36,6 +36,8 @@ pub struct OperationSnapshot {
     pub speed: f64, // bytes per second
     /// The project a command runs in, when it is not the current one.
     pub project: Option<String>,
+    /// How the command ended, when its card stays after it.
+    pub ended: Option<CommandEnd>,
 }
 
 impl OperationSnapshot {
@@ -54,6 +56,7 @@ impl OperationSnapshot {
             speed: op.speed_tracker.speed(),
             project: (op.op_type.is_command() && op.project != current_project)
                 .then(|| termide_core::util::shorten_home_path(&op.project.display().to_string())),
+            ended: op.ended,
         }
     }
 
@@ -150,14 +153,27 @@ impl OperationsPanel {
     /// Build the "confirm cancel" event for the selected operation, if any.
     /// Cancelling an operation is always gated behind a confirmation modal
     /// (Esc and Delete/Backspace alike); the actual cancel runs only after
-    /// the user accepts. Returns `None` when nothing is selected.
+    /// the user accepts. A command that has ended is only taken off the
+    /// panel, with nothing to ask. Returns `None` when nothing is selected.
     fn cancel_confirm(&self) -> Option<PanelEvent> {
-        let op_id = self.selected_operation_id()?;
+        let op = self.operations.get(self.cursor.selected)?;
+        let op_id = op.id;
+        if op.ended.is_some() {
+            return Some(PanelEvent::DismissOperation(op_id));
+        }
         let t = termide_i18n::t();
         Some(PanelEvent::ShowConfirm {
             message: t.operation_cancel_confirm().to_string(),
             on_confirm: ConfirmAction::CancelOperation(op_id),
         })
+    }
+
+    /// The event showing the output of operation `index`, if it has any.
+    fn show_output(&self, index: usize) -> Option<PanelEvent> {
+        let op = self.operations.get(index)?;
+        op.op_type
+            .has_live_output()
+            .then_some(PanelEvent::ShowOperationOutput(op.id))
     }
 
     /// Get operations snapshot for rendering.
@@ -340,6 +356,7 @@ impl Panel for OperationsPanel {
                 fg: ctx.theme.fg,
                 accent: ctx.theme.border_focused,
                 disabled: ctx.theme.disabled,
+                error: ctx.theme.error,
             },
         );
 
@@ -371,6 +388,9 @@ impl Panel for OperationsPanel {
                 self.select_last(total);
                 events.push(PanelEvent::NeedsRedraw);
             }
+
+            // Show the output of a background command
+            KeyCode::Enter => events.extend(self.show_output(self.cursor.selected)),
 
             // Pause/Resume (Space)
             KeyCode::Char(' ') => {
@@ -447,7 +467,7 @@ impl Panel for OperationsPanel {
                                 }];
                             }
                         }
-                        break;
+                        return self.show_output(*idx).into_iter().collect();
                     }
                 }
             }
@@ -515,9 +535,63 @@ mod tests {
             started_at: Instant::now(),
             speed: 0.0,
             project: None,
+            ended: None,
         });
         panel.cursor.selected = 0;
         panel
+    }
+
+    fn click(column: u16, row: u16) -> MouseEvent {
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }
+    }
+
+    /// A click on the card or Enter shows a background command's output;
+    /// the icon keeps its menu, and a card with no output does neither.
+    #[test]
+    fn a_background_command_shows_its_output() {
+        let area = Rect::new(0, 0, 40, 3);
+        let mut panel = panel_with_one_op(4);
+        panel.operations[0].op_type = OperationType::CommandBackground;
+        panel.card_areas = vec![(0, area)];
+        for events in [
+            panel.handle_mouse(click(20, 1), area),
+            panel.handle_key(key(KeyCode::Enter)),
+        ] {
+            assert!(
+                matches!(
+                    events[..],
+                    [PanelEvent::ShowOperationOutput(OperationId(4))]
+                ),
+                "{events:?}"
+            );
+        }
+        assert!(matches!(
+            panel.handle_mouse(click(2, 0), area)[..],
+            [PanelEvent::OpenOperationActionMenu { .. }]
+        ));
+
+        panel.operations[0].op_type = OperationType::CommandReport;
+        assert!(panel.handle_mouse(click(20, 1), area).is_empty());
+        assert!(panel.handle_key(key(KeyCode::Enter)).is_empty());
+    }
+
+    #[test]
+    fn a_command_that_ended_is_dismissed_without_asking() {
+        let mut panel = panel_with_one_op(4);
+        panel.operations[0].op_type = OperationType::CommandBackground;
+        panel.operations[0].ended = Some(CommandEnd {
+            exit_code: 1,
+            ran: std::time::Duration::from_secs(2),
+        });
+        assert!(matches!(
+            panel.handle_key(key(KeyCode::Delete))[..],
+            [PanelEvent::DismissOperation(OperationId(4))]
+        ));
     }
 
     /// The panel asks the column for exactly its cards plus the two border

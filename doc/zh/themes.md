@@ -103,6 +103,11 @@ Termide 自带 44 款内置主题，并支持自定义用户主题。您可以�
 ~/Library/Application Support/termide/config.toml
 ```
 
+**Windows：**
+```
+%APPDATA%\termide\config.toml
+```
+
 **Windows (WSL)：**
 ```bash
 ~/.config/termide/config.toml
@@ -133,6 +138,11 @@ language = "auto"
 ~/Library/Application Support/termide/themes/
 ```
 
+**Windows：**
+```
+%APPDATA%\termide\themes\
+```
+
 **Windows (WSL)：**
 ```bash
 ~/.config/termide/themes/
@@ -150,6 +160,7 @@ language = "auto"
 
 3. 在配置中设置您的主题：
    ```toml
+   [general]
    theme = "my-theme"
    ```
 
@@ -180,14 +191,14 @@ selected_fg = "White"                 # 选择前景
 disabled = "Gray"                     # 禁用项目颜色
 
 # 语义颜色（状态指示器）
-success = "Green"                     # 成功消息、资源充足
-warning = "Yellow"                    # 警告消息、资源中等
-error = "Red"                         # 错误消息、资源不足
+success = "Green"                     # 成功消息、资源占用低
+warning = "Yellow"                    # 警告消息、资源占用中等
+error = "Red"                         # 错误消息、资源占用高
 ```
 
 ### 颜色格式
 
-颜色可以通过两种方式指定：
+颜色可以通过三种方式指定：
 
 **1. 颜色名称：**
 ```toml
@@ -219,6 +230,34 @@ bg = "Reset"
 将某个颜色设为 `"Reset"` 会使其透明——终端的背景会透出来。当你希望 termide 融入终端原生配色时很有用。所有主题颜色都支持 `"Reset"`，但最常用于 `bg`（面板背景）和 `accented_bg`（状态栏/菜单背景）。
 
 > **提示：** 浅色/深色自动检测读取背景颜色，而 `"Reset"` 被视为深色。如果你的终端使用浅色背景，请显式设置 `is_light = true`（主题顶层的 `is_light` 字段），以便语法高亮选用浅色调色板。
+
+### 代码颜色
+
+每个内置主题都用自己的调色板为代码着色：主题有官方调色板时（Dracula、Nord、Gruvbox 等）采用官方配色，其中在背景上过淡的颜色略微加强。颜色写在主题文件的 `[syntax]` 部分。没有该部分的自定义主题使用通用调色板：暗色主题一套，亮色主题一套。添加该部分即可按作用域设置颜色：
+
+```toml
+[syntax]
+keyword = "#c792ea"
+string = { rgb = [195, 232, 141] }
+comment = { fg = "#697098", italic = true }
+function = "#82aaff"
+"function.builtin" = { fg = "#82aaff", bold = true }
+```
+
+值可以是上述任一格式的颜色，也可以是包含 `fg`、`bold`、`italic` 和 `underline` 的表，各字段均可省略。
+
+可用的作用域：`attribute`、`comment`、`constant`、`constant.builtin`、`constructor`、`embedded`、`escape`、`function`、`function.builtin`、`function.method`、`keyword`、`label`、`number`、`operator`、`property`、`punctuation`、`punctuation.bracket`、`punctuation.delimiter`、`punctuation.special`、`string`、`string.special`、`tag`、`type`、`type.builtin`、`variable`、`variable.builtin` 和 `variable.parameter`。
+
+- 未列出的作用域采用其上级的样式（`function.builtin` 采用 `function` 的样式）；两者都未设置时使用内置样式。
+- 条目会替换整个样式：`keyword = "#c792ea"` 不是粗体，尽管内置的关键字是粗体。没有 `fg` 的表保留该作用域原本的颜色。
+- 带点的作用域名称需要加引号，如上例所示。
+- 无法读取的条目和未知的作用域会被跳过，并在日志中给出警告；主题的其余部分照常生效。
+
+这些颜色适用于所有高亮代码的地方：编辑器、Markdown 和 HTML 查看器中的代码块，以及智能体的对话记录。主题文件只读取一次，修改后请重启 termide。
+
+要为内置主题的代码重新着色，请将[其文件](https://github.com/termide/termide/tree/main/crates/theme/themes)以相同名称复制到主题目录，并修改其 `[syntax]` 部分。
+
+**从 Helix 主题迁移：** 大多数作用域名称相同。不同的有：Helix 的 `constant.numeric` 对应 `number`，`constant.character.escape` 对应 `escape`，`variable.other.member` 对应 `property`。更细的 Helix 作用域（如 `keyword.control`）没有对应项。`modifiers = ["italic"]` 应写作 `italic = true`，Helix `[palette]` 中的名称应写成颜色本身。
 
 ## 主题颜色用途
 

@@ -51,6 +51,50 @@ pub(in crate::app::modal) fn make_copy_or_move_request(
     }
 }
 
+/// Where `source` lands locally under its own name, or under the one the
+/// destination gives a single item.
+///
+/// A folder's own name in other letters is a directory too where the file
+/// system ignores case; a move there renames the folder, not moves it into
+/// itself.
+pub(in crate::app::modal) fn local_item_destination(
+    operation: &BatchOperation,
+    source: &Path,
+) -> PathBuf {
+    let single = operation.sources.len() == 1;
+    if single
+        && operation.operation_type == BatchOperationType::Move
+        && !operation.destination_is_directory()
+        && !operation.source_is_remote(source)
+        && termide_file_ops::is_case_rename(source, &operation.destination)
+    {
+        return operation.destination.clone();
+    }
+    path_utils::resolve_batch_destination_path(
+        source,
+        &operation.destination,
+        single,
+        operation.destination_is_directory(),
+    )
+}
+
+/// The destination the local worker is given for an item bound for
+/// `final_dest`: of a folder that merges into one already there, the
+/// directory above, since the worker adds the name itself.
+pub(in crate::app::modal) fn worker_destination(
+    source: &Path,
+    final_dest: PathBuf,
+    is_move: bool,
+) -> PathBuf {
+    let merges = source.is_dir()
+        && final_dest.is_dir()
+        && !(is_move && termide_file_ops::is_case_rename(source, &final_dest));
+    match final_dest.parent() {
+        Some(parent) if merges => parent.to_path_buf(),
+        _ => final_dest,
+    }
+}
+
 /// A batch item bound for a remote destination, as `remote_batch_target`
 /// resolves it.
 pub(in crate::app::modal) struct RemoteBatchTarget {
@@ -67,9 +111,7 @@ impl RemoteBatchTarget {
     pub(in crate::app::modal) fn request(&self, dest: VfsPath, is_move: bool) -> OperationRequest {
         match &self.source {
             OperationPath::Local(path) => {
-                let mut request = OperationRequest::upload(path.clone(), dest);
-                request.is_move = is_move;
-                request
+                OperationRequest::upload(path.clone(), dest).with_move(is_move)
             }
             remote => {
                 make_copy_or_move_request(remote.clone(), OperationPath::Remote(dest), is_move)
@@ -79,9 +121,9 @@ impl RemoteBatchTarget {
 }
 
 /// Format VfsPath for display in progress modal
-fn format_vfs_path_for_display(vfs_path: &VfsPath, file_path: &Path) -> String {
+fn format_vfs_path_for_display(vfs_path: &VfsPath) -> String {
     if vfs_path.is_local() {
-        file_path.display().to_string()
+        vfs_path.path_text()
     } else {
         let mut result = String::new();
 
@@ -105,10 +147,7 @@ fn format_vfs_path_for_display(vfs_path: &VfsPath, file_path: &Path) -> String {
         }
 
         // Add path (no colon separator)
-        let full_path = vfs_path
-            .path
-            .join(file_path.file_name().unwrap_or_default());
-        result.push_str(&full_path.display().to_string());
+        result.push_str(&vfs_path.path_text());
 
         result
     }
@@ -117,9 +156,9 @@ fn format_vfs_path_for_display(vfs_path: &VfsPath, file_path: &Path) -> String {
 impl App {
     /// Start a sub-operation within a batch and store continuation state.
     ///
-    /// On success, stores the operation ID and sets pending action for continuation.
+    /// On success, stores the operation ID; the batch goes on when it ends.
     /// On failure, logs the error, increments error count, advances to next file,
-    /// and still stores the pending action for continuation.
+    /// and the batch goes on with that one.
     pub(in crate::app::modal) fn start_batch_sub_operation(
         &mut self,
         request: termide_file_ops::OperationRequest,
@@ -142,6 +181,12 @@ impl App {
         match self.state.start_operation_now(request, vfs_manager) {
             Ok(op_id) => {
                 self.state.batch.sub_operation_id = Some(op_id);
+                // Paused while the server was asked about this item.
+                if operation.pause_state == termide_state::PauseState::Paused {
+                    if let Some(manager) = self.state.operation_manager_mut() {
+                        manager.pause(op_id);
+                    }
+                }
 
                 // If no batch tracking card exists, create one and open the panel.
                 // Use start_batch_tracking() to get a synthetic ID so that
@@ -157,15 +202,13 @@ impl App {
                     let _ = self.open_operations_panel_with_focus(batch_id);
                 }
 
-                self.state.pending_action =
-                    Some(PendingAction::ContinueBatchOperation { operation });
+                self.state.batch.running = Some(operation);
             }
             Err(e) => {
                 log::error!("Failed to start operation: {}", e);
                 operation.increment_error();
                 operation.advance();
-                self.state.pending_action =
-                    Some(PendingAction::ContinueBatchOperation { operation });
+                self.state.batch.running = Some(operation);
             }
         }
     }
@@ -228,56 +271,56 @@ impl App {
         base.with_path(path)
     }
 
-    /// Find a remote file manager panel (searches all panels, not just active).
-    /// Returns (vfs_manager, vfs_current_path) if found.
-    pub(in crate::app::modal) fn find_remote_file_manager_info(
-        &self,
-    ) -> Option<(
-        std::sync::Arc<termide_vfs::VfsManager>,
-        termide_vfs::VfsPath,
-    )> {
-        for group in &self.layout_manager.panel_groups {
-            for panel in group.panels() {
-                if let Some(fm) = panel.downcast_ref::<termide_panel_file_manager::FileManager>() {
-                    if fm.is_remote() {
-                        return Some((
-                            fm.vfs_state().manager_arc(),
-                            fm.vfs_state().current_path().clone(),
-                        ));
-                    }
+    /// The connection of the open remote panels when they all show the same
+    /// one. With several, nothing tells which is meant.
+    fn only_remote_connection(&self) -> Option<(std::sync::Arc<termide_vfs::VfsManager>, VfsPath)> {
+        let mut only: Option<(std::sync::Arc<termide_vfs::VfsManager>, VfsPath)> = None;
+        for panel in self.layout_manager.iter_all_panels() {
+            let Some(fm) = panel.downcast_ref::<termide_panel_file_manager::FileManager>() else {
+                continue;
+            };
+            if !fm.is_remote() {
+                continue;
+            }
+            let path = fm.vfs_state().current_path();
+            match &only {
+                Some((_, first)) if first.connection_key() != path.connection_key() => {
+                    return None;
                 }
+                Some(_) => {}
+                None => only = Some((fm.vfs_state().manager_arc(), path.clone())),
             }
         }
-        None
+        only
     }
 
-    /// The VFS side of a batch item read through the VFS: the manager, the
-    /// connection base (also used for a remote destination) and the VFS path
-    /// of `source`. A recorded location is authoritative; an unrecorded one
-    /// falls back to whichever panel shows a remote location.
+    /// The VFS side of a batch item read through the VFS: the manager and
+    /// the VFS path of `source`. A recorded location is authoritative; an
+    /// unrecorded one is the only server open, if there is only one.
     pub(in crate::app::modal) fn remote_batch_source(
         &self,
         operation: &BatchOperation,
         source: &Path,
-    ) -> Option<(std::sync::Arc<termide_vfs::VfsManager>, VfsPath, VfsPath)> {
+    ) -> Option<(std::sync::Arc<termide_vfs::VfsManager>, VfsPath)> {
+        // Sources are full paths on that location, so an entry from an
+        // expanded subdirectory keeps its own directory.
         if let SourceLocation::Vfs { manager, directory } = &operation.source_location {
-            // Sources are full paths on that location, so an entry from an
-            // expanded subdirectory keeps its own directory.
-            return Some((
-                manager.clone(),
-                directory.clone(),
-                directory.with_path(source),
-            ));
+            let source = directory.with_path(source);
+            // The panel copied from may have closed its connection since;
+            // another one on the same server will do.
+            if !manager.is_connected(&source) {
+                if let Some((manager, _)) = self.find_connected_vfs_manager(&source) {
+                    return Some((manager, source));
+                }
+            }
+            return Some((manager.clone(), source));
         }
-        let (manager, directory) = self.find_remote_file_manager_info()?;
-        let vfs_source = directory.join(source_name(source));
-        Some((manager, directory, vfs_source))
+        let (manager, directory) = self.only_remote_connection()?;
+        Some((manager, directory.with_path(source)))
     }
 
-    /// The two ends of a batch item bound for a remote destination: a remote
-    /// source keeps the connection it is read through, a local one is
-    /// uploaded through the panel connected to the destination. None when no
-    /// panel holds the connection.
+    /// The two ends of a batch item bound for a remote destination, each on
+    /// its own connection. None when no panel holds one of them.
     pub(in crate::app::modal) fn remote_batch_target(
         &self,
         operation: &BatchOperation,
@@ -285,21 +328,24 @@ impl App {
     ) -> Option<RemoteBatchTarget> {
         let destination =
             termide_vfs::parse_vfs_url(&operation.destination.to_string_lossy()).ok()?;
-        let (manager, connection, source) = if operation.source_is_remote(source) {
-            let (manager, connection, vfs_source) = self.remote_batch_source(operation, source)?;
-            (manager, connection, OperationPath::Remote(vfs_source))
+        let (manager, source, destination) = if operation.source_is_remote(source) {
+            let (manager, vfs_source) = self.remote_batch_source(operation, source)?;
+            let (manager, destination) =
+                self.destination_beside_source(&manager, &vfs_source, destination)?;
+            (manager, OperationPath::Remote(vfs_source), destination)
         } else {
             let (manager, connection) = self.find_connected_vfs_manager(&destination)?;
+            let destination = connection.with_path(destination.path);
             (
                 manager,
-                connection,
                 OperationPath::Local(source.to_path_buf()),
+                destination,
             )
         };
         Some(RemoteBatchTarget {
             manager,
             source,
-            destination: connection.with_path(destination.path),
+            destination,
         })
     }
 
@@ -328,7 +374,7 @@ impl App {
 
     /// Copy or move the current item to a remote destination, asking first
     /// when the server already has something under its name. The server is
-    /// asked in the background, the batch waiting in `pending_action`.
+    /// asked in the background, the batch waiting in `state.batch.running`.
     pub(in crate::app::modal) fn process_remote_batch_item(
         &mut self,
         mut operation: BatchOperation,
@@ -343,14 +389,13 @@ impl App {
             );
             operation.increment_error();
             operation.advance();
-            self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
+            self.state.batch.running = Some(operation);
             return;
         };
         self.wait_for_remote_item_destination(operation, target, source, name, renamed, true);
     }
 
-    /// Hold the batch in `pending_action` while the destination of its
-    /// current item is resolved; with `ask`, a taken name is then settled
+    /// Hold the batch while the destination of its current item is resolved; with `ask`, a taken name is then settled
     /// as the batch's conflict mode says.
     pub(in crate::app::modal) fn wait_for_remote_item_destination(
         &mut self,
@@ -373,7 +418,7 @@ impl App {
                 ask,
             },
         );
-        self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
+        self.state.batch.running = Some(operation);
     }
 
     /// A batch item whose destination is taken: asks, or skips, as the
@@ -392,20 +437,48 @@ impl App {
                     .len()
                     .saturating_sub(operation.current_index + 1);
                 let modal = ConflictModal::new(source, dest, remaining_items);
-                self.state.pending_action =
-                    Some(PendingAction::ContinueBatchOperation { operation });
-                self.state.active_modal = Some(ActiveModal::Conflict(Box::new(modal)));
+                self.state.ask_behind_dialogs(
+                    PendingAction::ContinueBatchOperation { operation },
+                    ActiveModal::Conflict(Box::new(modal)),
+                );
                 None
             }
             ConflictMode::SkipAll => {
                 operation.increment_skipped();
                 operation.advance();
                 // Store and return to allow UI update
-                self.state.pending_action =
-                    Some(PendingAction::ContinueBatchOperation { operation });
+                self.state.batch.running = Some(operation);
                 None
             }
             ConflictMode::OverwriteAll => Some(operation),
+        }
+    }
+
+    /// Start a batch the user asked for; with one under way it waits for that
+    /// to end.
+    pub(in crate::app) fn start_batch_operation(&mut self, operation: BatchOperation) {
+        if self.state.batch_is_busy() {
+            self.state.batch.waiting.push_back(operation);
+            self.state.set_info(i18n::t().op_batch_waits().to_string());
+        } else {
+            self.process_batch_operation(operation);
+        }
+    }
+
+    /// A batch whose first item is known to be taken: ask about it, or let
+    /// the batch meet it in its turn when another is under way.
+    pub(in crate::app::modal) fn start_batch_at_conflict(
+        &mut self,
+        operation: BatchOperation,
+        modal: ConflictModal,
+    ) {
+        if self.state.batch_is_busy() {
+            self.start_batch_operation(operation);
+        } else {
+            self.state.ask_behind_dialogs(
+                PendingAction::ContinueBatchOperation { operation },
+                ActiveModal::Conflict(Box::new(modal)),
+            );
         }
     }
 
@@ -447,30 +520,20 @@ impl App {
         if should_start_tracking {
             use crate::state::OperationType;
 
-            // Close any existing modal (e.g., destination selection) before showing progress
-            self.state.close_modal();
-
             // Get source display for tracking
-            let source_display = if is_remote_operation {
-                // For remote operations, find the VFS path for nice display
-                if let Some((_, vfs_path)) = self.find_remote_file_manager_info() {
-                    if let Some(source_file) = operation.current_source() {
-                        format_vfs_path_for_display(&vfs_path, source_file)
-                    } else {
-                        String::new()
+            let source_display = operation
+                .current_source()
+                .map(|source| {
+                    let remote = operation
+                        .source_is_remote(source)
+                        .then(|| self.remote_batch_source(&operation, source))
+                        .flatten();
+                    match remote {
+                        Some((_, path)) => format_vfs_path_for_display(&path),
+                        None => source.display().to_string(),
                     }
-                } else {
-                    operation
-                        .current_source()
-                        .map(|p| p.display().to_string())
-                        .unwrap_or_default()
-                }
-            } else {
-                operation
-                    .current_source()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_default()
-            };
+                })
+                .unwrap_or_default();
 
             let dest_display = operation.destination.display().to_string();
 
@@ -501,16 +564,16 @@ impl App {
             // Open Operations panel with focus on the new batch operation
             let _ = self.open_operations_panel_with_focus(batch_id);
 
-            // Store operation as pending action to allow UI to render panel
+            // The next tick goes on with it, once the panel is drawn,
             // before starting actual file operations
-            self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
+            self.state.batch.running = Some(operation);
             return;
         }
 
         // Check if operation is paused - keep modal open and don't process next file
         if operation.pause_state == termide_state::PauseState::Paused {
             // Store operation and return - will resume when user unpauses
-            self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
+            self.state.batch.running = Some(operation);
             return;
         }
 
@@ -578,7 +641,7 @@ impl App {
                 .set_error(i18n::t().op_name_not_utf8_fmt(&source.display().to_string()));
             operation.increment_error();
             operation.advance();
-            self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
+            self.state.batch.running = Some(operation);
             return;
         }
 
@@ -617,16 +680,12 @@ impl App {
                 new_name,
                 operation.destination_is_directory(),
             ),
-            None => path_utils::resolve_batch_destination_path(
-                &source,
-                &operation.destination,
-                operation.sources.len() == 1,
-                operation.destination_is_directory(),
-            ),
+            None => local_item_destination(&operation, &source),
         };
 
         // An entry pasted onto itself is no conflict: the worker gives a copy
-        // a fresh name and leaves a move where it is.
+        // a fresh name, and leaves a move where it is unless the letter case
+        // of its name changes.
         let onto_itself = !operation.source_is_remote(&source)
             && termide_file_ops::destination_overlap(&source, &final_dest)
                 == termide_file_ops::DestinationOverlap::SameAsSource;
@@ -641,9 +700,7 @@ impl App {
 
         // A remote source is downloaded to the local destination.
         if operation.source_is_remote(&source) {
-            if let Some((vfs_manager, _, vfs_source)) =
-                self.remote_batch_source(&operation, &source)
-            {
+            if let Some((vfs_manager, vfs_source)) = self.remote_batch_source(&operation, &source) {
                 operation.note_item_destination(&final_dest);
                 let request = OperationRequest::download(vfs_source.clone(), final_dest);
                 if operation.operation_type == BatchOperationType::Move {
@@ -670,14 +727,7 @@ impl App {
                 _ => FileOpsConflictMode::Ask,
             };
             operation.note_item_destination(&final_dest);
-            let worker_dest = if source.is_dir() && final_dest.is_dir() {
-                final_dest
-                    .parent()
-                    .map(|p| p.to_path_buf())
-                    .unwrap_or_else(|| final_dest.clone())
-            } else {
-                final_dest
-            };
+            let worker_dest = worker_destination(&source, final_dest, is_move);
             let request = make_copy_or_move_request(
                 OperationPath::Local(source),
                 OperationPath::Local(worker_dest),
@@ -703,7 +753,7 @@ impl App {
         // 1. Progress bar to update visually
         // 2. User to pause/cancel between files
         // 3. Spinner animation to work
-        self.state.pending_action = Some(PendingAction::ContinueBatchOperation { operation });
+        self.state.batch.running = Some(operation);
     }
 
     /// Show batch operation final results
@@ -720,7 +770,7 @@ impl App {
         };
 
         if total == 1 {
-            if success == 1 {
+            if success == 1 && errors == 0 {
                 // Capitalize the localized action word (e.g., "copied" → "Copied")
                 let word = action_name.0;
                 let capitalized: String = word
@@ -730,6 +780,8 @@ impl App {
                     .chain(word.chars().skip(1))
                     .collect();
                 self.state.set_info(capitalized);
+            } else if skipped == 1 {
+                self.state.set_info(t.batch_result_skipped_fmt(skipped));
             } else {
                 let error_msg = match operation.operation_type {
                     BatchOperationType::Copy => t.batch_result_error_copy(),
@@ -758,6 +810,35 @@ impl App {
 #[cfg(unix)]
 mod tests {
     use super::*;
+
+    /// A folder moved to its own name in other letters is renamed: neither
+    /// moved into itself nor sent to the directory above it, under the old
+    /// name. Where the file system tells the names apart this is any rename.
+    #[test]
+    fn a_folder_moved_to_its_name_in_other_letters_keeps_the_new_name() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let source = tmp.path().join("proj");
+        std::fs::create_dir(&source).unwrap();
+        let respelled = tmp.path().join("Proj");
+        let operation = |kind, destination: &Path| {
+            BatchOperation::new(kind, vec![source.clone()], destination.to_path_buf())
+        };
+
+        let moved = operation(BatchOperationType::Move, &respelled);
+        assert_eq!(local_item_destination(&moved, &source), respelled);
+        assert_eq!(
+            worker_destination(&source, respelled.clone(), true),
+            respelled
+        );
+
+        // Into a directory, the folder keeps its name.
+        let moved = operation(BatchOperationType::Move, tmp.path());
+        assert_eq!(local_item_destination(&moved, &source), source);
+        assert_eq!(
+            worker_destination(&source, source.clone(), true),
+            tmp.path()
+        );
+    }
 
     /// A name that is not UTF-8 is refused for a server rather than sent
     /// lossily, where two such names would become one "?"-like name.

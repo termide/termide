@@ -394,7 +394,10 @@ impl AgentPanel {
         // and an agent session resumed in plan mode is told it is off later.
         self.log_mode(mode);
         self.count_hops(&message);
-        if self.is_busy() {
+        // A run standing at a pause for a switch goes on by itself once the
+        // switch is made: the message waits for it there, rather than start a
+        // run on the connection being left.
+        if self.is_busy() || self.waits_to_switch() {
             let from_user = message.origin.is_none();
             // The message waits in the state strip until the agent takes it,
             // then shows as a user block.
@@ -454,13 +457,7 @@ impl AgentPanel {
                     }
                     // The answers of the delegates stopped with the last run
                     // go with this one, as messages queued to it.
-                    let held = std::mem::take(&mut self.held_reports);
-                    if !held.is_empty() {
-                        self.log_held_reports();
-                    }
-                    for report in held {
-                        self.send_message(report);
-                    }
+                    self.send_held_reports();
                 }
                 Err(error) => self.notice(
                     termide_i18n::t()
@@ -1172,10 +1169,18 @@ impl AgentPanel {
     /// Ask the running agent to pause at its next step boundary. Returns
     /// whether a run was there to pause.
     pub(crate) fn request_pause(&mut self) -> bool {
-        if !self.is_busy() || !self.runtime.capabilities().can_pause {
+        // A run standing at the pause of a switch still to be made would go
+        // on by itself after it.
+        let at_switch = self.waits_to_switch();
+        if !(self.is_busy() || at_switch) || !self.runtime.capabilities().can_pause {
             return false;
         }
-        self.mark_pause_asked();
+        // The pause is the user's from here on: a switch waiting for the
+        // step's end is made on it, and the run waits for their `/continue`.
+        self.switch.take_resume_run();
+        if !at_switch {
+            self.mark_pause_asked();
+        }
         // The work handed to delegates waits with the run: the tasks in the
         // background, and the one the run waits on, which then holds the
         // run's pause with it until it is let go.
@@ -1215,6 +1220,9 @@ impl AgentPanel {
     /// Resume the paused run. Its clock goes on from the request, and the
     /// pause's line keeps how long the pause lasted.
     pub(crate) fn resume(&mut self) {
+        // Told to go on before the switch it paused for could be made, the
+        // run goes on as it is, and the switch waits for its end.
+        self.switch.take_resume_run();
         // A pause taken up from the log that is not a run to resume here:
         // the external agent is told to go on, or the goal or loop steps.
         if self.carry_on_restored() {
@@ -1232,6 +1240,8 @@ impl AgentPanel {
                 self.paused = false;
                 self.resuming = true;
                 self.end_pause();
+                // The answers that came during the pause.
+                self.send_held_reports();
             }
             Err(error) => self.notice(
                 termide_i18n::t().agent_notice_cannot_continue_fmt(&Self::prompt_error_text(error)),
@@ -1244,6 +1254,13 @@ impl AgentPanel {
     /// abort; the pause ends where it stood, and so do a loop or goal it was
     /// part of. The calls it left unrun are closed by the next request.
     pub(crate) fn stop_paused(&mut self) {
+        // What waited for a switch at the pause comes back to the input, as
+        // with any stop.
+        if self.waits_to_switch() {
+            self.history_pos = None;
+            self.unqueue();
+            self.switch.take_resume_run();
+        }
         // The pause is over with the run, and so is the work it held.
         crate::live::stop_with_run(self.panel_id);
         self.paused = false;

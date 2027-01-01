@@ -350,22 +350,35 @@ impl App {
                 self.event_toggle_operation_pause(op_id);
             }
 
+            PanelEvent::ShowOperationOutput(op_id) => {
+                self.show_operation_output(op_id);
+            }
+
+            PanelEvent::DismissOperation(op_id) => {
+                self.drop_background_command(op_id);
+            }
+
             PanelEvent::OpenOperationActionMenu {
                 op_id,
                 anchor_x,
                 anchor_y,
             } => {
-                let (is_paused, is_command) = self
+                let flags = self
                     .state
                     .active_operations
                     .get(&op_id)
-                    .map(|op| (op.is_paused, op.op_type.is_command()))
-                    .unwrap_or((false, false));
+                    .map(|op| termide_state::OperationMenuFlags {
+                        is_paused: op.is_paused,
+                        is_command: op.op_type.is_command(),
+                        has_output: op.op_type.has_live_output(),
+                        ended: op.ended.is_some(),
+                    })
+                    .unwrap_or_default();
                 self.state.ui.close_all_submenus();
                 self.state
                     .ui
                     .operation_action_menu
-                    .open(op_id.0, anchor_x, anchor_y, is_paused, is_command);
+                    .open(op_id.0, anchor_x, anchor_y, flags);
                 self.state.needs_redraw = true;
             }
 
@@ -410,15 +423,21 @@ impl App {
                         candidate
                             .downcast_mut::<termide_panel_agent::AgentPanel>()
                             .filter(|agent| agent.panel_id() == panel)
-                            .map(|agent| (agent.catalog(), agent.agent().to_string()))
+                            .map(|agent| {
+                                (
+                                    agent.catalog(),
+                                    agent.agent().to_string(),
+                                    agent.handed_down(),
+                                )
+                            })
                     });
-                let Some((catalog, caller)) = catalog else {
+                let Some((catalog, caller, handed)) = catalog else {
                     log::warn!("panel {panel} is gone: its delegates stay unfinished");
                     return Ok(());
                 };
                 let mut failed: Vec<String> = Vec::new();
                 for item in &items {
-                    if !catalog.restart_delegate(panel, &caller, item) {
+                    if !catalog.restart_delegate(panel, &caller, item, handed.clone()) {
                         failed.push(item.agent.clone());
                     }
                 }

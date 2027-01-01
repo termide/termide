@@ -1,0 +1,1 @@
+- **A rename that changes only the letter case of a name takes effect on macOS and Windows.** Renaming `readme.md` to `README.md` reported success and left the old name, since the disk takes both for one file; a folder was refused as copied into itself. Both are now renamed. Moving an item onto itself, or onto another hard link to it, still leaves everything as it is.

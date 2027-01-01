@@ -627,14 +627,11 @@ impl DbPanel {
             self.edit = None;
             return self.redraw();
         }
-        let (Some(table), Some(column)) = (
-            self.selected_table.clone(),
-            self.page.columns.get(edit.col).cloned(),
-        ) else {
+        let Some(column) = self.page.columns.get(edit.col).cloned() else {
             self.edit = None;
             return self.redraw();
         };
-        let Some(key) = self.row_key(edit.row) else {
+        let Some(target) = self.row_target_at(edit.row) else {
             self.query_error = Some(termide_i18n::t().db_edit_needs_primary_key().to_string());
             self.edit = None;
             return self.redraw();
@@ -649,26 +646,24 @@ impl DbPanel {
             .unwrap_or(TypeCategory::Text);
         let value = parse_value(category, edit.input.text());
 
-        let rx = match &self.conn {
-            crate::ConnState::Connected(conn) => {
-                Some(conn.update_cell(table, key, column, value.clone()))
-            }
-            _ => None,
-        };
-        if let Some(rx) = rx {
-            self.update_rx = Some(rx);
+        if self.is_connected() {
             if let Some(edit) = self.edit.as_mut() {
                 edit.saving = true;
             }
-            self.pending_value = Some(value);
+            self.queue_writes([crate::CellWrite {
+                target,
+                column,
+                value,
+            }]);
         }
         self.redraw()
     }
 
     /// Primary-key columns and values for the row at `index` in the page.
-    /// `None` when the page does not carry every key column.
+    /// `None` when the page does not carry every key column, or still shows
+    /// the rows of another table.
     pub(crate) fn row_key(&self, index: usize) -> Option<Vec<(String, termide_db::DbValue)>> {
-        if self.primary_key.is_empty() {
+        if self.primary_key.is_empty() || self.page_stale {
             return None;
         }
         let row = self.page.rows.get(index)?;
@@ -681,13 +676,22 @@ impl DbPanel {
             .collect()
     }
 
+    /// The row at `index` in the page, as an edit addresses it.
+    fn row_target_at(&self, index: usize) -> Option<crate::RowTarget> {
+        Some(crate::RowTarget {
+            connection: self.connection,
+            table: self.selected_table.clone()?,
+            key: self.row_key(index)?,
+        })
+    }
+
     /// Open the row editor for the current row.
     ///
     /// It is also the row *viewer*: values are shown in full rather than
     /// clipped to a column width, and the copy-format buttons stay on the
     /// button bar. Without a primary key the fields are read-only and the modal
     /// says why, so the row can still be read and copied.
-    fn open_row_detail(&mut self) {
+    pub(crate) fn open_row_detail(&mut self) {
         let names = self.column_names();
         let Some(row) = self.page.rows.get(self.grid.cursor_row) else {
             return;
@@ -731,13 +735,9 @@ impl DbPanel {
             .then(|| t.db_edit_needs_primary_key().to_string());
         let modal = DbRowEditModal::new(t.db_row_title_fmt(&table), columns, notice)
             .focus_column(self.grid.cursor_col);
+        self.row_target = self.row_target_at(self.grid.cursor_row);
         self.modal_request = Some((
-            PendingAction::DbRowEdit {
-                row: self.grid.cursor_row,
-                tsv,
-                json,
-                insert,
-            },
+            PendingAction::DbRowEdit { tsv, json, insert },
             ActiveModal::DbRowEdit(Box::new(modal)),
         ));
     }
@@ -745,23 +745,24 @@ impl DbPanel {
     /// Apply what the row editor returned: a copy action, or one UPDATE per
     /// changed column.
     ///
-    /// The updates are queued and sent one at a time — the connection runs a
-    /// single statement at a time, and applying them in order means a failure
-    /// stops the rest instead of leaving half a row written by racing queries.
-    pub fn apply_row_edit(&mut self, row: usize, result: DbRowEditResult) {
+    /// The updates go to the row the editor was opened for, whatever the
+    /// panel shows by now. They are queued and sent one at a time — the
+    /// connection runs a single statement at a time, and applying them in
+    /// order means a failure stops the rest instead of leaving half a row
+    /// written by racing queries.
+    pub fn apply_row_edit(&mut self, result: DbRowEditResult) {
+        let target = self.row_target.take();
         if result.copy.is_some() || result.changes.is_empty() {
             return;
         }
-        let Some(key) = self.row_key(row) else {
+        let Some(target) = target else {
             self.edit_status = Some((
                 termide_i18n::t().db_edit_needs_primary_key().to_string(),
                 true,
             ));
             return;
         };
-        self.edit_row = Some(row);
-        self.edit_key = Some(key);
-        self.edit_queue = result
+        let writes: Vec<_> = result
             .changes
             .into_iter()
             .map(|(column, value)| {
@@ -770,10 +771,14 @@ impl DbPanel {
                     Some(text) => parse_value(category, &text),
                     None => termide_db::DbValue::Null,
                 };
-                (column, value)
+                crate::CellWrite {
+                    target: target.clone(),
+                    column,
+                    value,
+                }
             })
             .collect();
-        self.send_next_row_update();
+        self.queue_writes(writes);
     }
 
     /// Open the per-column filter modal listing every column.

@@ -1734,6 +1734,23 @@ impl Agent {
         }
     }
 
+    fn view(&self) -> SessionView {
+        SessionView {
+            id: self.session_id.clone(),
+            intent: self.intent.clone(),
+            provider: Arc::clone(&self.provider),
+            model: self.model.clone(),
+        }
+    }
+
+    /// The session as the loop's tools see it, the reviewer's log built from
+    /// the transcript already: a delegate may be carried on before the first
+    /// run.
+    pub fn session_view(&mut self) -> SessionView {
+        self.seed_intent();
+        self.view()
+    }
+
     /// What the loop's tools run in.
     fn tool_context(&self) -> ToolContext {
         ToolContext {
@@ -1744,12 +1761,7 @@ impl Agent {
             inherited: self.inherited.clone(),
             suggester: self.suggester.clone(),
             shell_run: self.shell_run.clone(),
-            session: Some(SessionView {
-                id: self.session_id.clone(),
-                intent: self.intent.clone(),
-                provider: Arc::clone(&self.provider),
-                model: self.model.clone(),
-            }),
+            session: Some(self.view()),
             withdrawn: None,
             panel: self.panel,
             tool: crate::ToolTraits::default(),
@@ -2293,6 +2305,7 @@ fn cut_reasoning(mut reply: AssistantMessage, keep: usize) -> AssistantMessage {
                     text,
                     signature: None,
                     redacted: false,
+                    details: None,
                 })
             }
             _ => None,

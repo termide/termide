@@ -14,3 +14,29 @@ disabled = { rgb = [110, 115, 141] }
 success = { rgb = [166, 218, 149] }
 warning = { rgb = [238, 212, 159] }
 error = { rgb = [237, 135, 150] }
+
+# Code - Catppuccin's palette
+[syntax]
+attribute = "#eed49f"
+comment = { fg = "#939ab7", italic = true }
+constant = "#f5a97f"
+"constant.builtin" = "#f5a97f"
+constructor = "#7dc4e4"
+embedded = "#cad3f5"
+escape = "#f5bde6"
+function = "#8aadf4"
+"function.builtin" = "#f5a97f"
+keyword = "#c6a0f6"
+label = "#eed49f"
+number = "#f5a97f"
+operator = "#91d7e3"
+property = "#b7bdf8"
+punctuation = "#939ab7"
+"punctuation.special" = "#91d7e3"
+string = "#a6da95"
+"string.special" = "#8aadf4"
+tag = "#8aadf4"
+type = "#eed49f"
+variable = "#cad3f5"
+"variable.builtin" = "#ed8796"
+"variable.parameter" = { fg = "#ee99a0", italic = true }

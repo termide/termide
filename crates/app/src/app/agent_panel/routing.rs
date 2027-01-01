@@ -9,7 +9,7 @@
 //! the user agrees on a card, and is refused where no one is there to ask.
 
 use termide_agent_core::{
-    AgentDirs, Question, QuestionOption, QuestionReply, ThinkingLevel, ToolContext,
+    AgentDirs, DelegateRoute, Question, QuestionOption, QuestionReply, ThinkingLevel, ToolContext,
 };
 use termide_agent_tools::{RouteChoice, Routing};
 use termide_config::{AgentRoute, AiSettings};
@@ -130,6 +130,31 @@ pub(super) fn route_of_choice(choice: &RouteChoice) -> AgentRoute {
         reasoning: choice.reasoning.clone(),
     }
     .trimmed()
+}
+
+/// `choice` as the task's log keeps it. A model named alone is one of
+/// `connection`, which the task ran on, and stays with it.
+pub(super) fn logged_route(choice: &RouteChoice, connection: &str) -> DelegateRoute {
+    let route = route_of_choice(choice);
+    let pinned = route.connection.is_empty() && !route.model.is_empty();
+    DelegateRoute {
+        connection: if pinned {
+            connection.to_string()
+        } else {
+            route.connection
+        },
+        model: route.model,
+        reasoning: route.reasoning,
+    }
+}
+
+/// The choice a task's log keeps, to run it there again.
+pub(super) fn choice_of_logged(route: &DelegateRoute) -> RouteChoice {
+    RouteChoice {
+        connection: route.connection.clone(),
+        model: route.model.clone(),
+        reasoning: route.reasoning.clone(),
+    }
 }
 
 /// Where each of `agents` runs from a session on connection `session`, and

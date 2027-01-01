@@ -82,6 +82,7 @@ impl Editor {
                 git_diff_cache: &self.git.diff_cache,
                 show_git_diff: config.editor.show_git_diff,
                 syntax_highlighting_enabled: self.config.syntax_highlighting,
+                hovered_link: &self.input.hovered_link,
             },
             rendering::ContentLayout {
                 content_width,
@@ -353,6 +354,7 @@ impl Editor {
                 git_diff_cache: &self.git.diff_cache,
                 show_git_diff: config.editor.show_git_diff,
                 syntax_highlighting_enabled: self.config.syntax_highlighting,
+                hovered_link: &self.input.hovered_link,
             },
             rendering::ContentLayout {
                 content_width,
@@ -592,7 +594,10 @@ mod render_highlight_tests {
         editor
             .render_cache
             .highlight
-            .set_light_theme(theme.is_light_theme());
+            .set_palette(termide_highlight::syntax_palette(
+                theme.syntax,
+                theme.is_light_theme(),
+            ));
         editor.render_cache.highlight.set_default_fg(theme.fg);
 
         let config = Config::default();

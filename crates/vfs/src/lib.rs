@@ -54,6 +54,8 @@ pub mod ftp;
 
 #[cfg(any(feature = "sftp", feature = "ftp", feature = "smb", feature = "nfs"))]
 mod local_part;
+#[cfg(any(feature = "sftp", feature = "ftp", feature = "smb", feature = "nfs"))]
+mod remote_part;
 
 #[cfg(any(feature = "smb", feature = "nfs"))]
 mod chunked;
@@ -75,9 +77,9 @@ pub use error::{VfsError, VfsResult};
 pub use local::{drive_roots, is_drive_root, LocalFileSystem};
 pub use traits::VfsProvider;
 pub use types::{
-    AuthMethod, ConnectOptions, ConnectionState, CopyProgress, DownloadProgress, HostKey,
-    UploadProgress, VfsCopyOperation, VfsDownloadOperation, VfsEntry, VfsFileType, VfsMetadata,
-    VfsOperation, VfsPath, VfsProtocol, VfsUploadOperation,
+    remote_path_text, AuthMethod, ConnectOptions, ConnectionState, CopyProgress, DownloadProgress,
+    HostKey, UploadProgress, VfsCopyOperation, VfsDownloadOperation, VfsEntry, VfsFileType,
+    VfsMetadata, VfsOperation, VfsPath, VfsProtocol, VfsUploadOperation,
 };
 pub use url::{encode_url_path, is_vfs_url, parse_vfs_url, UrlComponents};
 
@@ -121,6 +123,9 @@ fn disconnect_in_background(providers: Vec<Box<dyn VfsProvider>>) {
     }
 }
 
+/// Connected providers by connection key.
+type Providers = Arc<RwLock<HashMap<String, Box<dyn VfsProvider>>>>;
+
 /// Central manager for VFS providers.
 ///
 /// The VfsManager maintains a pool of connected providers and handles
@@ -129,7 +134,10 @@ pub struct VfsManager {
     /// Local filesystem provider (always available).
     local: LocalFileSystem,
     /// Connected remote providers, keyed by connection string.
-    remote_providers: Arc<RwLock<HashMap<String, Box<dyn VfsProvider>>>>,
+    remote_providers: Providers,
+    /// The providers of a second manager this one reaches as well; see
+    /// [`Self::joined`].
+    joined_providers: Option<Providers>,
     /// Directory cache for all providers.
     cache: DirCache,
     /// The connection each view (a panel sharing this manager) shows, by
@@ -161,7 +169,8 @@ impl VfsManager {
     pub fn new() -> Self {
         Self {
             local: LocalFileSystem::new(),
-            remote_providers: Arc::new(RwLock::new(HashMap::new())),
+            remote_providers: Providers::default(),
+            joined_providers: None,
             cache: DirCache::new(),
             views: std::sync::Mutex::new(HashMap::new()),
             next_view: std::sync::atomic::AtomicU64::new(0),
@@ -207,6 +216,26 @@ impl VfsManager {
     pub fn insert_provider(&self, path: &VfsPath, provider: Box<dyn VfsProvider>) {
         if let Ok(mut providers) = self.remote_providers.write() {
             providers.insert(path.connection_key(), provider);
+        }
+    }
+
+    /// A manager reaching the connections of both, for a transfer from one
+    /// server to another. The connections stay theirs: one they close is
+    /// gone here too.
+    pub fn joined(first: &VfsManager, second: &VfsManager) -> Self {
+        Self {
+            remote_providers: Arc::clone(&first.remote_providers),
+            joined_providers: Some(Arc::clone(&second.remote_providers)),
+            ..Self::new()
+        }
+    }
+
+    /// The providers holding the connection `key`, its own when none does.
+    fn providers_with(&self, key: &str) -> &Providers {
+        let holds = |providers: &Providers| providers.read().is_ok_and(|p| p.contains_key(key));
+        match &self.joined_providers {
+            Some(joined) if !holds(&self.remote_providers) && holds(joined) => joined,
+            _ => &self.remote_providers,
         }
     }
 
@@ -467,7 +496,7 @@ impl VfsManager {
 
         let key = path.connection_key();
 
-        self.remote_providers
+        self.providers_with(&key)
             .read()
             .map(|p| p.contains_key(&key))
             .unwrap_or(false)
@@ -483,7 +512,7 @@ impl VfsManager {
         }
 
         let key = path.connection_key();
-        if let Ok(providers) = self.remote_providers.read() {
+        if let Ok(providers) = self.providers_with(&key).read() {
             if let Some(provider) = providers.get(&key) {
                 return provider.home_dir();
             }
@@ -504,13 +533,14 @@ impl VfsManager {
         E: FnOnce() -> R,
     {
         let key = path.connection_key();
+        let remote_providers = self.providers_with(&key);
 
         // Fast read path: if the cached provider is still healthy, run
         // the op against it directly. The actor publishes Disconnected
         // / Failed on `SftpInner` when its session is dead — in that
         // case we evict the zombie provider and report NotConnected so
         // the UI re-runs Connect.
-        if let Ok(providers) = self.remote_providers.read() {
+        if let Ok(providers) = remote_providers.read() {
             if let Some(provider) = providers.get(&key) {
                 match provider.connection_state() {
                     ConnectionState::Connected | ConnectionState::Connecting => {
@@ -527,7 +557,7 @@ impl VfsManager {
             return on_not_connected();
         }
 
-        if let Ok(mut providers) = self.remote_providers.write() {
+        if let Ok(mut providers) = remote_providers.write() {
             if let Some(provider) = providers.get(&key) {
                 if matches!(
                     provider.connection_state(),
@@ -681,6 +711,24 @@ impl VfsManager {
         )
     }
 
+    /// Delete a file, or a directory with everything in it. A symlink is
+    /// removed as a link, what it points to is left alone.
+    pub fn delete_recursive(&self, path: &VfsPath) -> VfsOperation<()> {
+        if path.is_local() {
+            self.cache.invalidate_with_parent(path);
+            return self.local.delete_recursive(path);
+        }
+
+        self.dispatch_remote(
+            path,
+            |p| {
+                self.cache.invalidate_with_parent(path);
+                p.delete_recursive(path)
+            },
+            || VfsOperation::error(VfsError::NotConnected),
+        )
+    }
+
     /// Rename / move a file or directory within the same provider.
     ///
     /// On SFTP and FTP this is an atomic server-side operation (no
@@ -794,7 +842,7 @@ impl VfsManager {
         }
 
         // Use the remote provider
-        if let Ok(providers) = self.remote_providers.read() {
+        if let Ok(providers) = self.providers_with(&from_key).read() {
             if let Some(provider) = providers.get(&from_key) {
                 return provider.copy_with_progress(from, to);
             }
@@ -929,6 +977,35 @@ mod tests {
         done_rx
             .recv_timeout(std::time::Duration::from_secs(5))
             .expect("the provider's disconnect ran");
+    }
+
+    /// A transfer between two servers reaches both, each through the
+    /// manager that holds it.
+    #[test]
+    fn a_joined_manager_reaches_both_connections() {
+        let connected = |host: &str| {
+            let manager = VfsManager::new();
+            let path = VfsPath::remote(VfsProtocol::Ftp, host, "/");
+            manager.insert_provider(
+                &path,
+                Box::new(StuckOnDisconnect {
+                    release: std::sync::Mutex::new(std::sync::mpsc::channel().1),
+                    disconnected: std::sync::mpsc::channel().0,
+                }),
+            );
+            (manager, path)
+        };
+        let (first, one) = connected("one");
+        let (second, two) = connected("two");
+        let joined = VfsManager::joined(&first, &second);
+        for path in [&one, &two] {
+            assert!(joined.is_connected(path));
+            assert!(joined.list_dir(path).recv().is_ok());
+        }
+
+        second.disconnect(&two.connection_key());
+        assert!(!joined.is_connected(&two));
+        assert!(joined.is_connected(&one));
     }
 
     #[test]

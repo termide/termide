@@ -212,13 +212,15 @@ impl Subagents {
 
     /// Carry an unfinished delegated task on: run `agent` again out of its
     /// own session log, out of sight, under the `start_session` call `call`, asking
-    /// through the panel `parent` and answering it when done. False when the
+    /// through the panel `parent` and answering it when done, and held to what
+    /// that panel hands its delegates (`handed`). False when the
     /// log cannot be read: the task then stays where it is, in the lists.
     pub(super) fn restart_background(
         self: &Arc<Self>,
         parent: u64,
         caller: &str,
         delegate: &termide_core::DelegateRestart,
+        handed: termide_panel_agent::HandedDown,
     ) -> bool {
         let termide_core::DelegateRestart {
             agent,
@@ -242,10 +244,7 @@ impl Subagents {
             return false;
         };
         // The task's own words, asked again of where its run stopped.
-        let carried = format!(
-            "Carry this task on from where you stopped. What you did before is in your log; \
-             do not start it over.\n\n{task}"
-        );
+        let carried = carried_words(task);
         let parent_session = log
             .header()
             .parent
@@ -284,9 +283,13 @@ impl Subagents {
                     prompter: Some(prompter),
                     panel: Some(parent),
                     resume: Some(session),
+                    asker: handed.asker,
+                    inherited: handed.inherited,
+                    session: handed.session,
                     ..ToolContext::new(cwd)
                 };
                 let task = SubagentTask {
+                    // The one its log names, if the user agreed to one.
                     route: None,
                     agent: &thread_agent,
                     prompt: &carried,
@@ -361,16 +364,13 @@ impl Subagents {
             )
             .into();
         }
-        let prompt = format!(
-            "Carry this task on from where you stopped. What you did is in your log; do not \
-             start it over.\n\n{}",
-            request.prompt
-        );
+        let prompt = carried_words(request.prompt);
         let ctx = ToolContext {
             resume: Some(session),
             ..ctx.clone()
         };
         let task = SubagentTask {
+            // The one its log names, if the user agreed to one.
             route: None,
             agent: &agent,
             prompt: &prompt,
@@ -560,10 +560,8 @@ impl Subagents {
             // stop of the panel's run from here on keeps its answer for the
             // next request rather than dropping it.
             termide_panel_agent::live::move_to_background(parent, task.call);
-            let let_go = waiting.lock_ok().take();
-            drop(let_go);
             // It ended just before the call let go: its answer is the call's.
-            if let Ok(outcome) = done.try_recv() {
+            if let Some(outcome) = let_go(&waiting, &done) {
                 for update in updates.try_iter() {
                     on_update(update);
                 }
@@ -600,16 +598,50 @@ impl Subagents {
         task: &SubagentTask,
         outcome: SubagentOutcome,
         connection: &str,
+        follows_panel: bool,
         session: Option<&Path>,
     ) -> SubagentOutcome {
-        park_or_answer(self.on_limit(), panel, task, outcome, connection, session)
+        park_or_answer(
+            self.on_limit(),
+            panel,
+            task,
+            outcome,
+            connection,
+            follows_panel,
+            session,
+        )
+    }
+}
+
+/// What a task carried on is told before its own words.
+const CARRY_ON: &str = "Carry this task on from where you stopped. What you did before is in \
+                        your log; do not start it over.\n\n";
+
+/// `task` asked again of a run that stopped.
+fn carried_words(task: &str) -> String {
+    format!("{CARRY_ON}{task}")
+}
+
+/// Stop waiting for a task's outcome: from here on it is reported as a
+/// background task's. The outcome, when the task's thread took the sender
+/// first: it is being sent then, if it is not in the channel yet, and would
+/// be lost with the receiver.
+pub(super) fn let_go(
+    waiting: &std::sync::Mutex<Option<std::sync::mpsc::Sender<SubagentOutcome>>>,
+    done: &std::sync::mpsc::Receiver<SubagentOutcome>,
+) -> Option<SubagentOutcome> {
+    let taken = waiting.lock_ok().take();
+    match taken {
+        Some(_) => None,
+        None => done.recv().ok(),
     }
 }
 
 /// What a delegated run's end means for the task. A limit that passes on its
 /// own is not its answer: the task is parked, and goes again when its wait is
-/// over — at the reset it named, or at once when the panel moves to another
-/// connection, which is how a spent subscription is got past. An answer, a stop
+/// over — at the reset it named, or, when it ran on the panel's connection
+/// (`follows_panel`), at once when the panel moves to another one, which is how
+/// a spent subscription is got past. An answer, a stop
 /// and a failure waiting does not cure end the task, and the park it was in
 /// with them.
 pub(super) fn park_or_answer(
@@ -618,6 +650,7 @@ pub(super) fn park_or_answer(
     task: &SubagentTask,
     mut outcome: SubagentOutcome,
     connection: &str,
+    follows_panel: bool,
     session: Option<&Path>,
 ) -> SubagentOutcome {
     let parking = panel.filter(|_| {
@@ -649,11 +682,18 @@ pub(super) fn park_or_answer(
         termide_panel_agent::live::Parked {
             call: task.call.to_string(),
             agent: task.agent.to_string(),
-            task: task.prompt.to_string(),
+            // As it was handed over: a try that carried it on asked it in
+            // more words, and would add them again at each limit.
+            task: task
+                .prompt
+                .strip_prefix(CARRY_ON)
+                .unwrap_or(task.prompt)
+                .to_string(),
             session: session.map(Path::to_path_buf).or(outcome.session.clone()),
             failure,
             wake_at: wake,
             connection: connection.to_string(),
+            follows_panel,
             attempts,
             since: now,
             asked: false,

@@ -52,3 +52,20 @@ fn a_menu_shown_again_takes_its_default_place() {
     menu.set_shown("ai", true);
     assert_eq!(menu.items, ["ai", "options", "bookmarks"]);
 }
+
+#[test]
+fn the_indicators_are_hidden_and_ordered_by_their_own_list() {
+    // A config that only names menus keeps every indicator.
+    let menus = menu("[menu]\nitems = [\"ai\"]\n");
+    assert_eq!(menus.indicator_bar(), INDICATORS);
+    let mut menus = menu("[menu]\nindicators = [\"clock\", \"CPU\", \"x\", \"clock\"]\n");
+    assert_eq!(menus.indicator_bar(), ["clock", "cpu"]);
+    assert_eq!(menus.items, MenuSettings::default().items);
+    menus.set_indicator_shown("ram", true);
+    assert_eq!(menus.indicators, ["ram", "clock", "cpu"]);
+    for name in INDICATORS {
+        menus.set_indicator_shown(name, false);
+        assert!(!menus.shows_indicator(name));
+    }
+    assert!(menus.indicators.is_empty(), "all may be hidden");
+}
