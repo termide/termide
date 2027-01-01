@@ -157,7 +157,7 @@ Qwen3, GLM and DeepSeek chat templates on vLLM or llama.cpp, and so a
 **Reasoning** chip with `off` and `high`. The older
 `prefer_reasoning = true | false` still reads, as `high` or `off`.
 
-The same servers get the model's reasoning back for the current turn — the
+These other servers get the model's reasoning back for the current turn — the
 answers since your last message, between the turn's tool calls — as
 `reasoning_content` and as `reasoning` (the field Ollama reads), with
 `chat_template_kwargs.preserve_thinking`, without which the Qwen 3.6 chat
@@ -167,10 +167,19 @@ turns stays behind, as the Qwen and DeepSeek templates leave it out
 themselves: it would cost input tokens on every request for little the model
 uses.
 
+The gateways get the current turn's reasoning back too, in the form they sent
+it: `reasoning_details`, with its signatures and encrypted parts, or the text as
+`reasoning`. It goes only to the model that reasoned. OpenAI's and Google's own
+APIs get none. A server that demands the reasoning of the whole conversation, as
+DeepSeek's API does once a request has tools, answers 400 and says that
+`reasoning_content` is missing or must be passed back: it gets the request again
+at once with the reasoning of every answer, and so does every later request to
+that model there until termide restarts.
+
 None of this is a setting. A server that refuses one of these fields — a 400 or
 422 that names `chat_template_kwargs`, `reasoning_effort`, `return_progress`,
-`reasoning_content` or `reasoning` — gets the request again at once without
-it, and every session on that server leaves it out until termide restarts,
+`reasoning_content`, `reasoning` or `reasoning_details` — gets the request again
+at once without it, and every session on that server leaves it out until termide restarts,
 when an upgraded server is asked again.
 
 The settings modal (the gear, or the command palette) has all of it under

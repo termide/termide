@@ -315,19 +315,22 @@ fn hosted_apis_take_reasoning_effort_and_every_other_server_the_template() {
         };
         (
             reasoning_param(&connection),
-            sends_reasoning(&connection),
+            reasoning_echo(&connection),
             prefill_progress(&connection),
         )
     };
-    for hosted in [
-        "https://api.openai.com/v1",
-        "https://openrouter.ai/api/v1",
-        "https://api.trustedrouter.com/v1",
-        "https://generativelanguage.googleapis.com/v1beta/openai",
+    for (hosted, echo) in [
+        ("https://api.openai.com/v1", ReasoningEcho::None),
+        (
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            ReasoningEcho::None,
+        ),
+        ("https://openrouter.ai/api/v1", ReasoningEcho::Gateway),
+        ("https://api.trustedrouter.com/v1", ReasoningEcho::Gateway),
     ] {
         assert_eq!(
             at(hosted),
-            (ReasoningParam::Effort, false, false),
+            (ReasoningParam::Effort, echo, false),
             "{hosted}"
         );
     }
@@ -343,7 +346,11 @@ fn hosted_apis_take_reasoning_effort_and_every_other_server_the_template() {
     ] {
         assert_eq!(
             at(server),
-            (ReasoningParam::EnableThinking, true, true),
+            (
+                ReasoningParam::EnableThinking,
+                ReasoningEcho::Template,
+                true
+            ),
             "{server}"
         );
     }
