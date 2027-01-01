@@ -2305,6 +2305,7 @@ fn cut_reasoning(mut reply: AssistantMessage, keep: usize) -> AssistantMessage {
                     text,
                     signature: None,
                     redacted: false,
+                    details: None,
                 })
             }
             _ => None,

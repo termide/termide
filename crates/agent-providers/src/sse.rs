@@ -34,6 +34,9 @@ pub const UNFINISHED_STREAM: &str = "the stream ended before the answer finished
 pub struct Accumulator {
     text: String,
     reasoning: String,
+    /// A gateway's structured reasoning (`reasoning_details`), its fragments
+    /// joined.
+    reasoning_details: Vec<Value>,
     /// Whether the model refused (`delta.refusal`); its text is in `text`.
     refused: bool,
     calls: Vec<PartialCall>,
@@ -130,6 +133,11 @@ impl Accumulator {
             self.reasoning.push_str(text);
             on_event(StreamEvent::ThinkingDelta(text.to_string()));
         }
+        if let Some(details) = delta.get("reasoning_details").and_then(Value::as_array) {
+            for detail in details {
+                join_detail(&mut self.reasoning_details, detail);
+            }
+        }
         if let Some(calls) = delta.get("tool_calls").and_then(Value::as_array) {
             for call in calls {
                 self.feed_tool_call(call, on_event);
@@ -223,8 +231,15 @@ impl Accumulator {
     ) -> AssistantMessage {
         let ended = self.ended();
         let mut content = Vec::new();
-        if !self.reasoning.is_empty() {
-            content.push(AssistantContent::thinking(self.reasoning));
+        // Encrypted reasoning comes as details alone, with no text to show.
+        if !self.reasoning.is_empty() || !self.reasoning_details.is_empty() {
+            content.push(AssistantContent::Thinking {
+                text: self.reasoning,
+                signature: None,
+                redacted: false,
+                details: (!self.reasoning_details.is_empty())
+                    .then_some(Value::Array(self.reasoning_details)),
+            });
         }
         if !self.text.is_empty() {
             content.push(AssistantContent::Text { text: self.text });
@@ -287,6 +302,53 @@ impl Accumulator {
             error_message,
             failure: None,
             timestamp: now_millis(),
+        }
+    }
+}
+
+/// Add one streamed `reasoning_details` entry to `details`: a fragment of a
+/// part already there (the same type, index and id) continues its text, and
+/// anything else opens a part of its own. Without an index only the last part
+/// can go on, and encrypted data, which comes whole, never does.
+fn join_detail(details: &mut Vec<Value>, detail: &Value) {
+    let Some(fragment) = detail.as_object() else {
+        return;
+    };
+    let indexed = fragment.get("index").is_some_and(|index| !index.is_null());
+    let continues = |part: &Value| {
+        let same = |key: &str| {
+            let old = part.get(key).filter(|v| !v.is_null());
+            old == fragment.get(key).filter(|v| !v.is_null())
+        };
+        let id_agrees = match (part.get("id"), fragment.get("id")) {
+            (Some(old), Some(new)) if !old.is_null() && !new.is_null() => old == new,
+            _ => true,
+        };
+        same("type") && same("index") && id_agrees && (indexed || !fragment.contains_key("data"))
+    };
+    let at = if indexed {
+        details.iter().rposition(continues)
+    } else {
+        details
+            .last()
+            .is_some_and(continues)
+            .then(|| details.len() - 1)
+    };
+    let Some(part) = at.and_then(|at| details[at].as_object_mut()) else {
+        details.push(detail.clone());
+        return;
+    };
+    for (key, value) in fragment {
+        match (part.get_mut(key), value) {
+            (_, Value::Null) => {}
+            (Some(Value::String(old)), Value::String(new))
+                if matches!(key.as_str(), "text" | "summary" | "data") =>
+            {
+                old.push_str(new);
+            }
+            _ => {
+                part.insert(key.clone(), value.clone());
+            }
         }
     }
 }
@@ -414,6 +476,37 @@ data: [DONE]
             .filter(|e| matches!(e, StreamEvent::ThinkingDelta(_)))
             .count();
         assert_eq!(thinking, 2);
+    }
+
+    #[test]
+    fn a_gateways_reasoning_details_are_joined_part_by_part() {
+        // OpenRouter's shape: the text in fragments, its signature last, and
+        // an encrypted part, which has no text to show.
+        let transcript = r#"data: {"choices":[{"index":0,"delta":{"reasoning":"Read ","reasoning_details":[{"type":"reasoning.text","text":"Read ","index":0,"format":"anthropic-claude-v1"}]}}]}
+data: {"choices":[{"index":0,"delta":{"reasoning":"it.","reasoning_details":[{"type":"reasoning.text","text":"it.","index":0}]}}]}
+data: {"choices":[{"index":0,"delta":{"reasoning_details":[{"type":"reasoning.text","signature":"sig","index":0}]}}]}
+data: {"choices":[{"index":0,"delta":{"reasoning_details":[{"type":"reasoning.encrypted","data":"AAA","id":"e1","index":1},{"type":"reasoning.encrypted","data":"BBB","id":"e2","index":1}]},"finish_reason":"stop"}]}
+data: [DONE]
+"#;
+        let (message, _) = replay(transcript);
+        let [AssistantContent::Thinking {
+            text,
+            details: Some(details),
+            ..
+        }] = message.content.as_slice()
+        else {
+            panic!("{message:?}");
+        };
+        assert_eq!(text, "Read it.");
+        assert_eq!(
+            *details,
+            serde_json::json!([
+                { "type": "reasoning.text", "text": "Read it.", "index": 0,
+                  "format": "anthropic-claude-v1", "signature": "sig" },
+                { "type": "reasoning.encrypted", "data": "AAA", "id": "e1", "index": 1 },
+                { "type": "reasoning.encrypted", "data": "BBB", "id": "e2", "index": 1 },
+            ])
+        );
     }
 
     #[test]

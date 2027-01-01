@@ -20,6 +20,6 @@ mod sse;
 mod test_server;
 
 pub use anthropic::AnthropicProvider;
-pub use openai::{Compat, OpenAiCompatProvider, ReasoningParam};
+pub use openai::{Compat, OpenAiCompatProvider, ReasoningEcho, ReasoningParam};
 pub use retry::RetryPolicy;
 pub use slots::{Permit, Slots, SlottedProvider};

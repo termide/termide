@@ -843,6 +843,7 @@ OK let me just start implementing and see what happens.\n";
                 text: format!("{head}{}", circle.repeat(60)),
                 signature: Some("sealed".into()),
                 redacted: false,
+                details: None,
             },
             AssistantContent::Text {
                 text: "half an answer".into(),
@@ -955,6 +956,7 @@ fn empty_cut_off_reply() -> AssistantMessage {
             text: "Let me check the journal mode.".into(),
             signature: Some("sealed".into()),
             redacted: false,
+            details: None,
         }],
         stop_reason: StopReason::Length,
         ..text_reply("")
@@ -1014,6 +1016,7 @@ fn a_reply_that_reasoned_to_the_limit_is_tried_again_without_reasoning() {
                 .collect(),
             signature: None,
             redacted: false,
+            details: None,
         }],
         stop_reason: StopReason::Length,
         usage: Usage {
@@ -1055,6 +1058,7 @@ fn long_reasoning_reply() -> AssistantMessage {
                     .collect(),
                 signature: Some("sealed".into()),
                 redacted: false,
+                details: None,
             },
             AssistantContent::Text {
                 text: "the answer".into(),

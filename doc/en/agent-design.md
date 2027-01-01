@@ -1586,7 +1586,7 @@ crate: the surface used is small, and the crate would bring tokio.
 One wire format first: OpenAI-compatible streaming chat completions
 (`crates/agent-providers`), which covers llama.cpp, Ollama, vLLM, omlx,
 OpenRouter and most gateways. Vendor differences are data in `Compat`
-(`max_tokens_field`, `reasoning`, `send_reasoning`, `prefill_progress`,
+(`max_tokens_field`, `reasoning`, `echo`, `prefill_progress`,
 `extra_body`), the
 way pi's per-model `compat` table works, instead of one code path per vendor.
 
@@ -1598,10 +1598,20 @@ rather than `reasoning_content`; some APIs refuse what they do not know.
 Decision: keep thinking in the transcript for the UI and the session, and send
 back the current turn's only — the answers after the last user message, which
 a tool round needs — as the Qwen and DeepSeek templates themselves keep it, so
-earlier turns cost no input tokens. The OpenAI-compatible provider sends it as
-`reasoning_content` and `reasoning` with `preserve_thinking`, to every server
-but the hosted APIs known to take `reasoning_effort` (`is_hosted_api`
-lists them); every other server gets `enable_thinking` for the level.
+earlier turns cost no input tokens. The form is data of its own
+(`ReasoningEcho`), apart from the field the level goes in, and `hosted_api`
+lists the services it is known for. A vendor's own API gets none. A gateway gets
+what it sent — `reasoning_details` unchanged, since they are signed or encrypted,
+or `reasoning` — and only for the model that reasoned. Any other server gets
+`reasoning_content` and `reasoning` with `preserve_thinking`, and
+`enable_thinking` for the level.
+
+DeepSeek's API is the exception to "the current turn only": with tools in the
+request it answers 400 unless every earlier answer carries its
+`reasoning_content`. No host is listed for that, as a gateway may pass the
+demand on: the error's wording ("must be passed back", "missing") is told apart
+from a refusal of the same field, and from then on that model at that base URL
+gets the field on every answer, empty where there is no reasoning to give.
 
 No setting chooses any of it, and the address decides nothing beyond that
 list of hosted APIs: a server's address tells where it runs, not what it is —
@@ -1610,7 +1620,7 @@ home, and a host-name heuristic (`localhost`, `.local`, private addresses) left
 such a server with no reasoning switch and no echo, in silence. Instead the
 server's answer decides: a 400 or 422 that names one of the optional fields
 (`chat_template_kwargs`, `reasoning_effort`, `return_progress`,
-`reasoning_content`, `reasoning`) sends the request again at once without it,
+`reasoning_content`, `reasoning`, `reasoning_details`) sends the request again at once without it,
 and the field stays out for every provider on that base URL for the rest of the
 process. Not on disk: an upgraded server would stay cut off from a field it now
 takes. `extra_body` (not a config key) merges an object into the one the body
