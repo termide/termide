@@ -333,7 +333,7 @@ impl Default for Connection {
 /// offers the switch only for the hosts listed here.
 ///
 /// The referer is the app's identifier at the service, so every user sending
-/// it is filed under one shared app, whose usage both services show in
+/// it is filed under one shared app, whose usage these services show in
 /// public.
 pub const ATTRIBUTION_HOSTS: &[(&str, termide_agent_core::Attribution)] = &[
     (
@@ -350,6 +350,14 @@ pub const ATTRIBUTION_HOSTS: &[(&str, termide_agent_core::Attribution)] = &[
             referer: "https://github.com/termide/termide",
             title: "Termide",
             categories: "",
+        },
+    ),
+    (
+        "api.martllm.com",
+        termide_agent_core::Attribution {
+            referer: "https://github.com/termide/termide",
+            title: "Termide",
+            categories: "cli-agent,programming-app",
         },
     ),
 ];

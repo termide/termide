@@ -147,7 +147,7 @@ and later (asking for the reasoning's summary, which the newer models
 otherwise leave out), a thinking budget on Claude 4.5 and older and on a
 gateway's own models. Termide knows these hosted OpenAI-compatible
 APIs: `api.openai.com`, `generativelanguage.googleapis.com`, and the gateways
-`api.trustedrouter.com` and `openrouter.ai`. They get the level as
+`api.martllm.com`, `api.trustedrouter.com` and `openrouter.ai`. They get the level as
 `reasoning_effort` (OpenAI's models offer their own set of values, other models
 `low`, `medium` and `high`), and at the gateways termide also names itself
 (`app_attribution`). Any other
