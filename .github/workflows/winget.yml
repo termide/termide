@@ -1,0 +1,68 @@
+name: WinGet
+
+# Opens the pull request that adds a release to microsoft/winget-pkgs. The
+# release workflow calls it; by hand it submits a release that was missed, or
+# tries the token and the manifest without opening anything (dry_run).
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+    secrets:
+      WINGET_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published release to submit
+        required: true
+        type: string
+      dry_run:
+        description: Build the manifest without opening a pull request
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  submit:
+    name: Submit to WinGet
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      # Komac is given a personal access token, so it is pinned by checksum
+      # and run directly: the actions that wrap it install its latest release.
+      - name: Install Komac
+        env:
+          KOMAC_VERSION: 2.17.2
+          KOMAC_SHA256: b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966
+        run: |
+          archive="komac-${KOMAC_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO --retry 3 "https://github.com/russellbanks/Komac/releases/download/v${KOMAC_VERSION}/${archive}"
+          echo "${KOMAC_SHA256}  ${archive}" | sha256sum --check
+          tar xzf "$archive" komac
+
+      - name: Submit the manifest
+        env:
+          GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          KOMAC_FORK_OWNER: ${{ vars.WINGET_FORK_USER }}
+          # Null, so false, when the release workflow calls.
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$VERSION' is not a release version"
+            exit 1
+          fi
+          komac="$RUNNER_TEMP/komac"
+          options=()
+          # A dry run may be of a version whose pull request exists.
+          if [ "$DRY_RUN" = true ]; then options+=(--skip-pr-check); fi
+          "$komac" sync-fork
+          "$komac" update Termide.Termide --version "$VERSION" \
+            --urls "https://github.com/termide/termide/releases/download/${VERSION}/termide-${VERSION}-x86_64-pc-windows-msvc.zip" \
+            --release-notes-url "https://github.com/termide/termide/releases/tag/${VERSION}" \
+            --submit "${options[@]}"

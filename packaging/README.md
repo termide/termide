@@ -67,6 +67,8 @@ The release workflow opens a pull request there for each new version, once this 
 1. An account forks `winget-pkgs`; its classic token with the `public_repo` and `workflow` scopes becomes the `WINGET_TOKEN` secret. The token can write to every public repository of its account, so prefer an account without access to this one.
 2. The repository variable `WINGET_FORK_USER` names that account. Until it is set, the job is skipped.
 
+The job is `.github/workflows/winget.yml`. To try the token, or to submit a release that was missed, run it by hand: `gh workflow run winget.yml -f version=X.Y.Z` builds the manifest without opening a pull request, and `-f dry_run=false` opens it. It runs [Komac](https://github.com/russellbanks/Komac) pinned by version and checksum, since Komac is given the token; update both together.
+
 ## GitHub Actions
 
 Automated packaging is configured in `.github/workflows/release.yml`.
